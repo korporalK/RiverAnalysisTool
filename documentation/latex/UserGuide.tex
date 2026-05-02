@@ -1,0 +1,707 @@
+\documentclass[11pt,a4paper]{report}
+
+% --- Preamble ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{geometry}
+\geometry{
+  a4paper,
+  margin=1in,
+  headheight=14pt
+}
+\usepackage{charter} % More readable and pleasing serif font
+\usepackage{microtype} % Improves typography (kerning, protrusion, etc.)
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{hyperref}
+\usepackage{array} % Added for table formatting
+\newcolumntype{L}{>{\raggedright\arraybackslash}X} % New column type for ragged-right X
+\usepackage{tcolorbox}
+\tcbuselibrary{skins, breakable}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows, arrows.meta, positioning, calc, shadows, fit, backgrounds}
+\usepackage{fancyhdr}
+\usepackage{listings}
+\usepackage{filecontents}
+\usepackage{enumitem}
+\setlist{itemsep=4pt, topsep=4pt, parsep=2pt} % Standardize list spacing
+\usepackage{etoolbox}
+\AtBeginEnvironment{equation}{\large} % Increase font size for equations
+\AtBeginEnvironment{equation*}{\large}
+\usepackage{float} % Added for strict table placement [H]
+
+
+% --- Colors ---
+\definecolor{brandblue}{RGB}{0, 114, 178}
+\definecolor{brandorange}{RGB}{230, 159, 0}
+\definecolor{brandgreen}{RGB}{0, 158, 115}
+\definecolor{lightgrey}{gray}{0.95}
+
+% --- Section Styling ---
+\titleformat{\chapter}[display]
+  {\normalfont\huge\bfseries\color{brandblue}}
+  {\chaptertitlename\ \thechapter}{20pt}{\Huge}
+\titlespacing*{\chapter}{0pt}{-30pt}{40pt} % Reduced top gap for new chapters
+\titleformat{\section}
+  {\normalfont\Large\bfseries\color{brandblue}}
+  {\thesection}{1em}{}
+\titleformat{\subsection}
+  {\normalfont\large\bfseries\color{brandblue!80}}
+  {\thesubsection}{1em}{}
+
+% --- Modern Callout Boxes ---
+\tcbset{
+  moderncallout/.style={
+    enhanced,
+    frame hidden,
+    sharp corners,
+    boxrule=0pt,
+    left=15pt,
+    right=10pt,
+    top=5pt,
+    bottom=5pt,
+    colback=black!5,
+    borderline west={3pt}{0pt}{brandblue},
+    fonttitle=\bfseries\color{brandblue},
+    detach title,
+    before upper={\textcolor{brandblue}{\textbf{#1}}\par\smallskip},
+    breakable,
+    before skip=15pt,
+    after skip=15pt
+  }
+}
+
+\newtcolorbox{notebox}[1]{moderncallout={#1}}
+\newtcolorbox{tipbox}[1]{moderncallout={#1}}
+\newtcolorbox{importantbox}[1]{moderncallout={#1}, borderline west={3pt}{0pt}{brandblue}}
+\newtcolorbox{warningbox}[1]{moderncallout={#1}, borderline west={3pt}{0pt}{brandorange}}
+\newtcolorbox{cautionbox}[1]{moderncallout={#1}, borderline west={3pt}{0pt}{red!70!black}}
+
+% --- Header/Footer ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{River Analysis Toolset}
+\fancyhead[R]{User Guide v1}
+\fancyfoot[C]{\thepage}
+
+% --- TikZ Styles ---
+\tikzset{
+    base/.style = {rectangle, rounded corners=3pt, draw=black!70, minimum width=3cm, minimum height=0.8cm, text centered, font=\small\sffamily, line width=0.6pt, drop shadow={opacity=0.2}},
+    startstop/.style = {base, fill=brandorange!15, draw=brandorange},
+    process/.style = {base, fill=brandblue!10, draw=brandblue},
+    decision/.style = {base, diamond, fill=brandgreen!15, draw=brandgreen, aspect=2, minimum width=3.5cm, inner sep=0pt},
+    io/.style = {trapezium, trapezium left angle=70, trapezium right angle=110, base, fill=gray!10, draw=gray!70},
+    arrow/.style = {thick, -{Stealth[scale=1.0]}, draw=black!60, rounded corners}
+}
+
+% --- Bibliography Data ---
+\begin{filecontents*}[overwrite]{references.bib}
+@techreport{dsas2021,
+  author      = {Himmelstoss, E.A. and Henderson, R.E. and Kratzmann, M.G. and Farris, A.S.},
+  title       = {Digital Shoreline Analysis System (DSAS) version 5.1 user guide},
+  institution = {U.S. Geological Survey},
+  number      = {Open-File Report 2021-1091},
+  year        = {2021},
+  doi         = {10.3133/ofr20211091},
+  pages       = {104}
+}
+\end{filecontents*}
+
+% --- Document Metadata ---
+\title{\Huge\bfseries\color{brandblue} RiverAnalysisTools: User Guide \\ \large Version 1 (Updated May 2026)}
+\author{\textbf{Raihan Ahmad Khan} \\ \href{mailto:raihanahmadkhan@gmail.com}{raihanahmadkhan@gmail.com}}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\tableofcontents
+\newpage
+
+\chapter{Overview}
+
+The River Analysis Toolset provides a robust, three-part geoprocessing pipeline for the analysis of historical river channel dynamics. By leveraging multi-temporal bankline data, the toolset converts raw spatial geometries into actionable geomorphic statistics.
+
+\section{Author and Vision}
+Developed by \textbf{Raihan Ahmad Khan} (\href{mailto:raihanahmadkhan@gmail.com}{raihanahmadkhan@gmail.com}), this toolset originated in 2024 as part of the \textbf{Esri India Young Scholar Program}, where it was awarded second prize for its innovative adaptation of shoreline analysis principles to river systems.
+
+Since its inception, the project has evolved from a novel workflow into a high-performance, standalone toolset for ArcGIS Pro. The long-term vision includes the integration of advanced forecasting models (Kalman Filtering, LSTM) and automated bankline extraction from satellite imagery to enable global-scale monitoring of river course evolution.
+
+\section{The Three-Tool Pipeline}
+
+\begin{center}
+\begin{tikzpicture}[node distance=1.2cm and 2.5cm, auto, >=Stealth]
+    % Nodes
+    \node (raw) [io] {Raw Multi-Temporal Banklines};
+    \node (tool1) [process, below=of raw] {Tool 1: River Bank Change Analysis};
+    
+    % Branches - Increased horizontal separation
+    \node (stats) [process, below left=1.5cm and 1cm of tool1] {\shortstack{Transects with\\Statistics}};
+    \node (points) [process, below right=1.5cm and 1cm of tool1] {Intersection Points};
+    
+    \node (tool2) [process, below=of points] {Tool 2: Custom Period Calculator};
+    \node (up_stats) [process, below=of tool2] {\shortstack{Updated Transect\\Statistics}};
+    
+    % Tool 3: Centered under tool1, but vertically below the lowest branch node
+    \node (tool3) [process] at ($(tool1 |- up_stats.south) + (0,-1.5)$) {Tool 3: Channel Dynamics Calculator};
+    \node (output) [startstop, below=of tool3] {Geomorphic Classification \& Mapping};
+
+    % Arrows
+    \draw [arrow] (raw) -- (tool1);
+    \draw [arrow] (tool1.south) -- ++(0,-0.5) -| (stats.north);
+    \draw [arrow] (tool1.south) -- ++(0,-0.5) -| (points.north);
+    \draw [arrow] (points) -- (tool2);
+    \draw [arrow] (tool2) -- (up_stats);
+    
+    % Merge arrows
+    \draw [arrow] (stats.south) -- ++(0,-0.5) |- (tool3.west);
+    \draw [arrow] (up_stats.south) -- ++(0,-0.5) |- (tool3.east);
+    \draw [arrow] (tool3) -- (output);
+\end{tikzpicture}
+\end{center}
+
+\begin{enumerate}[label=\arabic*.]
+    \item \textbf{River Bank Change Analysis}: The foundational engine. It generates transects, calculates basic bank movement statistics (\textbf{NBM}, \textbf{EPR}, \textbf{LRR}), and measures \textbf{annual river widths}.
+    \item \textbf{Custom Period Change Calculator}: A precision tool for temporal subsets. It calculates \textbf{NBM} and \textbf{EPR} between any two specific dates, allowing for the isolation of event-based impacts (e.g., specific flood years).
+    \item \textbf{Channel Dynamics Calculator}: The synthesis engine. It integrates movement data from both banks to classify the river's behavior into geomorphic categories using a data-driven statistical regime.
+\end{enumerate}
+
+\section{Acknowledgments}
+The methodology and core statistical concepts are inspired by the foundational work of the U.S. Geological Survey's \textbf{Digital Shoreline Analysis System (DSAS)}. We acknowledge their pioneering contributions to the field of boundary change analysis.
+
+\begin{quote}
+\sloppy
+\textit{Himmelstoss, E.A., Henderson, R.E., Kratzmann, M.G., and Farris, A.S., 2021, Digital Shoreline Analysis System (DSAS) version 5.1 user guide: U.S. Geological Survey Open-File Report 2021-1091, 104 p., \url{https://doi.org/10.3133/ofr20211091}.} \cite{dsas2021}
+\end{quote}
+
+\chapter{Quick Start (The ``5-Minute'' Guide)}
+
+If you have your data ready and environment set up, follow these steps to generate your first migration map:
+
+\begin{enumerate}
+    \item \textbf{Add the Toolbox}: Right-click \textbf{Toolboxes} in the Catalog pane $>$ \textbf{Add Toolbox} $>$ Select \texttt{RiverAnalysisTools.atbx}.
+    \item \textbf{Open Tool 1}: Double-click \textbf{1. River Bank Change Analysis}.
+    \item \textbf{Input Data}:
+    \begin{itemize}
+        \item Select your \textbf{Right Bank} layer.
+        \item Select the \textbf{Date Field}.
+        \item Keep \textbf{Generate Baseline Automatically} checked.
+    \end{itemize}
+    \item \textbf{Run}: Click \textbf{Run}.
+    \item \textbf{Visualize}: Once finished, drag the \texttt{river\_change\_statistics} layer onto your map. Symbologize the \texttt{EPR\_R\_m\_yr} field using a \textbf{Red-to-Blue Graduated Color} ramp to see erosion vs. accretion.
+\end{enumerate}
+
+\chapter{Installation \& Automated Setup}
+
+The toolset requires a specific Python environment with spatial and scientific libraries.
+
+\section{System Requirements}
+\begin{itemize}
+    \item \textbf{ArcGIS Pro:} Version 3.x or later.
+    \item \textbf{Required Python Libraries:} \texttt{geopandas}, \texttt{joblib}, \texttt{scipy}, \texttt{numpy}.
+\end{itemize}
+
+\section{One-Click Automated Setup (Recommended)}
+We provide a setup script that automates the cloning and installation process.
+
+\begin{enumerate}
+    \item Navigate to the \texttt{scripts} folder in your file explorer.
+    \item \textbf{Right-click \texttt{setup\_env.bat}} and select \textbf{Run as Administrator} (or simply double-click).
+    \item The script will:
+    \begin{itemize}
+        \item Locate your ArcGIS Pro installation.
+        \item Clone the default environment to a new one named \texttt{river\_analysis}.
+        \item Install all necessary libraries.
+    \end{itemize}
+    \item \textbf{Finalize in ArcGIS Pro}:
+    \begin{itemize}
+        \item Open ArcGIS Pro $>$ \textbf{Project} $>$ \textbf{Package Manager}.
+        \item Click \textbf{Manage Environments}.
+        \item Select \texttt{river\_analysis} and click \textbf{OK}.
+        \item \textbf{Restart ArcGIS Pro}.
+    \end{itemize}
+\end{enumerate}
+
+\section{Manual Environment Setup}
+If the automated script fails, follow these manual steps:
+
+\begin{enumerate}
+    \item \textbf{Open ArcGIS Pro} $>$ \textbf{Project} $>$ \textbf{Package Manager}.
+    \item \textbf{Clone Environment:} Click \textbf{Manage Environments} $>$ \textbf{Clone}. Name it \texttt{arcgispro-py3-clone}.
+    \item \textbf{Install Packages:} Once \textbf{activated}, click \textbf{Add Packages} (+ icon). Search and install: \texttt{geopandas}, \texttt{joblib}, \texttt{scipy}, and \texttt{numpy}.
+    \item \textbf{Restart ArcGIS Pro}.
+\end{enumerate}
+
+\begin{importantbox}{Geoprocessing Environment Settings}
+\textbf{Geoprocessing Environment Settings}: The toolset automatically manages its internal execution environment (e.g., Output Coordinate Systems, Parallel Processing Factors, and Selection Clearing). We recommend leaving the \textbf{Environment} tab settings at their defaults when running these tools to prevent conflicts with the internal algorithmic logic.
+\end{importantbox}
+
+\section{Loading the Toolbox}
+\begin{enumerate}
+    \item \textbf{Save the Toolbox:} Save the \texttt{RiverAnalysisTools.atbx} file to your project folder.
+    \item \textbf{Add Toolbox Connection:} In the \textbf{Catalog} pane, right-click \textbf{Toolboxes} $>$ \textbf{Add Toolbox}. Browse and select \texttt{RiverAnalysisTools.atbx}.
+\end{enumerate}
+
+\chapter{Scope, Use Cases, \& Theoretical Foundation}
+
+\section{Scope \& Target Audience}
+The River Analysis Toolset is designed for professional \textbf{fluvial geomorphologists}, \textbf{hydraulic engineers}, \textbf{environmental consultants}, and \textbf{academic researchers}. While the tools are built on a robust geoprocessing engine, they are optimized for:
+\begin{itemize}
+    \item \textbf{Alluvial Rivers}: Best suited for single-thread meandering or wandering rivers where lateral migration is the dominant geomorphic process.
+    \item \textbf{Infrastructure Management}: Essential for assessing risk to bridges, roads, and pipelines situated within active floodplains.
+    \item \textbf{Policy \& Planning}: Providing data for land-use zoning, riparian buffer enforcement, and flood risk mapping.
+    \item \textbf{Legal Evidence}: Supporting claims of land loss (erosion) or gain (accretion) in cadastral and riparian boundary disputes.
+\end{itemize}
+
+\section{Detailed Geomorphic Use Cases}
+\begin{itemize}
+    \item \textbf{Meander Migration Modeling}: Long-term tracking of meander bend translation and rotation to predict future channel positions.
+    \item \textbf{Channel Capacity Analysis}: Using width-change statistics as a proxy for identifying reaches prone to aggradation (narrowing) or degradation (widening).
+    \item \textbf{Restoration Monitoring}: Evaluating the success of river restoration or bank stabilization projects (e.g., comparing ``Before'' and ``After'' erosion rates).
+    \item \textbf{Post-Event Forensic Analysis}: Quantifying the exact geomorphic impact of an extreme flood event by comparing banklines from immediately before and after the flood.
+\end{itemize}
+
+\section{Theoretical Foundation: The Planimetric Reference Frame}
+The toolset is built upon the \textbf{Baseline and Transect Method}, a standard in planimetric (2D) boundary analysis popularized by the USGS for coastal shoreline studies (DSAS).
+
+\subsection{Why Banklines Instead of Centerlines?}
+Traditional river migration analysis often relies on \textbf{Centerline Shift}. While useful for general reach-scale trends, centerline analysis masks \textbf{Channel Asymmetry}. For example:
+\begin{itemize}
+    \item A channel can widen without the centerline moving (Both banks eroding).
+    \item A channel can migrate laterally while narrowing or widening at different rates.
+\end{itemize}
+By analyzing individual banklines, this toolset allows you to calculate \textbf{Net Bank Movement (NBM)} for each side independently. This reveals the true nature of the change: is the river migrating parallel, or is it expanding?
+
+\subsection{The Reference Frame Concept}
+In fluvial systems, everything is moving. To measure movement, you need a fixed \textbf{Reference Frame}. This toolset implements this by placing a stable \textbf{Baseline} outside the active floodplain. This baseline acts as a geometric ``ruler.'' Transects cast from this baseline intersect historical banklines, converting complex 2D shapes into a 1D coordinate system of ``distances from baseline.'' This mathematical transformation allows for the application of robust linear statistics (EPR, LRR) that are otherwise difficult to calculate on irregular spatial paths.
+
+\chapter{Data Preparation \& Digitizing Standards}
+
+To ensure the toolset functions correctly, your input data must adhere to strict spatial and geometric standards. \textbf{Failure to follow these rules will result in incorrect measurements or tool failure.}
+
+\section{The Concept of the Baseline}
+The baseline is a stable reference line placed outside the active river channel.
+\begin{itemize}
+    \item \textbf{Why it's used}: It acts as the ``zero-point'' or ``starting line'' for all measurements. By measuring the distance from a fixed baseline to the moving banklines over time, we can calculate the exact rate of change.
+    \item \textbf{Placement}: It should be placed inland, roughly parallel to the general trend of the river.
+    \item \textbf{The ``No Crossing'' Rule}: The river bank should \textbf{never} cross the baseline. If it does, the tool will return negative distances, which will break the NBM and Rate calculations.
+\end{itemize}
+
+\section{Digitizing Your Banklines}
+\begin{itemize}
+    \item \textbf{Direction Matters}: You \textbf{must} digitize all banklines in the direction of the river's flow (\textbf{Upstream to Downstream}).
+    \item \textbf{The Right Bank Requirement}: The ``Automatic Baseline'' tool specifically uses the \textbf{Right Bank} (looking downstream) as its template. It offsets the line to the ``right'' of the digitizing direction. If you digitize downstream-to-upstream, the baseline will be placed \textit{inside} the river channel instead of inland.
+    \item \textbf{Defining Left and Right}: In this toolset, ``Left'' and ``Right'' are always defined relative to an observer looking \textbf{downstream}.
+\end{itemize}
+
+\section{Critical Spatial Requirements}
+\begin{itemize}
+    \item \textbf{Projected Coordinate Systems (PCS)}: You \textbf{must} use a projected system (e.g., UTM). The tool calculates linear distances. If your data is in a Geographic System (Decimal Degrees), the results will be mathematically invalid.
+    \item \textbf{Consistent Dating}: Your bankline features must have a \textbf{Date Field}. Ensure the dates are consistent across layers (e.g., all YYYY format or all DD/MM/YYYY).
+\end{itemize}
+
+\chapter{Tool Reference \& Parameters}
+
+\section{Tool 1: River Bank Change Analysis}
+
+This is the primary tool for generating transects and calculating foundational statistics. It performs spatial intersections between measurement transects and multi-temporal bank lines.
+
+\subsection{Detailed Parameters \& Technical Rationale}
+
+\begin{table}[H]
+\centering
+\caption{Tool 1 Parameters \& Technical Implementation}
+\begin{tabularx}{\textwidth}{l l L l}
+\toprule
+\textbf{Parameter} & \textbf{Type} & \textbf{Rationale \& Implementation Details} & \textbf{Rec. Range} \\
+\midrule
+\textbf{Input L/R Bank} & Layer & Input polyline geometries. The tool requires at least one. The \textbf{Right Bank} is used as the seed for automatic baseline generation. & N/A \\
+\textbf{Date Field} & String & Used to temporalize the data. The tool parses strings and dates to identify the ``Earliest'' and ``Latest'' banklines. & N/A \\
+\textbf{Auto Baseline?} & Bool & Uses the \textbf{most recent} Right Bank line. Implementation: \texttt{PAEK} smoothing followed by \texttt{shapely.offset\_curve}. & \texttt{true} \\
+\textbf{Baseline Offset} & Unit & Defines the ``Zero-Point'' of your ruler. \textbf{Note}: Must be large enough so the river never crosses the baseline. & 1.5x max width \\
+\textbf{Baseline Smooth} & Unit & Tolerance for the \texttt{PAEK} algorithm. High values remove noise; low values preserve it. & 500m - 2000m \\
+\textbf{Transect Spacing} & Unit & The density of your analysis. \textbf{Note}: Should be consistent with imagery resolution. & 25m - 200m \\
+\textbf{Transect Length} & Unit & The reach of your ``ruler.'' \textbf{Requirement}: Must be greater than the Offset to cross all historical positions. & $>$ Offset + max migration \\
+\textbf{Transect Smooth} & Unit & Controls the ``Orientation Guide.'' Samples the baseline at this distance for the average perpendicular. & 2x - 3x meander width \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Interpreting the Results}
+
+The primary output (\texttt{river\_change\_statistics}) contains the transects with the following fields:
+
+\begin{itemize}
+    \item \textbf{NBM\_\{StartYear\}\_\{EndYear\}\_[L/R]\_m}: Net Bankline Movement. The total lateral shift (in meters) between the earliest and latest available dates.
+    \begin{itemize}
+        \item \textbf{Positive (+)}: \textbf{Accretion} (The bank moved into the channel).
+        \item \textbf{Negative (-)}: \textbf{Erosion} (The bank moved away from the channel).
+    \end{itemize}
+    \item \textbf{EPR\_[L/R]\_m\_yr}: End Point Rate. The annual rate of change (meters per year) calculated by dividing the NBM by the time elapsed.
+    \item \textbf{LRR\_[L/R]\_m\_yr}: Linear Regression Rate. The slope of a best-fit line through all available measurement points over time.
+    \item \textbf{LRR\_[L/R]\_R2}: The statistical ``Goodness of Fit'' (0 to 1). A high value indicates a consistent, linear migration trend.
+    \item \textbf{Width\_\{Year\}\_m}: The measured Euclidean distance (channel width) between the left and right bank intersections for a specific year.
+\end{itemize}
+
+\section{Tool 2: Custom Period Change Calculator}
+
+This tool allows for targeted analysis between any two specific dates. It is ideal for quantifying the impact of extreme weather events or comparing multi-decadal trends.
+
+\subsection{Core Requirements}
+To run this tool, you must have already executed Tool 1 and saved the \textbf{Output Intersection Points}. These points contain the raw distance data required for the new calculations.
+
+\subsection{Detailed Parameters}
+
+\begin{table}[H]
+\centering
+\caption{Tool 2 Parameters}
+\begin{tabularx}{\textwidth}{l L}
+\toprule
+\textbf{Parameter} & \textbf{Description} \\
+\midrule
+\textbf{Input Transects} & The transect layer from Tool 1. New fields will be appended here. \\
+\textbf{Intersection Points} & The point layer generated by Tool 1 containing all historical intersections. \\
+\textbf{Input Baseline} & The same baseline used in Tool 1 to ensure measurement consistency. \\
+\textbf{Date Field} & The field in the intersection points layer containing the dates. \\
+\textbf{Start \& End Date} & Select the exact dates you wish to compare. The tool will find the corresponding positions. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Results}
+The tool appends four new fields to your existing transects:
+\begin{itemize}
+    \item \textbf{NBM\_\{StartYear\}\_\{EndYear\}\_[L/R]\_m}: Net movement for the selected dates.
+    \item \textbf{EPR\_\{StartYear\}\_\{EndYear\}\_[L/R]\_m\_yr}: Annual rate of change for the specific period.
+\end{itemize}
+
+\section{Tool 3: Channel Dynamics Calculator}
+
+The final synthesis engine. This tool integrates the movement data from both the left and right banks to classify the overall geomorphic behavior of the channel.
+
+\subsection{Detailed Parameters}
+
+\begin{table}[H]
+\centering
+\caption{Tool 3 Parameters}
+\begin{tabularx}{\textwidth}{l L}
+\toprule
+\textbf{Parameter} & \textbf{Description} \\
+\midrule
+\textbf{Input Transects} & The transect layer containing NBM fields for both banks for the same period. \\
+\textbf{L/R NBM Fields} & Select the pair of NBM fields (e.g., \texttt{NBM\_1984\_2022\_L\_m} and \texttt{NBM\_1984\_2022\_R\_m}). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{The Classification Regime}
+
+The tool decomposes bank movement into two reach-scale metrics:
+
+\begin{enumerate}
+    \item \textbf{Width Change}:
+    \begin{equation*}
+    \text{Width Change} = -(NBM_L + NBM_R)
+    \end{equation*}
+    \begin{itemize}
+        \item \textbf{Positive (+)}: Widening (banks moving away from each other).
+        \item \textbf{Negative (-)}: Narrowing (banks moving towards each other).
+    \end{itemize}
+    \item \textbf{Lateral Migration}:
+    \begin{equation*}
+    \text{Migration} = \frac{NBM_L - NBM_R}{2}
+    \end{equation*}
+    \begin{itemize}
+        \item \textbf{Positive (+)}: Shift towards the Right.
+        \item \textbf{Negative (-)}: Shift towards the Left.
+    \end{itemize}
+\end{enumerate}
+
+\subsection{Geomorphic Process Scenarios}
+
+\begin{table}[H]
+\centering
+\caption{Geomorphic Process Scenarios}
+\begin{tabularx}{\textwidth}{l L L}
+\toprule
+\textbf{Scenario} & \textbf{Classification Example} & \textbf{Geomorphic Indication} \\
+\midrule
+Both Banks Stable & \textbf{Stable Channel} & Channel is in dynamic equilibrium. \\
+One Bank Stable, One Eroding & \textbf{Moderate Asym. Widening (R)} & Outer-bank erosion or localized failure. \\
+One Bank Stable, One Accreting & \textbf{Slight Asym. Narrowing (L)} & Point bar development or vegetation encroachment. \\
+Both Banks Active & \textbf{High Widening + Slight Migration (R)} & Massive bank retreat on both sides with shift. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Output Fields Reference}
+
+The tool appends five analytical fields (e.g., for period \texttt{1990\_2020}):
+
+\begin{itemize}
+    \item \textbf{WidthChange\_\{Period\}\_m}: Raw change in channel width.
+    \item \textbf{Migration\_\{Period\}\_m}: Raw lateral shift of the entire channel.
+    \item \textbf{WidthChange\_Degree\_\{Period\}}: Qualitative classification (Slight, Moderate, High, or Stable).
+    \item \textbf{Migration\_Degree\_\{Period\}}: Qualitative classification of lateral shift.
+    \item \textbf{Process\_\{Period\}}: \textbf{Primary Visualization Field}. A complete geomorphic summary.
+\end{itemize}
+
+\chapter{Visualization \& Symbology Guide}
+
+To turn raw numbers into a professional geomorphic map, you must use \textbf{Unique Values Symbology}.
+
+\section{Mapping Geomorphic Processes (Recommended)}
+\begin{enumerate}
+    \item \textbf{Right-click} the output layer $>$ \textbf{Symbology}.
+    \item \textbf{Primary Symbology}: Select \textbf{Unique Values}.
+    \item \textbf{Field 1}: Select the \texttt{Process\_\{Period\}} field.
+    \item \textbf{Color Scheme}: Use a categorical palette.
+    \begin{itemize}
+        \item \textbf{Stable Channel}: Gray.
+        \item \textbf{Widening Scenarios}: Warm colors (Orange/Red).
+        \item \textbf{Narrowing Scenarios}: Cool colors (Blue/Purple).
+        \item \textbf{Complex Migration}: Mixed tones (Green/Yellow).
+    \end{itemize}
+\end{enumerate}
+
+\section{Visualizing Rates (Quantities)}
+\begin{enumerate}
+    \item \textbf{Primary Symbology}: Select \textbf{Graduated Colors}.
+    \item \textbf{Field}: Select \texttt{EPR\_R\_m\_yr} or \texttt{Migration\_\{Period\}\_m}.
+    \item \textbf{Method}: Use \textbf{Manual Interval} or \textbf{Diverging} ramp.
+    \item \textbf{Critical Setup}: Set the center point of your color ramp to \textbf{0}.
+    \begin{itemize}
+        \item \textbf{Blue (-)}: Erosion / Shift Left.
+        \item \textbf{Red (+)}: Accretion / Shift Right.
+    \end{itemize}
+\end{enumerate}
+
+\chapter{Geomorphic Interpretation Guide}
+
+This section translates numerical outputs into geomorphic insights.
+
+\begin{center}
+\begin{tikzpicture}[node distance=1.2cm and 2.5cm, auto, >=Stealth]
+    % Nodes
+    \node (input) [io] {Input: $NBM_L$ \& $NBM_R$};
+    \node (width) [process, below left=1cm and -0.5cm of input] {\shortstack{Width Change:\\$-(NBM_L + NBM_R)$}};
+    \node (mig) [process, below right=1cm and -0.5cm of input] {\shortstack{Migration:\\$(NBM_L - NBM_R)/2$}};
+    
+    \node (w_deg) [process, below=of width] {Calculate $\sigma_{\text{Width}}$};
+    \node (m_deg) [process, below=of mig] {Calculate $\sigma_{\text{Migration}}$};
+    
+    \node (process) [decision, below=1.2cm of $(w_deg.south)!0.5!(m_deg.south)$] {Geomorphic Classification};
+    
+    \node (asym) [process, below=1.5cm of process] {\shortstack{Asymmetrical\\Widening/Narrowing}};
+    \node (stable) [process, left=of asym, fill=gray!5] {Stable Channel};
+    \node (complex) [process, right=of asym, fill=brandorange!5] {\shortstack{Complex Migration\\\& Expansion}};
+
+    % Arrows
+    \draw [arrow] (input.south) -- ++(0,-0.3) -| (width.north);
+    \draw [arrow] (input.south) -- ++(0,-0.3) -| (mig.north);
+    \draw [arrow] (width) -- (w_deg);
+    \draw [arrow] (mig) -- (m_deg);
+    \draw [arrow] (w_deg.south) -- ++(0,-0.5) -| ([xshift=-0.5cm]process.north);
+    \draw [arrow] (m_deg.south) -- ++(0,-0.5) -| ([xshift=0.5cm]process.north);
+    \draw [arrow] (process.south) -- (asym.north);
+    \draw [arrow] (process.south) -- ++(0,-0.8) -| (stable.north);
+    \draw [arrow] (process.south) -- ++(0,-0.8) -| (complex.north);
+\end{tikzpicture}
+\end{center}
+
+\section{Reach-Scale Dynamics}
+
+\begin{table}[H]
+\centering
+\caption{Reach-Scale Dynamics Interpretation}
+\begin{tabularx}{\textwidth}{L L L}
+\toprule
+\textbf{Metric Relationship} & \textbf{Interpretation} & \textbf{Geomorphic Indication} \\
+\midrule
+\textbf{High Widening + Zero Migration} & Channel Expansion & Bank retreat on both sides, common in unstable braided systems. \\
+\textbf{Zero Widening + High Migration} & Reach Migration & The classic meander shift. Erosion perfectly balanced by accretion. \\
+\textbf{High Narrowing + High Migration} & Avulsion/Abandonment & Point bar growing aggressively, pushing channel into narrower path. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Bank-Level Scenarios}
+\begin{itemize}
+    \item \textbf{Asymmetrical Widening}: Only one bank is eroding while the other remains stable. Common in ``incised'' reaches.
+    \item \textbf{LRR vs. EPR}: If $LRR \gg EPR$, the rate of change is \textbf{accelerating} over time. If $LRR \ll EPR$, the change may have been caused by a single historical event followed by stabilization.
+\end{itemize}
+
+\chapter{Algorithmic Implementation Details}
+
+\begin{center}
+\resizebox{0.9\textwidth}{!}{
+\begin{tikzpicture}[node distance=0.8cm and 1.5cm, auto, >=Stealth]
+    % Phase 1 Nodes
+    \node (start) [startstop] {Start Analysis};
+    \node (input) [process, below=of start] {Input Right Bank};
+    \node (paek) [process, below=of input] {PAEK Smoothing};
+    \node (offset) [process, below=of paek] {Shapely Vector Offset};
+    
+    % Phase 2 Nodes
+    \node (guide) [process, below=1.8cm of offset] {Orientation Guide};
+    \node (tangent) [process, below=of guide] {Tangent Sampling $\pm 0.1m$};
+    \node (ortho) [process, below=of tangent] {Orthogonal Transects};
+    
+    % Phase 3 Nodes
+    \node (inter) [process, below=1.8cm of ortho] {Bank Intersections};
+    \node (lrr) [process, below left=1.2cm and 0.5cm of inter] {LRR: Linear Regression};
+    \node (epr) [process, below right=1.2cm and 0.5cm of inter] {EPR: End Point Rate};
+    \node (end) [startstop, below=1.5cm of $(lrr.south)!0.5!(epr.south)$] {Results Generated};
+
+    % Phase Boxes (Dotted Boundaries)
+    \begin{scope}[on background layer]
+        \node (phase1) [draw=black!30, densely dotted, rounded corners, inner sep=15pt, fit=(start) (offset), label={[anchor=south east, xshift=-5pt, font=\bfseries\sffamily\small, text=black!60]north west:PHASE 1: Baseline Engineering}] {};
+        \node (phase2) [draw=black!30, densely dotted, rounded corners, inner sep=15pt, fit=(guide) (ortho), label={[anchor=south east, xshift=-5pt, font=\bfseries\sffamily\small, text=black!60]north west:PHASE 2: Measurement Engine}] {};
+        \node (phase3) [draw=black!30, densely dotted, rounded corners, inner sep=15pt, fit=(inter) (lrr) (epr) (end), label={[anchor=south east, xshift=-5pt, font=\bfseries\sffamily\small, text=black!60]north west:PHASE 3: Rate Math}] {};
+    \end{scope}
+
+    % Connections
+    \draw [arrow] (start) -- (input);
+    \draw [arrow] (input) -- (paek);
+    \draw [arrow] (paek) -- (offset);
+    \draw [arrow] (offset) -- (guide);
+    \draw [arrow] (guide) -- (tangent);
+    \draw [arrow] (tangent) -- (ortho);
+    \draw [arrow] (ortho) -- (inter);
+    \draw [arrow] (inter.south) -- ++(0,-0.3) -| (lrr.north);
+    \draw [arrow] (inter.south) -- ++(0,-0.3) -| (epr.north);
+    \draw [arrow] (lrr.south) -- ++(0,-0.5) -| (end.north);
+    \draw [arrow] (epr.south) -- ++(0,-0.5) -| (end.north);
+\end{tikzpicture}
+}
+\end{center}
+
+\section{Baseline Engineering: Parallel Offset Engine}
+The tool uses a high-performance geometric engine:
+\begin{itemize}
+    \item \textbf{PAEK Smoothing}: Smoothed position $P'$ calculated by a sliding window weighted average:
+    \begin{equation}
+    w = e^{-\frac{d^2}{2\sigma^2}}
+    \end{equation}
+    where $\sigma$ is the user-defined \textbf{Smoothing Tolerance}. This preserves macro-scale curvature while eliminating high-frequency noise.
+    \item \textbf{Parallel Offset Logic}: Uses \texttt{shapely} with \texttt{round} join style (\texttt{quad\_segs=8}). This ensures continuity without sharp spikes.
+    \item \textbf{High Performance}: Leverages \texttt{joblib} multi-core processing for reaches exceeding 100 segments.
+\end{itemize}
+
+\section{Transect Orientation: The Tangent Sampling Method}
+The orientation determines migration rate accuracy.
+\begin{itemize}
+    \item \textbf{Hypotenuse Bias}: Skewed transects overestimate movement.
+    \item \textbf{Crossing Transects}: Convergence in bends causes ``Double-Counting'' and statistical invalidity.
+\end{itemize}
+
+\subsection{Implementation: The Smoothed Orientation Guide}
+1. \textbf{Origin}: Point $P$ on the baseline.
+2. \textbf{Angle}: Tangent calculated from a heavily smoothed \textbf{Orientation Guide}.
+3. \textbf{Sampling}: Two points at $\pm 0.1m$ around the guide position.
+4. \textbf{Math}: The tangent angle $\theta$ is calculated using the sampled guide points. The transect is then cast at the orthogonal angle:
+\begin{equation*}
+\theta_{\text{transect}} = \operatorname{atan2}(y_{\text{next}} - y_{\text{prev}}, x_{\text{next}} - x_{\text{prev}}) + \frac{\pi}{2}
+\end{equation*}
+
+\section{Temporal Logic \& Rate Math}
+\begin{itemize}
+    \item \textbf{Date Support}: Supports \texttt{DD/MM/YYYY}, \texttt{YYYY/MM/DD}, \texttt{MM/DD/YYYY}, \texttt{YYYY-MM-DD}, and \texttt{YYYY}.
+    \item \textbf{LRR}: Slopes (m/day) from \texttt{linregress} are multiplied by \textbf{365.25}.
+    \item \textbf{Left Bank Inversion}: \texttt{NBM = -NBM} for the Left Bank. This ensures \textbf{Positive (+)} always represents \textbf{Accretion}.
+\end{itemize}
+
+\section{Geometry Sanitization \& Data Integrity}
+\begin{enumerate}
+    \item \textbf{Coordinate Stripping}: All $Z$ (elevation) and $M$ (measure) coordinates are stripped to force a pure 2D Euclidean analysis.
+    \item \textbf{Multipart-to-Singlepart}: Complex geometries (MultiLines) are exploded into individual segments to ensure every part of a fragmented bankline is captured.
+    \item \textbf{Global Selection Clearing}: The tool automatically clears any active selections on input layers to prevent accidental data truncation.
+\end{enumerate}
+
+\section{Statistical Foundation: Contextual \texorpdfstring{$\sigma$}{sigma}-Thresholding}
+\begin{itemize}
+    \item \textbf{Stability Filter}: Movement within $\pm 0.25\sigma_{NBM}$ is classified as \textbf{Stable}.
+    \item \textbf{Degree Mapping}: Magnitudes are relative to the specific reach behavior using $\sigma_{Width}$ or $\sigma_{Migration}$.
+\end{itemize}
+
+\chapter{Critical Limitations \& Best Practices}
+
+\section{Mathematical \& Statistical Limitations}
+\begin{itemize}
+    \item \textbf{The Linearity Assumption (LRR)}: Assumes migration is continuous. In reality, it is often \textbf{episodic}.
+    \item \textbf{Temporal Resolution Error}: Year-only dates can introduce $\pm 1$ year error.
+    \item \textbf{The $\sigma$-Threshold Sensitivity}: In highly active systems, ``Stable'' might still mean several meters of movement.
+\end{itemize}
+
+\section{Geomorphic \& Spatial Limitations}
+\begin{itemize}
+    \item \textbf{Planform (2D) Bias}: Lateral shift only. Cannot account for vertical incision/aggradation.
+    \item \textbf{Braided River Complexity}: 2-bank model oversimplifies multi-thread systems.
+    \item \textbf{Smoothing Trade-offs}: High smoothing prevents crossing but may ``clip'' meander peaks.
+\end{itemize}
+
+\section{Best Practices \& Warnings}
+\begin{warningbox}{Source Error Propagation}
+Results include combined error of imagery (RMSE) and digitizing precision. If imagery is 30m, a 5m erosion is sub-pixel noise.
+\end{warningbox}
+
+\begin{importantbox}{Seasonal Consistency}
+Always compare banklines captured during the same hydrological stage to avoid false signals.
+\end{importantbox}
+
+\begin{tipbox}{GP Environment Overrides}
+Avoid overriding environments unless you are an advanced user.
+\end{tipbox}
+
+\begin{cautionbox}{Baseline Proximity}
+If a river migrates \textbf{across} your baseline, distance values will flip sign, causing catastrophic calculation errors. Always place your baseline significantly inland of the maximum historical flood limit.
+\end{cautionbox}
+
+\begin{notebox}{Final Advice}
+The toolset is a \textbf{decision-support system}, not a replacement for field observation. Results should be validated against high-resolution imagery.
+\end{notebox}
+
+\chapter{Troubleshooting \& FAQ}
+
+\begin{table}[H]
+\centering
+\caption{Troubleshooting Guide}
+\begin{tabularx}{\textwidth}{l L L}
+\toprule
+\textbf{Issue} & \textbf{Likely Cause} & \textbf{Solution} \\
+\midrule
+\textbf{Error 999999} & Active selection on layer. & Clear all selections in map. \\
+\textbf{Crossing Transects} & \texttt{Smooth Orientation} too low. & Increase smoothing distance. \\
+\textbf{Baseline Inside} & Wrong digitizing direction. & Digitize \textbf{Upstream to Downstream}. \\
+\textbf{Negative NBM} & Bank crossed the baseline. & Move baseline further inland. \\
+\textbf{Module Missing} & Wrong Python environment. & Switch to \texttt{river\_analysis}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\chapter{Glossary of Terms}
+
+\begin{description}
+    \item[NBM] Net Bankline Movement. Total shift between oldest and newest records.
+    \item[EPR] End Point Rate. Annual rate of change (NBM / years elapsed).
+    \item[LRR] Linear Regression Rate. Trend line fitted through all temporal data.
+    \item[Baseline] Fixed, stable reference line used as the ``zero-point.''
+    \item[Transect] Perpendicular line cast from the baseline acting as a ruler.
+    \item[PAEK] Algorithm used to smooth raw banklines into a stable baseline.
+    \item[$\sigma$-Thresholding] Method using standard deviations to classify movement.
+\end{description}
+
+\chapter{References}
+\begingroup
+\renewcommand{\chapter}[2]{} % Suppress internal page break from \bibliography
+\bibliographystyle{plain}
+\bibliography{references}
+\endgroup
+
+\end{document}

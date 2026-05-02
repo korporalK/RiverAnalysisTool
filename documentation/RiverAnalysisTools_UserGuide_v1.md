@@ -115,7 +115,7 @@ If the automated script fails, follow these manual steps:
 
 ---
 
-### **Part 3: Scope, Use Cases, & Theoretical Foundation**
+### **Part 4: Scope, Use Cases, & Theoretical Foundation**
 
 #### **1. Scope & Target Audience**
 The River Analysis Toolset is designed for professional **fluvial geomorphologists**, **hydraulic engineers**, **environmental consultants**, and **academic researchers**. While the tools are built on a robust geoprocessing engine, they are optimized for:
@@ -144,7 +144,7 @@ In fluvial systems, everything is moving. To measure movement, you need a fixed 
 
 ---
 
-### **Part 4: Data Preparation & Digitizing Standards**
+### **Part 5: Data Preparation & Digitizing Standards**
 
 To ensure the toolset functions correctly, your input data must adhere to strict spatial and geometric standards. **Failure to follow these rules will result in incorrect measurements or tool failure.**
 
@@ -165,7 +165,7 @@ The baseline is a stable reference line placed outside the active river channel.
 
 ---
 
-### **Part 5: Tool Reference & Parameters**
+### **Part 6: Tool Reference & Parameters**
 
 ## **Tool 1: River Bank Change Analysis**
 

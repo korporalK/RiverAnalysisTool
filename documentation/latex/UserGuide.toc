@@ -1,0 +1,53 @@
+\contentsline {chapter}{\numberline {1}Overview}{3}{chapter.1}%
+\contentsline {section}{\numberline {1.1}Author and Vision}{3}{section.1.1}%
+\contentsline {section}{\numberline {1.2}The Three-Tool Pipeline}{4}{section.1.2}%
+\contentsline {section}{\numberline {1.3}Acknowledgments}{4}{section.1.3}%
+\contentsline {chapter}{\numberline {2}Quick Start (The ``5-Minute'' Guide)}{5}{chapter.2}%
+\contentsline {chapter}{\numberline {3}Installation \& Automated Setup}{6}{chapter.3}%
+\contentsline {section}{\numberline {3.1}System Requirements}{6}{section.3.1}%
+\contentsline {section}{\numberline {3.2}One-Click Automated Setup (Recommended)}{6}{section.3.2}%
+\contentsline {section}{\numberline {3.3}Manual Environment Setup}{6}{section.3.3}%
+\contentsline {section}{\numberline {3.4}Loading the Toolbox}{7}{section.3.4}%
+\contentsline {chapter}{\numberline {4}Scope, Use Cases, \& Theoretical Foundation}{8}{chapter.4}%
+\contentsline {section}{\numberline {4.1}Scope \& Target Audience}{8}{section.4.1}%
+\contentsline {section}{\numberline {4.2}Detailed Geomorphic Use Cases}{8}{section.4.2}%
+\contentsline {section}{\numberline {4.3}Theoretical Foundation: The Planimetric Reference Frame}{8}{section.4.3}%
+\contentsline {subsection}{\numberline {4.3.1}Why Banklines Instead of Centerlines?}{8}{subsection.4.3.1}%
+\contentsline {subsection}{\numberline {4.3.2}The Reference Frame Concept}{9}{subsection.4.3.2}%
+\contentsline {chapter}{\numberline {5}Data Preparation \& Digitizing Standards}{10}{chapter.5}%
+\contentsline {section}{\numberline {5.1}The Concept of the Baseline}{10}{section.5.1}%
+\contentsline {section}{\numberline {5.2}Digitizing Your Banklines}{10}{section.5.2}%
+\contentsline {section}{\numberline {5.3}Critical Spatial Requirements}{10}{section.5.3}%
+\contentsline {chapter}{\numberline {6}Tool Reference \& Parameters}{11}{chapter.6}%
+\contentsline {section}{\numberline {6.1}Tool 1: River Bank Change Analysis}{11}{section.6.1}%
+\contentsline {subsection}{\numberline {6.1.1}Detailed Parameters \& Technical Rationale}{11}{subsection.6.1.1}%
+\contentsline {subsection}{\numberline {6.1.2}Interpreting the Results}{12}{subsection.6.1.2}%
+\contentsline {section}{\numberline {6.2}Tool 2: Custom Period Change Calculator}{12}{section.6.2}%
+\contentsline {subsection}{\numberline {6.2.1}Core Requirements}{12}{subsection.6.2.1}%
+\contentsline {subsection}{\numberline {6.2.2}Detailed Parameters}{12}{subsection.6.2.2}%
+\contentsline {subsection}{\numberline {6.2.3}Results}{12}{subsection.6.2.3}%
+\contentsline {section}{\numberline {6.3}Tool 3: Channel Dynamics Calculator}{13}{section.6.3}%
+\contentsline {subsection}{\numberline {6.3.1}Detailed Parameters}{13}{subsection.6.3.1}%
+\contentsline {subsection}{\numberline {6.3.2}The Classification Regime}{13}{subsection.6.3.2}%
+\contentsline {subsection}{\numberline {6.3.3}Geomorphic Process Scenarios}{13}{subsection.6.3.3}%
+\contentsline {subsection}{\numberline {6.3.4}Output Fields Reference}{13}{subsection.6.3.4}%
+\contentsline {chapter}{\numberline {7}Visualization \& Symbology Guide}{15}{chapter.7}%
+\contentsline {section}{\numberline {7.1}Mapping Geomorphic Processes (Recommended)}{15}{section.7.1}%
+\contentsline {section}{\numberline {7.2}Visualizing Rates (Quantities)}{15}{section.7.2}%
+\contentsline {chapter}{\numberline {8}Geomorphic Interpretation Guide}{16}{chapter.8}%
+\contentsline {section}{\numberline {8.1}Reach-Scale Dynamics}{16}{section.8.1}%
+\contentsline {section}{\numberline {8.2}Bank-Level Scenarios}{17}{section.8.2}%
+\contentsline {chapter}{\numberline {9}Algorithmic Implementation Details}{18}{chapter.9}%
+\contentsline {section}{\numberline {9.1}Baseline Engineering: Parallel Offset Engine}{18}{section.9.1}%
+\contentsline {section}{\numberline {9.2}Transect Orientation: The Tangent Sampling Method}{19}{section.9.2}%
+\contentsline {subsection}{\numberline {9.2.1}Implementation: The Smoothed Orientation Guide}{19}{subsection.9.2.1}%
+\contentsline {section}{\numberline {9.3}Temporal Logic \& Rate Math}{19}{section.9.3}%
+\contentsline {section}{\numberline {9.4}Geometry Sanitization \& Data Integrity}{19}{section.9.4}%
+\contentsline {section}{\numberline {9.5}Statistical Foundation: Contextual $\sigma $-Thresholding}{19}{section.9.5}%
+\contentsline {chapter}{\numberline {10}Critical Limitations \& Best Practices}{21}{chapter.10}%
+\contentsline {section}{\numberline {10.1}Mathematical \& Statistical Limitations}{21}{section.10.1}%
+\contentsline {section}{\numberline {10.2}Geomorphic \& Spatial Limitations}{21}{section.10.2}%
+\contentsline {section}{\numberline {10.3}Best Practices \& Warnings}{21}{section.10.3}%
+\contentsline {chapter}{\numberline {11}Troubleshooting \& FAQ}{22}{chapter.11}%
+\contentsline {chapter}{\numberline {12}Glossary of Terms}{23}{chapter.12}%
+\contentsline {chapter}{\numberline {13}References}{24}{chapter.13}%
