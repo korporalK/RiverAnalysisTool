@@ -1,36 +1,76 @@
 # **River Analysis Toolset: User Guide**
 
-**Version 1.0**
+**Version 1 (Updated May 2026)**
 
-This guide provides all the necessary information for an end-user to set up, run, and interpret the results from the **River Analysis Toolset** in ArcGIS Pro.
+This guide provides comprehensive instructions for setting up, executing, and interpreting the results of the **River Analysis Toolset** within ArcGIS Pro. 
 
-### **Part 1: Introduction to the Toolset**
+---
 
-This toolset provides a powerful, three-part pipeline for the comprehensive analysis of historical river channel change. It is designed to move from raw data to insightful, quantitative results in a logical workflow.
+### **Table of Contents**
+1.  [**Part 1: Scope, Use Cases, and Theoretical Foundation**](#part-1-scope-use-cases-and-theoretical-foundation)
+2.  [**Part 2: Introduction to the Toolset**](#part-2-introduction-to-the-toolset)
+3.  [**Part 3: System Requirements & Setup**](#part-3-system-requirements-setup)
+4.  [**Part 4: Loading the Toolbox**](#part-4-loading-the-toolbox)
+5.  [**Part 5: Tool Reference & Parameters**](#part-5-tool-reference-parameters)
+    *   [Tool 1: River Bank Change Analysis](#tool-1-river-bank-change-analysis)
+    *   [Tool 2: Custom Period Change Calculator](#tool-2-custom-period-change-calculator)
+    *   [Tool 3: Channel Dynamics Calculator](#tool-3-channel-dynamics-calculator)
+6.  [**Part 6: Algorithmic Implementation Details**](#part-6-algorithmic-implementation-details)
+7.  [**Part 7: Geomorphic Interpretation Guide**](#part-7-geomorphic-interpretation-guide)
+8.  [**Part 8: Critical Limitations & User Guidance**](#part-8-critical-limitations-user-guidance)
 
-#### **About the Author and Project**
+---
 
-This toolset was created and developed by **Raihan Ahmad Khan**. For questions, feedback, or collaboration inquiries, please contact: **raihanahmadkhan@gmail.com**.
+### **Part 1: Scope, Use Cases, and Theoretical Foundation**
 
-The project was first envisioned in 2024 as part of the **Esri India Young Scholar Program**. It began as a novel workflow that adapted the powerful capabilities of the USGS Digital Shoreline Analysis System (DSAS)—an extension for the older ArcMap software—to the unique challenges of river course analysis. This innovative workflow earned second prize in the prestigious competition.
+The River Analysis Toolset is a specialized planimetric analysis suite designed for **fluvial geomorphologists**, **river engineers**, **environmental consultants**, and **GIS researchers**. It provides a quantitative framework for assessing how river channels shift, widen, or narrow over time.
 
-Building on that success, the project has evolved. In September 2025, it was re-engineered and released as this independent, standalone toolbox for the modern ArcGIS Pro environment, specifically designed from the ground up for robust and efficient river analysis.
+#### **1. Scope & Target Audience**
+This toolset is ideal for anyone working with historical spatial data (satellite imagery, aerial photos, or cadastral maps) who needs to move beyond visual assessment to rigorous, data-driven geomorphic classification. It is particularly useful for:
+*   **Government Agencies**: For floodplain zoning and land-use planning.
+*   **Infrastructure Engineers**: For assessing the risk of river-bank erosion to bridges, roads, and embankments.
+*   **Ecologists**: For monitoring the loss or gain of riparian habitats.
+*   **Legal Professionals**: For resolving land ownership disputes related to river boundary changes (alluvion and avulsion).
 
-The vision for this toolset is to continue expanding its capabilities. Future versions aim to incorporate advanced forecasting features (such as Kalman Filtering and LSTM models) and to build an automated pipeline for extracting historical bank lines from global satellite imagery. The ultimate goal is to create a massive, open dataset of historical river banks to enable global-scale analysis of river course changes.
+#### **2. Practical Use Cases**
+*   **Reach-Scale Monitoring**: Quantifying the annual migration rates of a specific river reach to identify "hotspots" of erosion.
+*   **Impact Assessment**: Isolating the geomorphic impact of an upstream dam or a major flood event using targeted temporal analysis.
+*   **Channel Stability Analysis**: Classifying a river into "Stable," "Widening," or "Narrowing" reaches to prioritize river training works.
+*   **Historical Reconstruction**: Creating a long-term (multi-decadal) record of river behavior for academic research or environmental baselining.
+
+#### **3. Theoretical Foundation**
+Geomorphologically, river channels are dynamic systems that seek an equilibrium between sediment load and discharge. The **Baseline and Transect Method** used in this toolset is a planimetric (2D) approach to "Planform Change." 
+
+While many researchers use centerlines for migration analysis, bankline analysis provides a more granular view of **Channel Asymmetry**. By measuring the movement of individual banks, we can distinguish between **Parallel Migration** (where both banks shift in one direction) and **Channel Expansion** (where banks move apart). This toolset uses the "Reference Frame" theory—placing a stable baseline outside the active floodplain to act as a fixed spatial benchmark, similar to how the USGS Digital Shoreline Analysis System (DSAS) operates in coastal environments.
+
+---
+
+### **Part 2: Introduction to the Toolset**
+
+The River Analysis Toolset provides a robust, three-part geoprocessing pipeline for the analysis of historical river channel dynamics. By leveraging multi-temporal bankline data, the toolset converts raw spatial geometries into actionable geomorphic statistics.
+
+#### **Author and Vision**
+
+Developed by **Raihan Ahmad Khan** (**raihanahmadkhan@gmail.com**), this toolset originated in 2024 as part of the **Esri India Young Scholar Program**, where it was awarded second prize for its innovative adaptation of shoreline analysis principles to river systems.
+
+Since its inception, the project has evolved from a novel workflow into a high-performance, standalone toolset for ArcGIS Pro. The long-term vision includes the integration of advanced forecasting models (Kalman Filtering, LSTM) and automated bankline extraction from satellite imagery to enable global-scale monitoring of river course evolution.
+
 
 #### **Acknowledgments**
 
-The methodology and core statistical concepts of this toolset are inspired by and built upon the foundational work of the U.S. Geological Survey's **Digital Shoreline Analysis System (DSAS)**. We gratefully acknowledge their pioneering contributions to the field of shoreline and boundary change analysis.
+The methodology and core statistical concepts are inspired by the foundational work of the U.S. Geological Survey's **Digital Shoreline Analysis System (DSAS)**. We acknowledge their pioneering contributions to the field of boundary change analysis.
 
 *Himmelstoss, E.A., Henderson, R.E., Kratzmann, M.G., and Farris, A.S., 2021, Digital Shoreline Analysis System (DSAS) version 5.1 user guide: U.S. Geological Survey Open-File Report 2021-1091, 104 p., https://doi.org/10.3133/ofr20211091.*
 
-#### **The Three-Tool Workflow**
+#### **The Three-Tool Pipeline**
 
-1. **1\. River Bank Change Analysis**: The foundational tool. It takes your raw, multi-temporal bank line data and calculates the fundamental statistics for bank movement (**Net Bankline Movement \- NBM**, End Point Rate \- EPR, Linear Regression Rate \- LRR) and **annual river widths**.  
-2. **2\. Custom Period Change Calculator**: A targeted analysis tool. It allows you to calculate the **NBM** and **EPR** between any two specific dates of your choice, which is perfect for isolating the impact of specific events (like a major flood or a new dam).  
-3. **3\. Channel Dynamics Calculator**: The final synthesis engine. It takes the NBM data calculated by either of the first two tools and classifies the river's behavior into detailed geomorphic categories (e.g., "High Asymmetrical Widening," "Slight Lateral Migration"), complete with a measure of the change's magnitude.
+The toolset is organized into a logical workflow, though each tool can be used independently if the required input fields are present.
 
-### **Part 2: System Requirements & Setup**
+1.  **River Bank Change Analysis**: The foundational engine. It generates transects, calculates basic bank movement statistics (**NBM**, **EPR**, **LRR**), and measures **annual river widths**.
+2.  **Custom Period Change Calculator**: A precision tool for temporal subsets. It calculates **NBM** and **EPR** between any two specific dates, allowing for the isolation of event-based impacts (e.g., specific flood years or post-dam construction).
+3.  **Channel Dynamics Calculator**: The synthesis engine. It integrates movement data from both banks to classify the river's behavior into geomorphic categories (e.g., "High Asymmetrical Widening," "Slight Lateral Migration") using a data-driven statistical regime.
+
+### **Part 3: System Requirements & Setup**
 
 Before you begin, you must ensure your system and ArcGIS Pro environment are correctly configured.
 
@@ -67,113 +107,211 @@ The toolset requires a specific Python environment with the libraries listed abo
 5. **Install the Required Libraries:** conda install \--channel conda-forge geopandas joblib scipy numpy  
 6. **Switch ArcGIS Pro to the New Environment:** Open ArcGIS Pro, go to Project \> Package Manager, select arcgispro-py3-clone from the "Active Environment" dropdown, and restart.
 
-### **Part 3: Loading the Toolbox**
+### **Part 4: Loading the Toolbox**
 
 1. **Save the Toolbox:** Save the RiverTools.atbx file to a known location on your computer.  
 2. **Add Toolbox Connection:** In the ArcGIS Pro **Catalog** pane, right-click on Toolboxes and select Add Toolbox. Browse to and select the RiverTools.atbx file.
 
+### **Part 5: Tool Reference & Parameters**
+
+This section details the inputs, parameters, and outputs for the three core tools in the pipeline.
+
 ## **Tool 1: River Bank Change Analysis**
 
-This is the primary tool for generating transects and calculating foundational statistics.
+This is the primary tool for generating transects and calculating foundational statistics. It performs spatial intersections between measurement transects and multi-temporal bank lines.
 
 #### **Data Preparation**
 
-* **Coordinate System:** All input bank lines must be in a **projected coordinate system** (e.g., UTM). The tool calculates distances in the units of this system (e.g., meters).  
-* **Digitizing Direction:** The right bank line **must be digitized from upstream to downstream**. This is critical for automatic baseline generation.
+*   **Coordinate System**: All input bank lines must be in a **projected coordinate system** (e.g., UTM). The tool calculates distances in the units of this system (e.g., meters). Geographical systems (Latitude/Longitude) are not supported as they do not provide accurate linear measurements.
+*   **Digitizing Direction**: The right bank line **must be digitized from upstream to downstream**. This is critical for the automatic baseline generation algorithm, which uses the line's direction to determine the "right" side (inland) for the offset.
+
+##### **Detailed Parameters & Technical Rationale**
+
+| Parameter | Type | Rationale & Implementation Details | Recommended Range |
+| :--- | :--- | :--- | :--- |
+| **Input Left/Right Bank** | Feature Layer | Input polyline geometries. The tool requires at least one. The **Right Bank** is used as the seed for automatic baseline generation. | N/A |
+| **Date Field** | String | Used to temporalize the data. The tool parses strings and dates to identify the "Earliest" and "Latest" banklines for NBM calculation. | N/A |
+| **Generate Baseline Automatically?** | Boolean | Uses the **most recent** Right Bank line. Implementation: `PAEK` smoothing followed by `shapely.offset_curve`. | `true` (usually) |
+| **Baseline Offset Distance** | Linear Unit | Defines the "Zero-Point" of your ruler. **Technical Note**: Must be large enough so the river never crosses the baseline, otherwise distances become negative or zero. | 1.5x max channel width |
+| **Baseline Smoothing** | Linear Unit | Tolerance for the `PAEK` algorithm. High values remove meander noise; low values preserve it. **Warning**: Too much smoothing can lead to transects that miss the bank entirely. | 500m - 2000m |
+| **Transect Spacing** | Linear Unit | The density of your analysis. **Note**: Should be consistent with the resolution of your imagery (e.g., don't use 5m spacing for 30m Landsat data). | 25m - 200m |
+| **Transect Length** | Linear Unit | The reach of your "ruler." **Requirement**: Must be greater than the `Baseline Offset Distance` to ensure it crosses all historical positions. | > Offset + max migration |
+| **Transect Smoothing Distance** | Linear Unit | Controls the "Orientation Guide." The tool samples the baseline at this distance to calculate the average perpendicular vector. **Crucial for preventing transect crossing in bends.** | 2x - 3x meander width |
 
 #### **Interpreting the Results**
 
-The primary output (river\_change\_statistics) will contain:
+The primary output (**river_change_statistics**) contains the transects with the following fields:
 
-* **NBM (Net Bankline Movement) Fields:** The total bank movement between the earliest and latest dates, with the years in the field name (e.g., NBM\_1984\_2022\_L\_m). A **negative (-)** value signifies **Erosion**, and a **positive (+)** value signifies **Accretion**.  
-* **EPR & LRR Fields:** The rate of change for each bank (in meters/year).  
-* **Width Fields:** A separate field for each unique year in your data, showing the measured river width (e.g., Width\_2010\_m).
+*   **NBM_YYYY_YYYY_[L/R]_m**: Net Bankline Movement. The total lateral shift between the earliest and latest available dates.
+    *   **Positive (+)**: **Accretion** (The bank moved into the channel).
+    *   **Negative (-)**: **Erosion** (The bank moved away from the channel).
+*   **EPR_[L/R]_m_yr**: End Point Rate. The total NBM divided by the time elapsed between the first and last measurements.
+*   **LRR_[L/R]_m_yr**: Linear Regression Rate. The slope of a best-fit line through all available measurement points. Statistically more robust for datasets with >2 years.
+*   **LRR_[L/R]_R2**: The R-squared value for the linear regression, indicating how well the trend fits the data points.
+*   **Width_YYYY_m**: The Euclidean distance between the left and right bank intersections for that specific year.
 
 ## **Tool 2: Custom Period Change Calculator**
 
-Use this tool to analyze change over a specific time period. This is useful for isolating the impact of a single flood event or comparing different decades of change.
+This tool allows for targeted analysis between any two specific dates. It is ideal for quantifying the impact of extreme weather events or comparing multi-decadal trends.
 
-#### **Understanding the Parameters**
+#### **Core Requirements**
 
-* **Input Transects with Statistics:** Select the main transect feature class that was created by the **1\. River Bank Change Analysis** tool. The new statistics for your custom period will be added as new fields to this layer.  
-* **Input Intersection Points:** Select the intersection points feature class that was created by the **1\. River Bank Change Analysis** tool. This layer contains the raw measurement data needed to perform the new calculations.  
-* **Date Field:** The dropdown list is automatically populated with date-compatible fields from your Input Intersection Points layer. Select the field that contains the bank line dates.  
-* **Input Baseline Feature Class:** Select the same baseline feature class that was used to create the transects in Tool 1\. This ensures your new calculations are measured from the exact same reference, which is critical for consistency.  
-* **Start Date & End Date:** Use the calendar widgets to define the time period you want to analyze. The tool is robust; for each transect, it will find the earliest and latest available bank lines that fall within this specified range and use them for the calculation.
+To run this tool, you must have already executed Tool 1 and saved the **Output Intersection Points**. These points contain the raw distance data required for the new calculations.
+
+#### **Detailed Parameters**
+
+| Parameter | Description |
+| :--- | :--- |
+| **Input Transects with Statistics** | The transect layer from Tool 1. New fields will be appended here. |
+| **Input Intersection Points** | The point layer generated by Tool 1 containing all historical intersections. |
+| **Input Baseline** | The same baseline used in Tool 1 to ensure measurement consistency. |
+| **Date Field** | The field in the intersection points layer containing the dates. |
+| **Start Date & End Date** | Select the exact dates you wish to compare. The tool will find the corresponding bank positions for every transect. |
 
 #### **Results**
 
-This tool adds **four new fields** to your river\_change\_statistics attribute table, named according to the years of the dates you selected (e.g., NBM\_2010\_2015\_L\_m and EPR\_2010\_2015\_L\_myr).
+The tool appends four new fields to your transects attribute table:
+*   **NBM_YYYY_YYYY_[L/R]_m**: Net movement for the specific period.
+*   **EPR_YYYY_YYYY_[L/R]_m_yr**: Annual rate of change for the period.
 
 ## **Tool 3: Channel Dynamics Calculator**
 
-This is the final synthesis engine for classifying the overall behavior of the river channel.
+The final synthesis engine. This tool integrates the movement data from both the left and right banks to classify the overall geomorphic behavior of the channel. It uses a data-driven statistical approach to determine the magnitude of change.
 
-#### **Understanding the Parameters**
+#### **Detailed Parameters**
 
-* **Input Transects with NBM Statistics:** Select your river\_change\_statistics feature class. This layer should now contain one or more pairs of NBM fields from either Tool 1 or Tool 2\.  
-* **Input Left Bank NBM Field / Input Right Bank NBM Field:** These dropdown lists are automatically populated with all the Net Bankline Movement (NBM) fields found in your input layer. Choose the specific pair of fields (representing a single time period) that you wish to analyze and classify.
+| Parameter | Description |
+| :--- | :--- |
+| **Input Transects with NBM Statistics** | The transect layer containing NBM fields for both banks for the same period. |
+| **Input Left/Right Bank NBM Field** | Select the pair of NBM fields (e.g., `NBM_1984_2022_L_m` and `NBM_1984_2022_R_m`). |
+
+#### **The Classification Regime**
+
+The tool moves beyond simple rates by decomposing bank movement into two fundamental components: **Width Change** and **Lateral Migration**.
+
+1.  **Width Change**: The net change in the channel's width.
+    *   `Width_Change = -(NBM_L + NBM_R)`
+    *   **Positive (+)**: Widening (banks moving away from each other).
+    *   **Negative (-)**: Narrowing (banks moving towards each other).
+2.  **Lateral Migration**: The net shift of the channel's centerline.
+    *   `Migration = (NBM_L - NBM_R) / 2`
+    *   **Positive (+)**: Shift towards the Right.
+    *   **Negative (-)**: Shift towards the Left.
+
+#### **Statistical Thresholds (The Magnitude of Change)**
+
+The tool calculates the **Standard Deviation (σ)** for NBM, Width Change, and Migration across your entire dataset. This ensures the classification is tailored to the specific energy and scale of your river.
+
+*   **Stability Threshold**: A bank is considered "Stable" if its movement is less than **0.25σ** of the total NBM.
+*   **Degree of Change**:
+    *   **Slight**: Change < 1σ.
+    *   **Moderate**: 1σ ≤ Change < 2σ.
+    *   **High**: Change ≥ 2σ.
+
+#### **Geomorphic Process Scenarios**
+
+The tool generates a descriptive **Process** field based on the following logic:
+
+| Scenario | Classification Example | Geomorphic Indication |
+| :--- | :--- | :--- |
+| Both Banks Stable | **Stable Channel** | The channel is in a state of dynamic equilibrium. |
+| One Bank Stable, One Eroding | **Moderate Asymmetrical Widening (Right Bank Erosion)** | Typical of outer-bank erosion in meander bends or localized bank failure. |
+| One Bank Stable, One Accreting | **Slight Asymmetrical Narrowing (Left Bank Accretion)** | Indicates point bar development or vegetation encroachment on one side. |
+| Both Banks Active (Widening/Narrowing + Migration) | **High Channel Widening with Slight Lateral Migration to the Right** | A complex state indicating massive bank retreat on both sides with a dominant shift in one direction. Common during major flood events. |
 
 #### **Results**
 
-This tool adds five new fields to your transects file, with the analysis period in the field name:
+The tool appends the following fields:
+*   **WidthChange_[period]_m**: Numerical net change in width.
+*   **Migration_[period]_m**: Numerical net lateral shift.
+*   **Process_[period]**: The rich, descriptive geomorphic classification.
+*   **WidthChange_Degree_[period]**: Magnitude of widening/narrowing (Slight, Moderate, High).
+*   **Migration_Degree_[period]**: Magnitude of lateral shift.
 
-* **WidthChange\_\[period\]\_m**: The net change in width for the chosen period. (+) is widening, (-) is narrowing.  
-* **Migration\_\[period\]\_m**: The net lateral shift of the channel. (+) is a shift towards the right bank, (-) is a shift towards the left bank.  
-* **WidthChange\_Degree\_\[period\]**: A text field classifying the magnitude of width change as "Slight," "Moderate," or "High" based on the statistical distribution of your data.  
-* **Migration\_Degree\_\[period\]**: A text field classifying the magnitude of lateral migration as "Slight," "Moderate," or "High."  
-* **Process\_\[period\]**: A rich, descriptive summary of the channel's behavior, complete with the magnitude of change (e.g., "High Asymmetrical Widening," "Slight Lateral Migration"). This field is perfect for creating powerful thematic maps.
+### **Part 6: Algorithmic Implementation Details**
 
-### **Part 7: Methodological Concepts and Rationale**
+This section provides the mathematical and computational logic behind the toolset's core functions.
 
-This section provides a deeper look into the scientific and mathematical concepts that power the toolset. Understanding these principles will give you greater confidence in your results and help you make more informed decisions about your analysis parameters.
+#### **1. Baseline Engineering: PAEK + Shapely Offset**
 
-#### **Core Measurement Principle: The Baseline and Transect Method**
+The quality of the baseline determines the accuracy of every subsequent measurement. The "Automatic Baseline" workflow is implemented as follows:
 
-The entire toolset is built on a well-established geomorphic measurement technique.
+1.  **PAEK Smoothing**: The input bankline is generalized using the **Polynomial Approximation with Exponential Kernel (PAEK)** algorithm. This calculates a smoothed path by applying a weighted average to coordinates within a sliding window. This is critical because raw digitized lines often contain high-frequency noise that would result in a "jagged" baseline.
+2.  **Vector Offset**: The smoothed line is converted to a `shapely` geometry. The `offset_curve` function is called with a specific `join_style='round'`. 
+    *   **Math**: The algorithm calculates the normal vector for every point on the line and moves the point along that vector by the `Baseline Offset Distance`.
+    *   **Directionality**: Because the Right Bank is digitized upstream-to-downstream, a negative distance in `offset_curve` consistently places the line on the "right" side of the vector path—which is inland and away from the river channel.
 
-1. **Baseline:** A stable reference line is created parallel to the general trend of the river, but offset into a location that the river has never occupied (the floodplain). This line acts as the "zero point" or the start of our ruler.  
-2. **Transects:** A series of straight lines (transects) are cast at regular intervals, perpendicular to the baseline. These transects act as the measurement lines.  
-3. **Intersections:** The tool finds the exact point where each transect crosses each historical bank line.  
-4. **Measurement:** For each intersection point, the tool calculates the precise distance from the baseline. It is the **change in these distances over time** that allows us to quantify the river's movement.
+#### **2. Transect Orientation: The Tangent Sampling Method**
 
-#### **Automated Baseline Generation: Why it's Sophisticated**
+Simply casting transects at 90° from a curved baseline leads to the "crossing problem" in tight meanders. To solve this, the tool uses a **Smoothed Orientation Guide**:
 
-Creating a clean, accurate baseline is critical. The "Generate Baseline Automatically?" option uses a powerful workflow to ensure a high-quality result.
+1.  **Sampling**: For every transect origin point (Point $P$), the tool identifies the corresponding location on the heavily smoothed **Orientation Guide** (Point $P_{guide}$).
+2.  **Tangent Calculation**: The tool samples two points on the guide: $P_{prev}$ (at distance $-0.1m$) and $P_{next}$ (at distance $+0.1m$).
+3.  **Normal Vector**: 
+    *   The tangent angle $\theta$ is calculated as $\operatorname{atan2}(y_{next} - y_{prev}, x_{next} - x_{prev})$.
+    *   The transect angle is then defined as $\theta + \pi/2$.
+4.  **Result**: This ensures that all transects in a local reach are oriented based on the **reach-scale trend** rather than local curvature noise, effectively keeping them parallel even in sharp bends.
 
-* A simple offset of a raw bank line would be jagged and geometrically complex. The tool first **smooths** the most recent right bank line to capture its general trend. Then, it uses the advanced offset\_curve algorithm from the shapely library. This algorithm is designed to create a true, geometrically correct parallel line that correctly handles sharp river bends without creating the self-intersections or "knots" that simpler methods would.  
-* **The Importance of Direction:** The entire concept of "right" is relative to the direction of flow. The tool assumes your right bank line is digitized **from upstream to downstream**. This allows it to consistently place the baseline on the correct side of the river.
+#### **3. Geometry Sanitization & Data Integrity**
 
-#### **Transect Generation: The "Smoothed Orientation Guide" Method**
+River bankline data from different sources (Landsat, Sentinel, Digitized Maps) often has inconsistent geometry types. The tool performs a multi-stage sanitization before calculating intersections:
 
-Simply casting transects at a 90-degree angle from a curved baseline causes them to "fan out" and cross each other, which is geometrically incorrect for analysis.
+1.  **Coordinate Stripping**: All $Z$ (elevation) and $M$ (measure) coordinates are stripped to force a pure 2D Euclidean plane analysis.
+2.  **Multipart-to-Singlepart**: Complex geometries (MultiLines) are exploded into individual segments. This prevents "skipping" of intersections in cases where a bankline segment might be non-contiguous.
+3.  **Global Selection Clearing**: The tool automatically clears any active selections on input layers. This prevents the common "subset error" where only a few transects are processed because the user forgot to clear a selection in ArcGIS Pro.
 
-* **The Problem:** The angle of a curve changes at every point. Calculating a perpendicular from each point results in non-parallel transects.  
-* **The Solution:** Our tool uses a more sophisticated **hybrid method**. It creates a heavily smoothed copy of your baseline in the background, which acts as an "orientation guide."  
-  1. The starting point of each transect is placed on your **original, precise baseline** for accurate spacing.  
-  2. The **angle** of the transect is then calculated by being perfectly perpendicular to the much smoother **orientation guide**.  
-* **The Result:** This forces all transects within a curve to share a similar, stable orientation based on the river's average trend, guaranteeing that they are parallel and solving the crossing problem. This is controlled by the critical **Transect Smoothing Distance** parameter.
+#### **4. Statistical Foundation: σ-Based Thresholding**
 
-#### **Bankline Change Statistics (Tool 1\)**
+The tool moves away from "absolute" thresholds (e.g., "5m is High") because river dynamics are scale-dependent. A 10m shift is massive for a small stream but negligible for the Brahmaputra.
 
-* **NBM (Net Bankline Movement):** The most fundamental statistic. It is the total distance a bank has moved between the earliest and latest dates in your dataset. It is a direct measurement of the total change, but it doesn't describe the rate.  
-  * **Convention:** A **negative (-)** value always signifies **Erosion** (the bank has moved away from the channel), and a **positive (+)** value always signifies **Accretion** (the bank has moved into the channel).  
-* **EPR (End Point Rate):** The simplest rate calculation.  
-  * **Formula:** EPR \= NBM / Time Elapsed  
-  * It's easy to calculate and understand, but it only uses two data points (the first and the last) and ignores all the bank line data in between. It can be misleading if the river's behavior has changed over time.  
-* **LRR (Linear Regression Rate):** A more statistically robust rate.  
-  * This method uses **all** of the historical bank line positions for a given transect. It calculates a best-fit straight line (a linear regression) through all the data points and the slope of that line is the LRR. Because it uses all the data, it is less sensitive to unusual positions (outliers) at the start or end of your time period and often provides a better representation of the long-term average rate of change.  
-* **River Width:** A direct and simple measurement. For each year where a transect crosses both the left and right bank, the tool calculates the direct Euclidean distance between the two intersection points.
+1.  **Standard Deviation (σ)**: The tool calculates the $\sigma$ of the **entire dataset distribution** for each specific metric (NBM, Width Change, Migration).
+2.  **The 0.25σ Stability Filter**: To account for digitizing errors and sensor noise, any movement within $\pm0.25\sigma$ is classified as **Stable**. This ensures that the results highlight geomorphically significant changes rather than statistical noise.
+3.  **Classification Matrix**:
+    *   **Slight**: $|Change| < 1\sigma$
+    *   **Moderate**: $1\sigma \le |Change| < 2\sigma$
+    *   **High**: $|Change| \ge 2\sigma$
 
-#### **Channel Dynamics Classification (Tool 3\)**
+### **Part 7: Geomorphic Interpretation Guide**
 
-This tool moves beyond simple rates to classify the river's behavior.
+This section translates the numerical outputs into geomorphic insights.
 
-* **Core Concept:** The change at any transect can be decomposed into two fundamental components: a change in the channel's **width** and a **lateral shift** of the entire channel.  
-* **Formulas:**  
-  * Width\_Change \= \-(NBM\_L \+ NBM\_R)  
-  * Migration \= (NBM\_L \- NBM\_R) / 2  
-* **Statistical Classification:** To add a degree of magnitude (e.g., "Slight" vs. "High"), the tool uses a data-driven approach. It first calculates the **standard deviation (σ)** of all the NBM values in your dataset. This value represents the "normal" amount of change for your specific river.  
-  * A bank is considered **"Stable"** if its movement is very small (within \+/- 0.25σ).  
-  * The "degree" of change (Slight, Moderate, High) is then classified based on whether the movement falls within 1σ, between 1σ and 2σ, or is greater than 2σ.  
-* **Final Synthesis:** The tool combines the state of each bank (Stable, Eroding, Accreting) with the classified degree of change to produce the final, rich Dominant\_Process description, giving you a powerful, single-statement summary of the river's behavior at every point.
+#### **Reach-Scale Dynamics**
+
+The relationship between **Width Change** and **Migration** reveals the dominant regime of the reach:
+
+| Metric Relationship | Interpretation | Geomorphic Indication |
+| :--- | :--- | :--- |
+| **High Widening + Zero Migration** | Channel Expansion | Indicates bank retreat on both sides, common in unstable braided systems or during extreme flood events. |
+| **Zero Widening + High Migration** | Reach Migration | The classic meander shift. Erosion on the outer bank is perfectly balanced by accretion on the inner bank. |
+| **High Narrowing + High Migration** | Avulsion/Abandonment | Often seen when a channel is being abandoned or a point bar is growing aggressively, pushing the channel into a narrower path. |
+
+#### **Bank-Level Scenarios**
+
+*   **Asymmetrical Widening**: Only one bank is eroding while the other remains stable. This is common in "incised" reaches where the channel is eating into a high terrace on one side.
+*   **Asymmetrical Narrowing**: One bank is stable while the other is accreting. This often indicates the gradual stabilization of a reach, perhaps due to vegetation growth or human intervention (e.g., embankments).
+*   **LRR vs. EPR**: If $LRR \gg EPR$, it indicates that the rate of change is **accelerating** over time. If $LRR \ll EPR$, the change may have been caused by a single historical event followed by stabilization.
+
+### **Part 8: Critical Limitations & User Guidance**
+
+While the River Analysis Toolset is a powerful analytical engine, its results are only as good as the input data and the user's understanding of its limitations. 
+
+#### **1. Potential Limitations**
+
+*   **Planimetric (2D) Limitation**: This toolset measures **lateral shift only**. It does not capture changes in bank height, bathymetry, or sediment volume. A "narrowing" result in the tool does not necessarily mean the river is carrying less water; it could be deepening (incising).
+*   **Measurement Aliasing**: If the time interval between your bankline captures is too large (e.g., 20 years), the tool may miss significant meander "cutoff" events or complex oscillatory behavior, leading to an underestimation of the true cumulative movement.
+*   **The "Braided River" Challenge**: The baseline/transect logic is designed for single-threaded channels. In highly braided systems with multiple islands and anabranches, the tool will only measure the outermost banklines. Users should analyze individual threads as separate features if needed.
+*   **Geometric Smoothing Trade-off**: High smoothing for the baseline and orientation guide prevents transect crossing but can also "dampen" the detection of very localized, sharp bank failure events.
+
+#### **2. Critical Warnings & Guidance**
+
+> [!WARNING]
+> **Source Error Propagation**: Always remember that your results include the combined error of your source imagery (RMSE) and your digitizing precision. If your imagery has a 30m resolution, an "Erosion" result of 5m is statistically meaningless and should be treated as "Stable."
+
+> [!IMPORTANT]
+> **Seasonal Consistency**: Ensure that all banklines in a single analysis were captured during the same hydrological season (e.g., always use post-monsoon imagery). Comparing a dry-season bankline (narrow) with a monsoon-season bankline (wide) will result in false "Width Change" values that do not reflect actual geomorphic movement.
+
+> [!CAUTION]
+> **Baseline Proximity**: If a river migrates **across** your baseline, the distance values will flip from positive to negative (or vice versa), which can cause catastrophic errors in the NBM and Rate calculations. Always place your baseline far enough into the floodplain that the river is unlikely to reach it during the analysis period.
+
+#### **3. Final Advice**
+Always use **Tool 1 (Intersections)** to visually inspect your measurement points before relying on the final statistics. If the points are "missing" the bank in certain bends, it is a sign that your `Baseline Smoothing` or `Transect Length` needs adjustment.
