@@ -7,21 +7,22 @@ This guide provides comprehensive instructions for setting up, executing, and in
 ---
 
 ### **Table of Contents**
-1.  [**Part 1: Welcome & Overview**](#part-1-welcome--overview)
-2.  [**Part 2: Getting Started (Installation & Setup)**](#part-2-getting-started-installation--setup)
-3.  [**Part 3: Scope, Use Cases, & Theoretical Foundation**](#part-3-scope-use-cases--theoretical-foundation)
-4.  [**Part 4: Data Preparation & Digitizing Standards**](#part-4-data-preparation--digitizing-standards)
-5.  [**Part 5: Tool Reference & Parameters**](#part-5-tool-reference--parameters)
-    *   [Tool 1: River Bank Change Analysis](#tool-1-river-bank-change-analysis)
-    *   [Tool 2: Custom Period Change Calculator](#tool-2-custom-period-change-calculator)
-    *   [Tool 3: Channel Dynamics Calculator](#tool-3-channel-dynamics-calculator)
-6.  [**Part 6: Geomorphic Interpretation Guide**](#part-6-geomorphic-interpretation-guide)
-7.  [**Part 7: Algorithmic Implementation Details**](#part-7-algorithmic-implementation-details)
-8.  [**Part 8: Critical Limitations & Best Practices**](#part-8-critical-limitations--best-practices)
+1.  [**Part 1: Overview**](#part-1-overview)
+2.  [**Part 2: Quick Start (The "5-Minute" Guide)**](#part-2-quick-start-the-5-minute-guide)
+3.  [**Part 3: Installation & Automated Setup**](#part-3-installation--automated-setup)
+4.  [**Part 4: Scope, Use Cases, & Theoretical Foundation**](#part-4-scope-use-cases--theoretical-foundation)
+5.  [**Part 5: Data Preparation & Digitizing Standards**](#part-5-data-preparation--digitizing-standards)
+6.  [**Part 6: Tool Reference & Parameters**](#part-6-tool-reference--parameters)
+7.  [**Part 7: Visualization & Symbology Guide**](#part-7-visualization--symbology-guide)
+8.  [**Part 8: Geomorphic Interpretation Guide**](#part-8-geomorphic-interpretation-guide)
+9.  [**Part 9: Algorithmic Implementation Details**](#part-9-algorithmic-implementation-details)
+10. [**Part 10: Troubleshooting & FAQ**](#part-10-troubleshooting--faq)
+11. [**Part 11: Glossary of Terms**](#part-11-glossary-of-terms)
+12. [**Part 12: Critical Limitations & Best Practices**](#part-12-critical-limitations--best-practices)
 
 ---
 
-### **Part 1: Welcome & Overview**
+### **Part 1: Overview**
 
 The River Analysis Toolset provides a robust, three-part geoprocessing pipeline for the analysis of historical river channel dynamics. By leveraging multi-temporal bankline data, the toolset converts raw spatial geometries into actionable geomorphic statistics.
 
@@ -55,33 +56,61 @@ The methodology and core statistical concepts are inspired by the foundational w
 
 ---
 
-### **Part 2: Getting Started (Installation & Setup)**
+---
 
-Before you begin, you must ensure your system and ArcGIS Pro environment are correctly configured.
+### **Part 2: Quick Start (The "5-Minute" Guide)**
+
+If you have your data ready and environment set up, follow these steps to generate your first migration map:
+
+1.  **Add the Toolbox**: Right-click **Toolboxes** in the Catalog pane > **Add Toolbox** > Select `RiverAnalysisTools.atbx`.
+2.  **Open Tool 1**: Double-click **1. River Bank Change Analysis**.
+3.  **Input Data**:
+    *   Select your **Right Bank** layer.
+    *   Select the **Date Field**.
+    *   Keep **Generate Baseline Automatically** checked.
+4.  **Run**: Click **Run**.
+5.  **Visualize**: Once finished, drag the `river_change_statistics` layer onto your map. Symbologize the `EPR_R_m_yr` field using a **Red-to-Blue Graduated Color** ramp to see erosion vs. accretion.
+
+![Image: Quick Start Workflow Example](https://via.placeholder.com/800x400?text=Quick+Start+Workflow+Example)
+
+---
+
+### **Part 3: Installation & Automated Setup**
+
+The toolset requires a specific Python environment with spatial and scientific libraries. 
 
 #### **1. System Requirements**
 * **ArcGIS Pro:** Version 3.x or later.  
 * **Required Python Libraries:** `geopandas`, `joblib`, `scipy`, `numpy`.
 
-#### **2. Environment Setup**
-The toolset requires a specific Python environment. It is a best practice to clone the default environment.
+#### **2. One-Click Automated Setup (Recommended)**
+We provide a setup script that automates the cloning and installation process.
 
-**Method 1: Using the ArcGIS Pro GUI (Recommended)**
+1.  Navigate to the `scripts` folder in your file explorer.
+2.  **Right-click `setup_env.bat`** and select **Run as Administrator** (or simply double-click).
+3.  The script will:
+    *   Locate your ArcGIS Pro installation.
+    *   Clone the default environment to a new one named `river_analysis`.
+    *   Install all necessary libraries.
+4.  **Finalize in ArcGIS Pro**:
+    *   Open ArcGIS Pro > **Project** > **Package Manager**.
+    *   Click **Manage Environments**.
+    *   Select `river_analysis` and click **OK**.
+    *   **Restart ArcGIS Pro**.
+
+#### **3. Manual Environment Setup**
+If the automated script fails, follow these manual steps:
+
 1. **Open ArcGIS Pro** > **Project** > **Package Manager**.  
-2. **Clone Environment:** Click **Manage Environments** > **Clone**. Name it (e.g., `arcgispro-py3-clone`) and click **OK**. This may take several minutes.  
-3. **Install Packages:** Once the new environment is **activated**, click **Add Packages** (+ icon). Search for and install: `geopandas`, `joblib`, `scipy`, and `numpy`.
-4. **Restart ArcGIS Pro** when prompted.
+2. **Clone Environment:** Click **Manage Environments** > **Clone**. Name it `arcgispro-py3-clone`.
+3. **Install Packages:** Once **activated**, click **Add Packages** (+ icon). Search and install: `geopandas`, `joblib`, `scipy`, and `numpy`.
+4. **Restart ArcGIS Pro**.
 
-**Method 2: Using the Command Prompt**
-1. Close ArcGIS Pro.  
-2. Open the **Python Command Prompt**.  
-3. **Clone:** `conda create --name arcgispro-py3-clone --clone arcgispro-py3`
-4. **Activate:** `activate arcgispro-py3-clone`
-5. **Install:** `conda install --channel conda-forge geopandas joblib scipy numpy`
-6. **Switch ArcGIS Pro** to the new environment in Package Manager and restart.
+> [!IMPORTANT]
+> **Geoprocessing Environment Settings**: The toolset automatically manages its internal execution environment (e.g., Output Coordinate Systems, Parallel Processing Factors, and Selection Clearing). We recommend leaving the **Environment** tab settings at their defaults when running these tools to prevent conflicts with the internal algorithmic logic.
 
-#### **3. Loading the Toolbox**
-1. **Save the Toolbox:** Save the `RiverAnalysisTools.atbx` file to a known location.  
+#### **4. Loading the Toolbox**
+1. **Save the Toolbox:** Save the `RiverAnalysisTools.atbx` file to your project folder.  
 2. **Add Toolbox Connection:** In the **Catalog** pane, right-click **Toolboxes** > **Add Toolbox**. Browse and select `RiverAnalysisTools.atbx`.
 
 ---
@@ -155,17 +184,21 @@ This is the primary tool for generating transects and calculating foundational s
 | **Transect Length** | Linear Unit | The reach of your "ruler." **Requirement**: Must be greater than the `Baseline Offset Distance` to ensure it crosses all historical positions. | > Offset + max migration |
 | **Transect Smoothing Distance** | Linear Unit | Controls the "Orientation Guide." The tool samples the baseline at this distance to calculate the average perpendicular vector. **Crucial for preventing transect crossing in bends.** | 2x - 3x meander width |
 
+![Image: Tool 1 Parameter Dialog Screenshot](https://via.placeholder.com/600x800?text=Tool+1+Parameter+Dialog)
+
 #### **Interpreting the Results**
 
 The primary output (**river_change_statistics**) contains the transects with the following fields:
 
-*   **NBM_YYYY_YYYY_[L/R]_m**: Net Bankline Movement. The total lateral shift between the earliest and latest available dates.
+*   **NBM_{StartYear}_{EndYear}_[L/R]_m**: Net Bankline Movement. The total lateral shift (in meters) between the earliest and latest available dates in your dataset.
     *   **Positive (+)**: **Accretion** (The bank moved into the channel).
     *   **Negative (-)**: **Erosion** (The bank moved away from the channel).
-*   **EPR_[L/R]_m_yr**: End Point Rate. The total NBM divided by the time elapsed between the first and last measurements.
-*   **LRR_[L/R]_m_yr**: Linear Regression Rate. The slope of a best-fit line through all available measurement points. Statistically more robust for datasets with >2 years.
-*   **LRR_[L/R]_R2**: The R-squared value for the linear regression, indicating how well the trend fits the data points.
-*   **Width_YYYY_m**: The Euclidean distance between the left and right bank intersections for that specific year.
+*   **EPR_[L/R]_m_yr**: End Point Rate. The annual rate of change (meters per year) calculated by dividing the NBM by the time elapsed between the first and last measurements.
+*   **LRR_[L/R]_m_yr**: Linear Regression Rate. The slope of a best-fit line through all available measurement points over time.
+*   **LRR_[L/R]_R2**: The statistical "Goodness of Fit" (0 to 1). A high value indicates a consistent, linear migration trend.
+*   **Width_{Year}_m**: The measured Euclidean distance (channel width) between the left and right bank intersections for a specific year.
+
+![Image: Example Statistical Output Map](https://via.placeholder.com/800x400?text=Example+Statistical+Output+Map)
 
 ---
 
@@ -189,9 +222,9 @@ To run this tool, you must have already executed Tool 1 and saved the **Output I
 
 #### **Results**
 
-The tool appends new fields to your transects attribute table:
-*   **NBM_YYYY_YYYY_[L/R]_m**: Net movement for the specific period.
-*   **EPR_YYYY_YYYY_[L/R]_m_yr**: Annual rate of change for the period.
+The tool appends four new fields to your existing transects attribute table:
+*   **NBM_{StartYear}_{EndYear}_[L/R]_m**: Net movement for the user-selected dates.
+*   **EPR_{StartYear}_{EndYear}_[L/R]_m_yr**: Annual rate of change for the specific period.
 
 ---
 
@@ -226,9 +259,47 @@ The tool decomposes bank movement into two reach-scale metrics:
 | One Bank Stable, One Accreting | **Slight Asymmetrical Narrowing (Left Bank Accretion)** | Indicates point bar development or vegetation encroachment on one side. |
 | Both Banks Active | **High Channel Widening with Slight Lateral Migration to the Right** | Complex state indicating massive bank retreat on both sides with a dominant shift. |
 
+#### **Output Fields Reference**
+
+The tool appends five analytical fields to the transects, using the period name from the input NBM fields (e.g., `1990_2020`):
+
+*   **WidthChange_{Period}_m**: The raw change in channel width (Positive = Widening, Negative = Narrowing).
+*   **Migration_{Period}_m**: The raw lateral shift of the entire channel (Positive = Shift to Right, Negative = Shift to Left).
+*   **WidthChange_Degree_{Period}**: Qualitative classification of widening/narrowing (Slight, Moderate, High, or Stable).
+*   **Migration_Degree_{Period}**: Qualitative classification of lateral shift (Slight, Moderate, High, or Stable).
+*   **Process_{Period}**: The **Primary Visualization Field**. A complete geomorphic summary (e.g., "Moderate Asymmetrical Widening (Right Bank Erosion)").
+
+![Image: Channel Dynamics Classification Map](https://via.placeholder.com/800x400?text=Channel+Dynamics+Classification+Map)
+
 ---
 
-### **Part 6: Geomorphic Interpretation Guide**
+### **Part 7: Visualization & Symbology Guide**
+
+To turn raw numbers into a professional geomorphic map, you must use **Unique Values Symbology**.
+
+#### **1. Mapping Geomorphic Processes (Recommended)**
+1.  **Right-click** the output layer > **Symbology**.
+2.  **Primary Symbology**: Select **Unique Values**.
+3.  **Field 1**: Select the `Process_{Period}` field.
+4.  **Color Scheme**: Use a categorical palette. 
+    *   **Stable Channel**: Gray.
+    *   **Widening Scenarios**: Warm colors (Orange/Red).
+    *   **Narrowing Scenarios**: Cool colors (Blue/Purple).
+    *   **Complex Migration**: Mixed tones (Green/Yellow).
+
+#### **2. Visualizing Rates (Quantities)**
+1.  **Primary Symbology**: Select **Graduated Colors**.
+2.  **Field**: Select `EPR_R_m_yr` or `Migration_{Period}_m`.
+3.  **Method**: Use **Manual Interval** or **Diverging** ramp.
+4.  **Critical Setup**: Set the center point of your color ramp to **0**.
+    *   **Blue (-)**: Erosion / Shift Left.
+    *   **Red (+)**: Accretion / Shift Right.
+
+![Image: Symbology Configuration Example](https://via.placeholder.com/600x400?text=Symbology+Configuration+Example)
+
+---
+
+### **Part 8: Geomorphic Interpretation Guide**
 
 This section translates numerical outputs into geomorphic insights.
 
@@ -262,25 +333,40 @@ graph TD
 
 ---
 
-### **Part 7: Algorithmic Implementation Details**
+### **Part 9: Algorithmic Implementation Details**
 
 ```mermaid
-flowchart LR
-    subgraph Baseline_Gen [Baseline Engineering]
+flowchart TD
+    Start([Start Analysis]) --> A
+    
     A[Input Right Bank] --> B[PAEK Smoothing]
     B --> C[Shapely Vector Offset]
-    end
     
-    subgraph Transect_Gen [Measurement Engine]
     C --> D[Orientation Guide]
     D --> E["Tangent Sampling +/- 0.1m"]
     E --> F[Orthogonal Transects]
-    end
     
-    subgraph Statistics [Rate Math]
     F --> G[Bank Intersections]
     G --> H[LRR: Linear Regression]
     G --> I[EPR: End Point Rate]
+    
+    H --> End([Results Generated])
+    I --> End
+
+    subgraph Phase_1 [PHASE 1: Baseline Engineering]
+        A
+        B
+        C
+    end
+    subgraph Phase_2 [PHASE 2: Measurement Engine]
+        D
+        E
+        F
+    end
+    subgraph Phase_3 [PHASE 3: Rate Math]
+        G
+        H
+        I
     end
 ```
 
@@ -331,7 +417,30 @@ The tool uses a scale-independent approach where magnitudes are relative to the 
 
 ---
 
-### **Part 8: Critical Limitations & Best Practices**
+### **Part 10: Troubleshooting & FAQ**
+
+| Issue | Likely Cause | Solution |
+| :--- | :--- | :--- |
+| **Tool fails with "Error 999999"** | Active selection on input layer. | Clear all selections in the map before running. |
+| **Transects are crossing in bends** | `Transect Smoothing Distance` is too low. | Increase the smoothing distance (try 2x the meander width). |
+| **Baseline is inside the river** | Wrong digitizing direction. | Ensure banklines are digitized **Upstream to Downstream**. |
+| **Negative NBM/Distance values** | Bank crossed the baseline. | Move your baseline further inland. |
+| **"Module not found: geopandas"** | Wrong Python environment. | Ensure you have switched to the `river_analysis` environment in ArcGIS Pro. |
+
+---
+### **Part 11: Glossary of Terms**
+
+*   **NBM (Net Bankline Movement)**: The total horizontal distance a bank has shifted between the oldest and newest records.
+*   **EPR (End Point Rate)**: The annual rate of change calculated by dividing NBM by the number of years elapsed.
+*   **LRR (Linear Regression Rate)**: A statistical trend line fitted through all available temporal data points; more robust than EPR for multi-year datasets.
+*   **Baseline**: A fixed, stable reference line placed outside the active floodplain used as the "zero-point" for measurements.
+*   **Transect**: A perpendicular line cast from the baseline that acts as a ruler to measure the position of the riverbank.
+*   **PAEK (Polynomial Approximation with Exponential Kernel)**: The algorithm used to smooth raw banklines into a stable baseline geometry.
+*   **$\sigma$-Thresholding**: A statistical method using standard deviations to classify movement as "Stable," "Moderate," or "High" relative to the specific reach's behavior.
+
+---
+
+### **Part 12: Critical Limitations & Best Practices**
 
 While the River Analysis Toolset provides a high-performance quantitative framework, users must be aware of its inherent scientific and geometric limitations.
 
@@ -351,6 +460,9 @@ While the River Analysis Toolset provides a high-performance quantitative framew
 
 > [!IMPORTANT]
 > **Seasonal Consistency**: Always compare banklines captured during the same hydrological stage (e.g., post-monsoon low flow). Comparing a high-flow bankline with a low-flow bankline will result in false "Widening" or "Narrowing" signals.
+
+> [!TIP]
+> **GP Environment Overrides**: While ArcGIS Pro allows you to override environments (like Output Coordinate System) in the tool's Environment tab, the toolset is hard-coded to prioritize the spatial reference of the input banklines to ensure measurement precision. Avoid overriding these unless you are an advanced user.
 
 > [!CAUTION]
 > **Baseline Proximity**: If a river migrates **across** your baseline, distance values will flip sign, causing catastrophic calculation errors. Always place your baseline significantly inland of the maximum historical flood limit.
