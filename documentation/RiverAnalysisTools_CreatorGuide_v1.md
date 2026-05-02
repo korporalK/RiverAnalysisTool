@@ -1,4 +1,4 @@
-# **River Analysis Toolset: Creator Guide**
+# **RiverAnalysisTools: Creator Guide**
 
 **Version 1.0**
 
