@@ -128,19 +128,27 @@ def parse_date_field(date_val):
     arcpy.AddWarning(f"Could not parse date '{date_val}'. Skipping."); return None
 
 def get_most_recent_bank(bank_fc, date_field):
-    """Finds and returns the single most recent bankline feature."""
+    """Finds and returns the collection of features for the most recent bankline."""
     arcpy.AddMessage(f"Identifying most recent bankline from '{os.path.basename(str(bank_fc))}'...")
-    latest_date, latest_oid = None, -1
+    latest_date, latest_oids = None, []
     desc = arcpy.Describe(bank_fc)
     oid_field_name = desc.OIDFieldName
+    
     with arcpy.da.SearchCursor(bank_fc, ['OID@', date_field]) as cursor:
         for oid, date_val in cursor:
             current_date = parse_date_field(date_val)
-            if current_date and (latest_date is None or current_date > latest_date):
-                latest_date, latest_oid = current_date, oid
-    if latest_oid == -1: raise ValueError("Could not find any valid dates in the specified date field.")
-    arcpy.AddMessage(f"Most recent date found: {latest_date.strftime('%Y-%m-%d')}.")
-    where_clause = f"{arcpy.AddFieldDelimiters(bank_fc, oid_field_name)} = {latest_oid}"
+            if not current_date: continue
+            
+            if latest_date is None or current_date > latest_date:
+                latest_date = current_date
+                latest_oids = [oid]
+            elif current_date == latest_date:
+                latest_oids.append(oid)
+
+    if not latest_oids: raise ValueError("Could not find any valid dates in the specified date field.")
+    arcpy.AddMessage(f"Most recent date found: {latest_date.strftime('%Y-%m-%d')}. Found {len(latest_oids)} segments.")
+    
+    where_clause = f"{arcpy.AddFieldDelimiters(bank_fc, oid_field_name)} IN ({','.join(map(str, latest_oids))})"
     bank_layer = "most_recent_bank_layer"
     arcpy.management.MakeFeatureLayer(bank_fc, bank_layer, where_clause)
     in_memory_feature = r"in_memory\most_recent_bank_fc"
@@ -187,15 +195,21 @@ def generate_geopandas_baseline(bank_fc, offset, smoothing):
 
         gdf = gpd.GeoDataFrame.from_features(features, crs=sr.exportToString())
         exploded_gdf = gdf.explode(index_parts=True)
+        arcpy.AddMessage(f"  - Exploded bankline segments for offset: {len(exploded_gdf)}")
+        
         offset_gdf = parallel_offset(exploded_gdf, distance=-offset)
         
         baseline_fc = arcpy.management.CreateFeatureclass("in_memory", "baseline", "POLYLINE", spatial_reference=sr)[0]
         
+        total_baseline_len = 0
         with arcpy.da.InsertCursor(baseline_fc, ['SHAPE@']) as cursor:
             for geom in offset_gdf.geometry:
                 a_geom = shapely_to_arcpy(geom, sr)
-                if a_geom: cursor.insertRow([a_geom])
+                if a_geom:
+                    cursor.insertRow([a_geom])
+                    total_baseline_len += a_geom.length
         
+        arcpy.AddMessage(f"  - Total length of generated baseline: {total_baseline_len:.2f} meters")
         arcpy.AddMessage("Baseline generated successfully.")
         return baseline_fc
     except Exception as e:
@@ -205,40 +219,73 @@ def create_parallel_transects(baseline_fc, spacing, length, smoothing_dist):
     """Generates parallel, orthogonal transects from a baseline."""
     arcpy.AddMessage("Step 2/6: Generating transects...")
     try:
-        output_fc = arcpy.GetParameterAsText(8)
-        arcpy.management.CreateFeatureclass(os.path.dirname(output_fc), os.path.basename(output_fc), "POLYLINE", spatial_reference=arcpy.Describe(baseline_fc).spatialReference)
-        arcpy.management.AddField(output_fc, "TransectID", "LONG", field_alias="Transect ID")
+        # Create a physical scratch shapefile for stable geometry persistence
+        import uuid
+        uid = str(uuid.uuid4())[:8]
+        temp_transects = os.path.join(arcpy.env.scratchFolder, f"transects_{uid}.shp")
+        sr = arcpy.SpatialReference(32643) # UTM Zone 43N
+        
+        all_transect_geoms = []
+        transect_id_counter = 1
 
         orientation_baseline_fc = r"in_memory\orientation_baseline"
         arcpy.cartography.SmoothLine(baseline_fc, orientation_baseline_fc, "PAEK", smoothing_dist)
-        arcpy.management.MultipartToSinglepart(orientation_baseline_fc, r"in_memory\orientation_baseline_single")
-        orientation_geom = [row[0] for row in arcpy.da.SearchCursor(r"in_memory\orientation_baseline_single", ["SHAPE@"])][0]
-
+        
+        # Use the whole smoothed baseline for orientation, not just the first segment.
+        orientation_geoms = [row[0] for row in arcpy.da.SearchCursor(orientation_baseline_fc, ["SHAPE@"])]
+        if not orientation_geoms:
+            raise ValueError("Smoothed orientation baseline is empty. Try reducing Transect Smoothing Distance.")
+        
+        # We merge into one geometry for easier queryPointAndDistance across segments
+        combined_orientation_geom = orientation_geoms[0]
+        if len(orientation_geoms) > 1:
+            for extra_g in orientation_geoms[1:]: combined_orientation_geom = combined_orientation_geom.union(extra_g)
+        
+        arcpy.AddMessage(f"  - Combined orientation baseline length: {combined_orientation_geom.length:.2f} meters")
+        
         transect_id_counter = 1
-        with arcpy.da.InsertCursor(output_fc, ["SHAPE@", "TransectID"]) as cursor:
-            for row in arcpy.da.SearchCursor(baseline_fc, ["SHAPE@"]):
-                baseline_geom = row[0]
-                if not baseline_geom or baseline_geom.type != 'polyline' or baseline_geom.length == 0: continue
-                for dist in range(0, int(baseline_geom.length), int(spacing)):
-                    center_point = baseline_geom.positionAlongLine(dist)
-                    query_point = center_point.centroid
-                    _, near_dist, _, _ = orientation_geom.queryPointAndDistance(query_point)
-                    
-                    p1 = orientation_geom.positionAlongLine(max(0, near_dist - 0.1)).centroid
-                    p2 = orientation_geom.positionAlongLine(min(orientation_geom.length, near_dist + 0.1)).centroid
-                    
-                    tangent_rad = math.atan2(p2.Y - p1.Y, p2.X - p1.X)
-                    perp_angle_rad = tangent_rad + (math.pi / 2) # Points left (towards river)
+        all_transect_geoms = []
+        
+        for i, row in enumerate(arcpy.da.SearchCursor(baseline_fc, ["SHAPE@"])):
+            baseline_geom = row[0]
+            if not baseline_geom or baseline_geom.type != 'polyline' or baseline_geom.length == 0: continue
+            
+            segment_count = 0
+            for dist in range(0, int(baseline_geom.length), int(spacing)):
+                center_point = baseline_geom.positionAlongLine(dist)
+                query_point = center_point.centroid
+                
+                # Find closest point on orientation line to get tangent
+                _, near_dist, _, _ = combined_orientation_geom.queryPointAndDistance(query_point)
+                
+                p1 = combined_orientation_geom.positionAlongLine(max(0, near_dist - 0.1)).centroid
+                p2 = combined_orientation_geom.positionAlongLine(min(combined_orientation_geom.length, near_dist + 0.1)).centroid
+                
+                tangent_rad = math.atan2(p2.Y - p1.Y, p2.X - p1.X)
+                perp_angle_rad = tangent_rad + (math.pi / 2) # Points left (towards river)
 
-                    end_x = center_point.centroid.X + length * math.cos(perp_angle_rad)
-                    end_y = center_point.centroid.Y + length * math.sin(perp_angle_rad)
-                    
-                    transect_line = arcpy.Polyline(arcpy.Array([center_point.centroid, arcpy.Point(end_x, end_y)]), arcpy.Describe(baseline_fc).spatialReference)
-                    cursor.insertRow([transect_line, transect_id_counter])
-                    transect_id_counter += 1
+                end_x = center_point.centroid.X + length * math.cos(perp_angle_rad)
+                end_y = center_point.centroid.Y + length * math.sin(perp_angle_rad)
+                
+                transect_line = arcpy.Polyline(arcpy.Array([center_point.centroid, arcpy.Point(end_x, end_y)]), sr)
+                all_transect_geoms.append(transect_line)
+                
+                transect_id_counter += 1
+                segment_count += 1
+            
+            arcpy.AddMessage(f"    * Baseline segment {i+1}: Generated {segment_count} transects.")
                         
-        count = int(arcpy.management.GetCount(output_fc)[0])
-        arcpy.AddMessage(f"Generated {count} parallel transects."); return output_fc
+        # Write to physical scratch shapefile
+        arcpy.management.CopyFeatures(all_transect_geoms, temp_transects)
+        
+        # Add the ID field and populate it
+        arcpy.management.AddField(temp_transects, "TransectID", "LONG")
+        with arcpy.da.UpdateCursor(temp_transects, ["TransectID"]) as up_cursor:
+            for j, up_row in enumerate(up_cursor):
+                up_cursor.updateRow([j + 1])
+        
+        count = int(arcpy.management.GetCount(temp_transects)[0])
+        arcpy.AddMessage(f"Generated {count} parallel transects."); return temp_transects
     except Exception as e:
         arcpy.AddError(f"Error generating transects: {e}"); raise
 
@@ -268,7 +315,8 @@ def calculate_intersections(transects, banks, date_field):
     """Calculates intersection points and returns the path to a temporary feature class."""
     temp_files = []
     try:
-        bank_name = os.path.basename(str(banks))
+        # Sanitize name for GDB compatibility (remove .shp etc)
+        bank_name = arcpy.ValidateTableName(os.path.basename(str(banks)), arcpy.env.scratchGDB)
         scratch_gdb = arcpy.env.scratchGDB
         
         # Deep sanitization workflow to ensure data compatibility.
@@ -405,7 +453,17 @@ def main():
     """Main function to orchestrate the entire analysis workflow."""
     temp_data_to_clean = []
     try:
-        left_fc, right_fc = arcpy.GetParameterAsText(0), arcpy.GetParameterAsText(1)
+        # Global selection clearing to prevent data truncation issues
+        arcpy.management.SelectLayerByAttribute(arcpy.GetParameterAsText(0), "CLEAR_SELECTION")
+        arcpy.management.SelectLayerByAttribute(arcpy.GetParameterAsText(1), "CLEAR_SELECTION")
+        
+        def get_catalog_path(fc):
+            if not fc: return None
+            try: return arcpy.Describe(fc).catalogPath
+            except: return fc
+
+        left_fc = get_catalog_path(arcpy.GetParameterAsText(0))
+        right_fc = get_catalog_path(arcpy.GetParameterAsText(1))
         date_field = arcpy.GetParameterAsText(2)
         gen_baseline, manual_baseline = arcpy.GetParameter(3), arcpy.GetParameterAsText(4)
         output_baseline_fc = arcpy.GetParameterAsText(7)
@@ -432,6 +490,10 @@ def main():
             if not date_field: raise ValueError("Date Field must be provided.")
             most_recent_bank = get_most_recent_bank(right_fc, date_field)
             temp_data_to_clean.append(most_recent_bank)
+            
+            bank_len = sum([row[0].length for row in arcpy.da.SearchCursor(most_recent_bank, ["SHAPE@"])])
+            arcpy.AddMessage(f"  - Input bankline length: {bank_len:.2f} meters")
+            
             baseline_fc = generate_geopandas_baseline(most_recent_bank, offset, b_smooth)
             temp_data_to_clean.append(baseline_fc)
             if output_baseline_fc: arcpy.management.CopyFeatures(baseline_fc, output_baseline_fc); arcpy.AddMessage(f"Generated baseline saved to: {output_baseline_fc}")
@@ -439,7 +501,12 @@ def main():
             if not manual_baseline: raise ValueError("Manual baseline is required.")
             baseline_fc = manual_baseline
 
-        transects_fc = create_parallel_transects(baseline_fc, spacing, length, t_smooth)
+        transects_fc_temp = create_parallel_transects(baseline_fc, spacing, length, t_smooth)
+        
+        # Immediate copy to GDB to support long field names (NBM, EPR, etc)
+        arcpy.management.CopyFeatures(transects_fc_temp, output_fc)
+        transects_fc = output_fc # All further analysis on the GDB FC
+        
         pre_intersection_checks(transects_fc, left_fc, right_fc, date_field, length, offset, gen_baseline)
 
         arcpy.AddMessage("Step 4/6: Calculating intersections...")
@@ -478,6 +545,7 @@ def main():
     except Exception as e:
         arcpy.AddError(str(e)); raise
     finally:
+        arcpy.Delete_management("memory")
         arcpy.Delete_management("in_memory")
         for item in temp_data_to_clean:
             if arcpy.Exists(item):
