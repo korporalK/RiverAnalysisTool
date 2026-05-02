@@ -14,3 +14,15 @@ scratch.gdb
 River_Migration.aprx
 River_Migration.atbx
 River Analysis Toolset.atbx
+
+# LaTeX
+documentation/latex/*.aux
+documentation/latex/*.log
+documentation/latex/*.toc
+documentation/latex/*.out
+documentation/latex/*.fdb_latexmk
+documentation/latex/*.fls
+documentation/latex/*.synctex.gz
+documentation/latex/*.blg
+documentation/latex/*.bbl
+documentation/latex/*.pdf

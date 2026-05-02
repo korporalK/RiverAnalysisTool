@@ -122,6 +122,17 @@ def main():
         nbm_l_field = arcpy.GetParameterAsText(1)
         nbm_r_field = arcpy.GetParameterAsText(2)
         
+        # --- Mandatory Projected Coordinate System Check ---
+        sr = arcpy.Describe(input_fc).spatialReference
+        if sr.type != "Projected":
+            error_msg = (
+                "CRITICAL ERROR: The input data must be in a Projected Coordinate System (PCS). "
+                "Geographic systems are not supported for geomorphic analysis. \n\n"
+                "SOLUTION: Please project your data to an appropriate local UTM zone."
+            )
+            arcpy.AddError(error_msg)
+            raise ValueError("Invalid Coordinate System")
+
         arcpy.env.overwriteOutput = True
         
         arcpy.AddMessage("Step 1/4: Reading Net Bankline Movement (NBM) data...")

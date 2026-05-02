@@ -108,6 +108,19 @@ def main():
             raise ValueError("Start Date must be earlier than End Date.")
 
         start_year, end_year = start_date.strftime("%Y"), end_date.strftime("%Y")
+        
+        # --- Mandatory Projected Coordinate System Check ---
+        sr = arcpy.Describe(transects_fc).spatialReference
+        if sr.type != "Projected":
+            error_msg = (
+                "CRITICAL ERROR: The input data must be in a Projected Coordinate System (PCS) "
+                "to calculate accurate linear distances. Your data is currently in "
+                "a Geographic Coordinate System. \n\n"
+                "SOLUTION: Please project your data to an appropriate PCS (e.g., UTM) before running this tool."
+            )
+            arcpy.AddError(error_msg)
+            raise ValueError("Invalid Coordinate System")
+
         arcpy.env.overwriteOutput = True
         arcpy.AddMessage("Step 1/4: Preparing inputs...")
 

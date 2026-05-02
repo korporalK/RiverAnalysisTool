@@ -215,7 +215,7 @@ def generate_geopandas_baseline(bank_fc, offset, smoothing):
     except Exception as e:
         arcpy.AddError(f"Error generating baseline with GeoPandas: {e}"); raise
 
-def create_parallel_transects(baseline_fc, spacing, length, smoothing_dist):
+def create_parallel_transects(baseline_fc, spacing, length, smoothing_dist, sr):
     """Generates parallel, orthogonal transects from a baseline."""
     arcpy.AddMessage("Step 2/6: Generating transects...")
     try:
@@ -223,7 +223,7 @@ def create_parallel_transects(baseline_fc, spacing, length, smoothing_dist):
         import uuid
         uid = str(uuid.uuid4())[:8]
         temp_transects = os.path.join(arcpy.env.scratchFolder, f"transects_{uid}.shp")
-        sr = arcpy.SpatialReference(32643) # UTM Zone 43N
+        # Spatial reference is now passed dynamically from the input data
         
         all_transect_geoms = []
         transect_id_counter = 1
@@ -477,7 +477,21 @@ def main():
         
         primary_input = right_fc if right_fc else left_fc
         if not primary_input: raise ValueError("At least one input bank must be provided.")
-        sr = arcpy.Describe(primary_input).spatialReference
+        
+        desc = arcpy.Describe(primary_input)
+        sr = desc.spatialReference
+        
+        # --- Mandatory Projected Coordinate System Check ---
+        if sr.type != "Projected":
+            error_msg = (
+                "CRITICAL ERROR: The input data must be in a Projected Coordinate System (PCS) "
+                "(e.g., UTM) to calculate accurate linear distances. Your data is currently in "
+                "a Geographic Coordinate System (Decimal Degrees). \n\n"
+                "SOLUTION: Use the 'Project' tool in ArcGIS Pro to project your data to an "
+                "appropriate local UTM zone before running this analysis."
+            )
+            arcpy.AddError(error_msg)
+            raise ValueError("Invalid Coordinate System")
         
         arcpy.env.outputCoordinateSystem = sr
         arcpy.env.outputZFlag = "Disabled"
@@ -501,7 +515,7 @@ def main():
             if not manual_baseline: raise ValueError("Manual baseline is required.")
             baseline_fc = manual_baseline
 
-        transects_fc_temp = create_parallel_transects(baseline_fc, spacing, length, t_smooth)
+        transects_fc_temp = create_parallel_transects(baseline_fc, spacing, length, t_smooth, sr)
         
         # Immediate copy to GDB to support long field names (NBM, EPR, etc)
         arcpy.management.CopyFeatures(transects_fc_temp, output_fc)

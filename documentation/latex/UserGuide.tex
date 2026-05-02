@@ -112,26 +112,85 @@
 }
 \end{filecontents*}
 
-% --- Document Metadata ---
-\title{\Huge\bfseries\color{brandblue} RiverAnalysisTools: User Guide \\ \large Version 1 (Updated May 2026)}
-\author{\textbf{Raihan Ahmad Khan} \\ \href{mailto:raihanahmadkhan@gmail.com}{raihanahmadkhan@gmail.com}}
-\date{\today}
-
+% --- Document Metadata (Handled in Title Page) ---
 \begin{document}
 
-\maketitle
+\begin{titlepage}
+    \centering
+    \vspace*{2.5cm}
+    
+    {\Huge\bfseries\color{brandblue} River Analysis Toolset}\\[1.5cm]
+    
+    {\Large\bfseries\color{brandblue!70} Precision Geoprocessing for Spatiotemporal Fluvial Dynamics}\\[1cm]
+    
+    \vfill
+    
+    {\LARGE \textbf{Raihan Ahmad Khan}}\\[0.5cm]
+    
+    \vfill
+    
+    \begin{tikzpicture}
+        \draw[brandblue, line width=1.2pt] (0,0) -- (12,0);
+        \foreach \x in {0,1,...,12}
+            \draw[brandblue, line width=0.6pt] (\x,0) -- (\x,0.25);
+        \foreach \x in {0.5,1.5,...,11.5}
+            \draw[brandblue, line width=0.4pt] (\x,0) -- (\x,0.15);
+    \end{tikzpicture}\\[0.6cm]
+    
+    {\large Version 1.0}\\[0.2cm]
+    {\large \today}
+    
+    \vspace*{1.5cm}
+\end{titlepage}
 
+\chapter*{About the Author \& Project Vision}
+\addcontentsline{toc}{chapter}{About the Author \& Project Vision}
+
+\section*{The Author}
+
+Developed by \textbf{Raihan Ahmad Khan}, this toolset originated in 2024 as part of the \textbf{Esri India Young Scholar Program}. Raihan is a \textbf{Software Engineer at Esri India}, where he primarily builds high-performance developer tools, internal software frameworks, and specialized tooling for engineering teams. His academic foundation is built on a \textbf{Bachelor's degree in Geography} from \textbf{Jamia Millia Islamia}, followed by a \textbf{Master's in Remote Sensing and Geo-Informatics} from the \textbf{Birla Institute of Technology (BIT) Mesra}.
+
+Beyond his core engineering role, Raihan is a dedicated mentor and educator. He is deeply committed to improving \textbf{Remote Sensing and GIS pedagogy} by developing interactive simulations—such as the \textit{GeoSwath-Simulator}—that make complex spatial concepts more accessible and intuitive.
+
+He is also the creator of \textbf{Archer}, an open-source GIS AI assistant that was recognised as the \textbf{Esri Young Scholar from India in 2025}. By combining a rigorous background in geography with professional expertise in developer tooling, Raihan builds high-performance spatial engines that empower the global geomorphic community.
+
+\section*{Project Vision}
+
+The long-term vision for the River Analysis Toolset is to create a \textbf{Digital Twin} for river corridors. This includes:
+\begin{itemize}
+    \item \textbf{Advanced Forecasting}: Integrating Kalman Filtering and LSTM networks to predict future channel positions based on historical trends.
+    \item \textbf{Automated Extraction}: Utilizing Deep Learning (U-Net/Mask R-CNN) for automated bankline extraction from multi-spectral satellite imagery.
+    \item \textbf{Open Science}: Transitioning towards a cloud-native, open-source platform to enable global-scale monitoring of river course evolution and hazard mitigation.
+\end{itemize}
+
+\section*{Contact \& Community}
+
+\begin{itemize}
+    \item \textbf{Email}: \href{mailto:raihanahmadkhan@gmail.com}{raihanahmadkhan@gmail.com}
+    \item \textbf{GitHub}: \href{https://github.com/korporalK}{github.com/korporalK}
+    \item \textbf{LinkedIn}: \href{https://www.linkedin.com/in/raihan-ahmad-khan/}{linkedin.com/in/raihan-ahmad-khan}
+\end{itemize}
+
+\newpage
 \tableofcontents
 \newpage
 
 \chapter{Overview}
 
-The River Analysis Toolset provides a robust, three-part geoprocessing pipeline for the analysis of historical river channel dynamics. By leveraging multi-temporal bankline data, the toolset converts raw spatial geometries into actionable geomorphic statistics.
+The River Analysis Toolset provides a robust, three-part geoprocessing pipeline for the analysis of historical river channel dynamics. By leveraging multi-temporal bankline data, the toolset converts raw spatial geometries into actionable geomorphic statistics. 
 
-\section{Author and Vision}
-Developed by \textbf{Raihan Ahmad Khan} (\href{mailto:raihanahmadkhan@gmail.com}{raihanahmadkhan@gmail.com}), this toolset originated in 2024 as part of the \textbf{Esri India Young Scholar Program}, where it was awarded second prize for its innovative adaptation of shoreline analysis principles to river systems.
+Rivers are the lifelines of global civilizations, but they are also dynamic, unpredictable agents of landscape evolution. In an era of climate uncertainty and increasing infrastructure pressure on floodplains, understanding \textit{how} and \textit{where} a river moves is no longer just an academic exercise—it is a requirement for resilient engineering and sustainable land management. 
 
-Since its inception, the project has evolved from a novel workflow into a high-performance, standalone toolset for ArcGIS Pro. The long-term vision includes the integration of advanced forecasting models (Kalman Filtering, LSTM) and automated bankline extraction from satellite imagery to enable global-scale monitoring of river course evolution.
+This toolset bridges the gap between raw spatial data and geomorphic intelligence. It provides a standardized, repeatable framework for measuring lateral migration, channel widening, and planform evolution, enabling users to move from ``Data to Decision'' with scientific rigor. Whether used for bridge-scour assessment, riparian ecosystem monitoring, or land-loss disputes, the toolset offers a professional-grade solution for the modern geomorphologist.
+
+\subsection{Core Objectives}
+The framework is built upon four fundamental pillars:
+\begin{itemize}
+    \item \textbf{Precision}: Transitioning from manual, subjective measurements to a sub-meter, data-driven statistical regime.
+    \item \textbf{Repeatability}: Ensuring that multi-decadal studies are consistent, reproducible, and verifiable across different users.
+    \item \textbf{Scalability}: Enabling the analysis of hundreds of kilometers of river reaches—encompassing thousands of measurement transects—in minutes rather than weeks.
+    \item \textbf{Geomorphic Insight}: Moving beyond raw coordinate shifts to classify complex channel behaviors into meaningful geomorphic processes.
+\end{itemize}
 
 \section{The Three-Tool Pipeline}
 
@@ -302,7 +361,8 @@ The baseline is a stable reference line placed outside the active river channel.
 
 \section{Critical Spatial Requirements}
 \begin{itemize}
-    \item \textbf{Projected Coordinate Systems (PCS)}: You \textbf{must} use a projected system (e.g., UTM). The tool calculates linear distances. If your data is in a Geographic System (Decimal Degrees), the results will be mathematically invalid.
+    \item \textbf{Projected Coordinate Systems (PCS)}: You \textbf{must} use a projected system. The tool calculates linear distances, and geographic systems (Decimal Degrees) will result in mathematically invalid statistics.
+    \item \textbf{UTM Zones}: The toolset is designed to work globally. For optimal results, ensure your data is projected to the appropriate \textbf{UTM (Universal Transverse Mercator)} zone for your study area (e.g., \textbf{WGS 1984 UTM Zone 43N}). The measurement engine automatically inherits the spatial reference from your input banklines to maintain geometric integrity.
     \item \textbf{Consistent Dating}: Your bankline features must have a \textbf{Date Field}. Ensure the dates are consistent across layers (e.g., all YYYY format or all DD/MM/YYYY).
 \end{itemize}
 
