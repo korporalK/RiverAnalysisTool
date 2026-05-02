@@ -544,7 +544,7 @@ To turn raw numbers into a professional geomorphic map, you must use \textbf{Uni
 
 \chapter{Geomorphic Interpretation Guide}
 
-This section translates numerical outputs into geomorphic insights.
+This section translates numerical outputs into geomorphic insights, helping you move from raw spatial data to an understanding of the underlying physical processes.
 
 \begin{center}
 \begin{tikzpicture}[node distance=1.2cm and 2.5cm, auto, >=Stealth]
@@ -575,26 +575,57 @@ This section translates numerical outputs into geomorphic insights.
 \end{tikzpicture}
 \end{center}
 
-\section{Reach-Scale Dynamics}
+\section{The Logic of \texorpdfstring{$\sigma$}{sigma}-Thresholding}
+Traditional fixed-threshold analysis (e.g., ``Stable = < 5m'') is often invalid because river energy varies by reach. This toolset uses \textbf{Contextual $\sigma$-Thresholding}:
+\begin{itemize}
+    \item \textbf{Reach-Specific Standard Deviation ($\sigma$)}: The tool calculates the variance of the \textit{entire} study reach. 
+    \item \textbf{Dynamic Stability}: Movement within \textbf{$\pm 0.25\sigma$} is classified as \textbf{Stable}. This accounts for digitizing noise and imagery resolution specific to your dataset.
+    \item \textbf{Relative Intensity}: ``Slight,'' ``Moderate,'' and ``High'' classifications are based on whether a change exceeds $1\sigma$, $2\sigma$, or $3\sigma$ of the reach's average activity.
+\end{itemize}
+
+\section{Reach-Scale Dynamics: Common Scenarios}
 
 \begin{table}[H]
 \centering
-\caption{Reach-Scale Dynamics Interpretation}
+\caption{Expanded Reach-Scale Dynamics Interpretation}
 \begin{tabularx}{\textwidth}{L L L}
 \toprule
-\textbf{Metric Relationship} & \textbf{Interpretation} & \textbf{Geomorphic Indication} \\
+\textbf{Pattern} & \textbf{Quantitative Relationship} & \textbf{Geomorphic Indication} \\
 \midrule
-\textbf{High Widening + Zero Migration} & Channel Expansion & Bank retreat on both sides, common in unstable braided systems. \\
-\textbf{Zero Widening + High Migration} & Reach Migration & The classic meander shift. Erosion perfectly balanced by accretion. \\
-\textbf{High Narrowing + High Migration} & Avulsion/Abandonment & Point bar growing aggressively, pushing channel into narrower path. \\
+\textbf{Pure Migration} & Width Change $\approx 0$, Migration $\gg 0$ & Classic meander shift. Erosion on the outer bank is perfectly balanced by accretion on the inner point bar. \\
+\midrule
+\textbf{Symmetrical Widening} & Width Change $\gg 0$, Migration $\approx 0$ & Channel instability. Often indicates high-energy pulses or loss of riparian vegetation on both banks simultaneously. \\
+\midrule
+\textbf{Symmetrical Narrowing} & Width Change $\ll 0$, Migration $\approx 0$ & Reach aggradation. Sediment supply exceeds transport capacity, leading to mid-channel bar formation and bank encroachment. \\
+\midrule
+\textbf{Asymmetrical Widening} & Width Change $> 0$, Migration $\approx$ half Width & Single-bank failure. Common in incised reaches where one bank is undercut by the thalweg while the other remains stable. \\
+\midrule
+\textbf{Complex Avulsion} & Rapid, High Migration + Variable Width & Potential channel abandonment. Indicates the river is jumping to a new path rather than migrating incrementally. \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\section{Bank-Level Scenarios}
+\section{Advanced Metric Interpretation}
+
+\subsection{LRR vs. EPR: Assessing Temporal Consistency}
+By comparing the \textbf{Linear Regression Rate (LRR)} and the \textbf{End Point Rate (EPR)}, you can detect changes in river energy over time:
 \begin{itemize}
-    \item \textbf{Asymmetrical Widening}: Only one bank is eroding while the other remains stable. Common in ``incised'' reaches.
-    \item \textbf{LRR vs. EPR}: If $LRR \gg EPR$, the rate of change is \textbf{accelerating} over time. If $LRR \ll EPR$, the change may have been caused by a single historical event followed by stabilization.
+    \item \textbf{$LRR \approx EPR$}: The river is moving at a \textbf{constant, steady rate}. This suggests a system in dynamic equilibrium.
+    \item \textbf{$LRR > EPR$}: The rate of migration is \textbf{accelerating}. This may be a response to recent upstream land-use changes or increased flood frequency.
+    \item \textbf{$LRR < EPR$}: The system is \textbf{stabilizing}. A major historical movement event occurred, but the river has since slowed down.
+\end{itemize}
+
+\subsection{Using R-squared (\texorpdfstring{$R^2$}{R2}) for Confidence}
+The \texttt{LRR\_R2} field is your reliability index:
+\begin{itemize}
+    \item \textbf{High $R^2$ (> 0.8)}: High confidence in the trend. The river's path is predictable and linear.
+    \item \textbf{Low $R^2$ (< 0.4)}: Erratic movement. This often signals \textbf{episodic events} (like single major floods) or \textbf{digitizing noise} in very stable reaches.
+\end{itemize}
+
+\section{Identifying Human Signals}
+\begin{itemize}
+    \item \textbf{The ``Flat-Line'' Effect}: If a reach shows a near-zero $LRR$ and high $R^2$ across several decades, check for \textbf{anthropogenic stabilization} (riprap, levees, or concrete lining).
+    \item \textbf{Sudden Reversals}: If the $NBM$ flips from negative to positive in a custom period analysis, it may indicate a successful \textbf{river restoration} project or the installation of groynes.
 \end{itemize}
 
 \chapter{Algorithmic Implementation Details}
