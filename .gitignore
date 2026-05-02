@@ -1,0 +1,16 @@
+.backups/
+.conda/
+dist/
+__pycache__/
+GpMessages
+ImportLog
+Index
+RasterFunctionTemplates
+river_banks
+River_Migration.gdb
+scratch
+scratch.gdb
+.pyHistory
+River_Migration.aprx
+River_Migration.atbx
+River Analysis Toolset.atbx
