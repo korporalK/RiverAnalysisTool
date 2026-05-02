@@ -228,7 +228,7 @@ def create_parallel_transects(baseline_fc, spacing, length, smoothing_dist):
                     p2 = orientation_geom.positionAlongLine(min(orientation_geom.length, near_dist + 0.1)).centroid
                     
                     tangent_rad = math.atan2(p2.Y - p1.Y, p2.X - p1.X)
-                    perp_angle_rad = tangent_rad - (math.pi / 2) # Points left
+                    perp_angle_rad = tangent_rad + (math.pi / 2) # Points left (towards river)
 
                     end_x = center_point.centroid.X + length * math.cos(perp_angle_rad)
                     end_y = center_point.centroid.Y + length * math.sin(perp_angle_rad)
