@@ -186,7 +186,8 @@ def generate_geopandas_baseline(bank_fc, offset, smoothing):
         smoothed_bank_arcpy = r"in_memory\smoothed_bank_for_gpd"
         arcpy.cartography.SmoothLine(bank_fc, smoothed_bank_arcpy, "PAEK", smoothing)
         
-        features, sr = [], arcpy.Describe(smoothed_bank_arcpy).spatialReference
+        features, sr_raw = [], arcpy.Describe(smoothed_bank_arcpy).spatialReference
+        sr = arcpy.SpatialReference(sr_raw.factoryCode)
         with arcpy.da.SearchCursor(smoothed_bank_arcpy, ['SHAPE@']) as cursor:
             for i, row in enumerate(cursor):
                 if row[0]: features.append({'type': 'Feature', 'properties': {'id': i}, 'geometry': row[0].__geo_interface__})
@@ -208,6 +209,8 @@ def generate_geopandas_baseline(bank_fc, offset, smoothing):
                 if a_geom:
                     cursor.insertRow([a_geom])
                     total_baseline_len += a_geom.length
+                else:
+                    arcpy.AddWarning("  - Skipping an empty or invalid offset segment.")
         
         arcpy.AddMessage(f"  - Total length of generated baseline: {total_baseline_len:.2f} meters")
         arcpy.AddMessage("Baseline generated successfully.")
@@ -237,9 +240,12 @@ def create_parallel_transects(baseline_fc, spacing, length, smoothing_dist, sr):
             raise ValueError("Smoothed orientation baseline is empty. Try reducing Transect Smoothing Distance.")
         
         # We merge into one geometry for easier queryPointAndDistance across segments
-        combined_orientation_geom = orientation_geoms[0]
-        if len(orientation_geoms) > 1:
-            for extra_g in orientation_geoms[1:]: combined_orientation_geom = combined_orientation_geom.union(extra_g)
+        # Using an Array of parts is significantly faster and more robust than geometry.union()
+        parts = arcpy.Array()
+        for g in orientation_geoms:
+            if g:
+                for part in g: parts.add(part)
+        combined_orientation_geom = arcpy.Polyline(parts, sr)
         
         arcpy.AddMessage(f"  - Combined orientation baseline length: {combined_orientation_geom.length:.2f} meters")
         
@@ -269,6 +275,9 @@ def create_parallel_transects(baseline_fc, spacing, length, smoothing_dist, sr):
                 
                 transect_line = arcpy.Polyline(arcpy.Array([center_point.centroid, arcpy.Point(end_x, end_y)]), sr)
                 all_transect_geoms.append(transect_line)
+                
+                if len(all_transect_geoms) % 100 == 0:
+                    arcpy.AddMessage(f"    - [Heartbeat] Generated {len(all_transect_geoms)} transects...")
                 
                 transect_id_counter += 1
                 segment_count += 1
@@ -311,7 +320,7 @@ def pre_intersection_checks(transects_fc, left_fc, right_fc, date_field, transec
 
     arcpy.AddMessage("  - Pre-flight checks passed.")
 
-def calculate_intersections(transects, banks, date_field):
+def calculate_intersections(transects, banks, date_field, sr):
     """Calculates intersection points and returns the path to a temporary feature class."""
     temp_files = []
     try:
@@ -320,8 +329,10 @@ def calculate_intersections(transects, banks, date_field):
         scratch_gdb = arcpy.env.scratchGDB
         
         # Deep sanitization workflow to ensure data compatibility.
-        clean_transects_template = arcpy.management.CreateFeatureclass(scratch_gdb, f"clean_transects_template_{bank_name}", "POLYLINE", template=transects, has_m="DISABLED", has_z="DISABLED")[0]
-        clean_banks_template = arcpy.management.CreateFeatureclass(scratch_gdb, f"clean_banks_template_{bank_name}", "POLYLINE", template=banks, has_m="DISABLED", has_z="DISABLED")[0]
+        # Use templates to inherit fields (like TransectID and date_field)
+        # while forcing the fresh spatial reference to avoid domain restrictions.
+        clean_transects_template = arcpy.management.CreateFeatureclass(scratch_gdb, f"clean_transects_template_{bank_name}", "POLYLINE", template=transects, spatial_reference=sr, has_m="DISABLED", has_z="DISABLED")[0]
+        clean_banks_template = arcpy.management.CreateFeatureclass(scratch_gdb, f"clean_banks_template_{bank_name}", "POLYLINE", template=banks, spatial_reference=sr, has_m="DISABLED", has_z="DISABLED")[0]
         temp_files.extend([clean_transects_template, clean_banks_template])
 
         pure_2d_transects = os.path.join(scratch_gdb, f"pure_2d_transects_{bank_name}")
@@ -330,21 +341,15 @@ def calculate_intersections(transects, banks, date_field):
         arcpy.management.CopyFeatures(clean_banks_template, pure_2d_banks)
         arcpy.management.Append(transects, pure_2d_transects, "NO_TEST")
         arcpy.management.Append(banks, pure_2d_banks, "NO_TEST")
-        temp_files.extend([pure_2d_transects, pure_2d_banks])
-
-        sanitized_transects = os.path.join(scratch_gdb, f"sanitized_transects_{bank_name}")
+        # Use original transects directly if they are already in a GDB to preserve field names.
+        # Sanitization is only needed if the source is an external shapefile with domain risks.
+        sanitized_transects = pure_2d_transects
         sanitized_banks = os.path.join(scratch_gdb, f"sanitized_banks_{bank_name}")
-        arcpy.management.MultipartToSinglepart(pure_2d_transects, sanitized_transects)
         arcpy.management.MultipartToSinglepart(pure_2d_banks, sanitized_banks)
+        temp_files.append(sanitized_banks)
         
         intersections_temp_fc = os.path.join(scratch_gdb, f"intersections_{bank_name}")
-        
-        arcpy.analysis.Intersect(
-            in_features=[sanitized_transects, sanitized_banks],
-            out_feature_class=intersections_temp_fc,
-            join_attributes="ALL",
-            output_type="POINT"
-        )
+        arcpy.analysis.Intersect([sanitized_transects, sanitized_banks], intersections_temp_fc, "ALL", "0.001 Meters", "POINT")
         
         count = int(arcpy.management.GetCount(intersections_temp_fc)[0])
         arcpy.AddMessage(f"Found {count} intersection points for the '{bank_name}' bank.")
@@ -370,7 +375,24 @@ def calculate_and_write_statistics(output_fc, left_intersects_fc, right_intersec
 
         def aggregate_data(intersects_fc, side_char):
             nonlocal min_year, max_year
-            with arcpy.da.SearchCursor(intersects_fc, ["TransectID", date_field, "SHAPE@"]) as cursor:
+            # Robust field finding to handle case-insensitivity in different workspaces
+            all_fields = [f.name for f in arcpy.ListFields(intersects_fc)]
+            t_id_field = next((f for f in all_fields if f.lower() == "transectid"), None)
+            # Fallback: The Intersect tool sometimes renames fields to include prefixes (e.g., FID_...)
+            if not t_id_field:
+                t_id_field = next((f for f in all_fields if "transectid" in f.lower()), None)
+            
+            d_field = next((f for f in all_fields if f.lower() == date_field.lower()), None)
+            if not d_field:
+                d_field = next((f for f in all_fields if date_field.lower() in f.lower()), None)
+            
+            if not t_id_field: 
+                arcpy.AddError(f"Fields found in {os.path.basename(intersects_fc)}: {', '.join(all_fields)}")
+                raise RuntimeError(f"Cannot find field 'TransectID' in {intersects_fc}")
+            if not d_field: 
+                raise RuntimeError(f"Cannot find field '{date_field}' in {intersects_fc}")
+
+            with arcpy.da.SearchCursor(intersects_fc, [t_id_field, d_field, "SHAPE@"]) as cursor:
                 for tid, date_val, geom in cursor:
                     py_date = parse_date_field(date_val)
                     if py_date:
@@ -479,7 +501,12 @@ def main():
         if not primary_input: raise ValueError("At least one input bank must be provided.")
         
         desc = arcpy.Describe(primary_input)
-        sr = desc.spatialReference
+        sr_raw = desc.spatialReference
+        
+        # --- Clean Spatial Reference Fix ---
+        # Recreating the SR from its WKID (factoryCode) strips away any restricted
+        # XY Domains or Extents inherited from the input feature classes.
+        sr = arcpy.SpatialReference(sr_raw.factoryCode)
         
         # --- Mandatory Projected Coordinate System Check ---
         if sr.type != "Projected":
@@ -496,6 +523,15 @@ def main():
         arcpy.env.outputCoordinateSystem = sr
         arcpy.env.outputZFlag = "Disabled"
         arcpy.env.outputMFlag = "Disabled"
+        
+        # --- Spatial Domain Integrity Fix ---
+        # Resetting the XY Domain to a massive extent prevents silent feature rejection 
+        # in long study areas (>50km).
+        arcpy.env.XYDomain = "-10000000 -10000000 20000000 20000000"
+        arcpy.env.XYTolerance = "0.001"
+        arcpy.env.XYResolution = "0.0001"
+        arcpy.env.extent = None
+        
         arcpy.env.overwriteOutput = True
         arcpy.env.parallelProcessingFactor = "100%"
 
@@ -521,33 +557,57 @@ def main():
         arcpy.management.CopyFeatures(transects_fc_temp, output_fc)
         transects_fc = output_fc # All further analysis on the GDB FC
         
+        # Verify TransectID exists (handle potential shapefile lowercasing)
+        existing_fields = {f.name.lower(): f.name for f in arcpy.ListFields(transects_fc)}
+        if "transectid" in existing_fields:
+            actual_name = existing_fields["transectid"]
+            if actual_name != "TransectID":
+                arcpy.management.AlterField(transects_fc, actual_name, "TransectID", "TransectID")
+        else:
+            raise RuntimeError(f"TransectID field is missing from generated transects. Fields found: {list(existing_fields.values())}")
+        
         pre_intersection_checks(transects_fc, left_fc, right_fc, date_field, length, offset, gen_baseline)
 
         arcpy.AddMessage("Step 4/6: Calculating intersections...")
         arcpy.management.Dissolve(baseline_fc, r"in_memory\dissolved_baseline")
         baseline_geom = [row[0] for row in arcpy.da.SearchCursor(r"in_memory\dissolved_baseline", ["SHAPE@"])][0]
         
-        left_intersects_fc = calculate_intersections(transects_fc, left_fc, date_field) if left_fc else None
-        if left_intersects_fc: temp_data_to_clean.append(left_intersects_fc)
-        right_intersects_fc = calculate_intersections(transects_fc, right_fc, date_field) if right_fc else None
-        if right_intersects_fc: temp_data_to_clean.append(right_intersects_fc)
+        left_intersects_fc = calculate_intersections(transects_fc, left_fc, date_field, sr) if left_fc else None
+        right_intersects_fc = calculate_intersections(transects_fc, right_fc, date_field, sr) if right_fc else None
+
+        if left_intersects_fc:
+            arcpy.management.AddField(left_intersects_fc, "Bank_Side", "TEXT")
+            arcpy.management.CalculateField(left_intersects_fc, "Bank_Side", "'Left'", "PYTHON3")
+            temp_data_to_clean.append(left_intersects_fc)
+        
+        if right_intersects_fc:
+            arcpy.management.AddField(right_intersects_fc, "Bank_Side", "TEXT")
+            arcpy.management.CalculateField(right_intersects_fc, "Bank_Side", "'Right'", "PYTHON3")
+            temp_data_to_clean.append(right_intersects_fc)
 
         if output_intersections_fc:
             temp_intersects_to_merge = [fc for fc in [left_intersects_fc, right_intersects_fc] if fc]
             if temp_intersects_to_merge:
                 field_mappings = arcpy.FieldMappings()
+                # Define output fields explicitly to avoid attribute errors on empty maps
                 output_fields = {"TransectID": "LONG", date_field: "DATE", "Bank_Side": "TEXT"}
+                
                 for out_name, out_type in output_fields.items():
                     fm = arcpy.FieldMap()
+                    found_any = False
                     for temp_fc in temp_intersects_to_merge:
                         if out_name in [f.name for f in arcpy.ListFields(temp_fc)]:
                             fm.addInputField(temp_fc, out_name)
-                    out_field = fm.outputField
-                    out_field.name = out_name
-                    out_field.aliasName = out_name.replace("_", " ")
-                    out_field.type = out_type
-                    fm.outputField = out_field
-                    field_mappings.addFieldMap(fm)
+                            found_any = True
+                    
+                    if found_any:
+                        new_field = fm.outputField
+                        new_field.name = out_name
+                        new_field.aliasName = out_name.replace("_", " ")
+                        new_field.type = out_type
+                        fm.outputField = new_field
+                        field_mappings.addFieldMap(fm)
+
                 arcpy.management.Merge(temp_intersects_to_merge, output_intersections_fc, field_mappings)
                 arcpy.AddMessage(f"Successfully created clean intersection points output: {output_intersections_fc}")
             else:
