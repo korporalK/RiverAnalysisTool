@@ -761,14 +761,16 @@ def run_intermediate_export(
             guide_line=active_guide,
             opposite_bank=rb_trimmed,
             is_mountain_gorge=is_mountain_gorge,
-            regime=regime_name
+            regime=regime_name,
+            max_mouth_width_m=2500.0
         )
         rb_stem_pruned, rb_confluence_loops = prune_dimensionless_confluence_loops(
             bankline=rb_trimmed,
             guide_line=active_guide,
             opposite_bank=lb_stem_pruned,
             is_mountain_gorge=is_mountain_gorge,
-            regime=regime_name
+            regime=regime_name,
+            max_mouth_width_m=2500.0
         )
 
     # Export Diff 8 & Step 4c

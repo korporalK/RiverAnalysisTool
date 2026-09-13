@@ -330,14 +330,16 @@ def run_ganga_2022_pipeline(
         guide_line=active_guide,
         opposite_bank=rb_trimmed,
         is_mountain_gorge=is_mountain_gorge,
-        regime=regime_name
+        regime=regime_name,
+        max_mouth_width_m=2500.0
     )
     rb_pruned, rb_pruned_loops = prune_dimensionless_confluence_loops(
         bankline=rb_trimmed,
         guide_line=active_guide,
         opposite_bank=lb_pruned,
         is_mountain_gorge=is_mountain_gorge,
-        regime=regime_name
+        regime=regime_name,
+        max_mouth_width_m=2500.0
     )
 
     # Two-step Smoothing (Geomorphic Regime Adaptive)

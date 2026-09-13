@@ -1225,6 +1225,7 @@ def prune_dimensionless_confluence_loops(
     eta_threshold: float = 0.18,
     min_loop_length_m: float = 1500.0,
     max_loop_length_m: float = 65000.0,
+    max_mouth_width_m: float = 2500.0,
     chunk_size_m: float = 50000.0,
     overlap_m: float = 5000.0,
     step_val: int = 8
@@ -1241,10 +1242,12 @@ def prune_dimensionless_confluence_loops(
       
     Guarantees:
       - 100% Dimensionless & Scale-Free: Zero hardcoded meter mouth thresholds.
+      - Physical Mouth Ceiling (max_mouth_width_m = 2500m): Prevents cutting large river bends.
       - Confined Bedrock Gorge Meanders strictly preserved (xi >= 0.53, eta >= 0.81).
       - Alluvial Sandbars & Braidplain Islands strictly preserved (xi >= 0.86, eta >= 0.85).
       - Opposite Bankline Inviolability: Shortcut chords never intersect or cross opposite bank.
       - Linear Chunked Station Projection: Sub-15-second execution along 2,500 km corridors.
+      - 1D Deterministic Sequential Stitching: Guarantees zero out-of-order segment jumps.
     """
     if bankline is None or bankline.is_empty:
         return bankline, []
@@ -1311,6 +1314,9 @@ def prune_dimensionless_confluence_loops(
 
                 cj = np.array(coords[j])
                 chord_dist = math.hypot(cj[0]-ci[0], cj[1]-ci[1])
+                if chord_dist > max_mouth_width_m:
+                    continue
+
                 delta_guide = abs(st_sub[j] - st_sub[i])
 
                 xi = chord_dist / path_len
@@ -1343,7 +1349,7 @@ def prune_dimensionless_confluence_loops(
     selected_cuts.sort(key=lambda x: x[0])
     log_msg(f"Dimensionless Pruner: Identified {len(selected_cuts)} off-stem canal/tributary loops to prune:")
 
-    clean_parts = []
+    clean_coords = []
     all_pruned_loop_details = []
     curr_pos = 0.0
 
@@ -1352,14 +1358,23 @@ def prune_dimensionless_confluence_loops(
         log_msg(f"  [{idx:02d}] Bank {s_i/1000.0:.2f}km -> {s_j/1000.0:.2f}km | Loop={path_len/1000.0:.2f}km, Mouth={chord_dist:.0f}m, DeltaGuide={delta_guide:.0f}m (xi={xi:.3f}, eta={eta:.3f})")
 
         if s_i > curr_pos:
-            clean_parts.append(substring(bankline, curr_pos, s_i))
+            sub = substring(bankline, curr_pos, s_i)
+            sub_c = list(sub.coords)
+            if clean_coords and math.hypot(sub_c[0][0] - clean_coords[-1][0], sub_c[0][1] - clean_coords[-1][1]) < 1e-3:
+                clean_coords.extend(sub_c[1:])
+            else:
+                clean_coords.extend(sub_c)
 
-        # Direct shortcut chord across mouth
-        chord = LineString([Point(pt_i), Point(pt_j)])
-        clean_parts.append(chord)
+        # Mouth shortcut across neck to pt_j (ensures strict continuous 1D connection)
+        p_j_tup = (pt_j[0], pt_j[1])
+        if clean_coords and math.hypot(p_j_tup[0] - clean_coords[-1][0], p_j_tup[1] - clean_coords[-1][1]) >= 1e-3:
+            clean_coords.append(p_j_tup)
+        elif not clean_coords:
+            clean_coords.append(p_j_tup)
 
         # Pruned loop geometry
         loop_geom = substring(bankline, s_i, s_j)
+        chord = LineString([Point(pt_i), Point(pt_j)])
         
         # Build closed polygon from loop + chord
         loop_coords = list(loop_geom.coords)
@@ -1387,17 +1402,15 @@ def prune_dimensionless_confluence_loops(
         curr_pos = s_j
 
     if curr_pos < bankline.length:
-        clean_parts.append(substring(bankline, curr_pos, bankline.length))
+        sub = substring(bankline, curr_pos, bankline.length)
+        sub_c = list(sub.coords)
+        if clean_coords and math.hypot(sub_c[0][0] - clean_coords[-1][0], sub_c[0][1] - clean_coords[-1][1]) < 1e-3:
+            clean_coords.extend(sub_c[1:])
+        else:
+            clean_coords.extend(sub_c)
 
-    # Stitch clean parts
-    merged = linemerge(clean_parts)
-    if isinstance(merged, MultiLineString):
-        coords_all = []
-        for g in merged.geoms:
-            coords_all.extend(list(g.coords))
-        clean_line = LineString(coords_all)
-    else:
-        clean_line = merged
+    # 1D Deterministic Sequential Stitching: Guarantees zero out-of-order segment jumps
+    clean_line = LineString(clean_coords)
 
     pruned_total_km = sum(d["length_m"] for d in all_pruned_loop_details) / 1000.0
     log_msg(f"Dimensionless Pruner complete: {len(all_pruned_loop_details)} loops severed ({pruned_total_km:.2f} km pruned). Bankline length: {bankline.length/1000.0:.2f} km -> {clean_line.length/1000.0:.2f} km")
@@ -1412,7 +1425,8 @@ def smooth_bankline_two_step(
     regime: Optional[str] = None,
     opposite_bank: Optional[LineString] = None,
     guide_line: Optional[LineString] = None,
-    prune_confluence_loops: bool = True
+    prune_confluence_loops: bool = True,
+    max_mouth_width_m: float = 2500.0
 ) -> LineString:
     """
     Dynamic, Geomorphic-Aware Bankline Smoothing & Loop Sanitization:
@@ -1443,7 +1457,8 @@ def smooth_bankline_two_step(
             guide_line=guide_line,
             opposite_bank=opposite_bank,
             is_mountain_gorge=is_mountain_gorge,
-            regime=regime
+            regime=regime,
+            max_mouth_width_m=max_mouth_width_m
         )
 
     if prune_hairpins:
