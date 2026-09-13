@@ -1,28 +1,156 @@
-.backups/
-.conda/
-dist/
-__pycache__/
-GpMessages
-ImportLog
-Index
-RasterFunctionTemplates
-river_banks
-River_Migration.gdb
-scratch
-scratch.gdb
-.pyHistory
-River_Migration.aprx
-River_Migration.atbx
-River Analysis Toolset.atbx
+# ==============================================================================
+# .gitignore for RiverAnalysisTool / River Migration Project
+# Excludes raw satellite imagery, elevation rasters, geodatabases, caches, and secrets
+# ==============================================================================
 
-# LaTeX
-documentation/latex/*.aux
-documentation/latex/*.log
-documentation/latex/*.toc
-documentation/latex/*.out
-documentation/latex/*.fdb_latexmk
-documentation/latex/*.fls
-documentation/latex/*.synctex.gz
-documentation/latex/*.blg
-documentation/latex/*.bbl
-documentation/latex/*.pdf
+# ------------------------------------------------------------------------------
+# 1. Raw Satellite Imagery & Remote Sensing Rasters (Landsat, Sentinel, Planet, etc.)
+# ------------------------------------------------------------------------------
+# Large raster formats
+*.tif
+*.tiff
+*.TIF
+*.TIFF
+*.jp2
+*.j2k
+*.jpx
+*.img
+*.ige
+*.bil
+*.bip
+*.bsq
+*.nc
+*.nc4
+*.hdf
+*.h5
+*.hdf5
+*.vrt
+
+# Satellite raster auxiliary, pyramids & world files
+*.ovr
+*.rrd
+*.tfw
+*.j2w
+*.wld
+*.tif.aux.xml
+*.tiff.aux.xml
+*.jp2.aux.xml
+
+# Sentinel / Copernicus SAFE directories and packages
+*.SAFE/
+*.SAFE
+*.dim
+*.data/
+
+# Raw Satellite Downloader & Cache Directories
+DEM_Cache/
+dem_cache/
+DEM/
+dem/
+raw_satellite/
+satellite_data/
+Satellite_Downloads/
+imagery/
+rasters/
+downloads/
+temp_imagery/
+output_rasters/
+
+# Archive bundles from data providers (USGS, CDSE, Copernicus, Earthdata)
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.7z
+*.rar
+
+# ------------------------------------------------------------------------------
+# 2. ESRI ArcGIS Pro & File Geodatabases
+# ------------------------------------------------------------------------------
+# All ESRI File Geodatabases (Vector & Raster binary data)
+*.gdb/
+*.gdb
+*.sde
+
+# ArcGIS lock files & runtime temp data
+*.lock
+*.aprx.bak
+*.pyt.bak
+*.bak
+*.pitemx
+GpMessages/
+ImportLog/
+Index/
+RasterFunctionTemplates/
+.pyHistory
+
+# ArcGIS Pro Project files (local machine specific connection paths)
+River_Migration.aprx
+
+# ------------------------------------------------------------------------------
+# 3. Scratch & Temporary Workspaces
+# ------------------------------------------------------------------------------
+scratch/
+temp/
+tmp/
+.backups/
+*.tmp
+
+# ------------------------------------------------------------------------------
+# 4. API Credentials, Tokens & Security Secrets
+# ------------------------------------------------------------------------------
+*api_credentials.json
+credentials.json
+secrets.json
+token.json
+*.env
+.env.*
+
+# Ensure example credentials template is tracked
+!scripts/api_credentials.json.example
+!api_credentials.json.example
+
+# ------------------------------------------------------------------------------
+# 5. Python Runtime, Compiles & Virtual Environments
+# ------------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+dist/
+build/
+*.egg-info/
+.conda/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.venv/
+venv/
+env/
+
+# ------------------------------------------------------------------------------
+# 6. Operating System & IDE Files
+# ------------------------------------------------------------------------------
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+.idea/
+.vscode/
+
+# ------------------------------------------------------------------------------
+# 7. Documentation Build Caches & Office Temp Locks
+# ------------------------------------------------------------------------------
+documentation/legacy/latex/*.aux
+documentation/legacy/latex/*.log
+documentation/legacy/latex/*.toc
+documentation/legacy/latex/*.out
+documentation/legacy/latex/*.fdb_latexmk
+documentation/legacy/latex/*.fls
+documentation/legacy/latex/*.synctex.gz
+documentation/legacy/latex/*.blg
+documentation/legacy/latex/*.bbl
+~$*.docx
+~$*.xlsx
+~$*.pptx
