@@ -219,7 +219,10 @@ def detect_valley_confinement(
     mean_relief = float(np.mean(reliefs)) if reliefs else 0.0
     max_relief = float(np.max(reliefs)) if reliefs else 0.0
 
-    is_gorge = mean_relief >= 60.0 or max_relief >= 150.0
+    # For a river corridor, geomorphic regime classification depends primarily on mean valley relief.
+    # A true gorge requires continuous valley confinement (mean >= 50m), or for short localized reaches (< 50 km),
+    # strong relief (mean >= 30m and max >= 150m). Single solitary hills along a 2,000 km alluvial river do not make it a gorge.
+    is_gorge = mean_relief >= 50.0 or (mean_relief >= 30.0 and max_relief >= 150.0 and guide_line.length < 50000.0)
     if is_gorge:
         regime = "Confined_Bedrock_Gorge"
         rec_closing = 60.0

@@ -50,6 +50,7 @@ from RiverBodyExtractor import (
     split_banks_from_polygon,
     derive_banklines_transverse_cross_sections,
     tier5_trim_end_caps,
+    prune_dimensionless_confluence_loops,
     smooth_bankline_two_step,
     enforce_non_crossing_banks,
     export_bankline_feature,
@@ -312,7 +313,7 @@ def run_ganga_2022_pipeline(
         guide_line=active_guide,
         step_m=100.0,
         corridor_width_m=8000.0,
-        mountain_barrier=mountain_barrier
+        solidify_envelope=False
     )
     log_msg("Derived Left Bank, Right Bank, and Centerline via Medial Axis & Jordan Curve Boundary Splitting.")
 
@@ -322,14 +323,32 @@ def run_ganga_2022_pipeline(
     rb_trimmed = tier5_trim_end_caps(rb_raw, trim_dist_m)
     c_trimmed = tier5_trim_end_caps(c_raw, trim_dist_m)
 
+    # Phase 6b: Scale-Invariant Confluence & Canal Loop Pruning
+    log_msg("\n--- Phase 6b: Scale-Invariant Confluence & Canal Loop Pruning ---")
+    lb_pruned, lb_pruned_loops = prune_dimensionless_confluence_loops(
+        bankline=lb_trimmed,
+        guide_line=active_guide,
+        opposite_bank=rb_trimmed,
+        is_mountain_gorge=is_mountain_gorge,
+        regime=regime_name
+    )
+    rb_pruned, rb_pruned_loops = prune_dimensionless_confluence_loops(
+        bankline=rb_trimmed,
+        guide_line=active_guide,
+        opposite_bank=lb_pruned,
+        is_mountain_gorge=is_mountain_gorge,
+        regime=regime_name
+    )
+
     # Two-step Smoothing (Geomorphic Regime Adaptive)
     cell_size = 10.0
-    lb_clean = smooth_bankline_two_step(lb_trimmed, cell_size=cell_size, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=rb_trimmed)
-    rb_clean = smooth_bankline_two_step(rb_trimmed, cell_size=cell_size, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=lb_trimmed)
-    c_clean = smooth_bankline_two_step(c_trimmed, cell_size=cell_size, is_mountain_gorge=is_mountain_gorge, regime=regime_name)
+    lb_clean = smooth_bankline_two_step(lb_pruned, cell_size=cell_size, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=rb_pruned)
+    rb_clean = smooth_bankline_two_step(rb_pruned, cell_size=cell_size, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=lb_pruned)
+    c_clean = smooth_bankline_two_step(c_trimmed, cell_size=cell_size, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name)
 
     # Topological Invariant Enforcement: Guarantees LB ∩ RB = ∅
     lb_clean, rb_clean = enforce_non_crossing_banks(lb_clean, rb_clean, lb_trimmed, rb_trimmed)
+    assert not lb_clean.crosses(rb_clean), "Topological violation: Banks must not cross!"
 
     log_msg(f"Final Smoothed Left Bank Length:  {lb_clean.length / 1000.0:.2f} km")
     log_msg(f"Final Smoothed Right Bank Length: {rb_clean.length / 1000.0:.2f} km")
@@ -359,8 +378,22 @@ def run_ganga_2022_pipeline(
     fc_c = ensure_feature_class(out_gdb, fc_c_name, "POLYLINE", sr_3857, [("Year", "SHORT"), ("Length_km", "DOUBLE")])
     fc_poly = ensure_feature_class(out_gdb, fc_poly_name, "POLYGON", sr_3857, [("Year", "SHORT"), ("Area_sqkm", "DOUBLE")])
 
+    # Feature classes for pruned loops & identified canals
+    loop_fields = [
+        ("Bank", "TEXT"),
+        ("Length_km", "DOUBLE"),
+        ("Mouth_m", "DOUBLE"),
+        ("DeltaGuide_m", "DOUBLE"),
+        ("Xi", "DOUBLE"),
+        ("Eta", "DOUBLE"),
+        ("Description", "TEXT")
+    ]
+    fc_pruned_lb = ensure_feature_class(out_gdb, "Ganga_2022_Pruned_Tributary_Canal_Loops_LB", "POLYLINE", sr_3857, loop_fields)
+    fc_pruned_rb = ensure_feature_class(out_gdb, "Ganga_2022_Pruned_Tributary_Canal_Loops_RB", "POLYLINE", sr_3857, loop_fields)
+    fc_pruned_polys = ensure_feature_class(out_gdb, "Ganga_2022_Identified_Canals_and_Tributaries", "POLYGON", sr_3857, loop_fields)
+
     # Clear existing rows before inserting new features
-    for target_fc in [fc_lb, fc_rb, fc_c, fc_poly]:
+    for target_fc in [fc_lb, fc_rb, fc_c, fc_poly, fc_pruned_lb, fc_pruned_rb, fc_pruned_polys]:
         with arcpy.da.UpdateCursor(target_fc, ["OID@"]) as u_cur:
             for _ in u_cur:
                 u_cur.deleteRow()
@@ -380,6 +413,44 @@ def run_ganga_2022_pipeline(
     poly_pts = [arcpy.Point(x, y) for x, y in clean_poly.exterior.coords]
     with arcpy.da.InsertCursor(fc_poly, ["SHAPE@", "Year", "Area_sqkm"]) as cur:
         cur.insertRow([arcpy.Polygon(arcpy.Array(poly_pts), sr_3857), 2022, round(clean_poly.area / 1e6, 3)])
+
+    # Insert Pruned Confluence & Canal Loops
+    for bank_label, loops, fc_line in [
+        ("Left Bank", lb_pruned_loops, fc_pruned_lb),
+        ("Right Bank", rb_pruned_loops, fc_pruned_rb)
+    ]:
+        with arcpy.da.InsertCursor(fc_line, ["SHAPE@", "Bank", "Length_km", "Mouth_m", "DeltaGuide_m", "Xi", "Eta", "Description"]) as cur:
+            for item in loops:
+                pts = [arcpy.Point(x, y) for x, y in item["geom"].coords]
+                cur.insertRow([
+                    arcpy.Polyline(arcpy.Array(pts), sr_3857),
+                    bank_label,
+                    round(item["length_m"] / 1000.0, 3),
+                    round(item["mouth_m"], 1),
+                    round(item["delta_guide_m"], 1),
+                    round(item["xi"], 3),
+                    round(item["eta"], 3),
+                    f"Severed off-stem confluence loop (xi={item['xi']:.3f}, eta={item['eta']:.3f})"
+                ])
+
+    with arcpy.da.InsertCursor(fc_pruned_polys, ["SHAPE@", "Bank", "Length_km", "Mouth_m", "DeltaGuide_m", "Xi", "Eta", "Description"]) as cur:
+        for bank_label, loops in [("Left Bank", lb_pruned_loops), ("Right Bank", rb_pruned_loops)]:
+            for item in loops:
+                poly = item.get("poly")
+                if poly and not poly.is_empty and poly.is_valid:
+                    try:
+                        cur.insertRow([
+                            arcpy.FromWKB(poly.wkb, sr_3857),
+                            bank_label,
+                            round(item["length_m"] / 1000.0, 3),
+                            round(item["mouth_m"], 1),
+                            round(item["delta_guide_m"], 1),
+                            round(item["xi"], 3),
+                            round(item["eta"], 3),
+                            f"Identified canal / tributary polygon (xi={item['xi']:.3f}, eta={item['eta']:.3f})"
+                        ])
+                    except Exception:
+                        pass
 
     log_msg("=" * 80)
     log_msg("GANGA 2022 BANKLINE EXTRACTION COMPLETED SUCCESSFULLY!")
