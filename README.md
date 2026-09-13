@@ -207,6 +207,6 @@ python -m unittest discover -s test -p "test_*.py"
 ---
 
 ## 👤 Author & Acknowledgments
-* **Author**: Raihan Ahmad Khan ([raihanahmadkhan@gmail.com](mailto:raihanahmadkhan@gmail.com))
+* **Author**: Raihan Ahmad Khan ([raihanahmadkhan@gmail.com](mailto:raihanahmadkhan@gmail.com)) | Aadil Hamid Ganie ([aadilhamid3079@gmail.com](mailto:aadilhamid3079@gmail.com))
 * **Recognition**: Awarded **2nd Prize** in the **Esri India Young Scholar Program (2024)**.
 * **License**: [Apache 2.0 Open Source License](LICENSE).
