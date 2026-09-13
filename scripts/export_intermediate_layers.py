@@ -1,0 +1,821 @@
+# -*- coding: utf-8 -*-
+"""
+export_intermediate_layers.py
+
+Exports all intermediate spatial representations from raster-to-polygon conversion
+to final banklines, along with exact spatial difference layers between consecutive steps:
+
+INTERMEDIATE LAYERS:
+  Step1_Raw_Water_Polygons            - Direct polygonization of water mask rasters
+  Step2_Reach_Span_Filtered           - Channel polygons filtered by longitudinal corridor span (holes preserved)
+  Step3_Solid_Bankfull_Polygons       - Solid channel polygons with interior island/sandbar holes filled
+  Step4_Unified_Corridor_Envelope     - Fused 2,010 km continuous envelope with 120m thalweg bridging ribbon
+  Step5_Pruned_Channel_Envelope       - Solid corridor envelope after Tier 4 tributary stub & spike pruning
+  Step6_Raw_Centerline                - Unsmoothed Medial Axis Voronoi Centerline
+  Step6_Raw_Left_Bank                 - Unsmoothed Left Bankline (Jordan curve boundary split)
+  Step6_Raw_Right_Bank                - Unsmoothed Right Bankline (Jordan curve boundary split)
+  Step7_Trimmed_Centerline            - Centerline after 1.0 km terminal end-cap trimming
+  Step7_Trimmed_Left_Bank             - Left Bank after 1.0 km terminal end-cap trimming
+  Step7_Trimmed_Right_Bank            - Right Bank after 1.0 km terminal end-cap trimming
+  Step8_Pruned_Left_Bank              - Left Bank after dead-end cul-de-sac & hairpin loop pruning
+  Step8_Pruned_Right_Bank             - Right Bank after dead-end cul-de-sac & hairpin loop pruning
+  Step9_Final_Smoothed_LB             - Final smoothed Left Bank (Douglas-Peucker + Chaikin)
+  Step9_Final_Smoothed_RB             - Final smoothed Right Bank (Douglas-Peucker + Chaikin)
+  Step9_Final_Smoothed_Centerline     - Final smoothed Centerline
+
+SPATIAL DIFFERENCE LAYERS:
+  Diff1_Discarded_OffChannel_Ponds    - (Step 1 - Step 2) Discarded off-channel ponds, oxbows, tanks
+  Diff2_Filled_Islands_and_Sandbars   - (Step 3 - Step 2) Mid-channel islands and sandbars filled
+  Diff3_Corridor_Bridge_Connectors    - (Step 4 - Step 3) Connectors bridging dry reaches, sandbars & barrages
+  Diff4_Pruned_Lateral_Stubs          - (Step 4 - Step 5) Lateral agricultural ditches & spurs pruned
+  Diff5_Trimmed_Terminal_EndCaps      - (Step 6 - Step 7) 1.0 km trimmed entrance & exit caps
+  Diff6_Snipped_Hairpin_Loops_LB      - (Step 7 - Step 8) Exact snipped cul-de-sacs on Left Bank
+  Diff6_Snipped_Hairpin_Loops_RB      - (Step 7 - Step 8) Exact snipped cul-de-sacs on Right Bank
+  Diff7_Smoothing_Deviation_LB        - (Step 8 vs 9) Smoothing deviation heatmap ribbon for Left Bank
+  Diff7_Smoothing_Deviation_RB        - (Step 8 vs 9) Smoothing deviation heatmap ribbon for Right Bank
+
+Target GDB: Ganga_Intermediates.gdb
+"""
+
+import os
+import sys
+import json
+import math
+import time
+import datetime
+from typing import Dict, List, Tuple, Any, Optional
+
+import arcpy
+import pyproj
+import numpy as np
+from shapely.geometry import Polygon, MultiPolygon, LineString, MultiLineString, Point, box, shape
+from shapely.ops import transform, unary_union, substring
+from shapely.strtree import STRtree
+from shapely import wkt
+import shapely
+
+# Add scripts directory to path
+script_dir = os.path.dirname(os.path.abspath(__file__))
+if script_dir not in sys.path:
+    sys.path.insert(0, script_dir)
+
+from RiverBodyExtractor import (
+    tier1_bottleneck_pruning,
+    tier2_reach_span_filter,
+    tier3_eradicate_holes,
+    bridge_channel_gaps,
+    tier4_prune_tributary_stubs,
+    close_channel_belt_envelope,
+    derive_banklines_transverse_cross_sections,
+    split_banks_from_polygon,
+    tier5_trim_end_caps,
+    smooth_bankline_two_step,
+    enforce_non_crossing_banks,
+    ensure_feature_class,
+    log_msg
+)
+from DEMManager import fetch_or_load_dem
+from TopographicConstraint import build_topographic_barrier_polygon, detect_valley_confinement
+
+
+def extract_polygons_from_raster(raster_path: str, min_area_m2: float = 10000.0, to_metric_transform: Any = None) -> List[Polygon]:
+    """Direct single-pass polygonization of a water mask GeoTIFF."""
+    temp_fc = f"in_memory/poly_raw_{os.getpid()}_{int(time.time()*1000)%100000}"
+    if arcpy.Exists(temp_fc):
+        arcpy.management.Delete(temp_fc)
+
+    arcpy.conversion.RasterToPolygon(raster_path, temp_fc, "SIMPLIFY", "Value")
+
+    polys = []
+    with arcpy.da.SearchCursor(temp_fc, ["gridcode", "SHAPE@"]) as cur:
+        for row in cur:
+            if row[0] == 1:
+                geom = row[1]
+                try:
+                    s_poly = shape(geom.__geo_interface__)
+                except Exception:
+                    try:
+                        s_poly = wkt.loads(geom.WKT)
+                    except Exception:
+                        s_poly = None
+                if s_poly is None or s_poly.is_empty:
+                    continue
+                if to_metric_transform:
+                    s_poly = transform(to_metric_transform, s_poly)
+                if not s_poly.is_valid:
+                    s_poly = shapely.make_valid(s_poly)
+                if isinstance(s_poly, Polygon):
+                    if s_poly.area >= min_area_m2:
+                        polys.append(s_poly)
+                elif hasattr(s_poly, "geoms"):
+                    for sub_p in s_poly.geoms:
+                        if isinstance(sub_p, Polygon) and sub_p.area >= min_area_m2:
+                            polys.append(sub_p)
+
+    if arcpy.Exists(temp_fc):
+        try:
+            arcpy.management.Delete(temp_fc)
+        except Exception:
+            pass
+
+    return polys
+
+
+def prune_hairpin_loops_with_diff(
+    line: LineString,
+    max_neck_width: float = 250.0,
+    min_loop_length: float = 400.0,
+    max_loop_length: float = 5000.0,
+    opposite_bank: Optional[LineString] = None
+) -> Tuple[LineString, List[Dict[str, Any]]]:
+    """
+    Detects and prunes dead-end cul-de-sac chutes and hairpin loops,
+    and returns both the cleaned line and the list of exact snipped loops.
+    Limits loop length to max_loop_length (5.0 km) to prevent snipping major anastomosing channels.
+    Prevents shortcuts from ever intersecting the opposite bankline.
+    """
+    if line is None or line.is_empty:
+        return line, []
+
+    simp = line.simplify(10.0, preserve_topology=True)
+    coords = list(simp.coords)
+    n = len(coords)
+    if n < 4:
+        return line, []
+
+    dists = [0.0]
+    for i in range(1, n):
+        dists.append(dists[-1] + math.hypot(coords[i][0] - coords[i-1][0], coords[i][1] - coords[i-1][1]))
+
+    segments = [LineString([coords[i], coords[i+1]]) for i in range(n-1)]
+    try:
+        tree = STRtree(segments)
+    except Exception:
+        return line, []
+
+    i = 0
+    cleaned_coords = []
+    snipped_loops = []
+    while i < n:
+        cleaned_coords.append(coords[i])
+        if i >= n - 2:
+            i += 1
+            continue
+
+        seg_i = segments[i]
+        minx, miny, maxx, maxy = seg_i.bounds
+        query_box = box(minx - max_neck_width, miny - max_neck_width, maxx + max_neck_width, maxy + max_neck_width)
+        candidate_indices = tree.query(query_box)
+
+        best_j = -1
+        max_loop = 0
+        best_neck = 0.0
+        for j in candidate_indices:
+            if j > i + 3:
+                loop_len = dists[j] - dists[i]
+                if min_loop_length <= loop_len <= max_loop_length:
+                    neck_d = seg_i.distance(segments[j])
+                    if neck_d <= max_neck_width:
+                        shortcut = LineString([coords[i], coords[j]])
+                        s_box = box(*shortcut.bounds)
+                        crosses_other = False
+                        for k in tree.query(s_box):
+                            if k < i - 1 or k > j + 1:
+                                if shortcut.crosses(segments[k]):
+                                    crosses_other = True
+                                    break
+                        if not crosses_other:
+                            if opposite_bank is not None and (shortcut.crosses(opposite_bank) or shortcut.intersects(opposite_bank)):
+                                continue
+                            if loop_len > max_loop:
+                                max_loop = loop_len
+                                best_j = j
+                                best_neck = neck_d
+        if best_j != -1:
+            loop_geom = LineString(coords[i:best_j+1])
+            snipped_loops.append({
+                "geom": loop_geom,
+                "length_m": round(max_loop, 1),
+                "neck_width_m": round(best_neck, 1)
+            })
+            i = best_j
+        else:
+            i += 1
+
+    res = LineString(cleaned_coords)
+    # Sanitize any acute pinch crossings created by boundary corner turns
+    coords_res = list(res.coords)
+    n_res = len(coords_res)
+    cleaned_res = []
+    k = 0
+    while k < n_res:
+        cleaned_res.append(coords_res[k])
+        if k + 3 < n_res:
+            s1 = LineString([coords_res[k], coords_res[k+1]])
+            s2 = LineString([coords_res[k+2], coords_res[k+3]])
+            if s1.crosses(s2):
+                cleaned_res.append(coords_res[k+3])
+                k += 4
+                continue
+        k += 1
+    res = LineString(cleaned_res)
+    if not res.is_simple:
+        res = res.simplify(5.0, preserve_topology=True)
+    return res, snipped_loops
+
+
+def run_intermediate_export(
+    guide_fc: str = r"C:\DriveB\River_Migration-20260823T054535Z-1-001\RiverAnalysisTool\Ganga.gdb\Ganga_Centerline_Simplified",
+    tiles_dir: str = r"C:\DriveB\River_Migration-20260823T054535Z-1-001\RiverAnalysisTool\scratch\Ganga_2022_Tiles",
+    out_gdb: str = r"C:\DriveB\River_Migration-20260823T054535Z-1-001\RiverAnalysisTool\Ganga_Intermediates.gdb"
+):
+    """Generates and exports all intermediate and difference layers to Ganga_Intermediates.gdb."""
+    t_start = time.time()
+    log_msg("=" * 85)
+    log_msg("GANGA INTERMEDIATE & SPATIAL DIFFERENCE LAYERS GENERATOR")
+    log_msg(f"Guide Centerline: {guide_fc}")
+    log_msg(f"Target GDB:       {out_gdb}")
+    log_msg("=" * 85)
+
+    arcpy.env.overwriteOutput = True
+    sr_3857 = arcpy.SpatialReference(3857)
+
+    # 1. Create Target Geodatabase
+    gdb_dir = os.path.dirname(out_gdb)
+    gdb_name = os.path.basename(out_gdb)
+    if not arcpy.Exists(out_gdb):
+        arcpy.management.CreateFileGDB(gdb_dir, gdb_name)
+        log_msg(f"Created dedicated Geodatabase: {out_gdb}")
+    else:
+        log_msg(f"Using existing Geodatabase: {out_gdb}")
+
+    # 2. Load River Guide Polyline
+    guide_pts = []
+    with arcpy.da.SearchCursor(guide_fc, ["SHAPE@"]) as cur:
+        for row in cur:
+            for part in row[0]:
+                for p in part:
+                    if p:
+                        guide_pts.append((p.X, p.Y))
+            break
+    guide_line_3857 = LineString(guide_pts)
+    total_km = guide_line_3857.length / 1000.0
+    log_msg(f"Ganga Guide Centerline loaded: Total Length = {total_km:.2f} km")
+
+    to_3857 = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform
+
+    # 3. Discover Mosaicked Water Mask GeoTIFFs
+    batches = [
+        (1, 10), (10, 19), (19, 28), (28, 37), (37, 46),
+        (46, 55), (55, 64), (64, 73), (73, 82), (82, 88)
+    ]
+    tile_size_km = 25.0
+    overlap_km = 2.0
+
+    # 4. Setup Intermediate Feature Classes
+    fc_s1 = ensure_feature_class(out_gdb, "Step1_Raw_Water_Polygons", "POLYGON", sr_3857, [("Batch", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
+    fc_s2 = ensure_feature_class(out_gdb, "Step2_Reach_Span_Filtered", "POLYGON", sr_3857, [("Batch", "TEXT"), ("Area_km2", "DOUBLE"), ("Span_m", "DOUBLE"), ("Description", "TEXT")])
+    fc_s3 = ensure_feature_class(out_gdb, "Step3_Solid_Bankfull_Polygons", "POLYGON", sr_3857, [("Batch", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
+    fc_s4 = ensure_feature_class(out_gdb, "Step4_Unified_Corridor_Envelope", "POLYGON", sr_3857, [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
+    fc_s4b = ensure_feature_class(out_gdb, "Step4b_Topographic_Barrier", "POLYGON", sr_3857, [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
+    fc_s5 = ensure_feature_class(out_gdb, "Step5_Pruned_Channel_Envelope", "POLYGON", sr_3857, [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
+    
+    fc_s6_c  = ensure_feature_class(out_gdb, "Step6_Raw_Centerline", "POLYLINE", sr_3857, [("Name", "TEXT"), ("Length_km", "DOUBLE"), ("Description", "TEXT")])
+    fc_s6_lb = ensure_feature_class(out_gdb, "Step6_Raw_Left_Bank", "POLYLINE", sr_3857, [("Name", "TEXT"), ("Length_km", "DOUBLE"), ("Description", "TEXT")])
+    fc_s6_rb = ensure_feature_class(out_gdb, "Step6_Raw_Right_Bank", "POLYLINE", sr_3857, [("Name", "TEXT"), ("Length_km", "DOUBLE"), ("Description", "TEXT")])
+
+    fc_s7_c  = ensure_feature_class(out_gdb, "Step7_Trimmed_Centerline", "POLYLINE", sr_3857, [("Name", "TEXT"), ("Length_km", "DOUBLE"), ("Description", "TEXT")])
+    fc_s7_lb = ensure_feature_class(out_gdb, "Step7_Trimmed_Left_Bank", "POLYLINE", sr_3857, [("Name", "TEXT"), ("Length_km", "DOUBLE"), ("Description", "TEXT")])
+    fc_s7_rb = ensure_feature_class(out_gdb, "Step7_Trimmed_Right_Bank", "POLYLINE", sr_3857, [("Name", "TEXT"), ("Length_km", "DOUBLE"), ("Description", "TEXT")])
+
+    fc_s8_lb = ensure_feature_class(out_gdb, "Step8_Pruned_Left_Bank", "POLYLINE", sr_3857, [("Name", "TEXT"), ("Length_km", "DOUBLE"), ("Description", "TEXT")])
+    fc_s8_rb = ensure_feature_class(out_gdb, "Step8_Pruned_Right_Bank", "POLYLINE", sr_3857, [("Name", "TEXT"), ("Length_km", "DOUBLE"), ("Description", "TEXT")])
+
+    fc_s9_lb = ensure_feature_class(out_gdb, "Step9_Final_Smoothed_LB", "POLYLINE", sr_3857, [("Name", "TEXT"), ("Length_km", "DOUBLE"), ("Description", "TEXT")])
+    fc_s9_rb = ensure_feature_class(out_gdb, "Step9_Final_Smoothed_RB", "POLYLINE", sr_3857, [("Name", "TEXT"), ("Length_km", "DOUBLE"), ("Description", "TEXT")])
+    fc_s9_c  = ensure_feature_class(out_gdb, "Step9_Final_Smoothed_Centerline", "POLYLINE", sr_3857, [("Name", "TEXT"), ("Length_km", "DOUBLE"), ("Description", "TEXT")])
+
+    # Setup Spatial Difference Feature Classes
+    fc_d1 = ensure_feature_class(out_gdb, "Diff1_Discarded_OffChannel_Ponds", "POLYGON", sr_3857, [("Batch", "TEXT"), ("Area_km2", "DOUBLE"), ("Reason", "TEXT")])
+    fc_d2 = ensure_feature_class(out_gdb, "Diff2_Filled_Islands_and_Sandbars", "POLYGON", sr_3857, [("Batch", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
+    fc_d3 = ensure_feature_class(out_gdb, "Diff3_Corridor_Bridge_Connectors", "POLYGON", sr_3857, [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
+    fc_d4 = ensure_feature_class(out_gdb, "Diff4_Pruned_Lateral_Stubs", "POLYGON", sr_3857, [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
+    fc_d5 = ensure_feature_class(out_gdb, "Diff5_Trimmed_Terminal_EndCaps", "POLYLINE", sr_3857, [("Feature_Name", "TEXT"), ("End_Type", "TEXT"), ("Length_m", "DOUBLE")])
+    fc_d6_lb = ensure_feature_class(out_gdb, "Diff6_Snipped_Hairpin_Loops_LB", "POLYLINE", sr_3857, [("Bank", "TEXT"), ("Loop_Length_m", "DOUBLE"), ("Neck_Width_m", "DOUBLE"), ("Description", "TEXT")])
+    fc_d6_rb = ensure_feature_class(out_gdb, "Diff6_Snipped_Hairpin_Loops_RB", "POLYLINE", sr_3857, [("Bank", "TEXT"), ("Loop_Length_m", "DOUBLE"), ("Neck_Width_m", "DOUBLE"), ("Description", "TEXT")])
+    fc_d7_lb = ensure_feature_class(out_gdb, "Diff7_Smoothing_Deviation_LB", "POLYGON", sr_3857, [("Bank", "TEXT"), ("Area_m2", "DOUBLE"), ("Description", "TEXT")])
+    fc_d7_rb = ensure_feature_class(out_gdb, "Diff7_Smoothing_Deviation_RB", "POLYGON", sr_3857, [("Bank", "TEXT"), ("Area_m2", "DOUBLE"), ("Description", "TEXT")])
+
+    # Clear all feature classes before writing
+    all_fcs = [
+        fc_s1, fc_s2, fc_s3, fc_s4, fc_s5,
+        fc_s6_c, fc_s6_lb, fc_s6_rb,
+        fc_s7_c, fc_s7_lb, fc_s7_rb,
+        fc_s8_lb, fc_s8_rb,
+        fc_s9_lb, fc_s9_rb, fc_s9_c,
+        fc_d1, fc_d2, fc_d3, fc_d4, fc_d5, fc_d6_lb, fc_d6_rb, fc_d7_lb, fc_d7_rb
+    ]
+    for fc in all_fcs:
+        with arcpy.da.UpdateCursor(fc, ["OID@"]) as u_cur:
+            for _ in u_cur:
+                u_cur.deleteRow()
+
+    log_msg("Cleared all target feature classes.")
+
+    # 5. Process Each Reach Batch
+    all_s1_rows = []
+    all_s2_rows = []
+    all_s3_rows = []
+    all_d2_rows = []
+    all_s3_polys = []
+    all_kept_polys = []
+    candidate_discarded = []
+
+    log_msg("\n--- Processing 10 Reach Batches (Raster to Polygons) ---")
+    for b_idx, (b_start, b_end) in enumerate(batches, 1):
+        batch_label = f"Tiles_{b_start}_to_{b_end}"
+        mosaic_path = os.path.join(tiles_dir, f"mosaicked_water_mask_tiles_{b_start}_to_{b_end}.tif")
+        if not os.path.exists(mosaic_path):
+            log_msg(f"Warning: Mosaic {mosaic_path} not found. Skipping batch.", "WARNING")
+            continue
+
+        b_s_start = (b_start - 1) * (tile_size_km - overlap_km) * 1000.0
+        b_s_end = min(guide_line_3857.length, b_end * (tile_size_km - overlap_km) * 1000.0 + overlap_km * 1000.0)
+        b_sub_guide = substring(guide_line_3857, b_s_start, b_s_end)
+
+        # Step 1: Raw Vectorized Polygons (direct from water mask raster)
+        b_raw_polys = extract_polygons_from_raster(mosaic_path, min_area_m2=10000.0, to_metric_transform=to_3857)
+        for p in b_raw_polys:
+            all_s1_rows.append((p.wkb, batch_label, round(p.area / 1e6, 4), "Raw vectorized water polygon directly from Sentinel-2 MNDWI mask"))
+
+        # Step 2: Reach Span Filtered (channel polygons within active floodplain corridor)
+        b_kept = []
+        b_discarded = []
+        sub_corridor = b_sub_guide.buffer(8000.0)
+
+        # Identify primary active channel components to anchor lateral distance checks
+        primary_candidates = [p for p in b_raw_polys if p.area >= 500_000.0 and p.intersects(sub_corridor)]
+        if not primary_candidates and b_raw_polys:
+            primary_candidates = [max(b_raw_polys, key=lambda p: p.area)]
+        primary_anchor = unary_union(primary_candidates) if primary_candidates else None
+
+        for p in b_raw_polys:
+            if p.intersects(sub_corridor):
+                # Lateral Proximity Filter: small water bodies (< 0.5 km2) must be within 500m of primary channel
+                if primary_anchor is not None and p.area < 500_000.0:
+                    if p.distance(primary_anchor) > 500.0:
+                        b_discarded.append(p)
+                        continue
+
+                coords = list(p.exterior.coords)
+                step = max(1, len(coords) // 50)
+                st = [b_sub_guide.project(Point(pt)) for pt in coords[::step]]
+                if st:
+                    span = max(st) - min(st)
+                    if span >= 300.0:
+                        b_kept.append((p, span))
+                    else:
+                        b_discarded.append(p)
+                else:
+                    b_discarded.append(p)
+            else:
+                b_discarded.append(p)
+
+        if not b_kept and b_raw_polys:
+            max_p = max(b_raw_polys, key=lambda p: p.area)
+            b_kept = [(max_p, 500.0)]
+            b_discarded = [p for p in b_raw_polys if p is not max_p]
+
+        for p, span in b_kept:
+            all_kept_polys.append((p, span, batch_label))
+            all_s2_rows.append((p.wkb, batch_label, round(p.area / 1e6, 4), round(span, 1), "Filtered active channel polygon with interior island/sandbar holes preserved"))
+
+        for p in b_discarded:
+            candidate_discarded.append((p, batch_label))
+
+        # Step 3: Solid Bankfull Polygons (Holes Filled) & Diff 2: Filled Islands
+        num_islands = 0
+        for p, _ in b_kept:
+            solid_p = tier3_eradicate_holes(p, max_island_area_m2=1_000_000.0)
+            all_s3_rows.append((solid_p.wkb, batch_label, round(solid_p.area / 1e6, 4), "Bankfull channel polygon with interior sandbars/islands <= 1 km2 eradicated"))
+            all_s3_polys.append(solid_p)
+
+            # Diff 2: Interior islands and sandbars (holes <= 1 km2 filled)
+            for ring in p.interiors:
+                island_poly = Polygon(ring)
+                if 100.0 <= island_poly.area <= 1_000_000.0:
+                    all_d2_rows.append((island_poly.wkb, batch_label, round(island_poly.area / 1e6, 4), "Mid-channel island, sandbar, or char absorbed into bankfull channel"))
+                    num_islands += 1
+
+        log_msg(f"  Batch [{b_idx}/10] {batch_label}: Step1={len(b_raw_polys)}, Step2={len(b_kept)}, Candidates Discarded={len(b_discarded)}, Diff2(Islands)={num_islands}")
+
+    # Cross-Batch Deduplication for Diff 1 (Step 1 - Step 2)
+    log_msg("\n--- Global Cross-Batch Deduplication for Diff 1 (Discarded Ponds) ---")
+    s2_geoms = [p for p, _, _ in all_kept_polys]
+    tree_s2 = STRtree(s2_geoms)
+    from shapely.prepared import prep
+    prep_s2 = [prep(p) for p in s2_geoms]
+
+    truly_discarded_polys = []
+    all_d1_rows = []
+    overlap_dropped = 0
+
+    for p, b_label in candidate_discarded:
+        c_matches = tree_s2.query(p)
+        is_channel = False
+        for idx in c_matches:
+            try:
+                if prep_s2[idx].intersects(p):
+                    inter_a = p.intersection(s2_geoms[idx]).area
+                    if inter_a > 100.0 or (p.area > 0 and inter_a / p.area > 0.05):
+                        is_channel = True
+                        break
+            except Exception:
+                p_v = shapely.make_valid(p)
+                k_v = shapely.make_valid(s2_geoms[idx])
+                if p_v.intersects(k_v):
+                    inter_a = p_v.intersection(k_v).area
+                    if inter_a > 100.0 or (p_v.area > 0 and inter_a / p_v.area > 0.05):
+                        is_channel = True
+                        break
+        if is_channel:
+            overlap_dropped += 1
+            continue
+        truly_discarded_polys.append((p, b_label))
+
+    log_msg(f"Excluded {overlap_dropped} candidate features from Diff 1 that connect to active river channels in adjacent reach batches.")
+
+    # Deduplicate overlapping discarded ponds between adjacent batches (1-tile overlap)
+    unique_d1_polys = []
+    if truly_discarded_polys:
+        disc_geoms = [p for p, _ in truly_discarded_polys]
+        tree_disc = STRtree(disc_geoms)
+        is_dup = np.zeros(len(truly_discarded_polys), dtype=bool)
+
+        for i, (p, b_label) in enumerate(truly_discarded_polys):
+            if is_dup[i]:
+                continue
+            matches = tree_disc.query(p)
+            for j in matches:
+                if j > i and not is_dup[j]:
+                    pj = disc_geoms[j]
+                    try:
+                        if p.intersects(pj):
+                            inter_area = p.intersection(pj).area
+                            if inter_area / min(p.area, pj.area) > 0.5:
+                                is_dup[j] = True
+                    except Exception:
+                        p_v = shapely.make_valid(p)
+                        pj_v = shapely.make_valid(pj)
+                        if p_v.intersects(pj_v):
+                            inter_area = p_v.intersection(pj_v).area
+                            if inter_area / min(p_v.area, pj_v.area) > 0.5:
+                                is_dup[j] = True
+
+        for i, (p, b_label) in enumerate(truly_discarded_polys):
+            if not is_dup[i]:
+                unique_d1_polys.append((p, b_label))
+                all_d1_rows.append((p.wkb, b_label, round(p.area / 1e6, 4), "Off-channel pond/oxbow/tank discarded (span < 300m or outside corridor)"))
+
+    log_msg(f"Diff 1 Final Deduplicated Count: {len(all_d1_rows)} truly off-channel ponds (0 overlaps with Step 2).")
+
+    # 6. Insert Stages 1, 2, 3 and Diff 1, 2 into GDB
+    log_msg(f"\nWriting Step 1 ({len(all_s1_rows)} features)...")
+    with arcpy.da.InsertCursor(fc_s1, ["SHAPE@", "Batch", "Area_km2", "Description"]) as cur:
+        for wkb_data, b_label, a_km2, desc in all_s1_rows:
+            cur.insertRow([arcpy.FromWKB(wkb_data, sr_3857), b_label, a_km2, desc])
+
+    log_msg(f"Writing Diff 1 ({len(all_d1_rows)} features)...")
+    with arcpy.da.InsertCursor(fc_d1, ["SHAPE@", "Batch", "Area_km2", "Reason"]) as cur:
+        for wkb_data, b_label, a_km2, desc in all_d1_rows:
+            cur.insertRow([arcpy.FromWKB(wkb_data, sr_3857), b_label, a_km2, desc])
+
+    log_msg(f"Writing Step 2 ({len(all_s2_rows)} features)...")
+    with arcpy.da.InsertCursor(fc_s2, ["SHAPE@", "Batch", "Area_km2", "Span_m", "Description"]) as cur:
+        for wkb_data, b_label, a_km2, span, desc in all_s2_rows:
+            cur.insertRow([arcpy.FromWKB(wkb_data, sr_3857), b_label, a_km2, span, desc])
+
+    log_msg(f"Writing Diff 2 ({len(all_d2_rows)} features)...")
+    with arcpy.da.InsertCursor(fc_d2, ["SHAPE@", "Batch", "Area_km2", "Description"]) as cur:
+        for wkb_data, b_label, a_km2, desc in all_d2_rows:
+            cur.insertRow([arcpy.FromWKB(wkb_data, sr_3857), b_label, a_km2, desc])
+
+    log_msg(f"Writing Step 3 ({len(all_s3_rows)} features)...")
+    with arcpy.da.InsertCursor(fc_s3, ["SHAPE@", "Batch", "Area_km2", "Description"]) as cur:
+        for wkb_data, b_label, a_km2, desc in all_s3_rows:
+            cur.insertRow([arcpy.FromWKB(wkb_data, sr_3857), b_label, a_km2, desc])
+
+    # 7. Step 4: Unified Corridor Envelope (Bridged with Localized Gap Connectors)
+    log_msg("\n--- Generating Step 4: Unified Corridor Envelope ---")
+    active_guide = guide_line_3857
+
+    # Read clean snapped polygons from fc_s3 for robust topological precision
+    clean_s3_polys = []
+    with arcpy.da.SearchCursor(fc_s3, ["SHAPE@"]) as cur:
+        for row in cur:
+            g = shape(row[0].__geo_interface__)
+            if isinstance(g, Polygon):
+                clean_s3_polys.append(g)
+            elif isinstance(g, MultiPolygon):
+                clean_s3_polys.extend(list(g.geoms))
+
+    solid_channel, gap_connectors = bridge_channel_gaps(
+        channel_polygons=clean_s3_polys,
+        guide_line=active_guide,
+        bridge_width_m=70.0,
+        welding_buffer_m=15.0,
+        max_bridge_gap_m=25000.0,
+        max_island_area_m2=1_000_000.0,
+        max_braid_gap_m=1500.0,
+        min_braid_area_m2=500_000.0
+    )
+    log_msg(f"Step 4 Area: {solid_channel.area / 1e6:.2f} km^2 (injected {len(gap_connectors)} localized gap connectors)")
+
+    with arcpy.da.InsertCursor(fc_s4, ["SHAPE@", "Name", "Area_km2", "Description"]) as cur:
+        cur.insertRow([
+            arcpy.FromWKB(solid_channel.wkb, sr_3857),
+            "Ganga_Unified_Corridor_Envelope",
+            round(solid_channel.area / 1e6, 3),
+            "Fused 2,010 km continuous river corridor envelope with localized gap connectors bridging barrages & dry reaches"
+        ])
+
+    # Diff 3: Corridor Bridge Connectors (Directly from bridge_channel_gaps)
+    log_msg(f"Writing Diff 3 ({len(gap_connectors)} bridge connectors)...")
+    if gap_connectors:
+        with arcpy.da.InsertCursor(fc_d3, ["SHAPE@", "Name", "Area_km2", "Description"]) as cur:
+            for idx, p in enumerate(gap_connectors, 1):
+                cur.insertRow([
+                    arcpy.FromWKB(p.wkb, sr_3857),
+                    f"Bridge_Connector_{idx}",
+                    round(p.area / 1e6, 4),
+                    "Localized connective ribbon strictly spanning barrages, bridges, and dry sandbars"
+                ])
+
+    # Topographic Constraint Engine (DEM Hard Barrier)
+    log_msg("\n--- Initializing Topographic Constraint Engine (DEM Hard Barrier) ---")
+    mountain_barrier = None
+    is_mountain_gorge = False
+    regime_name = "Alluvial_Plain"
+    try:
+        to_wgs84_conv = pyproj.Transformer.from_crs("EPSG:3857", "EPSG:4326", always_xy=True).transform
+        guide_wgs84_corr = transform(to_wgs84_conv, active_guide)
+        b_corr = active_guide.buffer(4000.0).bounds
+        dem_corr = fetch_or_load_dem(guide_line_wgs84=guide_wgs84_corr, target_crs="EPSG:3857", prefer_cloud=True)
+        if dem_corr:
+            regime_info = detect_valley_confinement(active_guide, dem_corr, proj_crs="EPSG:3857")
+            regime_name = regime_info.get("regime", "Alluvial_Plain")
+            is_mountain_gorge = bool(regime_info.get("is_mountain_gorge", False))
+            log_msg(f"Geomorphic Regime Detected: {regime_name} (Mean Valley Relief = {regime_info.get('mean_relief_m', 0.0):.1f}m, Is Gorge = {is_mountain_gorge})")
+
+            mountain_barrier = build_topographic_barrier_polygon(
+                guide_line=active_guide,
+                dem_path=dem_corr,
+                corridor_bbox_proj=None if active_guide.length > 80000.0 else b_corr,
+                barrier_relief_m=30.0
+            )
+            if mountain_barrier:
+                log_msg(f"Topographic Hard Barrier Active: Area = {mountain_barrier.area/1e6:.2f} km^2.")
+                with arcpy.da.InsertCursor(fc_s4b, ["SHAPE@", "Name", "Area_km2", "Description"]) as cur:
+                    if mountain_barrier.geom_type == 'Polygon':
+                        cur.insertRow([arcpy.FromWKB(mountain_barrier.wkb, sr_3857), "Topographic_Barrier", round(mountain_barrier.area/1e6, 3), "Impassable mountain ridge barrier (Delta Z >= 30m)"])
+                    elif mountain_barrier.geom_type == 'MultiPolygon':
+                        for idx, p in enumerate(mountain_barrier.geoms, 1):
+                            cur.insertRow([arcpy.FromWKB(p.wkb, sr_3857), f"Topographic_Barrier_Part_{idx}", round(p.area/1e6, 3), "Impassable mountain ridge barrier (Delta Z >= 30m)"])
+    except Exception as dem_e:
+        log_msg(f"Topographic constraint setup encountered an issue: {dem_e}", level="WARNING")
+
+    # 8. Step 5: Pruned Channel Envelope (Solid Channel Belt Closing & Lateral Pruning)
+    log_msg("\n--- Generating Step 5: Pruned Channel Envelope ---")
+    clean_poly = close_channel_belt_envelope(
+        poly=solid_channel,
+        guide_line=active_guide,
+        closing_radius_m=800.0,
+        max_corridor_width_m=6500.0,
+        simplify_tol=15.0,
+        mountain_barrier=mountain_barrier
+    )
+    if not clean_poly.is_valid:
+        clean_poly = clean_poly.buffer(0)
+    log_msg(f"Step 5 Area: {clean_poly.area / 1e6:.2f} km^2")
+
+    with arcpy.da.InsertCursor(fc_s5, ["SHAPE@", "Name", "Area_km2", "Description"]) as cur:
+        cur.insertRow([
+            arcpy.FromWKB(clean_poly.wkb, sr_3857),
+            "Ganga_Pruned_Channel_Envelope",
+            round(clean_poly.area / 1e6, 3),
+            "Outer solid corridor polygon after channel belt closing, sandbar fusion, and tributary pruning"
+        ])
+
+    # Diff 4: Pruned Lateral Stubs (Step 4 - Step 5)
+    log_msg("Computing Diff 4: Pruned Lateral Stubs (Step 4 - Step 5) via chunked spatial index...")
+    valid_clean = shapely.make_valid(clean_poly)
+    minx, miny, maxx, maxy = solid_channel.bounds
+    step_x = 50000.0
+    x_cuts = np.arange(minx, maxx + step_x, step_x)
+    diff4_polys = []
+    for i in range(len(x_cuts) - 1):
+        c_box = box(x_cuts[i], miny - 2000, x_cuts[i+1], maxy + 2000)
+        if not solid_channel.intersects(c_box):
+            continue
+        p4 = shapely.make_valid(solid_channel.intersection(c_box))
+        p5 = shapely.make_valid(valid_clean.intersection(c_box))
+        if p4.is_empty:
+            continue
+        if p5.is_empty:
+            diff_c = p4
+        else:
+            diff_c = shapely.make_valid(p4.difference(p5))
+        if not diff_c.is_empty:
+            if hasattr(diff_c, "geoms"):
+                for g in diff_c.geoms:
+                    if isinstance(g, Polygon) and g.area >= 100.0:
+                        diff4_polys.append(g)
+            elif isinstance(diff_c, Polygon) and diff_c.area >= 100.0:
+                diff4_polys.append(diff_c)
+
+    log_msg(f"Writing Diff 4 ({len(diff4_polys)} pruned lateral stubs)...")
+    if diff4_polys:
+        with arcpy.da.InsertCursor(fc_d4, ["SHAPE@", "Name", "Area_km2", "Description"]) as cur:
+            for idx, p in enumerate(diff4_polys, 1):
+                cur.insertRow([
+                    arcpy.FromWKB(p.wkb, sr_3857),
+                    f"Pruned_Stub_{idx}",
+                    round(p.area / 1e6, 4),
+                    "Lateral agricultural ditch, side drainage spur, or boundary spike pruned"
+                ])
+
+    # 9. Step 6: Raw Centerline & Banklines (Jordan Curve Boundary Split)
+    log_msg("\n--- Generating Step 6: Raw Centerline & Banklines ---")
+    lb_raw, rb_raw = split_banks_from_polygon(
+        river_poly=clean_poly,
+        centerline=active_guide,
+        corridor_width=15000.0
+    )
+    c_raw = active_guide
+    log_msg(f"Step 6 Raw Left Bank:  {lb_raw.length / 1000.0:.2f} km (is_simple={lb_raw.is_simple})")
+    log_msg(f"Step 6 Raw Right Bank: {rb_raw.length / 1000.0:.2f} km (is_simple={rb_raw.is_simple})")
+    log_msg(f"Step 6 Raw Centerline: {c_raw.length / 1000.0:.2f} km")
+
+    for fc, geom, name in [
+        (fc_s6_lb, lb_raw, "Ganga_2022_Raw_Left_Bank"),
+        (fc_s6_rb, rb_raw, "Ganga_2022_Raw_Right_Bank"),
+        (fc_s6_c,  c_raw,  "Ganga_2022_Raw_Centerline")
+    ]:
+        with arcpy.da.InsertCursor(fc, ["SHAPE@", "Name", "Length_km", "Description"]) as cur:
+            cur.insertRow([arcpy.FromWKB(geom.wkb, sr_3857), name, round(geom.length / 1000.0, 3), "Raw unsmoothed bankline/centerline from 4-point Jordan split"])
+
+    # 10. Step 7: Trimmed Banklines & Diff 5: End-Caps (1.0 km)
+    log_msg("\n--- Generating Step 7: Trimmed Banklines & Diff 5 End-Caps ---")
+    trim_dist_m = 1000.0
+    lb_trimmed = tier5_trim_end_caps(lb_raw, trim_dist_m)
+    rb_trimmed = tier5_trim_end_caps(rb_raw, trim_dist_m)
+    c_trimmed  = tier5_trim_end_caps(c_raw, trim_dist_m)
+
+    log_msg(f"Step 7 Trimmed Left Bank:  {lb_trimmed.length / 1000.0:.2f} km")
+    log_msg(f"Step 7 Trimmed Right Bank: {rb_trimmed.length / 1000.0:.2f} km")
+    log_msg(f"Step 7 Trimmed Centerline: {c_trimmed.length / 1000.0:.2f} km")
+
+    for fc, geom, name in [
+        (fc_s7_lb, lb_trimmed, "Ganga_2022_Trimmed_Left_Bank"),
+        (fc_s7_rb, rb_trimmed, "Ganga_2022_Trimmed_Right_Bank"),
+        (fc_s7_c,  c_trimmed,  "Ganga_2022_Trimmed_Centerline")
+    ]:
+        with arcpy.da.InsertCursor(fc, ["SHAPE@", "Name", "Length_km", "Description"]) as cur:
+            cur.insertRow([arcpy.FromWKB(geom.wkb, sr_3857), name, round(geom.length / 1000.0, 3), "Bankline/centerline after 1.0 km boundary end-cap trimming"])
+
+    # Diff 5: Trimmed Terminal End-Caps
+    diff5_caps = [
+        ("Left Bank", "Upstream", substring(lb_raw, 0, trim_dist_m)),
+        ("Left Bank", "Downstream", substring(lb_raw, max(0, lb_raw.length - trim_dist_m), lb_raw.length)),
+        ("Right Bank", "Upstream", substring(rb_raw, 0, trim_dist_m)),
+        ("Right Bank", "Downstream", substring(rb_raw, max(0, rb_raw.length - trim_dist_m), rb_raw.length)),
+        ("Centerline", "Upstream", substring(c_raw, 0, trim_dist_m)),
+        ("Centerline", "Downstream", substring(c_raw, max(0, c_raw.length - trim_dist_m), c_raw.length))
+    ]
+    with arcpy.da.InsertCursor(fc_d5, ["SHAPE@", "Feature_Name", "End_Type", "Length_m"]) as cur:
+        for feat_name, end_type, cap_geom in diff5_caps:
+            cur.insertRow([arcpy.FromWKB(cap_geom.wkb, sr_3857), feat_name, end_type, round(cap_geom.length, 1)])
+    log_msg(f"Written {len(diff5_caps)} terminal end-caps to Diff 5.")
+
+    # 11. Step 8: Hairpin & Cul-de-Sac Pruning & Diff 6: Snipped Loops
+    log_msg("\n--- Generating Step 8: Hairpin Loop Pruning & Diff 6 ---")
+    if is_mountain_gorge:
+        log_msg("Mountain Gorge Regime active: Bypassing hairpin pruning (bedrock meander loops are sacred and must not be snipped).")
+        lb_pruned = lb_trimmed
+        rb_pruned = rb_trimmed
+        lb_snipped = []
+        rb_snipped = []
+    else:
+        lb_pruned, lb_snipped = prune_hairpin_loops_with_diff(lb_trimmed, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0, opposite_bank=rb_trimmed)
+        rb_pruned, rb_snipped = prune_hairpin_loops_with_diff(rb_trimmed, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0, opposite_bank=lb_trimmed)
+
+    log_msg(f"Step 8 Pruned Left Bank:  {lb_pruned.length / 1000.0:.2f} km ({len(lb_snipped)} loops snipped)")
+    log_msg(f"Step 8 Pruned Right Bank: {rb_pruned.length / 1000.0:.2f} km ({len(rb_snipped)} loops snipped)")
+
+    with arcpy.da.InsertCursor(fc_s8_lb, ["SHAPE@", "Name", "Length_km", "Description"]) as cur:
+        cur.insertRow([arcpy.FromWKB(lb_pruned.wkb, sr_3857), "Ganga_2022_Pruned_Left_Bank", round(lb_pruned.length / 1000.0, 3), "Left bankline after dead-end cul-de-sac & hairpin loop pruning"])
+
+    with arcpy.da.InsertCursor(fc_s8_rb, ["SHAPE@", "Name", "Length_km", "Description"]) as cur:
+        cur.insertRow([arcpy.FromWKB(rb_pruned.wkb, sr_3857), "Ganga_2022_Pruned_Right_Bank", round(rb_pruned.length / 1000.0, 3), "Right bankline after dead-end cul-de-sac & hairpin loop pruning"])
+
+    # Diff 6: Snipped Hairpin Loops
+    if lb_snipped:
+        with arcpy.da.InsertCursor(fc_d6_lb, ["SHAPE@", "Bank", "Loop_Length_m", "Neck_Width_m", "Description"]) as cur:
+            for loop_item in lb_snipped:
+                cur.insertRow([
+                    arcpy.FromWKB(loop_item["geom"].wkb, sr_3857),
+                    "Left Bank",
+                    loop_item["length_m"],
+                    loop_item["neck_width_m"],
+                    "Dead-end cul-de-sac chute snipped across narrow neck"
+                ])
+
+    if rb_snipped:
+        with arcpy.da.InsertCursor(fc_d6_rb, ["SHAPE@", "Bank", "Loop_Length_m", "Neck_Width_m", "Description"]) as cur:
+            for loop_item in rb_snipped:
+                cur.insertRow([
+                    arcpy.FromWKB(loop_item["geom"].wkb, sr_3857),
+                    "Right Bank",
+                    loop_item["length_m"],
+                    loop_item["neck_width_m"],
+                    "Dead-end cul-de-sac chute snipped across narrow neck"
+                ])
+    log_msg(f"Written {len(lb_snipped)} loops to Diff 6 Left Bank, {len(rb_snipped)} loops to Diff 6 Right Bank.")
+
+    # 12. Step 9: Final Smoothed Banklines & Diff 7: Smoothing Deviations
+    log_msg("\n--- Generating Step 9: Final Smoothed Banklines & Diff 7 ---")
+    cell_size = 10.0
+    lb_final = smooth_bankline_two_step(lb_pruned, cell_size=cell_size, prune_hairpins=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=rb_trimmed)
+    rb_final = smooth_bankline_two_step(rb_pruned, cell_size=cell_size, prune_hairpins=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=lb_trimmed)
+    c_final  = smooth_bankline_two_step(c_trimmed, cell_size=cell_size, prune_hairpins=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name)
+
+    # Topological Invariant Enforcement: Guarantees LB ∩ RB = ∅
+    lb_final, rb_final = enforce_non_crossing_banks(lb_final, rb_final, lb_trimmed, rb_trimmed)
+
+    log_msg(f"Step 9 Final Left Bank:  {lb_final.length / 1000.0:.2f} km")
+    log_msg(f"Step 9 Final Right Bank: {rb_final.length / 1000.0:.2f} km")
+    log_msg(f"Step 9 Final Centerline: {c_final.length / 1000.0:.2f} km")
+
+    for fc, geom, name in [
+        (fc_s9_lb, lb_final, "Ganga_2022_Final_Smoothed_Left_Bank"),
+        (fc_s9_rb, rb_final, "Ganga_2022_Final_Smoothed_Right_Bank"),
+        (fc_s9_c,  c_final,  "Ganga_2022_Final_Smoothed_Centerline")
+    ]:
+        with arcpy.da.InsertCursor(fc, ["SHAPE@", "Name", "Length_km", "Description"]) as cur:
+            cur.insertRow([arcpy.FromWKB(geom.wkb, sr_3857), name, round(geom.length / 1000.0, 3), "Final Douglas-Peucker & Chaikin smoothed bankline/centerline"])
+
+    # Diff 7: Smoothing Deviation Heatmap Ribbon
+    log_msg("Computing Diff 7: Smoothing Deviation Envelopes via chunked spatial slices...")
+    for bank_label, p_line, s_line, target_fc in [
+        ("Left Bank", lb_pruned, lb_final, fc_d7_lb),
+        ("Right Bank", rb_pruned, rb_final, fc_d7_rb)
+    ]:
+        p_valid = shapely.make_valid(p_line)
+        s_valid = shapely.make_valid(s_line)
+        minx, miny, maxx, maxy = p_valid.bounds
+        step_x = 50000.0
+        x_cuts = np.arange(minx, maxx + step_x, step_x)
+
+        dev_polys = []
+        for i in range(len(x_cuts) - 1):
+            c_box = box(x_cuts[i], miny - 5000, x_cuts[i+1], maxy + 5000)
+            if not p_valid.intersects(c_box):
+                continue
+            sub_p = shapely.make_valid(p_valid.intersection(c_box))
+            sub_s = shapely.make_valid(s_valid.intersection(c_box))
+            if sub_p.is_empty or sub_s.is_empty:
+                continue
+
+            sub_p_simp = sub_p.simplify(3.0, preserve_topology=True)
+            sub_s_simp = sub_s.simplify(3.0, preserve_topology=True)
+            buf_p = sub_p_simp.buffer(5.0)
+            buf_s = sub_s_simp.buffer(5.0)
+            dev_chunk = shapely.make_valid(buf_p.symmetric_difference(buf_s))
+
+            if hasattr(dev_chunk, "geoms"):
+                for g in dev_chunk.geoms:
+                    if isinstance(g, Polygon) and g.area >= 50.0:
+                        dev_polys.append(g)
+            elif isinstance(dev_chunk, Polygon) and dev_chunk.area >= 50.0:
+                dev_polys.append(dev_chunk)
+
+        if dev_polys:
+            with arcpy.da.InsertCursor(target_fc, ["SHAPE@", "Bank", "Area_m2", "Description"]) as cur:
+                for p in dev_polys:
+                    cur.insertRow([
+                        arcpy.FromWKB(p.wkb, sr_3857),
+                        bank_label,
+                        round(p.area, 1),
+                        "Corner-rounding and staircase-straightening deviation ribbon"
+                    ])
+        log_msg(f"Written {len(dev_polys)} deviation ribbons for {bank_label} to Diff 7.")
+
+    elapsed = time.time() - t_start
+    log_msg("\n" + "=" * 85)
+    log_msg(f"ALL 9 INTERMEDIATE STAGES & 7 SPATIAL DIFFERENCE LAYERS EXPORTED SUCCESSFULLY IN {elapsed:.1f}s ({elapsed/60.0:.2f} min)!")
+    log_msg(f"Target Database: {out_gdb}")
+    log_msg("=" * 85)
+
+
+if __name__ == "__main__":
+    run_intermediate_export()

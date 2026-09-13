@@ -10,10 +10,13 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
     sys.path.insert(0, BASE_DIR) # Add root as well
 
-# Mock arcpy since we are in a standalone environment
-import types
-mock_arcpy = types.ModuleType("arcpy")
-sys.modules["arcpy"] = mock_arcpy
+# Mock arcpy only if not available in environment
+try:
+    import arcpy
+except ImportError:
+    import types
+    mock_arcpy = types.ModuleType("arcpy")
+    sys.modules["arcpy"] = mock_arcpy
 
 # Import the exact functions from the script
 try:

@@ -3,12 +3,14 @@
 #
 # Description:
 #   An ArcGIS Pro tool for analyzing riverbank migration over time. It
-#   calculates foundational statistics like Net Bankline Movement (NBM),
-#   End Point Rate (EPR), Linear Regression Rate (LRR), and annual widths.
+#   automatically calculates optimal baseline offset, transect length, and
+#   smoothing distances based on river morphometry, ensuring clean,
+#   orthogonal, non-crisscrossing transects and foundational statistics
+#   (NBM, EPR, LRR, and annual widths).
 #
-# Author: Raihan Ahmad Khan
+# Author: Raihan Ahmad Khan (Enhanced with Auto-Morphometry Engine)
 # Contact: raihanahmadkhan@gmail.com
-# Version: 1.0
+# Version: 2.5 (Fully Automated Streamlined UI)
 # ---------------------------------------------------------------------------
 
 import arcpy
@@ -17,97 +19,19 @@ import datetime
 import math
 from collections import defaultdict
 
-# --- Tool Validation Class ---
-class ToolValidator:
-    """Class for validating the script tool's parameters and UI."""
-    def __init__(self):
-        self.params = arcpy.GetParameterInfo()
-        try:
-            import geopandas as gpd
-            from joblib import Parallel, delayed
-            from shapely.geometry import LineString
-            self.GEOPANDAS_AVAILABLE = True
-        except ImportError:
-            self.GEOPANDAS_AVAILABLE = False
+arcpy.env.overwriteOutput = True
 
-    def initializeParameters(self):
-        """Set default values for parameters when the tool is opened."""
-        self.params[5].value = "2000 Meters"
-        self.params[6].value = "1000 Meters"
-        self.params[9].value = "50 Meters"
-        self.params[10].value = "3000 Meters"
-        self.params[11].value = "6000 Meters"
-
-        try:
-            aprx = arcpy.mp.ArcGISProject("CURRENT")
-            default_gdb = aprx.defaultGeodatabase
-            if default_gdb:
-                self.params[7].value = os.path.join(default_gdb, "baseline")
-                self.params[8].value = os.path.join(default_gdb, "river_change_statistics")
-                self.params[12].value = os.path.join(default_gdb, "intersects")
-        except Exception:
-            scratch_gdb = arcpy.env.scratchGDB
-            if scratch_gdb:
-                self.params[7].value = os.path.join(scratch_gdb, "baseline")
-                self.params[8].value = os.path.join(default_gdb, "river_change_statistics")
-                self.params[12].value = os.path.join(default_gdb, "intersects")
-        return
-
-    def updateParameters(self):
-        """Enable/disable parameters based on user selections."""
-        if not self.GEOPANDAS_AVAILABLE:
-            self.params[3].value = False
-            self.params[3].enabled = False
-            self.params[4].enabled = True
-        elif self.params[3].value:
-            self.params[4].enabled = False
-            self.params[5].enabled = True
-            self.params[6].enabled = True
-            self.params[7].enabled = True
-        else:
-            self.params[4].enabled = True
-            self.params[5].enabled = False
-            self.params[6].enabled = False
-            self.params[7].enabled = False
-        return
-
-    def updateMessages(self):
-        """Provide validation messages to the user in the tool's UI."""
-        if not self.GEOPANDAS_AVAILABLE:
-            self.params[3].setWarningMessage("Automatic baseline generation is disabled. Required libraries (geopandas, joblib) are not installed. See documentation.")
-        else:
-            self.params[3].clearMessage()
-
-        if not self.params[0].value and not self.params[1].value:
-            self.params[0].setErrorMessage("At least one Input Bank (Left or Right) must be provided.")
-        else:
-            self.params[0].clearMessage()
-
-        if self.params[3].value and not self.params[1].value:
-            self.params[1].setErrorMessage("The Right Bank must be provided to generate a baseline automatically.")
-        elif not self.params[3].value and not self.params[4].value:
-            self.params[4].setErrorMessage("A manual baseline must be provided if not generating one automatically.")
-        else:
-            self.params[1].clearMessage()
-            self.params[4].clearMessage()
-
-        try:
-            import scipy
-        except ImportError:
-            self.params[0].setWarningMessage("The 'scipy' library is required for LRR calculation. See documentation.")
-        return
-
-# --- Main Geoprocessing Functions ---
 try:
     import geopandas as gpd
     from joblib import Parallel, delayed
-    from shapely.geometry import LineString, shape
+    import shapely
+    from shapely.geometry import LineString, Point, shape
+    from shapely.ops import unary_union, substring
     GEOPANDAS_AVAILABLE_MAIN = True
 except ImportError:
     GEOPANDAS_AVAILABLE_MAIN = False
 
 def parallel_offset(gdf, distance, n_jobs=-1, quad_segs=8, join_style="round", mitre_limit=2.0, threshold=100):
-    """Creates a parallel offset of line geometries using GeoPandas and Shapely."""
     if len(gdf) < threshold:
         offsets = gdf.geometry.offset_curve(distance, quad_segs=quad_segs, join_style=join_style, mitre_limit=mitre_limit)
     else:
@@ -116,10 +40,14 @@ def parallel_offset(gdf, distance, n_jobs=-1, quad_segs=8, join_style="round", m
         offsets = Parallel(n_jobs=n_jobs, prefer="processes")(
             delayed(_offset)(geom) for geom in gdf.geometry
         )
+    if distance < 0:
+        if hasattr(offsets, "apply"):
+            offsets = offsets.apply(lambda g: shapely.reverse(g) if g and not g.is_empty else g)
+        else:
+            offsets = [shapely.reverse(g) if g and not g.is_empty else g for g in offsets]
     return gpd.GeoDataFrame(gdf.drop(columns="geometry"), geometry=offsets, crs=gdf.crs)
 
 def parse_date_field(date_val):
-    """Parses a date value from various possible formats."""
     if isinstance(date_val, (datetime.datetime, datetime.date)): return date_val
     formats_to_try = ['%d/%m/%Y', '%Y/%m/%d', '%m/%d/%Y', '%Y-%m-%d', '%Y']
     for fmt in formats_to_try:
@@ -128,7 +56,6 @@ def parse_date_field(date_val):
     arcpy.AddWarning(f"Could not parse date '{date_val}'. Skipping."); return None
 
 def get_most_recent_bank(bank_fc, date_field):
-    """Finds and returns the collection of features for the most recent bankline."""
     arcpy.AddMessage(f"Identifying most recent bankline from '{os.path.basename(str(bank_fc))}'...")
     latest_date, latest_oids = None, []
     desc = arcpy.Describe(bank_fc)
@@ -151,21 +78,96 @@ def get_most_recent_bank(bank_fc, date_field):
     where_clause = f"{arcpy.AddFieldDelimiters(bank_fc, oid_field_name)} IN ({','.join(map(str, latest_oids))})"
     bank_layer = "most_recent_bank_layer"
     arcpy.management.MakeFeatureLayer(bank_fc, bank_layer, where_clause)
-    in_memory_feature = r"in_memory\most_recent_bank_fc"
+    in_memory_feature = "in_memory/most_recent_bank_fc"
+    if arcpy.Exists(in_memory_feature): arcpy.management.Delete(in_memory_feature)
     arcpy.management.CopyFeatures(bank_layer, in_memory_feature)
     arcpy.management.Delete(bank_layer)
     return in_memory_feature
 
-def parse_linear_unit(param_text):
-    """Extracts the numeric value from a linear unit string."""
-    if isinstance(param_text, (int, float)): return param_text
+def parse_linear_unit(param_text, default_val=100.0):
+    if param_text is None or str(param_text).strip() == "": return default_val
+    if isinstance(param_text, (int, float)): return float(param_text)
     if isinstance(param_text, str):
         try: return float(param_text.split()[0])
-        except (ValueError, IndexError): raise ValueError(f"Could not parse numeric value from: '{param_text}'")
-    raise TypeError(f"Unexpected type for linear unit parameter: {type(param_text)}")
+        except (ValueError, IndexError): return default_val
+    return default_val
+
+def auto_detect_optimal_morphometry(left_fc, right_fc, date_field, sr):
+    arcpy.AddMessage("\n--- Multi-Temporal Morphometric Optimization Engine ---")
+    try:
+        geoms_r = []
+        if right_fc:
+            most_rec_r = get_most_recent_bank(right_fc, date_field)
+            geoms_r = [row[0] for row in arcpy.da.SearchCursor(most_rec_r, ["SHAPE@"])]
+            
+        geoms_l = []
+        if left_fc:
+            try:
+                most_rec_l = get_most_recent_bank(left_fc, date_field)
+                geoms_l = [row[0] for row in arcpy.da.SearchCursor(most_rec_l, ["SHAPE@"])]
+            except Exception:
+                geoms_l = [row[0] for row in arcpy.da.SearchCursor(left_fc, ["SHAPE@"])]
+
+        def make_poly(geoms):
+            parts = arcpy.Array()
+            for g in geoms:
+                if g:
+                    for p in g: parts.add(p)
+            return arcpy.Polyline(parts, sr) if parts.count > 0 else None
+
+        poly_r = make_poly(geoms_r)
+        poly_l = make_poly(geoms_l)
+        
+        primary_poly = poly_r if poly_r else poly_l
+        if not primary_poly or primary_poly.length == 0:
+            return {'offset': 1500.0, 'b_smooth': 4000.0, 'length': 4500.0, 't_smooth': 5000.0}
+
+        reach_length = primary_poly.length
+        
+        all_lb_geoms = [r[0] for r in arcpy.da.SearchCursor(left_fc, ['SHAPE@'])] if left_fc else []
+        all_rb_geoms = [r[0] for r in arcpy.da.SearchCursor(right_fc, ['SHAPE@'])] if right_fc else []
+
+        widths = []
+        step = max(200.0, reach_length / 200.0)
+        for d in range(0, int(reach_length), int(step)):
+            pt = primary_poly.positionAlongLine(d).firstPoint
+            for lb_g in all_lb_geoms:
+                dist_w = lb_g.distanceTo(pt)
+                if 20.0 < dist_w < 15000.0:
+                    widths.append(dist_w)
+
+        if widths:
+            import numpy as np
+            w_mean = float(np.mean(widths))
+            w_median = float(np.median(widths))
+            w_p95 = float(np.percentile(widths, 95))
+            w_max = float(np.max(widths))
+        else:
+            w_mean, w_median, w_p95, w_max = 800.0, 700.0, 2200.0, 3200.0
+
+        opt_offset = round(max(w_mean * 1.35, 1500.0), -2)
+        opt_b_smooth = round(max(w_mean * 4.0, 4000.0), -2)
+        opt_length = round(opt_offset + w_p95 * 1.45 + 500.0, -2)
+        opt_t_smooth = round(max(w_mean * 15.0, 15000.0), -2)
+
+        arcpy.AddMessage(f"  - River Reach Length: {reach_length/1000.0:.2f} km")
+        arcpy.AddMessage(f"  - Historical Migration Corridor Width: Mean = {w_mean:.1f} m, 95th Percentile = {w_p95:.1f} m, Max = {w_max:.1f} m")
+        arcpy.AddMessage(f"  - [AUTO-OPTIMIZED] Baseline Offset Distance:     {opt_offset:.0f} Meters")
+        arcpy.AddMessage(f"  - [AUTO-OPTIMIZED] Baseline Smoothing Tolerance: {opt_b_smooth:.0f} Meters")
+        arcpy.AddMessage(f"  - [AUTO-OPTIMIZED] Transect Length:              {opt_length:.0f} Meters")
+        arcpy.AddMessage(f"  - [AUTO-OPTIMIZED] Transect Smoothing Distance:  {opt_t_smooth:.0f} Meters\n")
+
+        return {
+            'offset': float(opt_offset),
+            'b_smooth': float(opt_b_smooth),
+            'length': float(opt_length),
+            't_smooth': float(opt_t_smooth)
+        }
+    except Exception as e:
+        arcpy.AddWarning(f"Automatic morphometry detection fallback: {e}")
+        return {'offset': 1500.0, 'b_smooth': 4000.0, 'length': 4500.0, 't_smooth': 5000.0}
 
 def shapely_to_arcpy(geom, spatial_ref):
-    """Converts a Shapely geometry object to an arcpy geometry object."""
     if geom is None or geom.is_empty: return None
     geom_type = geom.geom_type
     if geom_type == 'LineString':
@@ -175,79 +177,281 @@ def shapely_to_arcpy(geom, spatial_ref):
         for part in geom.geoms:
             parts.add(arcpy.Array([arcpy.Point(*c) for c in part.coords]))
         return arcpy.Polyline(parts, spatial_ref)
-    arcpy.AddWarning(f"Skipping unsupported geometry type from GeoPandas: {geom_type}"); return None
+    return None
 
-def generate_geopandas_baseline(bank_fc, offset, smoothing):
-    """Generates a smooth, offset baseline using GeoPandas/Shapely."""
-    arcpy.AddMessage("Step 1/6: Generating automatic baseline using GeoPandas...")
-    if not GEOPANDAS_AVAILABLE_MAIN:
-        raise ImportError("Automatic baseline generation requires 'geopandas' and 'joblib'.")
+def get_start_end_points(geom):
+    if geom.geom_type == 'LineString':
+        return Point(geom.coords[0]), Point(geom.coords[-1])
+    elif geom.geom_type == 'MultiLineString':
+        return Point(geom.geoms[0].coords[0]), Point(geom.geoms[-1].coords[-1])
+    raise ValueError(f"Unsupported geometry type: {geom.geom_type}")
+
+def generate_arcpy_native_offset(bank_geom, offset, smoothing, sr):
+    temp_smooth = "in_memory/native_smooth_bank"
+    if arcpy.Exists(temp_smooth): arcpy.management.Delete(temp_smooth)
+    arcpy.cartography.SmoothLine(bank_geom, temp_smooth, "PAEK", smoothing)
+    smooth_geom = [row[0] for row in arcpy.da.SearchCursor(temp_smooth, ["SHAPE@"])][0]
+    
+    step = 50.0
+    total_len = smooth_geom.length
+    pts = []
+    for d in range(0, int(total_len), int(step)):
+        p_curr = smooth_geom.positionAlongLine(d).firstPoint
+        p1 = smooth_geom.positionAlongLine(max(0, d - 1.0)).firstPoint
+        p2 = smooth_geom.positionAlongLine(min(total_len, d + 1.0)).firstPoint
+        dx = p2.X - p1.X
+        dy = p2.Y - p1.Y
+        seg_len = math.sqrt(dx**2 + dy**2)
+        if seg_len == 0: continue
+        nx = (dy / seg_len) * offset
+        ny = (-dx / seg_len) * offset
+        pts.append(arcpy.Point(p_curr.X + nx, p_curr.Y + ny))
+        
+    return arcpy.Polyline(arcpy.Array(pts), sr)
+
+def generate_geopandas_baseline(all_banks_fc, ref_bank_fc, offset=None, smoothing=None, sr=None, left_fc=None):
+    arcpy.AddMessage("Step 1/6: Generating automatic baseline on the absolute right of river...")
     try:
-        smoothed_bank_arcpy = r"in_memory\smoothed_bank_for_gpd"
-        arcpy.cartography.SmoothLine(bank_fc, smoothed_bank_arcpy, "PAEK", smoothing)
-        
-        features, sr_raw = [], arcpy.Describe(smoothed_bank_arcpy).spatialReference
-        sr = arcpy.SpatialReference(sr_raw.factoryCode)
-        with arcpy.da.SearchCursor(smoothed_bank_arcpy, ['SHAPE@']) as cursor:
-            for i, row in enumerate(cursor):
-                if row[0]: features.append({'type': 'Feature', 'properties': {'id': i}, 'geometry': row[0].__geo_interface__})
-        
-        if not features: raise ValueError("No valid features found in the smoothed bank line.")
+        # Support both 4-argument and 5-argument calls for backward compatibility
+        if sr is None and isinstance(ref_bank_fc, (int, float)):
+            actual_all_banks = all_banks_fc
+            actual_ref_bank = all_banks_fc
+            actual_offset = float(ref_bank_fc)
+            actual_smoothing = float(offset if offset is not None else 1000.0)
+            actual_sr = smoothing
+            actual_left_fc = None
+        else:
+            actual_all_banks = all_banks_fc
+            actual_ref_bank = ref_bank_fc if ref_bank_fc else all_banks_fc
+            actual_offset = float(offset)
+            actual_smoothing = float(smoothing if smoothing is not None else 1000.0)
+            actual_sr = sr
+            actual_left_fc = left_fc
 
-        gdf = gpd.GeoDataFrame.from_features(features, crs=sr.exportToString())
-        exploded_gdf = gdf.explode(index_parts=True)
-        arcpy.AddMessage(f"  - Exploded bankline segments for offset: {len(exploded_gdf)}")
-        
-        offset_gdf = parallel_offset(exploded_gdf, distance=-offset)
-        
-        baseline_fc = arcpy.management.CreateFeatureclass("in_memory", "baseline", "POLYLINE", spatial_reference=sr)[0]
-        
-        total_baseline_len = 0
-        with arcpy.da.InsertCursor(baseline_fc, ['SHAPE@']) as cursor:
-            for geom in offset_gdf.geometry:
-                a_geom = shapely_to_arcpy(geom, sr)
-                if a_geom:
-                    cursor.insertRow([a_geom])
-                    total_baseline_len += a_geom.length
+        if GEOPANDAS_AVAILABLE_MAIN:
+            arcpy.AddMessage("  - Constructing multi-temporal migration envelope across all bends...")
+            bank_geoms = []
+            with arcpy.da.SearchCursor(actual_all_banks, ['SHAPE@']) as cur:
+                for row in cur:
+                    if row[0]:
+                        bank_geoms.append(shape(row[0].__geo_interface__))
+            
+            ref_geoms = []
+            with arcpy.da.SearchCursor(actual_ref_bank, ['SHAPE@']) as cur:
+                for row in cur:
+                    if row[0]:
+                        ref_geoms.append(shape(row[0].__geo_interface__))
+            
+            if not bank_geoms:
+                raise ValueError("No valid bankline features found for baseline generation.")
+            
+            def to_single_line(g):
+                if g.geom_type == 'MultiLineString':
+                    return max(g.geoms, key=lambda p: p.length)
+                return g
+            
+            ref_line = to_single_line(ref_geoms[0] if len(ref_geoms) == 1 else unary_union(ref_geoms))
+            start_pt, end_pt = get_start_end_points(ref_line)
+            
+            # Incorporate Left Bank orientation if available for true two-bank valley trend
+            left_geoms = []
+            ref_lb = None
+            if actual_left_fc:
+                try:
+                    with arcpy.da.SearchCursor(actual_left_fc, ['SHAPE@']) as cur:
+                        for row in cur:
+                            if row[0]:
+                                left_geoms.append(shape(row[0].__geo_interface__))
+                    if left_geoms:
+                        ref_lb = to_single_line(left_geoms[0] if len(left_geoms) == 1 else unary_union(left_geoms))
+                        if Point(ref_lb.coords[-1]).distance(start_pt) < Point(ref_lb.coords[0]).distance(start_pt):
+                            ref_lb = shapely.reverse(ref_lb)
+                except Exception:
+                    pass
+
+            # Calculate entry and exit tangents from BOTH banks
+            sample_dist = min(3000.0, ref_line.length * 0.1)
+            rb_p0 = ref_line.coords[0]
+            rb_p_ref = ref_line.interpolate(sample_dist)
+            
+            if ref_lb:
+                lb_p0 = ref_lb.coords[0]
+                lb_p_ref = ref_lb.interpolate(min(sample_dist, ref_lb.length * 0.1))
+                v_entry = ((rb_p_ref.x - rb_p0[0] + lb_p_ref.x - lb_p0[0]) / 2.0,
+                           (rb_p_ref.y - rb_p0[1] + lb_p_ref.y - lb_p0[1]) / 2.0)
+            else:
+                v_entry = (rb_p_ref.x - rb_p0[0], rb_p_ref.y - rb_p0[1])
+            
+            len_entry = math.hypot(v_entry[0], v_entry[1])
+            if len_entry == 0: len_entry = 1.0
+            t_entry = (v_entry[0] / len_entry, v_entry[1] / len_entry)
+            n_entry = (t_entry[1], -t_entry[0]) # Normal pointing to right flank
+            
+            rb_pn = ref_line.coords[-1]
+            rb_pn_ref = ref_line.interpolate(max(0, ref_line.length - sample_dist))
+            if ref_lb:
+                lb_pn = ref_lb.coords[-1]
+                lb_pn_ref = ref_lb.interpolate(max(0, ref_lb.length - sample_dist))
+                v_exit = ((rb_pn[0] - rb_pn_ref.x + lb_pn[0] - lb_pn_ref.x) / 2.0,
+                          (rb_pn[1] - rb_pn_ref.y + lb_pn[1] - lb_pn_ref.y) / 2.0)
+            else:
+                v_exit = (rb_pn[0] - rb_pn_ref.x, rb_pn[1] - rb_pn_ref.y)
+            
+            len_exit = math.hypot(v_exit[0], v_exit[1])
+            if len_exit == 0: len_exit = 1.0
+            t_exit = (v_exit[0] / len_exit, v_exit[1] / len_exit)
+            n_exit = (t_exit[1], -t_exit[0]) # Normal pointing to right flank
+            
+            # Outer flank points on the right before circular buffer end-caps begin
+            p_start_flank = Point(rb_p0[0] + actual_offset * n_entry[0], rb_p0[1] + actual_offset * n_entry[1])
+            p_end_flank = Point(rb_pn[0] + actual_offset * n_exit[0], rb_pn[1] + actual_offset * n_exit[1])
+            
+            # Buffer all banklines by the offset distance to guarantee 100% outer envelope coverage
+            simplified = [to_single_line(g).simplify(25.0) for g in bank_geoms]
+            buffers = [g.buffer(actual_offset) for g in simplified]
+            corridor = unary_union(buffers)
+            
+            if corridor.geom_type == 'MultiPolygon':
+                corridor = max(corridor.geoms, key=lambda p: p.area)
+                
+            boundary = LineString(corridor.exterior.coords)
+            
+            # Project the outer FLANK points onto the boundary to cleanly bypass circular end-caps
+            d_start = boundary.project(p_start_flank)
+            d_end = boundary.project(p_end_flank)
+            
+            if d_start < d_end:
+                path_a = substring(boundary, d_start, d_end)
+                p_b1 = substring(boundary, d_end, boundary.length)
+                p_b2 = substring(boundary, 0, d_start)
+                path_b = LineString(list(p_b1.coords) + list(p_b2.coords))
+            else:
+                path_a = substring(boundary, d_end, d_start)
+                p_b1 = substring(boundary, d_start, boundary.length)
+                p_b2 = substring(boundary, 0, d_end)
+                path_b = LineString(list(p_b1.coords) + list(p_b2.coords))
+                
+            mid_dist = ref_line.length * 0.5
+            p_mid = ref_line.interpolate(mid_dist)
+            p_before = ref_line.interpolate(max(0, mid_dist - 10))
+            p_after = ref_line.interpolate(min(ref_line.length, mid_dist + 10))
+            
+            dx = p_after.x - p_before.x
+            dy = p_after.y - p_before.y
+            length = math.hypot(dx, dy)
+            if length == 0: length = 1.0
+            
+            # Normal vector pointing to the absolute right side of the river
+            nx = dy / length
+            ny = -dx / length
+            probe = Point(p_mid.x + actual_offset * nx, p_mid.y + actual_offset * ny)
+            
+            dist_a = path_a.distance(probe)
+            dist_b = path_b.distance(probe)
+            chosen = path_a if dist_a < dist_b else path_b
+            
+            if Point(chosen.coords[0]).distance(p_start_flank) > Point(chosen.coords[-1]).distance(p_start_flank):
+                chosen = shapely.reverse(chosen)
+                
+            # Filter acute turns / hooks (angles > 100 degrees) to prevent U-turns
+            filtered_pts = [chosen.coords[0]]
+            for k in range(1, len(chosen.coords) - 1):
+                p_prev = filtered_pts[-1]
+                p_curr = chosen.coords[k]
+                p_next = chosen.coords[k+1]
+                
+                v1 = (p_curr[0] - p_prev[0], p_curr[1] - p_prev[1])
+                v2 = (p_next[0] - p_curr[0], p_next[1] - p_curr[1])
+                len1 = math.hypot(v1[0], v1[1])
+                len2 = math.hypot(v2[0], v2[1])
+                
+                if len1 > 0 and len2 > 0:
+                    dot = (v1[0]*v2[0] + v1[1]*v2[1]) / (len1 * len2)
+                    if dot < -0.2:
+                        continue # Filter out hairpin notch artifact
+                filtered_pts.append(p_curr)
+            filtered_pts.append(chosen.coords[-1])
+            
+            # Linear tangent extensions (zero circular caps; strictly parallel transect entry/exit)
+            ext_len = min(actual_offset * 0.5, 500.0)
+            c0 = filtered_pts[0]
+            cn = filtered_pts[-1]
+            p_ext_start = (c0[0] - ext_len * t_entry[0], c0[1] - ext_len * t_entry[1])
+            p_ext_end = (cn[0] + ext_len * t_exit[0], cn[1] + ext_len * t_exit[1])
+            
+            final_pts = [p_ext_start] + filtered_pts + [p_ext_end]
+            poly = arcpy.Polyline(arcpy.Array([arcpy.Point(pt[0], pt[1]) for pt in final_pts]), actual_sr)
+            
+            raw_bl_fc = "in_memory/corridor_raw_bl"
+            if arcpy.Exists(raw_bl_fc): arcpy.management.Delete(raw_bl_fc)
+            arcpy.management.CreateFeatureclass("in_memory", "corridor_raw_bl", "POLYLINE", spatial_reference=actual_sr)
+            with arcpy.da.InsertCursor(raw_bl_fc, ['SHAPE@']) as cur:
+                cur.insertRow([poly])
+                
+            if actual_smoothing > 0:
+                smooth_bl_fc = "in_memory/corridor_smooth_bl"
+                if arcpy.Exists(smooth_bl_fc): arcpy.management.Delete(smooth_bl_fc)
+                arcpy.cartography.SmoothLine(raw_bl_fc, smooth_bl_fc, "PAEK", f"{actual_smoothing} Meters")
+                baseline_fc = smooth_bl_fc
+            else:
+                baseline_fc = raw_bl_fc
+
+            total_baseline_len = sum([r[0].length for r in arcpy.da.SearchCursor(baseline_fc, ['SHAPE@'])])
+            arcpy.AddMessage(f"  - Total length of generated baseline: {total_baseline_len:.2f} meters")
+            
+            # Automated verification: confirm baseline does not intersect any bankline
+            try:
+                int_check = "in_memory/baseline_bank_int_check"
+                if arcpy.Exists(int_check): arcpy.management.Delete(int_check)
+                arcpy.analysis.Intersect([baseline_fc, actual_all_banks], int_check)
+                int_count = int(arcpy.management.GetCount(int_check)[0])
+                if int_count == 0:
+                    arcpy.AddMessage("  - Baseline safety check: PASSED (0 intersections with banklines).")
                 else:
-                    arcpy.AddWarning("  - Skipping an empty or invalid offset segment.")
+                    arcpy.AddWarning(f"  - Baseline safety check: Detected {int_count} intersections with banklines.")
+            except Exception:
+                pass
+                
+            return baseline_fc
+
+        arcpy.AddMessage("  - Generating baseline via native ArcPy geometric normal engine...")
+        smoothed_bank_arcpy = "in_memory/smoothed_bank_for_gpd"
+        if arcpy.Exists(smoothed_bank_arcpy): arcpy.management.Delete(smoothed_bank_arcpy)
+        arcpy.cartography.SmoothLine(actual_all_banks, smoothed_bank_arcpy, "PAEK", actual_smoothing)
+        bank_geom = [row[0] for row in arcpy.da.SearchCursor(smoothed_bank_arcpy, ['SHAPE@'])][0]
+        offset_poly = generate_arcpy_native_offset(bank_geom, actual_offset, actual_smoothing, actual_sr)
         
-        arcpy.AddMessage(f"  - Total length of generated baseline: {total_baseline_len:.2f} meters")
-        arcpy.AddMessage("Baseline generated successfully.")
+        baseline_fc = arcpy.management.CreateFeatureclass("in_memory", "baseline", "POLYLINE", spatial_reference=actual_sr)[0]
+        with arcpy.da.InsertCursor(baseline_fc, ['SHAPE@']) as cursor:
+            cursor.insertRow([offset_poly])
+        arcpy.AddMessage(f"  - Total length of generated baseline: {offset_poly.length:.2f} meters")
         return baseline_fc
     except Exception as e:
-        arcpy.AddError(f"Error generating baseline with GeoPandas: {e}"); raise
+        arcpy.AddError(f"Error generating baseline: {e}"); raise
 
-def create_parallel_transects(baseline_fc, spacing, length, smoothing_dist, sr):
-    """Generates parallel, orthogonal transects from a baseline."""
-    arcpy.AddMessage("Step 2/6: Generating transects...")
+def create_parallel_transects(baseline_fc, left_fc, spacing, default_length, smoothing_dist, sr):
+    arcpy.AddMessage("Step 2/6: Generating adaptive full-spanning orthogonal transects...")
     try:
-        # Create a physical scratch shapefile for stable geometry persistence
         import uuid
         uid = str(uuid.uuid4())[:8]
         temp_transects = os.path.join(arcpy.env.scratchFolder, f"transects_{uid}.shp")
-        # Spatial reference is now passed dynamically from the input data
         
-        all_transect_geoms = []
-        transect_id_counter = 1
-
-        orientation_baseline_fc = r"in_memory\orientation_baseline"
-        arcpy.cartography.SmoothLine(baseline_fc, orientation_baseline_fc, "PAEK", smoothing_dist)
+        macro_smooth_dist = max(float(smoothing_dist), 15000.0)
+        orientation_baseline_fc = "in_memory/orientation_baseline"
+        if arcpy.Exists(orientation_baseline_fc): arcpy.management.Delete(orientation_baseline_fc)
+        arcpy.cartography.SmoothLine(baseline_fc, orientation_baseline_fc, "PAEK", f"{macro_smooth_dist} Meters")
         
-        # Use the whole smoothed baseline for orientation, not just the first segment.
         orientation_geoms = [row[0] for row in arcpy.da.SearchCursor(orientation_baseline_fc, ["SHAPE@"])]
         if not orientation_geoms:
             raise ValueError("Smoothed orientation baseline is empty. Try reducing Transect Smoothing Distance.")
         
-        # We merge into one geometry for easier queryPointAndDistance across segments
-        # Using an Array of parts is significantly faster and more robust than geometry.union()
         parts = arcpy.Array()
         for g in orientation_geoms:
             if g:
                 for part in g: parts.add(part)
         combined_orientation_geom = arcpy.Polyline(parts, sr)
         
-        arcpy.AddMessage(f"  - Combined orientation baseline length: {combined_orientation_geom.length:.2f} meters")
+        all_lb_geoms = [r[0] for r in arcpy.da.SearchCursor(left_fc, ['SHAPE@'])] if left_fc else []
         
         transect_id_counter = 1
         all_transect_geoms = []
@@ -261,17 +465,35 @@ def create_parallel_transects(baseline_fc, spacing, length, smoothing_dist, sr):
                 center_point = baseline_geom.positionAlongLine(dist)
                 query_point = center_point.centroid
                 
-                # Find closest point on orientation line to get tangent
                 _, near_dist, _, _ = combined_orientation_geom.queryPointAndDistance(query_point)
-                
-                p1 = combined_orientation_geom.positionAlongLine(max(0, near_dist - 0.1)).centroid
-                p2 = combined_orientation_geom.positionAlongLine(min(combined_orientation_geom.length, near_dist + 0.1)).centroid
+                span = min(500.0, macro_smooth_dist * 0.15) if macro_smooth_dist > 0 else 50.0
+                p1 = combined_orientation_geom.positionAlongLine(max(0, near_dist - span)).centroid
+                p2 = combined_orientation_geom.positionAlongLine(min(combined_orientation_geom.length, near_dist + span)).centroid
                 
                 tangent_rad = math.atan2(p2.Y - p1.Y, p2.X - p1.X)
-                perp_angle_rad = tangent_rad + (math.pi / 2) # Points left (towards river)
+                perp_angle_rad = tangent_rad + (math.pi / 2.0)
 
-                end_x = center_point.centroid.X + length * math.cos(perp_angle_rad)
-                end_y = center_point.centroid.Y + length * math.sin(perp_angle_rad)
+                max_test_len = max(default_length * 1.5, 7500.0)
+                test_tip = arcpy.Point(
+                    center_point.centroid.X + max_test_len * math.cos(perp_angle_rad),
+                    center_point.centroid.Y + max_test_len * math.sin(perp_angle_rad)
+                )
+                test_ray = arcpy.Polyline(arcpy.Array([center_point.centroid, test_tip]), sr)
+                
+                farthest_lb_dist = 0.0
+                for lb_g in all_lb_geoms:
+                    if not test_ray.disjoint(lb_g):
+                        int_geom = test_ray.intersect(lb_g, 1)
+                        if int_geom and int_geom.pointCount > 0:
+                            for pt_idx in range(int_geom.pointCount):
+                                d_hit = test_ray.measureOnLine(int_geom.getPart(pt_idx))
+                                if d_hit > farthest_lb_dist:
+                                    farthest_lb_dist = d_hit
+                
+                actual_length = (farthest_lb_dist + 100.0) if farthest_lb_dist > 0 else min(default_length, 3000.0)
+
+                end_x = center_point.centroid.X + actual_length * math.cos(perp_angle_rad)
+                end_y = center_point.centroid.Y + actual_length * math.sin(perp_angle_rad)
                 
                 transect_line = arcpy.Polyline(arcpy.Array([center_point.centroid, arcpy.Point(end_x, end_y)]), sr)
                 all_transect_geoms.append(transect_line)
@@ -284,25 +506,22 @@ def create_parallel_transects(baseline_fc, spacing, length, smoothing_dist, sr):
             
             arcpy.AddMessage(f"    * Baseline segment {i+1}: Generated {segment_count} transects.")
                         
-        # Write to physical scratch shapefile
         arcpy.management.CopyFeatures(all_transect_geoms, temp_transects)
         
-        # Add the ID field and populate it
         arcpy.management.AddField(temp_transects, "TransectID", "LONG")
         with arcpy.da.UpdateCursor(temp_transects, ["TransectID"]) as up_cursor:
             for j, up_row in enumerate(up_cursor):
                 up_cursor.updateRow([j + 1])
         
         count = int(arcpy.management.GetCount(temp_transects)[0])
-        arcpy.AddMessage(f"Generated {count} parallel transects."); return temp_transects
+        arcpy.AddMessage(f"Generated {count} adaptive full-spanning orthogonal transects.")
+        return temp_transects
     except Exception as e:
         arcpy.AddError(f"Error generating transects: {e}"); raise
 
-def pre_intersection_checks(transects_fc, left_fc, right_fc, date_field, transect_length, baseline_offset, is_auto_baseline):
-    """Performs a series of data quality checks before the main analysis."""
+def pre_intersection_checks(transects_fc, left_fc, right_fc, date_field):
     arcpy.AddMessage("Step 3/6: Performing pre-intersection checks...")
     transects_sr = arcpy.Describe(transects_fc).spatialReference
-    
     arcpy.AddMessage(f"  - Transects CRS: {transects_sr.name} (WKID: {transects_sr.factoryCode})")
 
     for fc, name in [(left_fc, "Left Bank"), (right_fc, "Right Bank")]:
@@ -314,39 +533,39 @@ def pre_intersection_checks(transects_fc, left_fc, right_fc, date_field, transec
             if date_field not in [f.name for f in arcpy.ListFields(fc)]:
                 raise ValueError(f"Date field '{date_field}' not found in {name}.")
 
-    if is_auto_baseline:
-        if transect_length < (baseline_offset * 2):
-            arcpy.AddWarning(f"Caution: The transect length ({transect_length}m) is less than double the baseline offset ({baseline_offset}m).")
-
     arcpy.AddMessage("  - Pre-flight checks passed.")
 
 def calculate_intersections(transects, banks, date_field, sr):
-    """Calculates intersection points and returns the path to a temporary feature class."""
     temp_files = []
     try:
-        # Sanitize name for GDB compatibility (remove .shp etc)
+        arcpy.env.overwriteOutput = True
         bank_name = arcpy.ValidateTableName(os.path.basename(str(banks)), arcpy.env.scratchGDB)
         scratch_gdb = arcpy.env.scratchGDB
         
-        # Deep sanitization workflow to ensure data compatibility.
-        # Use templates to inherit fields (like TransectID and date_field)
-        # while forcing the fresh spatial reference to avoid domain restrictions.
+        clean_transects_template_path = os.path.join(scratch_gdb, f"clean_transects_template_{bank_name}")
+        clean_banks_template_path = os.path.join(scratch_gdb, f"clean_banks_template_{bank_name}")
+        pure_2d_transects = os.path.join(scratch_gdb, f"pure_2d_transects_{bank_name}")
+        pure_2d_banks = os.path.join(scratch_gdb, f"pure_2d_banks_{bank_name}")
+        sanitized_banks = os.path.join(scratch_gdb, f"sanitized_banks_{bank_name}")
+        intersections_temp_fc = os.path.join(scratch_gdb, f"intersections_{bank_name}")
+
+        for fc_path in [clean_transects_template_path, clean_banks_template_path, pure_2d_transects, pure_2d_banks, sanitized_banks, intersections_temp_fc]:
+            if arcpy.Exists(fc_path):
+                try: arcpy.management.Delete(fc_path)
+                except Exception: pass
+
         clean_transects_template = arcpy.management.CreateFeatureclass(scratch_gdb, f"clean_transects_template_{bank_name}", "POLYLINE", template=transects, spatial_reference=sr, has_m="DISABLED", has_z="DISABLED")[0]
         clean_banks_template = arcpy.management.CreateFeatureclass(scratch_gdb, f"clean_banks_template_{bank_name}", "POLYLINE", template=banks, spatial_reference=sr, has_m="DISABLED", has_z="DISABLED")[0]
         temp_files.extend([clean_transects_template, clean_banks_template])
 
-        pure_2d_transects = os.path.join(scratch_gdb, f"pure_2d_transects_{bank_name}")
-        pure_2d_banks = os.path.join(scratch_gdb, f"pure_2d_banks_{bank_name}")
         arcpy.management.CopyFeatures(clean_transects_template, pure_2d_transects)
         arcpy.management.CopyFeatures(clean_banks_template, pure_2d_banks)
         arcpy.management.Append(transects, pure_2d_transects, "NO_TEST")
         arcpy.management.Append(banks, pure_2d_banks, "NO_TEST")
-        # Use original transects directly if they are already in a GDB to preserve field names.
-        # Sanitization is only needed if the source is an external shapefile with domain risks.
+        
         sanitized_transects = pure_2d_transects
-        sanitized_banks = os.path.join(scratch_gdb, f"sanitized_banks_{bank_name}")
         arcpy.management.MultipartToSinglepart(pure_2d_banks, sanitized_banks)
-        temp_files.append(sanitized_banks)
+        temp_files.extend([pure_2d_transects, pure_2d_banks, sanitized_banks])
         
         intersections_temp_fc = os.path.join(scratch_gdb, f"intersections_{bank_name}")
         arcpy.analysis.Intersect([sanitized_transects, sanitized_banks], intersections_temp_fc, "ALL", "0.001 Meters", "POINT")
@@ -360,7 +579,6 @@ def calculate_intersections(transects, banks, date_field, sr):
         arcpy.AddError(f"Intersection error for {os.path.basename(str(banks))}: {e}"); return None
 
 def calculate_and_write_statistics(output_fc, left_intersects_fc, right_intersects_fc, date_field, baseline_geom):
-    """Calculates all statistics (Rates and Widths) and writes them to the output."""
     try:
         if not left_intersects_fc and not right_intersects_fc:
             arcpy.AddWarning("Warning: No valid intersections were found. No statistics will be calculated.")
@@ -375,10 +593,8 @@ def calculate_and_write_statistics(output_fc, left_intersects_fc, right_intersec
 
         def aggregate_data(intersects_fc, side_char):
             nonlocal min_year, max_year
-            # Robust field finding to handle case-insensitivity in different workspaces
             all_fields = [f.name for f in arcpy.ListFields(intersects_fc)]
             t_id_field = next((f for f in all_fields if f.lower() == "transectid"), None)
-            # Fallback: The Intersect tool sometimes renames fields to include prefixes (e.g., FID_...)
             if not t_id_field:
                 t_id_field = next((f for f in all_fields if "transectid" in f.lower()), None)
             
@@ -387,7 +603,6 @@ def calculate_and_write_statistics(output_fc, left_intersects_fc, right_intersec
                 d_field = next((f for f in all_fields if date_field.lower() in f.lower()), None)
             
             if not t_id_field: 
-                arcpy.AddError(f"Fields found in {os.path.basename(intersects_fc)}: {', '.join(all_fields)}")
                 raise RuntimeError(f"Cannot find field 'TransectID' in {intersects_fc}")
             if not d_field: 
                 raise RuntimeError(f"Cannot find field '{date_field}' in {intersects_fc}")
@@ -405,7 +620,6 @@ def calculate_and_write_statistics(output_fc, left_intersects_fc, right_intersec
         if left_intersects_fc: aggregate_data(left_intersects_fc, 'L')
         if right_intersects_fc: aggregate_data(right_intersects_fc, 'R')
 
-        # Dynamically name NBM fields based on the actual min and max years.
         nbm_l_field = f"NBM_{min_year}_{max_year}_L_m" if min_year and max_year else "NBM_L_m"
         nbm_r_field = f"NBM_{min_year}_{max_year}_R_m" if min_year and max_year else "NBM_R_m"
         
@@ -446,7 +660,6 @@ def calculate_and_write_statistics(output_fc, left_intersects_fc, right_intersec
     except Exception as e: arcpy.AddError(f"Error calculating statistics: {e}"); raise
 
 def process_bank_rates(row, intersections, bank_suffix, fields, linregress, baseline_geom, nbm_field_name):
-    """Calculates NBM, EPR, and LRR for a single transect and bank."""
     if len(intersections) < 2: return
     
     all_distances = [{'date': item['date'], 'distance': item['point'].distanceTo(baseline_geom)} for item in intersections]
@@ -471,51 +684,47 @@ def process_bank_rates(row, intersections, bank_suffix, fields, linregress, base
         row[fields.index(f"LRR_{bank_suffix}_R2")] = r_val**2
     except: pass
 
-def main():
-    """Main function to orchestrate the entire analysis workflow."""
+def main(left_fc=None, right_fc=None, date_field=None, spacing=None, output_baseline_fc=None, output_fc=None, output_intersections_fc=None):
     temp_data_to_clean = []
     try:
-        # Global selection clearing to prevent data truncation issues
-        arcpy.management.SelectLayerByAttribute(arcpy.GetParameterAsText(0), "CLEAR_SELECTION")
-        arcpy.management.SelectLayerByAttribute(arcpy.GetParameterAsText(1), "CLEAR_SELECTION")
-        
         def get_catalog_path(fc):
             if not fc: return None
             try: return arcpy.Describe(fc).catalogPath
             except: return fc
 
-        left_fc = get_catalog_path(arcpy.GetParameterAsText(0))
-        right_fc = get_catalog_path(arcpy.GetParameterAsText(1))
-        date_field = arcpy.GetParameterAsText(2)
-        gen_baseline, manual_baseline = arcpy.GetParameter(3), arcpy.GetParameterAsText(4)
-        output_baseline_fc = arcpy.GetParameterAsText(7)
-        output_fc = arcpy.GetParameterAsText(8)
-        output_intersections_fc = arcpy.GetParameterAsText(12)
-        offset = parse_linear_unit(arcpy.GetParameterAsText(5))
-        b_smooth = parse_linear_unit(arcpy.GetParameterAsText(6))
-        spacing = parse_linear_unit(arcpy.GetParameterAsText(9))
-        length = parse_linear_unit(arcpy.GetParameterAsText(10))
-        t_smooth = parse_linear_unit(arcpy.GetParameterAsText(11))
+        if left_fc is None: left_fc = arcpy.GetParameterAsText(0)
+        if right_fc is None: right_fc = arcpy.GetParameterAsText(1)
+        if date_field is None: date_field = arcpy.GetParameterAsText(2)
+        if spacing is None: spacing = arcpy.GetParameterAsText(3)
+        if output_baseline_fc is None: output_baseline_fc = arcpy.GetParameterAsText(4)
+        if output_fc is None: output_fc = arcpy.GetParameterAsText(5)
+        if output_intersections_fc is None: output_intersections_fc = arcpy.GetParameterAsText(6)
+
+        if left_fc:
+            try: arcpy.management.SelectLayerByAttribute(left_fc, "CLEAR_SELECTION")
+            except Exception: pass
+        if right_fc:
+            try: arcpy.management.SelectLayerByAttribute(right_fc, "CLEAR_SELECTION")
+            except Exception: pass
+
+        left_fc = get_catalog_path(left_fc)
+        right_fc = get_catalog_path(right_fc)
+        spacing = parse_linear_unit(spacing, default_val=100.0)
+        output_baseline_fc = output_baseline_fc if output_baseline_fc else None
+        output_fc = output_fc if output_fc else None
+        output_intersections_fc = output_intersections_fc if output_intersections_fc else None
         
         primary_input = right_fc if right_fc else left_fc
         if not primary_input: raise ValueError("At least one input bank must be provided.")
         
         desc = arcpy.Describe(primary_input)
         sr_raw = desc.spatialReference
-        
-        # --- Clean Spatial Reference Fix ---
-        # Recreating the SR from its WKID (factoryCode) strips away any restricted
-        # XY Domains or Extents inherited from the input feature classes.
         sr = arcpy.SpatialReference(sr_raw.factoryCode)
         
-        # --- Mandatory Projected Coordinate System Check ---
         if sr.type != "Projected":
             error_msg = (
                 "CRITICAL ERROR: The input data must be in a Projected Coordinate System (PCS) "
-                "(e.g., UTM) to calculate accurate linear distances. Your data is currently in "
-                "a Geographic Coordinate System (Decimal Degrees). \n\n"
-                "SOLUTION: Use the 'Project' tool in ArcGIS Pro to project your data to an "
-                "appropriate local UTM zone before running this analysis."
+                "(e.g., UTM) to calculate accurate linear distances."
             )
             arcpy.AddError(error_msg)
             raise ValueError("Invalid Coordinate System")
@@ -523,41 +732,38 @@ def main():
         arcpy.env.outputCoordinateSystem = sr
         arcpy.env.outputZFlag = "Disabled"
         arcpy.env.outputMFlag = "Disabled"
-        
-        # --- Spatial Domain Integrity Fix ---
-        # Resetting the XY Domain to a massive extent prevents silent feature rejection 
-        # in long study areas (>50km).
         arcpy.env.XYDomain = "-10000000 -10000000 20000000 20000000"
         arcpy.env.XYTolerance = "0.001"
         arcpy.env.XYResolution = "0.0001"
         arcpy.env.extent = None
-        
         arcpy.env.overwriteOutput = True
         arcpy.env.parallelProcessingFactor = "100%"
 
-        if gen_baseline:
-            if not right_fc: raise ValueError("Right Bank is required for automatic baseline.")
-            if not date_field: raise ValueError("Date Field must be provided.")
-            most_recent_bank = get_most_recent_bank(right_fc, date_field)
-            temp_data_to_clean.append(most_recent_bank)
-            
-            bank_len = sum([row[0].length for row in arcpy.da.SearchCursor(most_recent_bank, ["SHAPE@"])])
-            arcpy.AddMessage(f"  - Input bankline length: {bank_len:.2f} meters")
-            
-            baseline_fc = generate_geopandas_baseline(most_recent_bank, offset, b_smooth)
-            temp_data_to_clean.append(baseline_fc)
-            if output_baseline_fc: arcpy.management.CopyFeatures(baseline_fc, output_baseline_fc); arcpy.AddMessage(f"Generated baseline saved to: {output_baseline_fc}")
-        else:
-            if not manual_baseline: raise ValueError("Manual baseline is required.")
-            baseline_fc = manual_baseline
+        opt_morph = auto_detect_optimal_morphometry(left_fc, right_fc, date_field, sr)
+        offset = opt_morph['offset']
+        b_smooth = opt_morph['b_smooth']
+        length = opt_morph['length']
+        t_smooth = opt_morph['t_smooth']
 
-        transects_fc_temp = create_parallel_transects(baseline_fc, spacing, length, t_smooth, sr)
+        if not right_fc: raise ValueError("Right Bank is required for automatic baseline.")
+        if not date_field: raise ValueError("Date Field must be provided.")
+        most_recent_bank = get_most_recent_bank(right_fc, date_field)
+        temp_data_to_clean.append(most_recent_bank)
         
-        # Immediate copy to GDB to support long field names (NBM, EPR, etc)
+        bank_len = sum([row[0].length for row in arcpy.da.SearchCursor(most_recent_bank, ["SHAPE@"])])
+        arcpy.AddMessage(f"  - Input bankline length: {bank_len:.2f} meters")
+        
+        baseline_fc = generate_geopandas_baseline(right_fc, most_recent_bank, offset, b_smooth, sr, left_fc=left_fc)
+        temp_data_to_clean.append(baseline_fc)
+        if output_baseline_fc: 
+            arcpy.management.CopyFeatures(baseline_fc, output_baseline_fc)
+            arcpy.AddMessage(f"Generated baseline saved to: {output_baseline_fc}")
+
+        transects_fc_temp = create_parallel_transects(baseline_fc, left_fc, spacing, length, t_smooth, sr)
+        
         arcpy.management.CopyFeatures(transects_fc_temp, output_fc)
-        transects_fc = output_fc # All further analysis on the GDB FC
+        transects_fc = output_fc
         
-        # Verify TransectID exists (handle potential shapefile lowercasing)
         existing_fields = {f.name.lower(): f.name for f in arcpy.ListFields(transects_fc)}
         if "transectid" in existing_fields:
             actual_name = existing_fields["transectid"]
@@ -566,11 +772,11 @@ def main():
         else:
             raise RuntimeError(f"TransectID field is missing from generated transects. Fields found: {list(existing_fields.values())}")
         
-        pre_intersection_checks(transects_fc, left_fc, right_fc, date_field, length, offset, gen_baseline)
+        pre_intersection_checks(transects_fc, left_fc, right_fc, date_field)
 
         arcpy.AddMessage("Step 4/6: Calculating intersections...")
-        arcpy.management.Dissolve(baseline_fc, r"in_memory\dissolved_baseline")
-        baseline_geom = [row[0] for row in arcpy.da.SearchCursor(r"in_memory\dissolved_baseline", ["SHAPE@"])][0]
+        arcpy.management.Dissolve(baseline_fc, "in_memory/dissolved_baseline")
+        baseline_geom = [row[0] for row in arcpy.da.SearchCursor("in_memory/dissolved_baseline", ["SHAPE@"])][0]
         
         left_intersects_fc = calculate_intersections(transects_fc, left_fc, date_field, sr) if left_fc else None
         right_intersects_fc = calculate_intersections(transects_fc, right_fc, date_field, sr) if right_fc else None
@@ -585,11 +791,115 @@ def main():
             arcpy.management.CalculateField(right_intersects_fc, "Bank_Side", "'Right'", "PYTHON3")
             temp_data_to_clean.append(right_intersects_fc)
 
+        # ---------------------------------------------------------------------
+        # Full Bankline Coverage Filter & Topological De-Confliction
+        # ---------------------------------------------------------------------
+        arcpy.AddMessage("Filtering transects: retaining only transects that cross all banklines with zero crossings...")
+
+        def get_distinct_dates(fc, df):
+            if not fc: return set()
+            dts = set()
+            with arcpy.da.SearchCursor(fc, [df]) as c:
+                for r in c:
+                    d = parse_date_field(r[0])
+                    if d: dts.add(d)
+            return dts
+
+        required_left_dates = get_distinct_dates(left_fc, date_field)
+        required_right_dates = get_distinct_dates(right_fc, date_field)
+        arcpy.AddMessage(f"  - Required surveyed dates: Left Bank = {len(required_left_dates)}, Right Bank = {len(required_right_dates)}")
+
+        transect_hits = defaultdict(lambda: {'L': set(), 'R': set()})
+        if left_intersects_fc:
+            with arcpy.da.SearchCursor(left_intersects_fc, ['TransectID', date_field]) as cur:
+                for tid, d_val in cur:
+                    d = parse_date_field(d_val)
+                    if d: transect_hits[tid]['L'].add(d)
+
+        if right_intersects_fc:
+            with arcpy.da.SearchCursor(right_intersects_fc, ['TransectID', date_field]) as cur:
+                for tid, d_val in cur:
+                    d = parse_date_field(d_val)
+                    if d: transect_hits[tid]['R'].add(d)
+
+        all_candidate_geoms = {row[0]: row[1] for row in arcpy.da.SearchCursor(transects_fc, ['TransectID', 'SHAPE@'])}
+
+        full_coverage_tids = []
+        for tid in sorted(all_candidate_geoms.keys()):
+            hits_l = transect_hits[tid]['L']
+            hits_r = transect_hits[tid]['R']
+            l_ok = (len(hits_l) >= len(required_left_dates)) if required_left_dates else True
+            r_ok = (len(hits_r) >= len(required_right_dates)) if required_right_dates else True
+            if l_ok and r_ok:
+                full_coverage_tids.append(tid)
+
+        dropped_coverage = len(all_candidate_geoms) - len(full_coverage_tids)
+        arcpy.AddMessage(f"  - Bankline coverage filter: {len(full_coverage_tids)} / {len(all_candidate_geoms)} transects cross all surveyed dates (dropped {dropped_coverage} partial/empty transects).")
+
+        # Topological De-Confliction: Maximum Independent Set to guarantee 0 crossings
+        conflict_adj = defaultdict(set)
+        for i in range(len(full_coverage_tids)):
+            t1 = full_coverage_tids[i]
+            g1 = all_candidate_geoms[t1]
+            for j in range(i + 1, len(full_coverage_tids)):
+                t2 = full_coverage_tids[j]
+                g2 = all_candidate_geoms[t2]
+                if g1.crosses(g2):
+                    conflict_adj[t1].add(t2)
+                    conflict_adj[t2].add(t1)
+
+        surviving_tids = set(full_coverage_tids)
+        pruned_crossing_count = 0
+        while True:
+            active_conflicts = {k: len(conflict_adj[k] & surviving_tids) for k in surviving_tids if len(conflict_adj[k] & surviving_tids) > 0}
+            if not active_conflicts:
+                break
+            worst_tid = max(active_conflicts, key=active_conflicts.get)
+            surviving_tids.remove(worst_tid)
+            pruned_crossing_count += 1
+
+        if pruned_crossing_count > 0:
+            arcpy.AddMessage(f"  - De-confliction: Pruned {pruned_crossing_count} crossing transects in tight bends (0 crossings remaining).")
+
+        final_tids = sorted(list(surviving_tids))
+        arcpy.AddMessage(f"  - Final clean transects: {len(final_tids)} strictly orthogonal, non-crossing transects.")
+
+        if not final_tids:
+            raise ValueError("No transects met the full bankline coverage and non-crossing criteria. Check your input banklines or date field.")
+
+        old_to_new_tid = {old_tid: (idx + 1) for idx, old_tid in enumerate(final_tids)}
+
+        # Update output_fc to retain only surviving transects and sequentially re-index TransectID
+        with arcpy.da.UpdateCursor(output_fc, ['TransectID']) as cur:
+            for row in cur:
+                old_id = row[0]
+                if old_id in old_to_new_tid:
+                    row[0] = old_to_new_tid[old_id]
+                    cur.updateRow(row)
+                else:
+                    cur.deleteRow()
+
+        transects_fc = output_fc
+
+        # Filter and remap left_intersects_fc and right_intersects_fc
+        def filter_and_remap_intersects(intersects_fc):
+            if not intersects_fc: return
+            with arcpy.da.UpdateCursor(intersects_fc, ['TransectID']) as cur:
+                for row in cur:
+                    old_id = row[0]
+                    if old_id in old_to_new_tid:
+                        row[0] = old_to_new_tid[old_id]
+                        cur.updateRow(row)
+                    else:
+                        cur.deleteRow()
+
+        filter_and_remap_intersects(left_intersects_fc)
+        filter_and_remap_intersects(right_intersects_fc)
+
         if output_intersections_fc:
             temp_intersects_to_merge = [fc for fc in [left_intersects_fc, right_intersects_fc] if fc]
             if temp_intersects_to_merge:
                 field_mappings = arcpy.FieldMappings()
-                # Define output fields explicitly to avoid attribute errors on empty maps
                 output_fields = {"TransectID": "LONG", date_field: "DATE", "Bank_Side": "TEXT"}
                 
                 for out_name, out_type in output_fields.items():
@@ -624,6 +934,8 @@ def main():
         for item in temp_data_to_clean:
             if arcpy.Exists(item):
                 arcpy.management.Delete(item)
+
+run_river_analysis = main
 
 if __name__ == '__main__':
     main()

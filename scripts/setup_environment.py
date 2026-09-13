@@ -34,7 +34,7 @@ def main():
     print("="*60)
 
     target_env = "river_analysis"
-    required_packages = ["geopandas", "joblib", "scipy", "numpy"]
+    required_packages = ["numpy", "scipy", "scikit-learn", "shapely", "matplotlib", "seaborn", "python-docx"]
 
     # 1. Check if conda is available
     info = get_conda_info()
