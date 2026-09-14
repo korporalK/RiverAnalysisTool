@@ -602,6 +602,24 @@ def bridge_channel_gaps(
             coords.extend(list(part.coords))
         guide_line = LineString(coords)
 
+    # 0. Hydraulic Geometry Gatekeeper: Filter out narrow artificial canals & agricultural ditches
+    # before welding to prevent 0D pixel contacts from pulling multi-kilometer canals into the channel envelope.
+    qualified_polys = []
+    for p in flat_polys:
+        if p.intersects(guide_line):
+            qualified_polys.append(p)
+            continue
+        if p.length <= 0:
+            continue
+        net_width = (2.0 * p.area / p.length) - (2.0 * welding_buffer_m)
+        elongation = p.length / max(1.0, 2.0 * p.area / p.length)
+        # Narrow, elongated canal signature: net width < min_braid_char_width_m (75m) and elongated (> 40) or long (> 3 km)
+        if net_width < min_braid_char_width_m and (elongation > 40.0 or p.length > 3000.0):
+            continue
+        qualified_polys.append(p)
+
+    flat_polys = qualified_polys if qualified_polys else flat_polys
+
     # 1. Weld touching/adjacent polygons with small buffer to eliminate point/line contacts
     welded = unary_union([p.buffer(welding_buffer_m) for p in flat_polys])
     water_parts = list(welded.geoms) if isinstance(welded, MultiPolygon) else [welded]
@@ -1381,6 +1399,50 @@ def prune_dimensionless_confluence_loops(
     for idx, cut in enumerate(selected_cuts, 1):
         s_i, s_j, path_len, chord_dist, delta_guide, xi, eta, pt_i, pt_j = cut
         log_msg(f"  [{idx:02d}] Bank {s_i/1000.0:.2f}km -> {s_j/1000.0:.2f}km | Loop={path_len/1000.0:.2f}km, Mouth={chord_dist:.0f}m, DeltaGuide={delta_guide:.0f}m (xi={xi:.3f}, eta={eta:.3f})")
+
+        # Root-Snapping Invariant: If pt_i or pt_j are situated far down an off-stem branch,
+        # trace along the bankline back towards the primary river corridor to cut strictly at the bifurcation root.
+        d_i_guide = guide_line.distance(Point(pt_i))
+        d_j_guide = guide_line.distance(Point(pt_j))
+        if d_i_guide > 600.0 or d_j_guide > 600.0:
+            step_trace = 50.0
+            best_root_i = s_i
+            min_dist_i = d_i_guide
+            curr_s = s_i
+            while curr_s > max(0.0, s_i - 25000.0):
+                curr_s -= step_trace
+                pt_samp = bankline.interpolate(curr_s)
+                d_samp = guide_line.distance(pt_samp)
+                if d_samp < min_dist_i:
+                    min_dist_i = d_samp
+                    best_root_i = curr_s
+                elif d_samp > min_dist_i + 200.0:
+                    break
+
+            best_root_j = s_j
+            min_dist_j = d_j_guide
+            curr_s = s_j
+            while curr_s < min(bankline.length, s_j + 25000.0):
+                curr_s += step_trace
+                pt_samp = bankline.interpolate(curr_s)
+                d_samp = guide_line.distance(pt_samp)
+                if d_samp < min_dist_j:
+                    min_dist_j = d_samp
+                    best_root_j = curr_s
+                elif d_samp > min_dist_j + 200.0:
+                    break
+
+            # If roots closer to the main river corridor were reached, snap cut to roots
+            if (min_dist_i < d_i_guide - 100.0) or (min_dist_j < d_j_guide - 100.0):
+                test_chord = LineString([bankline.interpolate(best_root_i), bankline.interpolate(best_root_j)])
+                if opposite_bank is None or not (test_chord.crosses(opposite_bank) or test_chord.intersects(opposite_bank)):
+                    log_msg(f"  Root-Snapping Invariant: Snapped cut from [{s_i/1000.0:.2f}km -> {s_j/1000.0:.2f}km] (dist {d_i_guide:.0f}m, {d_j_guide:.0f}m) to true roots [{best_root_i/1000.0:.2f}km -> {best_root_j/1000.0:.2f}km] (dist {min_dist_i:.0f}m, {min_dist_j:.0f}m)")
+                    s_i = best_root_i
+                    s_j = best_root_j
+                    pt_i = (bankline.interpolate(s_i).x, bankline.interpolate(s_i).y)
+                    pt_j = (bankline.interpolate(s_j).x, bankline.interpolate(s_j).y)
+                    path_len = s_j - s_i
+                    chord_dist = math.hypot(pt_j[0] - pt_i[0], pt_j[1] - pt_i[1])
 
         if s_i > curr_pos:
             sub = substring(bankline, curr_pos, s_i)
