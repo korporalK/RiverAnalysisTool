@@ -65,12 +65,30 @@ output_rasters/
 *.rar
 
 # ------------------------------------------------------------------------------
-# 2. ESRI ArcGIS Pro & File Geodatabases
+# 2. ESRI ArcGIS Pro, File Geodatabases & Spatial Data Formats
 # ------------------------------------------------------------------------------
 # All ESRI File Geodatabases (Vector & Raster binary data)
 *.gdb/
 *.gdb
 *.sde
+
+# Spatial vector and interchange data formats
+*.geojson
+*.kml
+*.kmz
+*.gpkg
+*.geoparquet
+Ganga_Centerline_WGS84.geojson
+
+# Shapefiles (preserve only bundled test data in sample_data/)
+*.shp
+*.shx
+*.dbf
+*.prj
+*.sbn
+*.sbx
+*.cpg
+!sample_data/*
 
 # ArcGIS lock files & runtime temp data
 *.lock
