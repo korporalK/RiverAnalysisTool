@@ -516,6 +516,8 @@ def generate_all_model_insights(out_figures_dir, exp_json_path=None, train_score
     }
 
 if __name__ == "__main__":
-    test_out = r"C:\Users\aadil\Documents\ArcGIS\Projects\Banklines\Model_Performance_Insights"
-    json_p = r"C:\Users\aadil\.gemini\antigravity\brain\3a1bd6b6-76c8-45dc-9b11-0db35ae0ac86\scratch\advanced_experiment_results.json"
-    generate_all_model_insights(test_out, json_p)
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    test_out = os.path.join(repo_root, "scratch", "figures")
+    json_p = os.path.join(repo_root, "scratch", "advanced_experiment_results.json")
+    if os.path.exists(json_p):
+        generate_all_model_insights(test_out, json_p)

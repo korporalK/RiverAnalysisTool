@@ -26,8 +26,6 @@ from docx.oxml.ns import nsdecls, qn
 
 # Configuration Paths
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if not os.path.exists(os.path.join(REPO_ROOT, "documentation")):
-    REPO_ROOT = r"c:\DriveB\River_Migration-20260823T054535Z-1-001\River_Migration"
 DOCS_DIR = os.path.join(REPO_ROOT, "documentation")
 MD_SOURCE = os.path.join(DOCS_DIR, "RiverAnalysisTools_UserGuide_v2.md")
 DOCX_OUTPUT = os.path.join(DOCS_DIR, "RiverAnalysisTools_UserGuide_v2.docx")

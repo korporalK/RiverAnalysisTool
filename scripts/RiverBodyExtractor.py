@@ -558,7 +558,9 @@ def bridge_channel_gaps(
     max_bridge_gap_m: float = 25000.0,
     max_island_area_m2: float = 1_000_000.0,
     max_braid_gap_m: float = 1500.0,
-    min_braid_area_m2: float = 500_000.0
+    min_braid_area_m2: float = 500_000.0,
+    min_braid_char_width_m: float = 75.0,
+    max_braid_dist_from_guide_m: float = 2000.0
 ) -> Tuple[Polygon, List[Polygon]]:
     """
     Connects disconnected channel polygons across physical gaps (e.g. barrages, dams, dry shoals)
@@ -661,7 +663,11 @@ def bridge_channel_gaps(
         tree_connected = STRtree(connected_parts)
         
         for cand in net_parts[1:]:
-            if cand.area >= min_braid_area_m2:
+            cand_width = max(0.0, (2.0 * cand.area / cand.length) - (2.0 * welding_buffer_m)) if cand.length > 0 else 0.0
+            dist_to_guide = guide_line.distance(cand)
+            if (cand.area >= min_braid_area_m2 and 
+                cand_width >= min_braid_char_width_m and 
+                dist_to_guide <= max_braid_dist_from_guide_m):
                 cand_simp = cand.simplify(25.0)
                 cand_search_box = box(cand_simp.bounds[0] - max_braid_gap_m,
                                       cand_simp.bounds[1] - max_braid_gap_m,
@@ -1219,6 +1225,7 @@ def prune_dimensionless_confluence_loops(
     bankline: LineString,
     guide_line: LineString,
     opposite_bank: Optional[LineString] = None,
+    mountain_barrier: Optional[Union[Polygon, MultiPolygon]] = None,
     is_mountain_gorge: bool = False,
     regime: Optional[str] = None,
     xi_threshold: float = 0.18,
@@ -1328,6 +1335,24 @@ def prune_dimensionless_confluence_loops(
                     shortcut = LineString([coords[i], coords[j]])
                     if opposite_bank is not None and (shortcut.crosses(opposite_bank) or shortcut.intersects(opposite_bank)):
                         continue
+
+                    # Pillar 1: Topographic 3D Barrier Law (Bedrock Mountain Meander Preservation)
+                    # Overland flow cannot tunnel through solid rock ridges. Reject shortcuts that penetrate rock.
+                    if mountain_barrier is not None and not mountain_barrier.is_empty:
+                        barr_inter = shortcut.intersection(mountain_barrier).length
+                        if barr_inter > 20.0:
+                            continue
+
+                    # Pillar 3: Mainstem Energy Axis Invariant (Mainstem Inversion Guard)
+                    # A legitimate off-stem branch departs from the river (chord on river, loop away).
+                    # If chord is far from guide (> 600m) and loop reaches closer to guide than the chord,
+                    # this cut would sever the main river in favor of an outer canal!
+                    chord_dist_to_guide = guide_line.distance(shortcut)
+                    loop_pts = [Point(c) for c in coords[i:j+1:max(1, (j-i)//15)]]
+                    loop_min_dist_to_guide = min(guide_line.distance(p) for p in loop_pts) if loop_pts else 0.0
+                    if chord_dist_to_guide > 600.0 and loop_min_dist_to_guide < (chord_dist_to_guide - 150.0):
+                        continue
+
                     identified_cuts.append((glob_s_i, glob_s_j, path_len, chord_dist, delta_guide, xi, eta, coords[i], coords[j]))
 
     if not identified_cuts:
@@ -1426,7 +1451,8 @@ def smooth_bankline_two_step(
     opposite_bank: Optional[LineString] = None,
     guide_line: Optional[LineString] = None,
     prune_confluence_loops: bool = True,
-    max_mouth_width_m: float = 2500.0
+    max_mouth_width_m: float = 2500.0,
+    mountain_barrier: Optional[Union[Polygon, MultiPolygon]] = None
 ) -> LineString:
     """
     Dynamic, Geomorphic-Aware Bankline Smoothing & Loop Sanitization:
@@ -1456,6 +1482,7 @@ def smooth_bankline_two_step(
             bankline=line,
             guide_line=guide_line,
             opposite_bank=opposite_bank,
+            mountain_barrier=mountain_barrier,
             is_mountain_gorge=is_mountain_gorge,
             regime=regime,
             max_mouth_width_m=max_mouth_width_m

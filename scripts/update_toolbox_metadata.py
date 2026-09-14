@@ -10,7 +10,7 @@ Ensures 100% parameter name correspondence, provides exhaustive parameter dialog
 import os
 import xml.etree.ElementTree as ET
 
-REPO_ROOT = r"c:\DriveB\River_Migration-20260823T054535Z-1-001\River_Migration"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def build_master_toolbox_xml():

@@ -242,6 +242,41 @@ def detect_valley_confinement(
     }
 
 
+def detect_longitudinal_regimes(
+    guide_line: Union[LineString, MultiLineString],
+    dem_path: str,
+    proj_crs: str = "EPSG:3857",
+    reach_len_m: float = 50000.0
+) -> List[Dict[str, Any]]:
+    """
+    Reach-Scale Longitudinal Regime Classifier (River Continuum Concept).
+    Segments long river corridors into local reaches (default 50 km) and evaluates
+    local valley confinement independently, preventing plain reaches from masking mountain gorges.
+    """
+    if isinstance(guide_line, MultiLineString):
+        coords = []
+        for part in guide_line.geoms:
+            coords.extend(list(part.coords))
+        guide_line = LineString(coords)
+
+    total_len = guide_line.length
+    reaches = []
+    curr_s = 0.0
+    while curr_s < total_len:
+        s_end = min(total_len, curr_s + reach_len_m)
+        sub_guide = substring(guide_line, curr_s, s_end)
+        info = detect_valley_confinement(sub_guide, dem_path, proj_crs=proj_crs)
+        info["start_station_m"] = curr_s
+        info["end_station_m"] = s_end
+        reaches.append(info)
+        if s_end >= total_len:
+            break
+        curr_s = s_end
+
+    return reaches
+
+
+
 def build_topographic_barrier_polygon(
     guide_line: Union[LineString, MultiLineString],
     dem_path: str,

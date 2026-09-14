@@ -43,7 +43,7 @@ import json
 import math
 import time
 import datetime
-from typing import Dict, List, Tuple, Any, Optional
+from typing import Dict, List, Tuple, Any, Optional, Union
 
 import arcpy
 import pyproj
@@ -127,7 +127,8 @@ def prune_hairpin_loops_with_diff(
     max_neck_width: float = 250.0,
     min_loop_length: float = 400.0,
     max_loop_length: float = 5000.0,
-    opposite_bank: Optional[LineString] = None
+    opposite_bank: Optional[LineString] = None,
+    mountain_barrier: Optional[Union[Polygon, MultiPolygon]] = None
 ) -> Tuple[LineString, List[Dict[str, Any]]]:
     """
     Detects and prunes dead-end cul-de-sac chutes and hairpin loops,
@@ -188,6 +189,9 @@ def prune_hairpin_loops_with_diff(
                         if not crosses_other:
                             if opposite_bank is not None and (shortcut.crosses(opposite_bank) or shortcut.intersects(opposite_bank)):
                                 continue
+                            if mountain_barrier is not None and not mountain_barrier.is_empty:
+                                if shortcut.intersection(mountain_barrier).length > 20.0:
+                                    continue
                             if loop_len > max_loop:
                                 max_loop = loop_len
                                 best_j = j
@@ -226,12 +230,19 @@ def prune_hairpin_loops_with_diff(
 
 
 def run_intermediate_export(
-    guide_fc: str = r"C:\DriveB\River_Migration-20260823T054535Z-1-001\RiverAnalysisTool\Ganga.gdb\Ganga_Centerline_Simplified",
-    tiles_dir: str = r"C:\DriveB\River_Migration-20260823T054535Z-1-001\RiverAnalysisTool\scratch\Ganga_2022_Tiles",
-    out_gdb: str = r"C:\DriveB\River_Migration-20260823T054535Z-1-001\RiverAnalysisTool\Ganga_Intermediates.gdb",
+    guide_fc: str = None,
+    tiles_dir: str = None,
+    out_gdb: str = None,
     start_step: int = 1
 ):
     """Generates and exports all intermediate and difference layers to Ganga_Intermediates.gdb."""
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if guide_fc is None:
+        guide_fc = os.path.join(repo_root, "Ganga.gdb", "Ganga_Centerline_Simplified")
+    if tiles_dir is None:
+        tiles_dir = os.path.join(repo_root, "scratch", "Ganga_2022_Tiles")
+    if out_gdb is None:
+        out_gdb = os.path.join(repo_root, "Ganga_Intermediates.gdb")
     t_start = time.time()
     log_msg("=" * 85)
     log_msg("GANGA INTERMEDIATE & SPATIAL DIFFERENCE LAYERS GENERATOR")
@@ -557,7 +568,9 @@ def run_intermediate_export(
             max_bridge_gap_m=25000.0,
             max_island_area_m2=1_000_000.0,
             max_braid_gap_m=1500.0,
-            min_braid_area_m2=500_000.0
+            min_braid_area_m2=500_000.0,
+            min_braid_char_width_m=75.0,
+            max_braid_dist_from_guide_m=2000.0
         )
         log_msg(f"Step 4 Area: {solid_channel.area / 1e6:.2f} km^2 (injected {len(gap_connectors)} localized gap connectors)")
 
@@ -586,33 +599,48 @@ def run_intermediate_export(
         mountain_barrier = None
         is_mountain_gorge = False
         regime_name = "Alluvial_Plain"
-        try:
-            to_wgs84_conv = pyproj.Transformer.from_crs("EPSG:3857", "EPSG:4326", always_xy=True).transform
-            guide_wgs84_corr = transform(to_wgs84_conv, active_guide)
-            b_corr = active_guide.buffer(4000.0).bounds
-            dem_corr = fetch_or_load_dem(guide_line_wgs84=guide_wgs84_corr, target_crs="EPSG:3857", prefer_cloud=True)
-            if dem_corr:
-                regime_info = detect_valley_confinement(active_guide, dem_corr, proj_crs="EPSG:3857")
-                regime_name = regime_info.get("regime", "Alluvial_Plain")
-                is_mountain_gorge = bool(regime_info.get("is_mountain_gorge", False))
-                log_msg(f"Geomorphic Regime Detected: {regime_name} (Mean Valley Relief = {regime_info.get('mean_relief_m', 0.0):.1f}m, Is Gorge = {is_mountain_gorge})")
+        if arcpy.Exists(fc_s4b) and int(arcpy.management.GetCount(fc_s4b)[0]) > 0:
+            log_msg(f"Loading cached Topographic Barrier from {fc_s4b}...")
+            barrier_parts = []
+            with arcpy.da.SearchCursor(fc_s4b, ["SHAPE@"]) as cur:
+                for row in cur:
+                    g = shape(row[0].__geo_interface__)
+                    if isinstance(g, Polygon):
+                        barrier_parts.append(g)
+                    elif isinstance(g, MultiPolygon):
+                        barrier_parts.extend(list(g.geoms))
+            if barrier_parts:
+                mountain_barrier = unary_union(barrier_parts)
+                log_msg(f"Loaded {len(barrier_parts)} cached barrier polygons (Area = {mountain_barrier.area/1e6:.2f} km^2).")
 
-                mountain_barrier = build_topographic_barrier_polygon(
-                    guide_line=active_guide,
-                    dem_path=dem_corr,
-                    corridor_bbox_proj=None if active_guide.length > 80000.0 else b_corr,
-                    barrier_relief_m=30.0
-                )
-                if mountain_barrier:
-                    log_msg(f"Topographic Hard Barrier Active: Area = {mountain_barrier.area/1e6:.2f} km^2.")
-                    with arcpy.da.InsertCursor(fc_s4b, ["SHAPE@", "Name", "Area_km2", "Description"]) as cur:
-                        if mountain_barrier.geom_type == 'Polygon':
-                            cur.insertRow([arcpy.FromWKB(mountain_barrier.wkb, sr_3857), "Topographic_Barrier", round(mountain_barrier.area/1e6, 3), "Impassable mountain ridge barrier (Delta Z >= 30m)"])
-                        elif mountain_barrier.geom_type == 'MultiPolygon':
-                            for idx, p in enumerate(mountain_barrier.geoms, 1):
-                                cur.insertRow([arcpy.FromWKB(p.wkb, sr_3857), f"Topographic_Barrier_Part_{idx}", round(p.area/1e6, 3), "Impassable mountain ridge barrier (Delta Z >= 30m)"])
-        except Exception as dem_e:
-            log_msg(f"Topographic constraint setup encountered an issue: {dem_e}", level="WARNING")
+        if mountain_barrier is None:
+            try:
+                to_wgs84_conv = pyproj.Transformer.from_crs("EPSG:3857", "EPSG:4326", always_xy=True).transform
+                guide_wgs84_corr = transform(to_wgs84_conv, active_guide)
+                b_corr = active_guide.buffer(4000.0).bounds
+                dem_corr = fetch_or_load_dem(guide_line_wgs84=guide_wgs84_corr, target_crs="EPSG:3857", prefer_cloud=True)
+                if dem_corr:
+                    regime_info = detect_valley_confinement(active_guide, dem_corr, proj_crs="EPSG:3857")
+                    regime_name = regime_info.get("regime", "Alluvial_Plain")
+                    is_mountain_gorge = bool(regime_info.get("is_mountain_gorge", False))
+                    log_msg(f"Geomorphic Regime Detected: {regime_name} (Mean Valley Relief = {regime_info.get('mean_relief_m', 0.0):.1f}m, Is Gorge = {is_mountain_gorge})")
+
+                    mountain_barrier = build_topographic_barrier_polygon(
+                        guide_line=active_guide,
+                        dem_path=dem_corr,
+                        corridor_bbox_proj=None if active_guide.length > 80000.0 else b_corr,
+                        barrier_relief_m=30.0
+                    )
+                    if mountain_barrier:
+                        log_msg(f"Topographic Hard Barrier Active: Area = {mountain_barrier.area/1e6:.2f} km^2.")
+                        with arcpy.da.InsertCursor(fc_s4b, ["SHAPE@", "Name", "Area_km2", "Description"]) as cur:
+                            if mountain_barrier.geom_type == 'Polygon':
+                                cur.insertRow([arcpy.FromWKB(mountain_barrier.wkb, sr_3857), "Topographic_Barrier", round(mountain_barrier.area/1e6, 3), "Impassable mountain ridge barrier (Delta Z >= 30m)"])
+                            elif mountain_barrier.geom_type == 'MultiPolygon':
+                                for idx, p in enumerate(mountain_barrier.geoms, 1):
+                                    cur.insertRow([arcpy.FromWKB(p.wkb, sr_3857), f"Topographic_Barrier_Part_{idx}", round(p.area/1e6, 3), "Impassable mountain ridge barrier (Delta Z >= 30m)"])
+            except Exception as dem_e:
+                log_msg(f"Topographic constraint setup encountered an issue: {dem_e}", level="WARNING")
     else:
         log_msg("\n--- Resuming from Step 5: Loading Step 4 Corridor Envelope from GDB ---")
         with arcpy.da.SearchCursor(fc_s4, ["SHAPE@"]) as cur:
@@ -760,6 +788,7 @@ def run_intermediate_export(
             bankline=lb_trimmed,
             guide_line=active_guide,
             opposite_bank=rb_trimmed,
+            mountain_barrier=mountain_barrier,
             is_mountain_gorge=is_mountain_gorge,
             regime=regime_name,
             max_mouth_width_m=2500.0
@@ -768,6 +797,7 @@ def run_intermediate_export(
             bankline=rb_trimmed,
             guide_line=active_guide,
             opposite_bank=lb_stem_pruned,
+            mountain_barrier=mountain_barrier,
             is_mountain_gorge=is_mountain_gorge,
             regime=regime_name,
             max_mouth_width_m=2500.0
@@ -821,8 +851,8 @@ def run_intermediate_export(
         lb_snipped = []
         rb_snipped = []
     else:
-        lb_pruned, lb_snipped = prune_hairpin_loops_with_diff(lb_stem_pruned, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0, opposite_bank=rb_stem_pruned)
-        rb_pruned, rb_snipped = prune_hairpin_loops_with_diff(rb_stem_pruned, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0, opposite_bank=lb_stem_pruned)
+        lb_pruned, lb_snipped = prune_hairpin_loops_with_diff(lb_stem_pruned, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0, opposite_bank=rb_stem_pruned, mountain_barrier=mountain_barrier)
+        rb_pruned, rb_snipped = prune_hairpin_loops_with_diff(rb_stem_pruned, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0, opposite_bank=lb_stem_pruned, mountain_barrier=mountain_barrier)
 
     log_msg(f"Step 8 Pruned Left Bank:  {lb_pruned.length / 1000.0:.2f} km ({len(lb_snipped)} loops snipped)")
     log_msg(f"Step 8 Pruned Right Bank: {rb_pruned.length / 1000.0:.2f} km ({len(rb_snipped)} loops snipped)")
@@ -860,8 +890,8 @@ def run_intermediate_export(
     # 12. Step 9: Final Smoothed Banklines & Diff 7: Smoothing Deviations
     log_msg("\n--- Generating Step 9: Final Smoothed Banklines & Diff 7 ---")
     cell_size = 10.0
-    lb_final = smooth_bankline_two_step(lb_pruned, cell_size=cell_size, prune_hairpins=False, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=rb_pruned)
-    rb_final = smooth_bankline_two_step(rb_pruned, cell_size=cell_size, prune_hairpins=False, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=lb_pruned)
+    lb_final = smooth_bankline_two_step(lb_pruned, cell_size=cell_size, prune_hairpins=False, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=rb_pruned, mountain_barrier=mountain_barrier)
+    rb_final = smooth_bankline_two_step(rb_pruned, cell_size=cell_size, prune_hairpins=False, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=lb_pruned, mountain_barrier=mountain_barrier)
     c_final  = smooth_bankline_two_step(c_trimmed, cell_size=cell_size, prune_hairpins=False, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name)
 
     # Topological Invariant Enforcement: Guarantees LB ∩ RB = ∅
@@ -924,6 +954,37 @@ def run_intermediate_export(
                         "Corner-rounding and staircase-straightening deviation ribbon"
                     ])
         log_msg(f"Written {len(dev_polys)} deviation ribbons for {bank_label} to Diff 7.")
+
+    # 13. Synchronize Final Banklines and Pruning Products to Production Ganga.gdb
+    ganga_gdb = os.path.join(repo_root, "Ganga.gdb")
+    if os.path.exists(ganga_gdb):
+        log_msg(f"\n--- Synchronizing Final Products to Production Geodatabase ({ganga_gdb}) ---")
+        sync_layers = [
+            (fc_s9_lb, os.path.join(ganga_gdb, "Ganga_2022_Left_Bank")),
+            (fc_s9_rb, os.path.join(ganga_gdb, "Ganga_2022_Right_Bank")),
+            (fc_s9_c,  os.path.join(ganga_gdb, "Ganga_2022_Centerline")),
+            (fc_s5,    os.path.join(ganga_gdb, "Ganga_2022_Water_Envelope")),
+            (fc_d8_lb, os.path.join(ganga_gdb, "Ganga_2022_Pruned_Tributary_Canal_Loops_LB")),
+            (fc_d8_rb, os.path.join(ganga_gdb, "Ganga_2022_Pruned_Tributary_Canal_Loops_RB")),
+            (fc_s4c,   os.path.join(ganga_gdb, "Ganga_2022_Identified_Canals_and_Tributaries")),
+        ]
+        for src, dst in sync_layers:
+            if arcpy.Exists(src):
+                try:
+                    if not arcpy.Exists(dst):
+                        arcpy.management.CopyFeatures(src, dst)
+                    else:
+                        try:
+                            arcpy.management.TruncateTable(dst)
+                        except Exception:
+                            with arcpy.da.UpdateCursor(dst, ["OID@"]) as cur:
+                                for _ in cur:
+                                    cur.deleteRow()
+                        arcpy.management.Append(src, dst, "NO_TEST")
+                    cnt = int(arcpy.management.GetCount(dst)[0])
+                    log_msg(f"  Synchronized -> {os.path.basename(dst)} ({cnt} features)")
+                except Exception as sync_err:
+                    log_msg(f"  Warning: Could not sync {os.path.basename(dst)}: {sync_err}", level="WARNING")
 
     elapsed = time.time() - t_start
     log_msg("\n" + "=" * 85)

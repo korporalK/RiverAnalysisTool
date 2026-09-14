@@ -290,7 +290,9 @@ def run_ganga_2022_pipeline(
         bridge_width_m=70.0,
         welding_buffer_m=15.0,
         max_bridge_gap_m=25000.0,
-        max_island_area_m2=1_000_000.0
+        max_island_area_m2=1_000_000.0,
+        min_braid_char_width_m=75.0,
+        max_braid_dist_from_guide_m=2000.0
     )
     log_msg(f"Fused Solid River Channel Envelope Area: {solid_channel.area / 1e6:.2f} km^2 (injected {len(gap_connectors)} localized gap connectors)")
 
@@ -329,6 +331,7 @@ def run_ganga_2022_pipeline(
         bankline=lb_trimmed,
         guide_line=active_guide,
         opposite_bank=rb_trimmed,
+        mountain_barrier=mountain_barrier,
         is_mountain_gorge=is_mountain_gorge,
         regime=regime_name,
         max_mouth_width_m=2500.0
@@ -337,6 +340,7 @@ def run_ganga_2022_pipeline(
         bankline=rb_trimmed,
         guide_line=active_guide,
         opposite_bank=lb_pruned,
+        mountain_barrier=mountain_barrier,
         is_mountain_gorge=is_mountain_gorge,
         regime=regime_name,
         max_mouth_width_m=2500.0
@@ -344,8 +348,8 @@ def run_ganga_2022_pipeline(
 
     # Two-step Smoothing (Geomorphic Regime Adaptive)
     cell_size = 10.0
-    lb_clean = smooth_bankline_two_step(lb_pruned, cell_size=cell_size, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=rb_pruned)
-    rb_clean = smooth_bankline_two_step(rb_pruned, cell_size=cell_size, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=lb_pruned)
+    lb_clean = smooth_bankline_two_step(lb_pruned, cell_size=cell_size, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=rb_pruned, mountain_barrier=mountain_barrier)
+    rb_clean = smooth_bankline_two_step(rb_pruned, cell_size=cell_size, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=lb_pruned, mountain_barrier=mountain_barrier)
     c_clean = smooth_bankline_two_step(c_trimmed, cell_size=cell_size, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name)
 
     # Topological Invariant Enforcement: Guarantees LB ∩ RB = ∅
@@ -471,10 +475,11 @@ def run_ganga_2022_pipeline(
 
 
 if __name__ == "__main__":
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     parser = argparse.ArgumentParser(description="Ganga River 2022 Bankline Extraction Pipeline")
-    parser.add_argument("--guide", default=r"C:\DriveB\River_Migration-20260823T054535Z-1-001\RiverAnalysisTool\Ganga.gdb\Ganga_Centerline_Simplified")
-    parser.add_argument("--out-gdb", default=r"C:\DriveB\River_Migration-20260823T054535Z-1-001\RiverAnalysisTool\Ganga.gdb")
-    parser.add_argument("--tiles-dir", default=r"C:\DriveB\River_Migration-20260823T054535Z-1-001\RiverAnalysisTool\scratch\Ganga_2022_Tiles")
+    parser.add_argument("--guide", default=os.path.join(repo_root, "Ganga.gdb", "Ganga_Centerline_Simplified"))
+    parser.add_argument("--out-gdb", default=os.path.join(repo_root, "Ganga.gdb"))
+    parser.add_argument("--tiles-dir", default=os.path.join(repo_root, "scratch", "Ganga_2022_Tiles"))
     parser.add_argument("--start-tile", type=int, default=1)
     parser.add_argument("--end-tile", type=int, default=None)
     parser.add_argument("--workers", type=int, default=4)

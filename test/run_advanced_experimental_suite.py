@@ -33,8 +33,7 @@ from sklearn.model_selection import RandomizedSearchCV
 
 import arcpy
 
-# Path setup
-workspace_dir = r"c:\DriveB\River_Migration-20260823T054535Z-1-001\River_Migration"
+workspace_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MORPH_FIELDS = [
     "Curv_Center_1_m", "Radius_Rc_m", "Hickin_Rc_W", "Curv_LB_1_m", "Curv_RB_1_m",
     "Curv_Lag_Up1", "Curv_Lag_Up2", "Curv_Lag_Up3", "Curv_Lag_Up4", "Curv_Lag_Up5",
@@ -43,7 +42,9 @@ MORPH_FIELDS = [
     "Disp_Volatility", "Historical_LRR_R2", "Spatial_Var_Disp"
 ]
 
-GDB_PATH = r"C:\Users\aadil\Documents\ArcGIS\Projects\Banklines\Banklines.gdb"
+GDB_PATH = os.path.join(workspace_dir, "River_Migration.gdb")
+if not arcpy.Exists(GDB_PATH):
+    GDB_PATH = r"C:\Users\aadil\Documents\ArcGIS\Projects\Banklines\Banklines.gdb"
 TRANSECTS_FC = os.path.join(GDB_PATH, "river_transects_morphometrics")
 INTERSECTS_FC = os.path.join(GDB_PATH, "intersects")
 
@@ -773,7 +774,8 @@ exp_summary = {
     "Part5_XAI_Top_Features": xai_rankings
 }
 
-out_json_path = r"C:\Users\aadil\.gemini\antigravity\brain\3a1bd6b6-76c8-45dc-9b11-0db35ae0ac86\scratch\advanced_experiment_results.json"
+out_json_path = os.path.join(workspace_dir, "scratch", "advanced_experiment_results.json")
+os.makedirs(os.path.dirname(out_json_path), exist_ok=True)
 with open(out_json_path, "w") as f:
     json.dump(exp_summary, f, indent=2)
 

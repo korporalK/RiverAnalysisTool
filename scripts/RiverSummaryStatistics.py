@@ -615,7 +615,9 @@ def run_summary_statistics_pipeline(transects_fc, gdb_path, out_csv_dir=None):
     }
 
 if __name__ == "__main__":
-    gdb = r"C:\Users\aadil\Documents\ArcGIS\Projects\Banklines\Banklines.gdb"
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    gdb = os.path.join(repo_root, "River_Migration.gdb")
     transects = os.path.join(gdb, "river_transects_morphometrics")
-    csv_folder = r"C:\Users\aadil\Documents\ArcGIS\Projects\Banklines\summary_statistics"
-    run_summary_statistics_pipeline(transects, gdb, csv_folder)
+    csv_folder = os.path.join(repo_root, "scratch", "summary_statistics")
+    if os.path.exists(transects):
+        run_summary_statistics_pipeline(transects, gdb, csv_folder)
