@@ -36,8 +36,16 @@ class TestEndToEndExtractorRealData(unittest.TestCase):
 
         # Real data sources
         cls.ganga_gdb = os.path.normpath(os.path.abspath(os.path.join(base_dir, "Ganga.gdb")))
-        cls.real_guide = os.path.join(cls.ganga_gdb, "Ganga_Single_Centerline")
+        full_guide = os.path.join(cls.ganga_gdb, "Ganga_Single_Centerline")
         cls.real_water_mask = os.path.join(cls.ganga_gdb, "Ganga_2022_Water_Mask")
+        cls.real_guide = os.path.join(cls.scratch_gdb, "test_reach_guide")
+
+        if not arcpy.Exists(cls.real_guide):
+            r = arcpy.Raster(cls.real_water_mask)
+            ext = r.extent
+            poly = arcpy.Polygon(arcpy.Array([arcpy.Point(ext.XMin, ext.YMin), arcpy.Point(ext.XMin, ext.YMax), arcpy.Point(ext.XMax, ext.YMax), arcpy.Point(ext.XMax, ext.YMin)]), r.spatialReference)
+            poly_proj = poly.projectAs(arcpy.SpatialReference(3857))
+            arcpy.analysis.Clip(full_guide, poly_proj, cls.real_guide)
 
         cls.sample_lb = os.path.normpath(os.path.abspath(os.path.join(base_dir, "sample_data", "left_bank.shp")))
         cls.sample_rb = os.path.normpath(os.path.abspath(os.path.join(base_dir, "sample_data", "right_bank.shp")))

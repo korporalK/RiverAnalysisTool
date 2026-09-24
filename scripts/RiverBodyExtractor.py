@@ -25,6 +25,7 @@ Author: Raihan Ahmad Khan / Antigravity
 
 import os
 import sys
+import re
 import math
 import datetime
 import calendar
@@ -1902,7 +1903,13 @@ def run_river_body_extractor(
                     if f.lower().endswith((".tif", ".tiff", ".img")) and not f.lower().startswith("mask_") and not f.lower().startswith("clean_") and "mosaicked_" not in f.lower():
                         raster_files.append(os.path.join(root, f))
         elif arcpy.Exists(imagery_source):
-            raster_files.append(imagery_source)
+            base_name = os.path.basename(imagery_source)
+            years_in_name = re.findall(r"(?:19|20)\d{2}", base_name)
+            if years_in_name:
+                if str(year) in years_in_name:
+                    raster_files.append(imagery_source)
+            elif year == start_year:
+                raster_files.append(imagery_source)
 
         if raster_files:
             raster_files = [os.path.normpath(os.path.abspath(r)) for r in raster_files]
