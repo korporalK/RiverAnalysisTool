@@ -134,6 +134,74 @@ def calculate_mndwi(green: np.ndarray, swir: np.ndarray) -> np.ndarray:
     return mndwi
 
 
+def calculate_ndwi(green: np.ndarray, nir: np.ndarray) -> np.ndarray:
+    """
+    Computes Normalized Difference Water Index (NDWI, McFeeters 1996):
+    NDWI = (Green - NIR) / (Green + NIR)
+    Delineates open water features while suppressing upland vegetation and soil.
+    """
+    denominator = green.astype(np.float32) + nir.astype(np.float32)
+    ndwi = np.zeros_like(green, dtype=np.float32)
+    valid = (denominator > 1e-6) & np.isfinite(green) & np.isfinite(nir)
+    ndwi[valid] = (green[valid].astype(np.float32) - nir[valid].astype(np.float32)) / denominator[valid]
+    ndwi[~valid] = np.nan
+    return ndwi
+
+
+def calculate_ndvi(nir: np.ndarray, red: np.ndarray) -> np.ndarray:
+    """
+    Computes Normalized Difference Vegetation Index (NDVI, Tucker 1979):
+    NDVI = (NIR - Red) / (NIR + Red)
+    Used as an orthogonal vegetation veto to eliminate wet croplands, algae, and rice paddies.
+    """
+    denominator = nir.astype(np.float32) + red.astype(np.float32)
+    ndvi = np.zeros_like(nir, dtype=np.float32)
+    valid = (denominator > 1e-6) & np.isfinite(nir) & np.isfinite(red)
+    ndvi[valid] = (nir[valid].astype(np.float32) - red[valid].astype(np.float32)) / denominator[valid]
+    ndvi[~valid] = np.nan
+    return ndvi
+
+
+def calculate_awei_sh(
+    blue: np.ndarray,
+    green: np.ndarray,
+    nir: np.ndarray,
+    swir1: np.ndarray,
+    swir2: np.ndarray
+) -> np.ndarray:
+    """
+    Computes Automated Water Extraction Index with Shadow (AWEIsh, Feyisa et al. 2014):
+    AWEIsh = Blue + 2.5 * Green - 1.5 * (NIR + SWIR1) - 0.25 * SWIR2
+    Specifically formulated to eliminate mountain, cloud, and urban shadows.
+    AWEIsh > 0 classifies water.
+    """
+    b = blue.astype(np.float32)
+    g = green.astype(np.float32)
+    n = nir.astype(np.float32)
+    s1 = swir1.astype(np.float32)
+    s2 = swir2.astype(np.float32)
+    return b + 2.5 * g - 1.5 * (n + s1) - 0.25 * s2
+
+
+def calculate_awei_nsh(
+    green: np.ndarray,
+    nir: np.ndarray,
+    swir1: np.ndarray,
+    swir2: np.ndarray
+) -> np.ndarray:
+    """
+    Computes Automated Water Extraction Index without Shadow (AWEInsh, Feyisa et al. 2014):
+    AWEInsh = 4 * (Green - SWIR1) - (0.25 * NIR + 2.75 * SWIR2)
+    Optimized for urban and high-albedo background contrast (sandbars, bare soil).
+    AWEInsh > 0 classifies water.
+    """
+    g = green.astype(np.float32)
+    n = nir.astype(np.float32)
+    s1 = swir1.astype(np.float32)
+    s2 = swir2.astype(np.float32)
+    return 4.0 * (g - s1) - (0.25 * n + 2.75 * s2)
+
+
 def calculate_otsu_threshold(
     raster_1d: np.ndarray,
     min_thresh: float = -0.08,
@@ -191,15 +259,22 @@ def calculate_otsu_threshold(
 def compute_binary_water_mask_raster(
     input_raster: str,
     out_mask_path: str,
-    green_band: int = 1,
-    swir_band: int = 2,
-    scl_band: Optional[int] = 3,
+    water_index_method: str = "Ensemble Consensus (MNDWI + AWEI + NDWI)",
+    green_band: Optional[int] = None,
+    swir_band: Optional[int] = None,
+    scl_band: Optional[int] = None,
+    nir_band: Optional[int] = None,
+    red_band: Optional[int] = None,
+    blue_band: Optional[int] = None,
+    swir2_band: Optional[int] = None,
     water_offset: float = 0.0,
+    preserve_nodata: bool = True,
     force_recompute: bool = False
 ) -> Optional[str]:
     """
-    Computes local MNDWI, dynamic bounded Otsu thresholding, and cloud QA masking for an input scene/tile raster,
-    saving a 1-band uint8 binary raster (1 = water, 0 = land) to out_mask_path.
+    Computes water mask using specified water index method (Ensemble Consensus, MNDWI, AWEIsh, AWEInsh, NDWI),
+    dynamic bounded Otsu thresholding, orthogonal NDVI/SWIR vetoes, and cloud QA masking.
+    Saves a 1-band uint8 binary raster (1 = water, 0 = land, 255 = NoData/cloud void) to out_mask_path.
     """
     if not ARCPY_AVAILABLE:
         return None
@@ -209,52 +284,208 @@ def compute_binary_water_mask_raster(
     try:
         r = arcpy.Raster(input_raster)
         arr = arcpy.RasterToNumPyArray(r, ncols=r.width, nrows=r.height)
-        if arr.ndim == 3:
-            b_green = arr[green_band - 1]
-            b_swir = arr[swir_band - 1]
-            b_scl = arr[scl_band - 1] if (scl_band and arr.shape[0] >= scl_band) else None
-        elif arr.ndim == 2:
+    except Exception as e:
+        log_msg(f"Failed to read raster {os.path.basename(input_raster)}: {e}", "WARNING")
+        return None
+
+    if arr.ndim == 2:
+        u_vals = np.unique(arr)
+        if len(u_vals) <= 3 and set(u_vals).issubset({0, 1, 255}):
             return input_raster
-        else:
-            return None
-    except Exception:
+        arr = np.expand_dims(arr, axis=0)
+
+    if arr.ndim != 3:
+        return None
+
+    n_bands = arr.shape[0]
+    b_blue, b_green, b_red, b_nir, b_swir, b_swir2, b_scl = None, None, None, None, None, None, None
+
+    if n_bands >= 8:
+        # 8-band Sentinel-2 L2A Process stack:
+        # B02 (Blue), B03 (Green), B04 (Red), B08 (NIR), B11 (SWIR1), B12 (SWIR2), SCL, dataMask
+        b_blue = arr[0]
+        b_green = arr[1]
+        b_red = arr[2]
+        b_nir = arr[3]
+        b_swir = arr[4]
+        b_swir2 = arr[5]
+        b_scl = arr[6]
+    elif n_bands == 7:
+        # 7-band Landsat stack:
+        # SR_B1/B2 (Blue), SR_B3 (Green), SR_B4 (Red), SR_B5 (NIR), SR_B6 (SWIR1), SR_B7 (SWIR2)
+        b_blue = arr[1]
+        b_green = arr[2]
+        b_red = arr[3]
+        b_nir = arr[4]
+        b_swir = arr[5]
+        b_swir2 = arr[6]
+    elif n_bands == 6:
+        # 6-band optical stack: Blue, Green, Red, NIR, SWIR1, SWIR2
+        b_blue = arr[0]
+        b_green = arr[1]
+        b_red = arr[2]
+        b_nir = arr[3]
+        b_swir = arr[4]
+        b_swir2 = arr[5]
+    elif n_bands == 4:
+        # 4-band Sentinel-2 Process stack: Green (B03), SWIR1 (B11), SCL, dataMask
+        b_green = arr[0]
+        b_swir = arr[1]
+        b_scl = arr[2]
+    elif n_bands in [2, 3]:
+        # 2 or 3 bands: Green, SWIR1, SCL/QA
+        b_green = arr[0]
+        b_swir = arr[1]
+        b_scl = arr[2] if n_bands > 2 else None
+
+    # Apply explicit user-defined band index overrides if provided
+    if green_band is not None and 1 <= green_band <= n_bands:
+        b_green = arr[green_band - 1]
+    if swir_band is not None and 1 <= swir_band <= n_bands:
+        b_swir = arr[swir_band - 1]
+    if scl_band is not None and 1 <= scl_band <= n_bands:
+        b_scl = arr[scl_band - 1]
+    if nir_band is not None and 1 <= nir_band <= n_bands:
+        b_nir = arr[nir_band - 1]
+    if red_band is not None and 1 <= red_band <= n_bands:
+        b_red = arr[red_band - 1]
+    if blue_band is not None and 1 <= blue_band <= n_bands:
+        b_blue = arr[blue_band - 1]
+    if swir2_band is not None and 1 <= swir2_band <= n_bands:
+        b_swir2 = arr[swir2_band - 1]
+
+    # Check for sibling band files in the same directory if bands are missing (e.g. USGS separate band GeoTIFFs)
+    raster_dir = os.path.dirname(input_raster)
+    if os.path.isdir(raster_dir) and (b_nir is None or b_blue is None):
         try:
-            b_green = arcpy.RasterToNumPyArray(f"{input_raster}\\Band_{green_band}")
-            b_swir = arcpy.RasterToNumPyArray(f"{input_raster}\\Band_{swir_band}")
-            b_scl = arcpy.RasterToNumPyArray(f"{input_raster}\\Band_{scl_band}") if scl_band else None
-            r = arcpy.Raster(input_raster)
-        except Exception as e:
-            log_msg(f"Failed to read raster bands from {os.path.basename(input_raster)}: {e}", "WARNING")
-            return None
+            for f in os.listdir(raster_dir):
+                f_low = f.lower()
+                full_p = os.path.join(raster_dir, f)
+                if not f_low.endswith((".tif", ".tiff", ".img")):
+                    continue
+                if b_blue is None and any(k in f_low for k in ["_sr_b2", "b02"]):
+                    b_blue = arcpy.RasterToNumPyArray(full_p)
+                elif b_green is None and any(k in f_low for k in ["_sr_b3", "b03"]):
+                    b_green = arcpy.RasterToNumPyArray(full_p)
+                elif b_red is None and any(k in f_low for k in ["_sr_b4", "b04"]):
+                    b_red = arcpy.RasterToNumPyArray(full_p)
+                elif b_nir is None and any(k in f_low for k in ["_sr_b5", "b08"]):
+                    b_nir = arcpy.RasterToNumPyArray(full_p)
+                elif b_swir is None and any(k in f_low for k in ["_sr_b6", "b11"]):
+                    b_swir = arcpy.RasterToNumPyArray(full_p)
+                elif b_swir2 is None and any(k in f_low for k in ["_sr_b7", "b12"]):
+                    b_swir2 = arcpy.RasterToNumPyArray(full_p)
+                elif b_scl is None and any(k in f_low for k in ["qa_pixel", "scl"]):
+                    b_scl = arcpy.RasterToNumPyArray(full_p)
+        except Exception:
+            pass
 
-    denom = b_green.astype(np.float32) + b_swir.astype(np.float32)
-    valid_denom = denom > 1e-5
-    mndwi = np.where(valid_denom, (b_green.astype(np.float32) - b_swir.astype(np.float32)) / denom, np.nan)
+    if b_green is None and arr.shape[0] >= 1:
+        b_green = arr[0]
 
-    otsu_thresh = calculate_otsu_threshold(mndwi.flatten(), min_thresh=-0.08, max_thresh=0.15, default_thresh=0.00) + water_offset
+    # Calculate individual indices
+    mndwi = None
+    otsu_thresh = 0.0
+    if b_green is not None and b_swir is not None:
+        mndwi = calculate_mndwi(b_green, b_swir)
+        otsu_thresh = calculate_otsu_threshold(mndwi.flatten(), min_thresh=-0.08, max_thresh=0.15, default_thresh=0.00) + water_offset
+
+    ndwi = None
+    if b_green is not None and b_nir is not None:
+        ndwi = calculate_ndwi(b_green, b_nir)
+
+    awei_sh = None
+    if b_blue is not None and b_green is not None and b_nir is not None and b_swir is not None and b_swir2 is not None:
+        awei_sh = calculate_awei_sh(b_blue, b_green, b_nir, b_swir, b_swir2)
+
+    awei_nsh = None
+    if b_green is not None and b_nir is not None and b_swir is not None and b_swir2 is not None:
+        awei_nsh = calculate_awei_nsh(b_green, b_nir, b_swir, b_swir2)
+
+    ndvi = None
+    if b_nir is not None and b_red is not None:
+        ndvi = calculate_ndvi(b_nir, b_red)
 
     # Green reflectance floor: rejects deep mountain shadows and sensor boundary zeros
-    green_valid = (b_green >= 0.03)
+    green_valid = (b_green >= 0.03) if b_green is not None else np.ones(arr.shape[-2:], dtype=bool)
 
     if b_scl is not None:
-        # Physically-grounded Universal Spectral Cloud QA:
-        # Liquid water has massive SWIR absorption (B11 <= 0.15, MNDWI > 0).
-        # Real opaque clouds have high SWIR reflectance (B11 > 0.15).
-        # Sen2Cor falsely flags turbid river water as SCL=8 (Cloud Medium) or SCL=3 (Cloud Shadow).
-        true_cloud = ((b_scl == 9) | (b_scl == 8)) & (b_swir > 0.15)
-        true_shadow = (b_scl == 3) & (mndwi <= 0.0)
-        cirrus = (b_scl == 10)
-        scl_clear = (~true_cloud) & (~true_shadow) & (~cirrus | (mndwi > 0.0)) & (b_scl != 0)
-        valid_pixels = scl_clear & green_valid
+        is_landsat_qa = (
+            b_scl.dtype in [np.uint16, np.int32, np.uint32] or
+            np.nanmax(b_scl) > 20 or
+            any(k in os.path.basename(input_raster).lower() for k in ["lc08", "lc09", "le07", "lt05", "landsat"])
+        )
+        if is_landsat_qa:
+            # Landsat Collection 2 QA_PIXEL bitmask decoding
+            scl_clear = mask_landsat_qa_pixel(b_scl.astype(np.uint16))
+            valid_pixels = scl_clear & green_valid
+        else:
+            # Physically-grounded Universal Spectral Cloud QA for Sentinel-2 SCL:
+            true_cloud = ((b_scl == 9) | (b_scl == 8)) & (b_swir > 0.15 if b_swir is not None else True)
+            true_shadow = (b_scl == 3) & (mndwi <= 0.0 if mndwi is not None else True)
+            cirrus = (b_scl == 10)
+            scl_clear = (~true_cloud) & (~true_shadow) & (~cirrus | (mndwi > 0.0 if mndwi is not None else True)) & (b_scl != 0)
+            valid_pixels = scl_clear & green_valid
     else:
         valid_pixels = green_valid
 
-    # Dual-Threshold Hysteresis: Core seeds (deep water) grown into connected shallow candidates
-    seed_thresh = max(0.02, otsu_thresh)
-    cand_thresh = min(-0.08, otsu_thresh - 0.08)
-    core_seeds = (mndwi > seed_thresh) & valid_pixels
-    candidates = (mndwi > cand_thresh) & valid_pixels
+    # Decision Engine: Selected Method vs Ensemble Consensus
+    method_lower = (water_index_method or "").strip().lower()
 
+    # Vegetation veto: rejects croplands, algae, and wet rice paddies (NDVI > 0.18)
+    veg_veto = (ndvi > 0.18) if ndvi is not None else np.zeros_like(valid_pixels, dtype=bool)
+
+    # SWIR ceiling: rejects dry sandbars and clouds (SWIR1 > 0.20 and not shadow-penetrating water)
+    swir_veto = (b_swir > 0.20) & (~(awei_sh > 0) if awei_sh is not None else True) if b_swir is not None else np.zeros_like(valid_pixels, dtype=bool)
+
+    if "aweish" in method_lower and awei_sh is not None:
+        is_core = (awei_sh > 0.05)
+        is_cand = (awei_sh > -0.05)
+
+    elif "aweinsh" in method_lower and awei_nsh is not None:
+        is_core = (awei_nsh > 0.05)
+        is_cand = (awei_nsh > -0.05)
+
+    elif "ndwi" in method_lower and "mndwi" not in method_lower and ndwi is not None:
+        ndwi_otsu = calculate_otsu_threshold(ndwi.flatten(), min_thresh=-0.15, max_thresh=0.20, default_thresh=0.00) + water_offset
+        is_core = (ndwi > max(0.02, ndwi_otsu))
+        is_cand = (ndwi > min(-0.08, ndwi_otsu - 0.08))
+
+    elif "mndwi" in method_lower and "ensemble" not in method_lower and "consensus" not in method_lower:
+        seed_thresh = max(0.02, otsu_thresh)
+        cand_thresh = min(-0.08, otsu_thresh - 0.08)
+        is_core = (mndwi > seed_thresh) if mndwi is not None else np.ones_like(valid_pixels, dtype=bool)
+        is_cand = (mndwi > cand_thresh) if mndwi is not None else np.ones_like(valid_pixels, dtype=bool)
+
+    else:
+        # Default: Ensemble Consensus (MNDWI + AWEI + NDWI + NDVI Veto)
+        mndwi_water = (mndwi > otsu_thresh) if mndwi is not None else None
+        ndwi_water = (ndwi > 0.0) if ndwi is not None else None
+        awei_sh_water = (awei_sh > 0.0) if awei_sh is not None else None
+        awei_nsh_water = (awei_nsh > 0.0) if awei_nsh is not None else None
+
+        active_indices = [idx for idx in [mndwi_water, ndwi_water, awei_sh_water, awei_nsh_water] if idx is not None]
+        n_active = len(active_indices)
+
+        if n_active >= 3:
+            votes = np.sum(active_indices, axis=0)
+            if awei_sh_water is not None and mndwi_water is not None:
+                is_core = (votes >= 2) | (mndwi_water & awei_sh_water)
+            else:
+                is_core = (votes >= 2)
+            is_cand = (votes >= 1) | (mndwi > (otsu_thresh - 0.08) if mndwi is not None else False)
+        elif n_active == 2:
+            votes = np.sum(active_indices, axis=0)
+            is_core = (votes >= 2) | (mndwi > max(0.02, otsu_thresh) if mndwi is not None else False)
+            is_cand = (votes >= 1)
+        else:
+            is_core = (mndwi > max(0.02, otsu_thresh)) if mndwi is not None else np.ones_like(valid_pixels, dtype=bool)
+            is_cand = (mndwi > min(-0.08, otsu_thresh - 0.08)) if mndwi is not None else np.ones_like(valid_pixels, dtype=bool)
+
+    core_seeds = is_core & (~veg_veto) & (~swir_veto) & valid_pixels
+    candidates = is_cand & (~veg_veto) & (~swir_veto) & valid_pixels
+
+    # Dual-Threshold Hysteresis: Core seeds (deep water) grown into connected shallow candidates
     try:
         from scipy.ndimage import label
         lbls, num_features = label(candidates)
@@ -262,7 +493,10 @@ def compute_binary_water_mask_raster(
         seed_labels = seed_labels[seed_labels != 0]
         water_mask = np.isin(lbls, seed_labels).astype(np.uint8)
     except Exception:
-        water_mask = ((mndwi > otsu_thresh) & valid_pixels).astype(np.uint8)
+        water_mask = core_seeds.astype(np.uint8)
+
+    if preserve_nodata:
+        water_mask[~valid_pixels] = 255
 
     dx = (r.extent.XMax - r.extent.XMin) / water_mask.shape[1]
     dy = (r.extent.YMax - r.extent.YMin) / water_mask.shape[0]
@@ -270,6 +504,11 @@ def compute_binary_water_mask_raster(
     os.makedirs(os.path.dirname(out_mask_path), exist_ok=True)
     temp_raster = arcpy.NumPyArrayToRaster(water_mask, lower_left, dx, dy)
     arcpy.management.DefineProjection(temp_raster, r.spatialReference)
+    if preserve_nodata:
+        try:
+            arcpy.management.SetRasterProperties(temp_raster, nodata="1 255")
+        except Exception:
+            pass
     if arcpy.Exists(out_mask_path):
         try:
             arcpy.management.Delete(out_mask_path)
@@ -278,6 +517,226 @@ def compute_binary_water_mask_raster(
     temp_raster.save(out_mask_path)
 
     return out_mask_path
+
+
+def fuse_cross_resolution_water_masks(
+    primary_mask_path: str,
+    fallback_raster_or_mask_path: str,
+    out_fused_path: str,
+    water_index_method: str = "Ensemble Consensus (MNDWI + AWEI + NDWI)",
+    water_offset: float = 0.0,
+    primary_nodata_val: int = 255
+) -> Tuple[str, Dict[str, Any]]:
+    """
+    Fuses a high-resolution primary water mask (Sentinel-2 10m) with a secondary fallback
+    raster (Landsat 30m) strictly at localized missing, cloud, or shadow pixels.
+
+    Architectural Principles:
+    1. 100% Preservation: Valid primary pixels (0 = Land, 1 = Water) are never altered.
+    2. Native Calculation: If fallback is raw Landsat imagery, MNDWI/AWEI and Otsu thresholding
+       are executed at native 30m resolution first. Never upsample raw Landsat spectral bands.
+    3. Post-Index Nearest-Neighbor Resampling: The 30m binary water mask is resampled to 10m
+       using NEAREST interpolation with arcpy.env.snapRaster locked to primary_mask_path.
+    4. Conditional Composite:
+       Con(IsNull(Sentinel) | (Sentinel == 255), Landsat_10m, Sentinel_10m)
+    5. Provenance Tracking:
+       Returns dictionary with pixel counts, fill fraction, and sensor mix metadata.
+    """
+    if not ARCPY_AVAILABLE:
+        return out_fused_path, {
+            "primary_total_pixels": 0,
+            "primary_valid_pixels": 0,
+            "primary_void_pixels": 0,
+            "infilled_water_pixels": 0,
+            "infilled_land_pixels": 0,
+            "unfilled_void_pixels": 0,
+            "fill_fraction": 0.0,
+            "sensor_mix": "Sentinel-2 (10m)"
+        }
+
+    primary_mask_path = os.path.normpath(os.path.abspath(primary_mask_path))
+    fallback_raster_or_mask_path = os.path.normpath(os.path.abspath(fallback_raster_or_mask_path))
+    out_fused_path = os.path.normpath(os.path.abspath(out_fused_path))
+    out_dir = os.path.dirname(out_fused_path)
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+    temp_dir = out_dir if out_dir else os.getcwd()
+
+    # 1. Inspect primary raster
+    r_pri = arcpy.Raster(primary_mask_path)
+    pri_desc = arcpy.Describe(primary_mask_path)
+    sr = pri_desc.spatialReference
+    ll = arcpy.Point(pri_desc.extent.XMin, pri_desc.extent.YMin)
+    ncols = r_pri.width
+    nrows = r_pri.height
+
+    pri_arr = arcpy.RasterToNumPyArray(r_pri, lower_left_corner=ll, ncols=ncols, nrows=nrows, nodata_to_value=primary_nodata_val)
+    if pri_arr.ndim == 3:
+        if pri_arr.shape[0] == 1:
+            pri_arr = pri_arr[0]
+        else:
+            temp_pri_mask = os.path.join(temp_dir, f"temp_pri_mask_{os.path.basename(primary_mask_path)}.tif")
+            computed = compute_binary_water_mask_raster(primary_mask_path, temp_pri_mask, water_index_method=water_index_method, water_offset=water_offset, preserve_nodata=True)
+            if computed:
+                primary_mask_path = computed
+                r_pri = arcpy.Raster(primary_mask_path)
+                pri_desc = arcpy.Describe(primary_mask_path)
+                ll = arcpy.Point(pri_desc.extent.XMin, pri_desc.extent.YMin)
+                ncols = r_pri.width
+                nrows = r_pri.height
+                pri_arr = arcpy.RasterToNumPyArray(r_pri, lower_left_corner=ll, ncols=ncols, nrows=nrows, nodata_to_value=primary_nodata_val)
+                if pri_arr.ndim == 3:
+                    pri_arr = pri_arr[0]
+
+    void_mask = (pri_arr == primary_nodata_val) | np.isnan(pri_arr)
+    n_void = int(np.sum(void_mask))
+    n_total = int(pri_arr.size)
+    n_valid = n_total - n_void
+
+    stats = {
+        "primary_total_pixels": n_total,
+        "primary_valid_pixels": n_valid,
+        "primary_void_pixels": n_void,
+        "infilled_water_pixels": 0,
+        "infilled_land_pixels": 0,
+        "unfilled_void_pixels": n_void,
+        "fill_fraction": 0.0,
+        "sensor_mix": "Sentinel-2 (10m)"
+    }
+
+    if n_void == 0:
+        log_msg("Primary water mask has 100% valid coverage (0 cloud/void pixels). No Landsat infill required.")
+        if primary_mask_path != out_fused_path:
+            if arcpy.Exists(out_fused_path):
+                try:
+                    arcpy.management.Delete(out_fused_path)
+                except Exception:
+                    pass
+            arcpy.management.CopyRaster(primary_mask_path, out_fused_path)
+        return out_fused_path, stats
+
+    log_msg(f"Primary mask contains {n_void:,} void/cloud pixels ({n_void/n_total*100:.2f}%). Infilling from Landsat fallback...")
+
+    # 2. Prepare secondary fallback binary mask at native resolution (Never upsample raw bands)
+    fb_desc = arcpy.Describe(fallback_raster_or_mask_path)
+    band_count = getattr(fb_desc, "bandCount", 1)
+    temp_ls_to_delete = []
+
+    if band_count > 1:
+        temp_ls_30m = os.path.join(temp_dir, f"temp_ls_30m_{os.path.splitext(os.path.basename(fallback_raster_or_mask_path))[0]}.tif")
+        compute_binary_water_mask_raster(
+            fallback_raster_or_mask_path,
+            temp_ls_30m,
+            water_index_method=water_index_method,
+            water_offset=water_offset,
+            preserve_nodata=True
+        )
+        ls_30m_mask = temp_ls_30m
+        temp_ls_to_delete.append(temp_ls_30m)
+    else:
+        ls_30m_mask = fallback_raster_or_mask_path
+
+    # 3. Post-Index Nearest-Neighbor Resampling of the 30m binary mask to 10m
+    temp_ls_10m = os.path.join(temp_dir, f"temp_ls_10m_{os.path.splitext(os.path.basename(ls_30m_mask))[0]}.tif")
+    if arcpy.Exists(temp_ls_10m):
+        try:
+            arcpy.management.Delete(temp_ls_10m)
+        except Exception:
+            pass
+
+    old_snap = arcpy.env.snapRaster
+    old_extent = arcpy.env.extent
+    old_cellsize = arcpy.env.cellSize
+    old_cs = arcpy.env.outputCoordinateSystem
+
+    try:
+        arcpy.env.snapRaster = primary_mask_path
+        arcpy.env.extent = pri_desc.extent
+        arcpy.env.cellSize = primary_mask_path
+        if sr:
+            arcpy.env.outputCoordinateSystem = sr
+
+        cell_x = r_pri.meanCellWidth
+        cell_y = r_pri.meanCellHeight
+        resample_cell = f"{cell_x} {cell_y}"
+
+        arcpy.management.Resample(
+            in_raster=ls_30m_mask,
+            out_raster=temp_ls_10m,
+            cell_size=resample_cell,
+            resampling_type="NEAREST"
+        )
+        temp_ls_to_delete.append(temp_ls_10m)
+    finally:
+        arcpy.env.snapRaster = old_snap
+        arcpy.env.extent = old_extent
+        arcpy.env.cellSize = old_cellsize
+        arcpy.env.outputCoordinateSystem = old_cs
+
+    # 4. Composite Formation
+    r_ls10 = arcpy.Raster(temp_ls_10m)
+    ls_arr = arcpy.RasterToNumPyArray(r_ls10, lower_left_corner=ll, ncols=ncols, nrows=nrows, nodata_to_value=primary_nodata_val)
+    if ls_arr.ndim == 3:
+        ls_arr = ls_arr[0]
+
+    nrows_eff = min(pri_arr.shape[0], ls_arr.shape[0])
+    ncols_eff = min(pri_arr.shape[1], ls_arr.shape[1])
+    pri_sub = pri_arr[:nrows_eff, :ncols_eff]
+    ls_sub = ls_arr[:nrows_eff, :ncols_eff]
+    void_sub = (pri_sub == primary_nodata_val) | np.isnan(pri_sub)
+
+    fused_arr = pri_sub.copy()
+
+    # Identify where fallback provides valid replacement
+    ls_water = void_sub & (ls_sub == 1)
+    ls_land = void_sub & (ls_sub == 0)
+
+    fused_arr[ls_water] = 1
+    fused_arr[ls_land] = 0
+
+    n_infilled_water = int(np.sum(ls_water))
+    n_infilled_land = int(np.sum(ls_land))
+    n_infilled_total = n_infilled_water + n_infilled_land
+    n_unfilled = int(n_void - n_infilled_total)
+    fill_frac = float(n_infilled_total / n_void) if n_void > 0 else 0.0
+
+    stats["infilled_water_pixels"] = n_infilled_water
+    stats["infilled_land_pixels"] = n_infilled_land
+    stats["unfilled_void_pixels"] = n_unfilled
+    stats["fill_fraction"] = round(fill_frac, 4)
+    stats["sensor_mix"] = "Sentinel-2 (10m) + Landsat-8 Infill" if n_infilled_total > 0 else "Sentinel-2 (10m)"
+
+    log_msg(f"Cross-resolution fusion complete: Infilled {n_infilled_total:,} pixels ({fill_frac*100:.1f}% of voids). "
+            f"Water={n_infilled_water:,}, Land={n_infilled_land:,}, Remaining Void={n_unfilled:,}")
+
+    # 5. Save Fused Raster
+    dx = (pri_desc.extent.XMax - pri_desc.extent.XMin) / ncols_eff
+    dy = (pri_desc.extent.YMax - pri_desc.extent.YMin) / nrows_eff
+
+    fused_raster = arcpy.NumPyArrayToRaster(fused_arr, ll, dx, dy)
+    arcpy.management.DefineProjection(fused_raster, sr)
+    try:
+        arcpy.management.SetRasterProperties(fused_raster, nodata="1 255")
+    except Exception:
+        pass
+
+    if arcpy.Exists(out_fused_path):
+        try:
+            arcpy.management.Delete(out_fused_path)
+        except Exception:
+            pass
+
+    fused_raster.save(out_fused_path)
+
+    # Cleanup temporary files
+    for temp_f in temp_ls_to_delete:
+        if arcpy.Exists(temp_f) and temp_f != out_fused_path:
+            try:
+                arcpy.management.Delete(temp_f)
+            except Exception:
+                pass
+
+    return out_fused_path, stats
 
 
 # =============================================================================
@@ -1716,7 +2175,17 @@ def ensure_feature_class(gdb_path: str, fc_name: str, geom_type: str, sr: arcpy.
     return fc_path
 
 
-def export_bankline_feature(fc_path: str, line_geom: LineString, year: int, date_str: str, months_count: int, sensor: str, sr: arcpy.SpatialReference):
+def export_bankline_feature(
+    fc_path: str,
+    line_geom: LineString,
+    year: int,
+    date_str: str,
+    months_count: int,
+    sensor: str,
+    sr: arcpy.SpatialReference,
+    sensor_mix: Optional[str] = None,
+    fill_frac: float = 0.0
+):
     """Inserts a bankline polyline feature into the output feature class."""
     coords = list(line_geom.coords)
     pt_array = arcpy.Array([arcpy.Point(x, y) for x, y in coords])
@@ -1732,6 +2201,12 @@ def export_bankline_feature(fc_path: str, line_geom: LineString, year: int, date
         sensor,
         round(line_geom.length / 1000.0, 3)
     ]
+    if "sensor_mix" in fields_in_fc:
+        fields.append("Sensor_Mix")
+        vals.append(sensor_mix if sensor_mix else sensor)
+    if "fill_frac" in fields_in_fc:
+        fields.append("Fill_Frac")
+        vals.append(round(float(fill_frac), 4))
     if "dsas_date" in fields_in_fc:
         fields.append("DSAS_date")
         parts = date_str.split("-")
@@ -1753,7 +2228,7 @@ def run_river_body_extractor(
     imagery_source: str,
     start_year: int,
     end_year: int,
-    sensor_type: str = "Sentinel-2 (10m)",
+    sensor_type: str = "Auto (Sentinel-2 >=2016, Landsat <2016)",
     buffer_km: float = 10.0,
     trim_km: float = 1.0,
     water_offset: float = 0.0,
@@ -1765,7 +2240,9 @@ def run_river_body_extractor(
     n_jobs: int = -1,
     dem_path: Optional[str] = None,
     use_dem_barrier: bool = True,
-    barrier_relief_m: float = 30.0
+    barrier_relief_m: float = 30.0,
+    enable_landsat_infill: bool = True,
+    water_index_method: str = "Ensemble Consensus (MNDWI + AWEI + NDWI)"
 ) -> Dict[str, str]:
     """
     Main Orchestrator for the River Body Extractor Tool.
@@ -1856,6 +2333,8 @@ def run_river_body_extractor(
         ("Date", "TEXT"),
         ("Months_Count", "SHORT"),
         ("Sensor", "TEXT"),
+        ("Sensor_Mix", "TEXT"),
+        ("Fill_Frac", "DOUBLE"),
         ("Length_km", "DOUBLE"),
         ("DSAS_date", "TEXT"),
         ("DSAS_uncy", "DOUBLE")
@@ -1888,19 +2367,19 @@ def run_river_body_extractor(
         valid_months = []
         for m in range(1, 13):
             m_str = f"{m:02d}"
-            # Check for directory or matching files
             month_dir = os.path.join(year_folder, m_str)
             if os.path.isdir(month_dir):
                 valid_months.append(m)
 
         log_msg(f"Year {year}: Found {len(valid_months)} valid months with imagery data.")
         
-        # Check if actual raster imagery files exist in imagery_source
+        # Discover actual raster imagery files
         raster_files = []
         if os.path.isdir(imagery_source):
             for root, _, files in os.walk(year_folder):
                 for f in files:
-                    if f.lower().endswith((".tif", ".tiff", ".img")) and not f.lower().startswith("mask_") and not f.lower().startswith("clean_") and "mosaicked_" not in f.lower():
+                    f_low = f.lower()
+                    if f_low.endswith((".tif", ".tiff", ".img")) and not f_low.startswith("mask_") and not f_low.startswith("clean_") and "mosaicked_" not in f_low and not f_low.startswith("fused_"):
                         raster_files.append(os.path.join(root, f))
         elif arcpy.Exists(imagery_source):
             base_name = os.path.basename(imagery_source)
@@ -1913,6 +2392,97 @@ def run_river_body_extractor(
 
         if raster_files:
             raster_files = [os.path.normpath(os.path.abspath(r)) for r in raster_files]
+
+            # Categorize discovered rasters by sensor characteristics
+            s2_files = []
+            ls_files = []
+            gen_files = []
+
+            for rf in raster_files:
+                rf_base = os.path.basename(rf).lower()
+                is_s2 = any(k in rf_base for k in ["s2", "sentinel2", "sentinel-2", "msi"])
+                is_ls = any(k in rf_base for k in ["lc08", "lc09", "le07", "lt05", "landsat", "ls8", "ls9"])
+
+                if is_s2 and not is_ls:
+                    s2_files.append(rf)
+                elif is_ls and not is_s2:
+                    ls_files.append(rf)
+                else:
+                    try:
+                        cw = arcpy.Raster(rf).meanCellWidth
+                        if cw <= 15.0:
+                            s2_files.append(rf)
+                        else:
+                            ls_files.append(rf)
+                    except Exception:
+                        gen_files.append(rf)
+
+            # Sensor Precedence Rule (Temporal Filtering)
+            # Epoch >= 2016: Default precedence is Sentinel-2 (10 m native resolution).
+            # Epoch < 2016: Fall back systematically to Landsat (30 m native resolution).
+            # Conditional Fallback (>= 2016): Sentinel-2 remains primary; Landsat fills localized voids.
+            st_lower = (sensor_type or "").strip().lower()
+            is_auto = ("auto" in st_lower) or (st_lower == "")
+            is_s2_mode = ("sentinel-2" in st_lower)
+            is_ls_mode = ("landsat" in st_lower)
+
+            if is_auto:
+                epoch_primary = "Sentinel-2" if year >= 2016 else "Landsat"
+            elif is_s2_mode:
+                epoch_primary = "Sentinel-2"
+            elif is_ls_mode:
+                epoch_primary = "Landsat"
+            else:
+                epoch_primary = "Sentinel-2" if year >= 2016 else "Landsat"
+
+            if epoch_primary == "Sentinel-2":
+                if s2_files:
+                    active_pri_files = s2_files
+                    active_fb_files = ls_files if enable_landsat_infill else []
+                    active_sensor = "Sentinel-2"
+                    cell_size = 10.0
+                elif gen_files and not ls_files:
+                    active_pri_files = gen_files
+                    active_fb_files = []
+                    active_sensor = "Sentinel-2"
+                    cell_size = 10.0
+                elif ls_files:
+                    log_msg(f"Year {year} >= 2016 but Sentinel-2 imagery unavailable. Systematically falling back to Landsat (30m).", "WARNING")
+                    active_pri_files = ls_files
+                    active_fb_files = []
+                    active_sensor = "Landsat"
+                    cell_size = 30.0
+                else:
+                    active_pri_files = gen_files
+                    active_fb_files = []
+                    active_sensor = "Sentinel-2"
+                    cell_size = 10.0
+            else:
+                # Landsat primary (e.g. year < 2016)
+                if ls_files:
+                    active_pri_files = ls_files
+                    active_fb_files = []
+                    active_sensor = "Landsat"
+                    cell_size = 30.0
+                elif gen_files and not s2_files:
+                    active_pri_files = gen_files
+                    active_fb_files = []
+                    active_sensor = "Landsat"
+                    cell_size = 30.0
+                elif s2_files:
+                    log_msg(f"Year {year} < 2016 but Landsat unavailable. Ingesting available Sentinel-2 (10m).", "INFO")
+                    active_pri_files = s2_files
+                    active_fb_files = []
+                    active_sensor = "Sentinel-2"
+                    cell_size = 10.0
+                else:
+                    active_pri_files = gen_files
+                    active_fb_files = []
+                    active_sensor = "Landsat"
+                    cell_size = 30.0
+
+            log_msg(f"Year {year} Active Sensor: {active_sensor} ({cell_size:.0f}m resolution). Primary Files: {len(active_pri_files)}, Fallback Files: {len(active_fb_files)}")
+
             if out_gdb and out_gdb.lower().endswith(".gdb"):
                 base_scratch = os.path.dirname(os.path.normpath(os.path.abspath(out_gdb)))
             elif out_gdb:
@@ -1925,12 +2495,49 @@ def run_river_body_extractor(
             mask_dir = os.path.join(base_scratch, "scratch", "masks", str(year))
             os.makedirs(mask_dir, exist_ok=True)
             mask_tifs = []
-            for idx, r_file in enumerate(raster_files, 1):
+            year_sensor_mix = f"{active_sensor} ({cell_size:.0f}m)"
+            total_infill_frac = 0.0
+            infill_events = 0
+
+            for idx, r_file in enumerate(active_pri_files, 1):
                 m_name = f"mask_{os.path.splitext(os.path.basename(r_file))[0]}.tif"
                 m_path = os.path.normpath(os.path.abspath(os.path.join(mask_dir, m_name)))
-                computed = compute_binary_water_mask_raster(r_file, m_path, water_offset=water_offset)
+                computed = compute_binary_water_mask_raster(
+                    r_file,
+                    m_path,
+                    water_index_method=water_index_method,
+                    water_offset=water_offset,
+                    preserve_nodata=True
+                )
                 if computed:
+                    # Conditional Fallback (>= 2016): Landsat infills localized cloud voids
+                    if active_fb_files and active_sensor == "Sentinel-2":
+                        try:
+                            m_arr = arcpy.RasterToNumPyArray(computed, nodata_to_value=255)
+                            has_voids = np.any((m_arr == 255) | np.isnan(m_arr))
+                        except Exception:
+                            has_voids = False
+
+                        if has_voids:
+                            fb_target = active_fb_files[min(idx - 1, len(active_fb_files) - 1)]
+                            fused_name = f"fused_{os.path.splitext(os.path.basename(r_file))[0]}.tif"
+                            fused_path = os.path.normpath(os.path.abspath(os.path.join(mask_dir, fused_name)))
+                            fused_res, fuse_stats = fuse_cross_resolution_water_masks(
+                                primary_mask_path=computed,
+                                fallback_raster_or_mask_path=fb_target,
+                                out_fused_path=fused_path,
+                                water_index_method=water_index_method,
+                                water_offset=water_offset
+                            )
+                            computed = fused_res
+                            if fuse_stats.get("fill_fraction", 0.0) > 0:
+                                year_sensor_mix = fuse_stats.get("sensor_mix", year_sensor_mix)
+                                total_infill_frac += fuse_stats.get("fill_fraction", 0.0)
+                                infill_events += 1
+
                     mask_tifs.append(os.path.normpath(os.path.abspath(computed)))
+
+            avg_fill_frac = round(total_infill_frac / infill_events, 4) if infill_events > 0 else 0.0
 
             if mask_tifs:
                 # Phase 3: Mosaic Binary Water Masks BEFORE Vectorisation (MAXIMUM Rule)
@@ -2064,9 +2671,9 @@ def run_river_body_extractor(
                     lb_clean, rb_clean = enforce_non_crossing_banks(lb_clean, rb_clean, lb_trimmed, rb_trimmed)
 
                     date_str = f"{year}-10-15"
-                    m_count = len(valid_months) if valid_months and valid_months != [0] else len(raster_files)
-                    export_bankline_feature(fc_lb, lb_clean, year, date_str, m_count, sensor_type, sr)
-                    export_bankline_feature(fc_rb, rb_clean, year, date_str, m_count, sensor_type, sr)
+                    m_count = len(valid_months) if valid_months and valid_months != [0] else len(active_pri_files)
+                    export_bankline_feature(fc_lb, lb_clean, year, date_str, m_count, f"{active_sensor} ({cell_size:.0f}m)", sr, sensor_mix=year_sensor_mix, fill_frac=avg_fill_frac)
+                    export_bankline_feature(fc_rb, rb_clean, year, date_str, m_count, f"{active_sensor} ({cell_size:.0f}m)", sr, sensor_mix=year_sensor_mix, fill_frac=avg_fill_frac)
 
                     with arcpy.da.InsertCursor(fc_center, ["SHAPE@", "Year", "Length_km"]) as c_cur:
                         c_cur.insertRow([

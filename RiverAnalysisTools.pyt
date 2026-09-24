@@ -1033,8 +1033,13 @@ class RiverBodyExtractor(object):
             direction="Input",
             category="Satellite Data Source"
         )
-        p_sensor.filter.list = ["Sentinel-2 (10m)", "Landsat 8/9 (30m)", "Sentinel-1 SAR (10m)", "Auto-Detect"]
-        p_sensor.value = "Sentinel-2 (10m)"
+        p_sensor.filter.list = [
+            "Auto (Sentinel-2 >=2016, Landsat <2016)",
+            "Sentinel-2 (10m)",
+            "Landsat 8/9 (30m)",
+            "Sentinel-1 SAR (10m)"
+        ]
+        p_sensor.value = "Auto (Sentinel-2 >=2016, Landsat <2016)"
 
         p_buffer = arcpy.Parameter(
             displayName="Corridor Buffer Distance (km)",
@@ -1154,11 +1159,38 @@ class RiverBodyExtractor(object):
         )
         p_relief.value = 30.0
 
+        p_infill = arcpy.Parameter(
+            displayName="Enable Landsat Cloud/Void Infill (for Sentinel-2 >=2016)",
+            name="enable_landsat_infill",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Satellite Data Source"
+        )
+        p_infill.value = True
+
+        p_water_index = arcpy.Parameter(
+            displayName="Water Index Extraction Method",
+            name="water_index_method",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="Extraction Thresholds"
+        )
+        p_water_index.filter.list = [
+            "Ensemble Consensus (MNDWI + AWEI + NDWI)",
+            "MNDWI (Green - SWIR1) / (Green + SWIR1)",
+            "AWEIsh (Shadow-Penetrating Multi-Band)",
+            "AWEInsh (Non-Shadow Multi-Band)",
+            "NDWI (Green - NIR) / (Green + NIR)"
+        ]
+        p_water_index.value = "Ensemble Consensus (MNDWI + AWEI + NDWI)"
+
         return [
             p_guide, p_imagery, p_start_year, p_end_year, p_sensor,
             p_buffer, p_trim, p_offset, p_min_area, p_out_gdb,
             p_out_lb, p_out_rb, p_save_monthly, p_cores,
-            p_dem, p_use_barrier, p_relief
+            p_dem, p_use_barrier, p_relief, p_infill, p_water_index
         ]
 
     def isLicensed(self):
@@ -1205,6 +1237,8 @@ class RiverBodyExtractor(object):
         dem_path = parameters[14].valueAsText if len(parameters) > 14 and parameters[14].value is not None else None
         use_dem_barrier = bool(parameters[15].value) if len(parameters) > 15 and parameters[15].value is not None else True
         barrier_relief_m = float(parameters[16].value) if len(parameters) > 16 and parameters[16].value is not None else 30.0
+        enable_infill = bool(parameters[17].value) if len(parameters) > 17 and parameters[17].value is not None else True
+        water_index_method = parameters[18].valueAsText if len(parameters) > 18 and parameters[18].valueAsText else "Ensemble Consensus (MNDWI + AWEI + NDWI)"
 
         import sys
         scripts_dir = os.path.join(os.path.dirname(__file__), "scripts")
@@ -1230,7 +1264,9 @@ class RiverBodyExtractor(object):
             n_jobs=parallel_cores,
             dem_path=dem_path,
             use_dem_barrier=use_dem_barrier,
-            barrier_relief_m=barrier_relief_m
+            barrier_relief_m=barrier_relief_m,
+            enable_landsat_infill=enable_infill,
+            water_index_method=water_index_method
         )
 
 # =============================================================================

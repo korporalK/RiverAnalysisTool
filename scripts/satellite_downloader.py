@@ -302,13 +302,13 @@ class USGSM2MClient:
             data = resp.json()
             options = data.get("data", [])
             
-            target_suffixes = ["_SR_B3.TIF", "_SR_B6.TIF", "_QA_PIXEL.TIF", "_SR_B5.TIF"]
+            target_suffixes = ["_SR_B2.TIF", "_SR_B3.TIF", "_SR_B4.TIF", "_SR_B5.TIF", "_SR_B6.TIF", "_SR_B7.TIF", "_QA_PIXEL.TIF"]
             os.makedirs(dest_dir, exist_ok=True)
 
             targets = [
                 opt for opt in options
                 if any(opt.get("productName", "").upper().endswith(s.upper()) for s in target_suffixes)
-                or opt.get("secondaryId") in ["SR_B3", "SR_B6", "QA_PIXEL"]
+                or opt.get("secondaryId") in ["SR_B2", "SR_B3", "SR_B4", "SR_B5", "SR_B6", "SR_B7", "QA_PIXEL"]
             ]
 
             def _download_single(opt):
@@ -461,8 +461,8 @@ class CopernicusCDSEClient:
         # Query child nodes for IMG_DATA
         nodes_url = f"{self.ODATA_URL}({product_id})/Nodes"
         try:
-            # For S2 L2A, files of interest contain B03_10m, B11_20m, SCL_20m
-            target_patterns = ["B03_10m", "B11_20m", "SCL_20m"]
+            # For S2 L2A, files of interest contain B02_10m, B03_10m, B04_10m, B08_10m, B11_20m, B12_20m, SCL_20m
+            target_patterns = ["B02_10m", "B03_10m", "B04_10m", "B08_10m", "B11_20m", "B12_20m", "SCL_20m"]
             
             # Recursive or flattened node search
             resp = self.session.get(f"{nodes_url}?$expand=Nodes", timeout=30)
@@ -545,12 +545,12 @@ class CopernicusCDSEClient:
             "evalscript": """//VERSION=3
 function setup() {
   return {
-    input: ['B03', 'B11', 'SCL', 'dataMask'],
-    output: { bands: 4, sampleType: 'FLOAT32' }
+    input: ['B02', 'B03', 'B04', 'B08', 'B11', 'B12', 'SCL', 'dataMask'],
+    output: { bands: 8, sampleType: 'FLOAT32' }
   };
 }
 function evaluatePixel(sample) {
-  return [sample.B03, sample.B11, sample.SCL, sample.dataMask];
+  return [sample.B02, sample.B03, sample.B04, sample.B08, sample.B11, sample.B12, sample.SCL, sample.dataMask];
 }
 """
         }
