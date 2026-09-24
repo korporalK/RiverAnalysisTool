@@ -1,0 +1,11 @@
+Tool_Source,Metric_Family,Key_Indicator,Value_Mean_or_Total,Value_Std_Dev,Min_or_LowerBound,Max_or_UpperBound,Unit,Executive_Significance
+Tool 1: River Bank Change Analysis,Historical Bankline Dynamics,Left Bankline Mean Migration Rate (EPR),-33.57,49.57,-126.47,71.1,m/yr,Positive indicates rightward valley migration; negative indicates leftward expansion.
+Tool 1: River Bank Change Analysis,Historical Bankline Dynamics,Right Bankline Mean Migration Rate (EPR),15.34,52.89,-104.53,129.2,m/yr,Multi-decadal baseline retreat rate of the outer/inner right river boundary.
+Tool 1: River Bank Change Analysis,Channel Geometry Evolution,Active Channel Width (Year 2024),0.0,0.0,0.0,0.0,meters,Current baseline channel width across reach (expanded from 0m in 2000).
+Tool 2: Custom Period Change Calculator,Total Historical Displacement,Net Centerline Migration (2000-2024),0.0,0.0,0.0,0.0,meters,Cumulative 24-year centerline shift (peak local shift: 0m at bend apexes).
+Tool 3: Bankline Morphometrics,Fluid Dynamic Scaling,Reach Mean Hickin-Nanson Ratio (Rc / W),14.66,14.1,1.22,50.0,dimensionless,Values between 2.0 and 3.8 signify optimal outer-bank shear stress and peak erosion.
+Tool 4: Fluvial Regime Classifier,Geomorphic Threat Delineation,Critical Meander Cut-off & Avulsion Threat,0.0,0.0,0.0,100.0,% of reach,Meander loops with imminent risk of neck cutoff and avulsion oxbow development.
+Tool 4: Fluvial Regime Classifier,Infrastructure Hazard Zoning,High & Critical Bank Stability Hazard Share,0.0,0.0,0.0,100.0,% of reach,Portion of river corridor requiring active geotechnical revetment or structural setback.
+Tool 5: River Migration Forecaster,Multi-Horizon Machine Learning,Forecast Calibrated Planform RMSE (2026),509.5,0.0,408.5,591.1,meters,Near-term (+2 yr) spatial planform uncertainty envelope (95% CI Buffer = 998.6 m).
+Tool 5: River Migration Forecaster,Multi-Horizon Machine Learning,Forecast Calibrated Planform RMSE (2050),771.4,0.0,456.9,771.4,meters,"Long-term (+26 yr) spatial planform uncertainty envelope (95% CI Buffer = 1,512.0 m)."
+Tool 5: River Migration Forecaster,Regulatory Infrastructure Footprint,2050 Master Cumulative Setback Corridor Footprint,369.91,0.0,110.51,369.91,sq km,Statutory regulatory setback boundary where permanent construction should be restricted.

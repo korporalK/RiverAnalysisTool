@@ -1125,10 +1125,40 @@ class RiverBodyExtractor(object):
         )
         p_cores.value = -1
 
+        p_dem = arcpy.Parameter(
+            displayName="Digital Elevation Model (DEM) Raster",
+            name="dem_path",
+            datatype=["DEFile", "GPRasterLayer"],
+            parameterType="Optional",
+            direction="Input",
+            category="Topographic Constraints"
+        )
+
+        p_use_barrier = arcpy.Parameter(
+            displayName="Enforce 3D Topographic Barrier",
+            name="use_dem_barrier",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Topographic Constraints"
+        )
+        p_use_barrier.value = True
+
+        p_relief = arcpy.Parameter(
+            displayName="Barrier Relative Relief Threshold (m)",
+            name="barrier_relief_m",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Topographic Constraints"
+        )
+        p_relief.value = 30.0
+
         return [
             p_guide, p_imagery, p_start_year, p_end_year, p_sensor,
             p_buffer, p_trim, p_offset, p_min_area, p_out_gdb,
-            p_out_lb, p_out_rb, p_save_monthly, p_cores
+            p_out_lb, p_out_rb, p_save_monthly, p_cores,
+            p_dem, p_use_barrier, p_relief
         ]
 
     def isLicensed(self):
@@ -1138,9 +1168,23 @@ class RiverBodyExtractor(object):
         return
 
     def updateMessages(self, parameters):
+        if parameters[0].value:
+            try:
+                desc = arcpy.Describe(parameters[0].value)
+                if desc.spatialReference and desc.spatialReference.type != "Projected":
+                    parameters[0].setErrorMessage(
+                        "Input River Guide Polyline must be in a Projected Coordinate System (metric units). "
+                        "Geographic coordinates (degrees) cause inaccurate corridor buffering."
+                    )
+            except Exception:
+                pass
+
         if parameters[2].value and parameters[3].value:
             if parameters[2].value > parameters[3].value:
                 parameters[2].setErrorMessage("Start Year must be less than or equal to End Year.")
+
+        if parameters[5].value is not None and parameters[5].value <= 0:
+            parameters[5].setErrorMessage("Corridor Buffer Distance must be greater than 0 km.")
         return
 
     def execute(self, parameters, messages):
@@ -1158,6 +1202,9 @@ class RiverBodyExtractor(object):
         out_rb = parameters[11].valueAsText or "Annual_Right_Banks"
         save_monthly = bool(parameters[12].value) if parameters[12].value is not None else True
         parallel_cores = int(parameters[13].value) if len(parameters) > 13 and parameters[13].value is not None else -1
+        dem_path = parameters[14].valueAsText if len(parameters) > 14 and parameters[14].value is not None else None
+        use_dem_barrier = bool(parameters[15].value) if len(parameters) > 15 and parameters[15].value is not None else True
+        barrier_relief_m = float(parameters[16].value) if len(parameters) > 16 and parameters[16].value is not None else 30.0
 
         import sys
         scripts_dir = os.path.join(os.path.dirname(__file__), "scripts")
@@ -1180,7 +1227,10 @@ class RiverBodyExtractor(object):
             out_left_bank=out_lb,
             out_right_bank=out_rb,
             save_monthly=save_monthly,
-            n_jobs=parallel_cores
+            n_jobs=parallel_cores,
+            dem_path=dem_path,
+            use_dem_barrier=use_dem_barrier,
+            barrier_relief_m=barrier_relief_m
         )
 
 # =============================================================================

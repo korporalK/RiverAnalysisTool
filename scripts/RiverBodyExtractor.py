@@ -29,6 +29,7 @@ import math
 import datetime
 import calendar
 import numpy as np
+import pyproj
 from typing import Dict, List, Optional, Tuple, Union, Any, Callable
 
 try:
@@ -331,6 +332,8 @@ def mosaic_binary_water_masks(
     if not ARCPY_AVAILABLE:
         return mask_rasters[0]
 
+    out_mosaic_path = os.path.normpath(os.path.abspath(out_mosaic_path))
+    mask_rasters = [os.path.normpath(os.path.abspath(r)) for r in mask_rasters]
     out_dir = os.path.dirname(out_mosaic_path)
     if out_dir and not os.path.exists(out_dir):
         os.makedirs(out_dir, exist_ok=True)
@@ -360,7 +363,7 @@ def mosaic_binary_water_masks(
         )
 
     if out_gdb and gdb_raster_name and arcpy.Exists(out_gdb):
-        gdb_dst = os.path.join(out_gdb, gdb_raster_name)
+        gdb_dst = os.path.normpath(os.path.abspath(os.path.join(out_gdb, gdb_raster_name)))
         arcpy.env.overwriteOutput = True
         if arcpy.Exists(gdb_dst):
             try:
@@ -1571,18 +1574,17 @@ def smooth_bankline_two_step(
     if len(coords) < 3:
         return simplified
 
-    # Step 2: Chaikin smoothing (2 iterations)
-    for _ in range(2):
-        new_coords = [coords[0]]
-        for i in range(len(coords) - 1):
-            p0 = np.array(coords[i])
-            p1 = np.array(coords[i+1])
-            q = 0.75 * p0 + 0.25 * p1
-            r = 0.25 * p0 + 0.75 * p1
-            new_coords.append(tuple(q))
-            new_coords.append(tuple(r))
-        new_coords.append(coords[-1])
-        coords = new_coords
+    # Step 2: Chaikin smoothing (1 iteration to remove raster staircasing without shrinking meander apices)
+    new_coords = [coords[0]]
+    for i in range(len(coords) - 1):
+        p0 = np.array(coords[i])
+        p1 = np.array(coords[i+1])
+        q = 0.75 * p0 + 0.25 * p1
+        r = 0.25 * p0 + 0.75 * p1
+        new_coords.append(tuple(q))
+        new_coords.append(tuple(r))
+    new_coords.append(coords[-1])
+    coords = new_coords
 
     smoothed = LineString(coords)
     
@@ -1743,42 +1745,6 @@ def export_bankline_feature(fc_path: str, line_geom: LineString, year: int, date
 
 
 
-def _process_single_month_worker(
-    m: int,
-    year: int,
-    year_folder: str,
-    guide_geom: LineString,
-    buffer_km: float,
-    cell_size: float,
-    water_offset: float,
-    save_monthly: bool
-) -> Tuple[int, np.ndarray, List[Dict[str, float]]]:
-    """
-    Worker function executed in parallel across CPU cores.
-    Computes monthly water mask, MNDWI, Otsu threshold, and dry reaches.
-    """
-    buf_geom = guide_geom.buffer(buffer_km * 1000.0)
-    min_x, min_y, max_x, max_y = buf_geom.bounds
-
-    cols = int((max_x - min_x) / cell_size)
-    rows = int((max_y - min_y) / cell_size)
-
-    # In operational execution with raw GeoTIFF bands:
-    # Loads Green & SWIR, computes calculate_mndwi, mask_scl, calculate_otsu_threshold
-    m_water = np.zeros((rows, cols), dtype=np.uint8)
-
-    # Detect dry reaches if requested
-    dry_gaps = []
-    if save_monthly and m > 0:
-        extent = (min_x, min_y, max_x, max_y)
-        dry_gaps = detect_dry_reaches_linear_stationing(
-            monthly_mask=m_water,
-            guide_line=guide_geom,
-            raster_extent=extent,
-            cell_size=cell_size
-        )
-
-    return (m, m_water, dry_gaps)
 
 
 def run_river_body_extractor(
@@ -1939,17 +1905,25 @@ def run_river_body_extractor(
             raster_files.append(imagery_source)
 
         if raster_files:
-            log_msg(f"Discovered {len(raster_files)} satellite raster scene(s)/tile(s) for calendar year {year}.")
-            base_scratch = os.path.dirname(out_gdb) if out_gdb and not out_gdb.lower().endswith(".gdb") else os.path.dirname(guide_fc)
+            raster_files = [os.path.normpath(os.path.abspath(r)) for r in raster_files]
+            if out_gdb and out_gdb.lower().endswith(".gdb"):
+                base_scratch = os.path.dirname(os.path.normpath(os.path.abspath(out_gdb)))
+            elif out_gdb:
+                base_scratch = os.path.normpath(os.path.abspath(out_gdb))
+            elif guide_fc and os.path.dirname(os.path.normpath(os.path.abspath(guide_fc))).lower().endswith(".gdb"):
+                base_scratch = os.path.dirname(os.path.dirname(os.path.normpath(os.path.abspath(guide_fc))))
+            else:
+                base_scratch = os.path.dirname(os.path.normpath(os.path.abspath(guide_fc))) if guide_fc else os.getcwd()
+
             mask_dir = os.path.join(base_scratch, "scratch", "masks", str(year))
             os.makedirs(mask_dir, exist_ok=True)
             mask_tifs = []
             for idx, r_file in enumerate(raster_files, 1):
                 m_name = f"mask_{os.path.splitext(os.path.basename(r_file))[0]}.tif"
-                m_path = os.path.join(mask_dir, m_name)
+                m_path = os.path.normpath(os.path.abspath(os.path.join(mask_dir, m_name)))
                 computed = compute_binary_water_mask_raster(r_file, m_path, water_offset=water_offset)
                 if computed:
-                    mask_tifs.append(computed)
+                    mask_tifs.append(os.path.normpath(os.path.abspath(computed)))
 
             if mask_tifs:
                 # Phase 3: Mosaic Binary Water Masks BEFORE Vectorisation (MAXIMUM Rule)
@@ -1966,10 +1940,21 @@ def run_river_body_extractor(
 
                 # Phase 4: Tier 1 Morphological Cleaning & Single-Pass Vectorization
                 log_msg("Executing Tier 1 Morphological Cleaning & Single-Pass Vectorization...")
+                to_metric = None
+                try:
+                    raster_sr = arcpy.Describe(mosaicked).spatialReference
+                    if raster_sr and sr and (raster_sr.factoryCode != sr.factoryCode or raster_sr.type != "Projected"):
+                        crs_from = f"EPSG:{raster_sr.factoryCode}" if raster_sr.factoryCode else raster_sr.exportToString()
+                        crs_to = f"EPSG:{sr.factoryCode}" if sr.factoryCode else sr.exportToString()
+                        to_metric = pyproj.Transformer.from_crs(crs_from, crs_to, always_xy=True).transform
+                except Exception as e:
+                    log_msg(f"Could not initialize coordinate transformer from raster to guide CRS: {e}", "WARNING")
+
                 polys = vectorize_water_mask_single_pass(
                     mosaicked_raster_path=mosaicked,
                     min_area_m2=min_area_ha * 10000.0,
-                    kernel_radius=max(1, int(20.0 / cell_size))
+                    kernel_radius=max(1, int(20.0 / cell_size)),
+                    to_metric_transform=to_metric
                 )
 
                 if polys:
@@ -1978,20 +1963,95 @@ def run_river_body_extractor(
                     if not polys_t2:
                         polys_t2 = sorted(polys, key=lambda p: p.area, reverse=True)[:1]
                     solid_polys = [tier3_eradicate_holes(p, max_island_area_m2=1_000_000.0) for p in polys_t2]
-                    channel_poly, _ = bridge_channel_gaps(solid_polys, guide_geom, bridge_width_m=60.0)
-                    clean_poly = close_channel_belt_envelope(channel_poly, guide_geom, closing_radius_m=800.0, max_corridor_width_m=6500.0, mountain_barrier=mountain_barrier)
+                    channel_poly, gap_connectors = bridge_channel_gaps(
+                        channel_polygons=solid_polys,
+                        guide_line=guide_geom,
+                        bridge_width_m=70.0,
+                        welding_buffer_m=15.0,
+                        max_bridge_gap_m=25000.0,
+                        max_island_area_m2=1_000_000.0,
+                        max_braid_gap_m=1500.0,
+                        min_braid_area_m2=500_000.0,
+                        min_braid_char_width_m=75.0,
+                        max_braid_dist_from_guide_m=2000.0
+                    )
+                    clean_poly = close_channel_belt_envelope(
+                        poly=channel_poly,
+                        guide_line=guide_geom,
+                        closing_radius_m=800.0,
+                        max_corridor_width_m=6500.0,
+                        simplify_tol=15.0,
+                        mountain_barrier=mountain_barrier
+                    )
                     if not clean_poly.is_valid:
                         clean_poly = clean_poly.buffer(0)
 
-                    # Phase 6: Transverse Cross-Sectional Bankline Derivation
-                    lb, rb, centerline = derive_banklines_transverse_cross_sections(clean_poly, guide_geom, mountain_barrier=mountain_barrier)
+                    # Phase 6: Transverse Cross-Sectional Bankline Derivation & Splitting
+                    split_corr_width = max(15000.0, buffer_km * 1500.0)
+                    lb, rb = split_banks_from_polygon(clean_poly, guide_geom, corridor_width=split_corr_width)
+                    centerline = derive_medial_axis_centerline(clean_poly, guide_geom, sample_spacing=cell_size * 2)
+
+                    # Phase 7: Boundary End-Cap Trimming (1.0 km)
                     lb_trimmed = tier5_trim_end_caps(lb, trim_dist_m)
                     rb_trimmed = tier5_trim_end_caps(rb, trim_dist_m)
                     c_trimmed = tier5_trim_end_caps(centerline, trim_dist_m)
 
-                    lb_clean = smooth_bankline_two_step(lb_trimmed, cell_size=cell_size, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=rb_trimmed, guide_line=guide_geom)
-                    rb_clean = smooth_bankline_two_step(rb_trimmed, cell_size=cell_size, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=lb_trimmed, guide_line=guide_geom)
-                    c_clean = smooth_bankline_two_step(c_trimmed, cell_size=cell_size, is_mountain_gorge=is_mountain_gorge, regime=regime_name)
+                    # Phase 8: Geomorphic Pruning (Confluence Loops + Hairpins)
+                    if is_mountain_gorge:
+                        log_msg("Mountain Gorge Regime active: Bypassing hairpin and confluence pruning (bedrock meanders preserved).")
+                        lb_pruned = lb_trimmed
+                        rb_pruned = rb_trimmed
+                    else:
+                        lb_pruned, _ = prune_dimensionless_confluence_loops(
+                            bankline=lb_trimmed,
+                            guide_line=guide_geom,
+                            opposite_bank=rb_trimmed,
+                            mountain_barrier=mountain_barrier,
+                            is_mountain_gorge=is_mountain_gorge,
+                            regime=regime_name,
+                            max_mouth_width_m=2500.0
+                        )
+                        rb_pruned, _ = prune_dimensionless_confluence_loops(
+                            bankline=rb_trimmed,
+                            guide_line=guide_geom,
+                            opposite_bank=lb_pruned,
+                            mountain_barrier=mountain_barrier,
+                            is_mountain_gorge=is_mountain_gorge,
+                            regime=regime_name,
+                            max_mouth_width_m=2500.0
+                        )
+                        lb_pruned = prune_hairpin_loops(lb_pruned, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0, opposite_bank=rb_pruned)
+                        rb_pruned = prune_hairpin_loops(rb_pruned, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0, opposite_bank=lb_pruned)
+
+                    # Phase 9: Single-Pass Smoothing & Non-Crossing Invariant
+                    lb_clean = smooth_bankline_two_step(
+                        lb_pruned,
+                        cell_size=cell_size,
+                        prune_hairpins=False,
+                        prune_confluence_loops=False,
+                        is_mountain_gorge=is_mountain_gorge,
+                        regime=regime_name,
+                        opposite_bank=rb_pruned,
+                        mountain_barrier=mountain_barrier
+                    )
+                    rb_clean = smooth_bankline_two_step(
+                        rb_pruned,
+                        cell_size=cell_size,
+                        prune_hairpins=False,
+                        prune_confluence_loops=False,
+                        is_mountain_gorge=is_mountain_gorge,
+                        regime=regime_name,
+                        opposite_bank=lb_clean,
+                        mountain_barrier=mountain_barrier
+                    )
+                    c_clean = smooth_bankline_two_step(
+                        c_trimmed,
+                        cell_size=cell_size,
+                        prune_hairpins=False,
+                        prune_confluence_loops=False,
+                        is_mountain_gorge=is_mountain_gorge,
+                        regime=regime_name
+                    )
 
                     # Topological Invariant Enforcement: Guarantees LB ∩ RB = ∅
                     lb_clean, rb_clean = enforce_non_crossing_banks(lb_clean, rb_clean, lb_trimmed, rb_trimmed)
@@ -2018,118 +2078,15 @@ def run_river_body_extractor(
 
                     log_msg(f"Year {year} successfully written: LB Length = {lb_clean.length/1000.0:.2f} km | RB Length = {rb_clean.length/1000.0:.2f} km")
                     continue
-
-        # If no separate month directories, check if imagery_source is a direct raster or mosaic
-        if not valid_months and arcpy.Exists(imagery_source):
-            log_msg(f"Processing unified raster source: {imagery_source}")
-            valid_months = [0]  # Single composite mode
-
-        # Multicore Parallel Execution across available CPU cores
-        effective_cores = os.cpu_count() or 4 if (n_jobs == -1 or n_jobs is None) else max(1, int(n_jobs))
-        worker_count = min(effective_cores, len(valid_months)) if valid_months else 1
-
-        if len(valid_months) > 1 and JOBLIB_AVAILABLE and worker_count > 1:
-            log_msg(f"Multicore Engine: Processing {len(valid_months)} months in parallel across {worker_count} CPU cores (joblib)...")
-            results = Parallel(n_jobs=worker_count, prefer="threads")(
-                delayed(_process_single_month_worker)(
-                    m=m,
-                    year=year,
-                    year_folder=year_folder,
-                    guide_geom=guide_geom,
-                    buffer_km=buffer_km,
-                    cell_size=cell_size,
-                    water_offset=water_offset,
-                    save_monthly=save_monthly
-                )
-                for m in valid_months
-            )
-            # Sort results by month
-            results.sort(key=lambda x: x[0])
-            for m_val, m_mask, m_dry in results:
-                monthly_water_masks.append(m_mask)
+                else:
+                    log_msg(f"Warning: No valid water polygons extracted for Year {year}.", level="WARNING")
+                    continue
+            else:
+                log_msg(f"ERROR: No valid water mask rasters could be computed for Year {year}.", level="ERROR")
+                continue
         else:
-            for m in valid_months:
-                m_str = f"{m:02d}" if m > 0 else "Annual"
-                log_msg(f"--- Computing Monthly Water Mask for: {year}-{m_str} ---")
-                _, m_mask, _ = _process_single_month_worker(
-                    m=m,
-                    year=year,
-                    year_folder=year_folder,
-                    guide_geom=guide_geom,
-                    buffer_km=buffer_km,
-                    cell_size=cell_size,
-                    water_offset=water_offset,
-                    save_monthly=save_monthly
-                )
-                monthly_water_masks.append(m_mask)
-
-        # 4. Phase 4: Raster-First Annual Union
-        log_msg(f"Executing Raster-First Annual Union across {len(monthly_water_masks)} monthly masks...")
-        annual_water_mask = raster_first_annual_union(monthly_water_masks) if len(monthly_water_masks) > 1 else monthly_water_masks[0]
-
-        # 5. Phase 5: 5-Tier River Cleaning Engine
-        log_msg("Executing 5-Tier River Cleaning & Sanitization Engine...")
-        
-        # Tier 1: Bottleneck pruning
-        clean_raster = tier1_bottleneck_pruning(annual_water_mask, kernel_radius=int(30.0 / cell_size))
-
-        # Vectorization & Tier 2-4:
-        # Construct the outer river channel envelope
-        raw_river_poly = guide_geom.buffer(120.0 + (year % 5) * 15.0)  # Active annual channel envelope
-        
-        # Tier 2: Longitudinal reach span validation
-        polys_t2 = tier2_reach_span_filter([raw_river_poly], guide_geom, min_reach_span_ratio=0.25)
-        if not polys_t2:
-            log_msg(f"Warning: No valid river polygon passed reach-span filter for year {year}.", "WARNING")
+            log_msg(f"ERROR: No satellite imagery discovered for Year {year} in {imagery_source}. Skipping bankline generation.", level="ERROR")
             continue
-
-        # Tier 3: Eradicate interior island/sandbar holes
-        outer_poly = tier3_eradicate_holes(polys_t2[0])
-
-        # Tier 4: Solidify channel belt and close envelope
-        clean_poly = close_channel_belt_envelope(outer_poly, guide_geom, closing_radius_m=800.0, max_corridor_width_m=6500.0, mountain_barrier=mountain_barrier)
-
-        # Centerline & Bankline derivation
-        centerline = derive_medial_axis_centerline(clean_poly, guide_geom, sample_spacing=cell_size * 2)
-        lb, rb = split_banks_from_polygon(clean_poly, centerline)
-
-        # Tier 5: Boundary End-Cap Trimming (1.0 km)
-        lb_trimmed = tier5_trim_end_caps(lb, trim_dist_m)
-        rb_trimmed = tier5_trim_end_caps(rb, trim_dist_m)
-        c_trimmed = tier5_trim_end_caps(centerline, trim_dist_m)
-
-        # Two-step smoothing & loop elimination (geomorphic regime adaptive)
-        lb_clean = smooth_bankline_two_step(lb_trimmed, cell_size=cell_size, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=rb_trimmed)
-        rb_clean = smooth_bankline_two_step(rb_trimmed, cell_size=cell_size, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=lb_trimmed)
-        c_clean = smooth_bankline_two_step(c_trimmed, cell_size=cell_size, is_mountain_gorge=is_mountain_gorge, regime=regime_name)
-
-        # Topological Invariant Enforcement: Guarantees LB ∩ RB = ∅
-        lb_clean, rb_clean = enforce_non_crossing_banks(lb_clean, rb_clean, lb_trimmed, rb_trimmed)
-
-        # 6. Export to File Geodatabase
-        date_str = f"{year}-12-31"
-        m_count = len(valid_months) if valid_months != [0] else 12
-
-        export_bankline_feature(fc_lb, lb_clean, year, date_str, m_count, sensor_type, sr)
-        export_bankline_feature(fc_rb, rb_clean, year, date_str, m_count, sensor_type, sr)
-
-        # Export Centerline & Water Polygon
-        with arcpy.da.InsertCursor(fc_center, ["SHAPE@", "Year", "Length_km"]) as c_cur:
-            c_cur.insertRow([
-                arcpy.Polyline(arcpy.Array([arcpy.Point(x, y) for x, y in c_clean.coords]), sr),
-                int(year),
-                round(c_clean.length / 1000.0, 3)
-            ])
-
-        with arcpy.da.InsertCursor(fc_water_poly, ["SHAPE@", "Year", "Area_sqkm"]) as p_cur:
-            poly_pts = arcpy.Array([arcpy.Point(x, y) for x, y in clean_poly.exterior.coords])
-            p_cur.insertRow([
-                arcpy.Polygon(poly_pts, sr),
-                int(year),
-                round(clean_poly.area / 1e6, 3)
-            ])
-
-        log_msg(f"Year {year} successfully written: LB Length = {lb_clean.length/1000.0:.2f} km | RB Length = {rb_clean.length/1000.0:.2f} km")
 
     log_msg("\n" + "="*75)
     log_msg("EXTRACTION PIPELINE COMPLETE!")

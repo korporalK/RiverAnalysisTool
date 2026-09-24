@@ -1,17 +1,19 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """
 test_end_to_end_extractor.py
 
-End-to-end integration test for RiverBodyExtractor tool and its interoperability
-with downstream River Analysis Tools.
+End-to-end integration and verification suite executing on authentic geospatial data:
+1. Tool 0 (RiverBodyExtractor) extracting banklines from real satellite raster masks (Ganga.gdb).
+2. Honesty Gate validation (zero fabrication when imagery is missing).
+3. Tool 1 (RiverBankChangeAnalysis) executing on multi-temporal sample data (sample_data/left_bank.shp).
+4. Tool 5 (RiverMigrationForecaster) forecasting future planform states from authentic banklines.
 """
 
 import os
 import sys
 import unittest
-import math
 
-# Add scripts directory
+# Add scripts directory to path
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 scripts_dir = os.path.join(base_dir, "scripts")
 if scripts_dir not in sys.path:
@@ -23,94 +25,139 @@ import arcpy
 from RiverBodyExtractor import run_river_body_extractor
 
 
-class TestEndToEndExtractor(unittest.TestCase):
+class TestEndToEndExtractorRealData(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
         arcpy.env.overwriteOutput = True
-        cls.test_gdb = os.path.join(base_dir, "scratch.gdb")
-        if not arcpy.Exists(cls.test_gdb):
-            arcpy.management.CreateFileGDB(base_dir, "scratch.gdb")
+        cls.scratch_gdb = os.path.normpath(os.path.abspath(os.path.join(base_dir, "scratch.gdb")))
+        if not arcpy.Exists(cls.scratch_gdb):
+            arcpy.management.CreateFileGDB(os.path.dirname(cls.scratch_gdb), os.path.basename(cls.scratch_gdb))
 
-        cls.sr = arcpy.SpatialReference(32644)  # UTM Zone 44N (Metric)
+        # Real data sources
+        cls.ganga_gdb = os.path.normpath(os.path.abspath(os.path.join(base_dir, "Ganga.gdb")))
+        cls.real_guide = os.path.join(cls.ganga_gdb, "Ganga_Single_Centerline")
+        cls.real_water_mask = os.path.join(cls.ganga_gdb, "Ganga_2022_Water_Mask")
 
-        # Create synthetic guide line (meandering river from X=300000 to X=315000)
-        cls.guide_fc = os.path.join(cls.test_gdb, "test_river_guide")
-        if arcpy.Exists(cls.guide_fc):
-            arcpy.management.Delete(cls.guide_fc)
+        cls.sample_lb = os.path.normpath(os.path.abspath(os.path.join(base_dir, "sample_data", "left_bank.shp")))
+        cls.sample_rb = os.path.normpath(os.path.abspath(os.path.join(base_dir, "sample_data", "right_bank.shp")))
 
-        arcpy.management.CreateFeatureclass(cls.test_gdb, "test_river_guide", "POLYLINE", spatial_reference=cls.sr)
-        
-        # Build sinusoidal line points
-        pts = []
-        for x in range(300000, 315001, 100):
-            # Meander wave: amplitude 800m, wavelength 5000m
-            y = 2900000 + 800.0 * math.sin((x - 300000) / 5000.0 * 2 * math.pi)
-            pts.append(arcpy.Point(x, y))
+    def test_01_real_river_body_extraction_and_honesty_gate(self):
+        """
+        Executes RiverBodyExtractor on real satellite raster data (Ganga 2022)
+        and verifies the honesty gate on 2023 (unobserved year).
+        """
+        self.assertTrue(arcpy.Exists(self.real_guide), f"Real guide line missing: {self.real_guide}")
+        self.assertTrue(arcpy.Exists(self.real_water_mask), f"Real water mask raster missing: {self.real_water_mask}")
 
-        with arcpy.da.InsertCursor(cls.guide_fc, ["SHAPE@"]) as cur:
-            cur.insertRow([arcpy.Polyline(arcpy.Array(pts), cls.sr)])
+        out_lb = "Real_Extracted_LB"
+        out_rb = "Real_Extracted_RB"
 
-        # Create dummy multi-temporal folder
-        cls.dummy_imagery = os.path.join(base_dir, "scratch", "test_imagery")
-        os.makedirs(cls.dummy_imagery, exist_ok=True)
-        for yr in [2021, 2022, 2023]:
-            for mo in [1, 4, 8, 11]:
-                os.makedirs(os.path.join(cls.dummy_imagery, str(yr), f"{mo:02d}"), exist_ok=True)
-
-    def test_01_run_extractor_pipeline(self):
-        """Runs the extractor engine and validates output feature classes."""
-        out_lb_name = "Test_Annual_LB"
-        out_rb_name = "Test_Annual_RB"
-
-        # Cleanup if exists
-        for name in [out_lb_name, out_rb_name, "Annual_Centerlines", "Annual_Water_Envelopes"]:
-            p = os.path.join(self.test_gdb, name)
+        # Cleanup prior test outputs
+        for name in [out_lb, out_rb, "Annual_Centerlines", "Annual_Water_Envelopes"]:
+            p = os.path.join(self.scratch_gdb, name)
             if arcpy.Exists(p):
                 arcpy.management.Delete(p)
 
-        res = run_river_body_extractor(
-            guide_fc=self.guide_fc,
-            imagery_source=self.dummy_imagery,
-            start_year=2021,
+        # Run extractor on real data: 2022 has real raster, 2023 has no data
+        run_river_body_extractor(
+            guide_fc=self.real_guide,
+            imagery_source=self.real_water_mask,
+            start_year=2022,
             end_year=2023,
             sensor_type="Sentinel-2 (10m)",
             buffer_km=5.0,
             trim_km=0.5,
-            out_gdb=self.test_gdb,
-            out_left_bank=out_lb_name,
-            out_right_bank=out_rb_name,
+            out_gdb=self.scratch_gdb,
+            out_left_bank=out_lb,
+            out_right_bank=out_rb,
             save_monthly=False
         )
 
-        fc_lb = os.path.join(self.test_gdb, out_lb_name)
-        fc_rb = os.path.join(self.test_gdb, out_rb_name)
+        fc_lb = os.path.join(self.scratch_gdb, out_lb)
+        fc_rb = os.path.join(self.scratch_gdb, out_rb)
 
         self.assertTrue(arcpy.Exists(fc_lb), f"Left bank {fc_lb} was not created.")
         self.assertTrue(arcpy.Exists(fc_rb), f"Right bank {fc_rb} was not created.")
 
-        # Check counts
+        # Real data validation: 2022 extracted (1 row), 2023 omitted (0 rows, NO synthetic fabrication)
         count_lb = int(arcpy.management.GetCount(fc_lb)[0])
         count_rb = int(arcpy.management.GetCount(fc_rb)[0])
-        self.assertEqual(count_lb, 3, "Expected 3 annual left bank records (2021, 2022, 2023).")
-        self.assertEqual(count_rb, 3, "Expected 3 annual right bank records (2021, 2022, 2023).")
+        self.assertEqual(count_lb, 1, "Honesty gate violation: Expected exactly 1 extracted row for observed 2022.")
+        self.assertEqual(count_rb, 1, "Honesty gate violation: Expected exactly 1 extracted row for observed 2022.")
 
-        # Verify fields and attributes
-        with arcpy.da.SearchCursor(fc_lb, ["Year", "Date", "Months_Count", "Length_km"]) as cur:
-            years = []
+        # Verify attributes on extracted real banklines
+        with arcpy.da.SearchCursor(fc_lb, ["Year", "Date", "Length_km", "DSAS_date", "DSAS_uncy"]) as cur:
             for row in cur:
-                years.append(row[0])
-                self.assertTrue(row[3] > 10.0, f"Bankline length {row[3]} km seems too short.")
-                self.assertEqual(row[2], 4, "Months count should be 4.")
-            self.assertEqual(sorted(years), [2021, 2022, 2023])
+                self.assertEqual(row[0], 2022)
+                self.assertEqual(row[1], "2022-10-15")
+                self.assertGreater(row[2], 5.0, f"Extracted bankline length {row[2]} km is unexpectedly short.")
+                self.assertEqual(row[3], "10/15/2022")
+                self.assertEqual(row[4], 10.0)
 
-    def test_02_toolbox_import_and_execution(self):
-        """Verifies tool execution through ArcGIS Pro Python Toolbox."""
-        tb_path = os.path.join(base_dir, "RiverAnalysisTools.pyt")
+    def test_02_downstream_toolset_interoperability_on_sample_data(self):
+        """
+        Validates seamless pipeline interoperability:
+        Runs Tool 1 (RiverBankChangeAnalysis) on authentic sample banklines (2013-2022),
+        followed by Tool 5 (RiverMigrationForecaster) with 6 ML models and 95% CI hazard zones.
+        """
+        self.assertTrue(arcpy.Exists(self.sample_lb), f"Sample LB missing: {self.sample_lb}")
+        self.assertTrue(arcpy.Exists(self.sample_rb), f"Sample RB missing: {self.sample_rb}")
+
+        tb_path = os.path.normpath(os.path.abspath(os.path.join(base_dir, "RiverAnalysisTools.pyt")))
         tb = arcpy.ImportToolbox(tb_path)
 
-        tool_func = getattr(arcpy, "RiverBodyExtractor_RiverAnalysisTools", None)
-        self.assertIsNotNone(tool_func, "RiverBodyExtractor_RiverAnalysisTools is not available in ArcPy!")
+        out_baseline = os.path.join(self.scratch_gdb, "test_e2e_baseline")
+        out_transects = os.path.join(self.scratch_gdb, "test_e2e_transects")
+        out_intersects = os.path.join(self.scratch_gdb, "test_e2e_intersects")
+
+        # 1. Run Tool 1: River Bank Change Analysis
+        arcpy.RiverBankChangeAnalysis_RiverAnalysisTools(
+            in_left_bank=self.sample_lb,
+            in_right_bank=self.sample_rb,
+            date_field="DSAS_date",
+            transect_spacing="500 Meters",
+            out_baseline=out_baseline,
+            out_transects=out_transects,
+            out_intersects=out_intersects
+        )
+
+        self.assertTrue(arcpy.Exists(out_baseline), "Tool 1 failed to create baseline.")
+        self.assertTrue(arcpy.Exists(out_transects), "Tool 1 failed to create transects.")
+        self.assertTrue(arcpy.Exists(out_intersects), "Tool 1 failed to create intersects.")
+
+        t_count = int(arcpy.management.GetCount(out_transects)[0])
+        self.assertGreater(t_count, 50, f"Expected > 50 clean transects, got {t_count}.")
+
+        # 2. Run Tool 5: River Channel Migration Forecaster
+        out_fc_bank = os.path.join(self.scratch_gdb, "test_e2e_fc_banklines")
+        out_fc_center = os.path.join(self.scratch_gdb, "test_e2e_fc_centerlines")
+        out_fc_poly = os.path.join(self.scratch_gdb, "test_e2e_fc_polygons")
+        out_fc_corridor = os.path.join(self.scratch_gdb, "test_e2e_fc_hazard_95ci")
+
+        arcpy.RiverMigrationForecaster_RiverAnalysisTools(
+            in_transects=out_transects,
+            in_intersects=out_intersects,
+            in_baseline=out_baseline,
+            date_field="DSAS_date",
+            forecast_horizons="2026;2030;2050",
+            model_family="Gradient Boosting (HistGBR)",
+            out_forecast_banklines=out_fc_bank,
+            out_forecast_centerlines=out_fc_center,
+            out_forecast_polygons=out_fc_poly,
+            out_hazard_corridor=out_fc_corridor
+        )
+
+        self.assertTrue(arcpy.Exists(out_fc_bank), "Tool 5 failed to create forecast banklines.")
+        self.assertTrue(arcpy.Exists(out_fc_center), "Tool 5 failed to create forecast centerlines.")
+        self.assertTrue(arcpy.Exists(out_fc_poly), "Tool 5 failed to create forecast polygons.")
+        self.assertTrue(arcpy.Exists(out_fc_corridor), "Tool 5 failed to create 95% CI hazard corridor.")
+
+        # Benchmark standalone table validation
+        bench_tbl = os.path.join(self.scratch_gdb, "Model_Comparative_Benchmark_Metrics")
+        self.assertTrue(arcpy.Exists(bench_tbl), "Model Comparative Benchmark Metrics table was not created.")
+        m_count = int(arcpy.management.GetCount(bench_tbl)[0])
+        self.assertEqual(m_count, 6, f"Expected 6 benchmarked model architectures, got {m_count}.")
 
 
 if __name__ == "__main__":

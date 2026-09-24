@@ -164,13 +164,32 @@ def build_training_matrix(p_center, p_width, transects_fc, years):
 
 def train_and_benchmark(df_samples, morph_data_res, chosen_model_name="Gradient Boosting (HistGBR)"):
     """
-    Executes the comparative benchmark on 2024 hindcast and fits the selected model.
+    Executes the comparative benchmark on hindcast validation split and fits the selected model.
     """
     arcpy.AddMessage("Executing Comparative Benchmarking Suite...")
     
-    # Hindcast split: train on <= 2022, test on 2020 -> 2024 (4-year horizon)
-    train_mask = (df_samples['t2'] <= 2022)
-    test_mask = (df_samples['t2'] == 2024) & (df_samples['t1'] == 2020)
+    sorted_years = sorted(morph_data_res['years'])
+    if len(sorted_years) >= 3:
+        t_test_end = sorted_years[-1]
+        t_test_start = sorted_years[-2]
+        train_mask = (df_samples['t2'] <= t_test_start)
+        test_mask = (df_samples['t2'] == t_test_end) & (df_samples['t1'] == t_test_start)
+        if test_mask.sum() == 0:
+            test_mask = (df_samples['t2'] == t_test_end)
+    else:
+        n_samples = len(df_samples)
+        train_mask = np.zeros(n_samples, dtype=bool)
+        train_mask[:int(0.7 * n_samples)] = True
+        test_mask = ~train_mask
+
+    if train_mask.sum() == 0 or test_mask.sum() == 0:
+        n_samples = len(df_samples)
+        train_mask = np.zeros(n_samples, dtype=bool)
+        train_mask[:int(0.7 * n_samples)] = True
+        test_mask = ~train_mask
+        t_test_start = sorted_years[0]
+    else:
+        t_test_start = sorted_years[-2] if len(sorted_years) >= 2 else sorted_years[0]
     
     df_train = df_samples[train_mask]
     df_test = df_samples[test_mask]
@@ -180,10 +199,10 @@ def train_and_benchmark(df_samples, morph_data_res, chosen_model_name="Gradient 
     y_w_train = df_train['y_w'].values
     
     X_test = np.array(list(df_test['X']))
-    c_true_2024 = df_test['c2'].values
-    w_true_2024 = df_test['w2'].values
-    c_2020 = df_test['c1'].values
-    w_2020 = df_test['w1'].values
+    c_true_test = df_test['c2'].values
+    w_true_test = df_test['w2'].values
+    c_init_test = df_test['c1'].values
+    w_init_test = df_test['w1'].values
     dt_test = df_test['dt'].values
     
     scaler = StandardScaler()
@@ -233,20 +252,20 @@ def train_and_benchmark(df_samples, morph_data_res, chosen_model_name="Gradient 
     for name, cfg in models.items():
         t0 = time.time()
         if cfg["type"] == "baseline":
-            c_pred, w_pred = cfg["predict"](X_test, c_2020, dt_test)
+            c_pred, w_pred = cfg["predict"](X_test, c_init_test, dt_test)
             train_time = 0.001
             epochs = 1
         elif cfg["type"] == "kalman":
             kf_c = KinematicKalmanFilter(q_var=3.0, r_var=400.0)
             kf_w = KinematicKalmanFilter(q_var=3.0, r_var=400.0)
-            hist_years = [yr for yr in morph_data_res['years'] if yr <= 2020]
+            hist_years = [yr for yr in morph_data_res['years'] if yr <= t_test_start]
             c_pred = np.zeros(len(tids))
             w_pred = np.zeros(len(tids))
             for j, tid in enumerate(tids):
                 meas_c = [morph_data_res['p_center'].loc[tid, yr] for yr in hist_years]
                 meas_w = [morph_data_res['p_width'].loc[tid, yr] for yr in hist_years]
-                c_p, _, _ = kf_c.filter_and_forecast(hist_years, meas_c, 4.0)
-                w_p, _, _ = kf_w.filter_and_forecast(hist_years, meas_w, 4.0)
+                c_p, _, _ = kf_c.filter_and_forecast(hist_years, meas_c, float(dt_test[j]) if len(dt_test) > j else 4.0)
+                w_p, _, _ = kf_w.filter_and_forecast(hist_years, meas_w, float(dt_test[j]) if len(dt_test) > j else 4.0)
                 c_pred[j] = c_p
                 w_pred[j] = max(100.0, w_p)
             train_time = time.time() - t0
@@ -262,8 +281,8 @@ def train_and_benchmark(df_samples, morph_data_res, chosen_model_name="Gradient 
             delta_c_pred = cfg["model_c"].predict(X_te)
             delta_w_pred = cfg["model_w"].predict(X_te)
             
-            c_pred = c_2020 + delta_c_pred
-            w_pred = np.maximum(100.0, w_2020 + delta_w_pred)
+            c_pred = c_init_test + delta_c_pred
+            w_pred = np.maximum(100.0, w_init_test + delta_w_pred)
             epochs = getattr(cfg["model_c"], "n_iter_", 1)
             
             fitted_models[name] = {
@@ -272,20 +291,20 @@ def train_and_benchmark(df_samples, morph_data_res, chosen_model_name="Gradient 
                 "use_scaled": cfg["use_scaled"]
             }
             
-        rmse_c = math.sqrt(mean_squared_error(c_true_2024, c_pred))
-        mae_c = mean_absolute_error(c_true_2024, c_pred)
-        r2_c = r2_score(c_true_2024, c_pred)
+        rmse_c = math.sqrt(mean_squared_error(c_true_test, c_pred))
+        mae_c = mean_absolute_error(c_true_test, c_pred)
+        r2_c = r2_score(c_true_test, c_pred)
         
-        rmse_w = math.sqrt(mean_squared_error(w_true_2024, w_pred))
-        mae_w = mean_absolute_error(w_true_2024, w_pred)
-        r2_w = r2_score(w_true_2024, w_pred)
+        rmse_w = math.sqrt(mean_squared_error(w_true_test, w_pred))
+        mae_w = mean_absolute_error(w_true_test, w_pred)
+        r2_w = r2_score(w_true_test, w_pred)
         
         # Planform Left Bankline Coordinates & Hausdorff distance
         pts_true_L = np.zeros((len(tids), 2))
         pts_pred_L = np.zeros((len(tids), 2))
         for j, tid in enumerate(tids):
             t = t_data[tid]
-            dl_true = c_true_2024[j] + (w_true_2024[j] / 2.0)
+            dl_true = c_true_test[j] + (w_true_test[j] / 2.0)
             pts_true_L[j] = [t["origin_x"] + dl_true * t["ux"], t["origin_y"] + dl_true * t["uy"]]
             dl_pred = c_pred[j] + (w_pred[j] / 2.0)
             pts_pred_L[j] = [t["origin_x"] + dl_pred * t["ux"], t["origin_y"] + dl_pred * t["uy"]]
@@ -311,8 +330,8 @@ def train_and_benchmark(df_samples, morph_data_res, chosen_model_name="Gradient 
         
     df_benchmark = pd.DataFrame(benchmark_results)
     
-    # Retrain selected model on 100% of data (including 2024) for future forecasting
-    arcpy.AddMessage(f"\nRetraining selected model '{chosen_model_name}' on 100% of historical data (2000-2024)...")
+    # Retrain selected model on 100% of historical data for future forecasting
+    arcpy.AddMessage(f"\nRetraining selected model '{chosen_model_name}' on 100% of historical data ({sorted_years[0]}-{sorted_years[-1]})...")
     X_full = np.array(list(df_samples['X']))
     y_c_full = df_samples['y_c'].values
     y_w_full = df_samples['y_w'].values
