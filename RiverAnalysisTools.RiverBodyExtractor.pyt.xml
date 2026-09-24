@@ -81,6 +81,33 @@
 				<dialogReference>&lt;div&gt;&lt;p&gt;Number of CPU cores to allocate for parallel monthly raster processing and band downloads (default: -1 for all available cores). Utilizing multicore parallel processing speeds up annual extraction cycles by up to 12x.&lt;/p&gt;&lt;/div&gt;</dialogReference>
 				<commandReference>Number of parallel CPU cores to allocate (-1 for all cores).</commandReference>
 			</param>
+			<param name="dem_path" displayname="Digital Elevation Model (DEM) Raster" type="Optional" direction="Input" datatype="DEFile">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Optional path to a local Digital Elevation Model (DEM) raster (e.g. Copernicus GLO-30, SRTM, or ALOS AW3D30). If omitted and topographic barrier enforcement is active, the engine automatically accesses global Copernicus 30m cloud DEM data.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Optional Digital Elevation Model (DEM) raster path.</commandReference>
+			</param>
+			<param name="use_dem_barrier" displayname="Enforce 3D Topographic Barrier" type="Optional" direction="Input" datatype="GPBoolean">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Enforces a 3D physical topographic barrier derived from DEM relative relief along the valley floor. Prevents planar raster dilations, closing algorithms, or streamlines from jumping across bedrock ridges or terrace valley walls.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Enforce 3D DEM valley barrier boundary.</commandReference>
+			</param>
+			<param name="barrier_relief_m" displayname="Barrier Relative Relief Threshold (m)" type="Optional" direction="Input" datatype="GPDouble">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Relative elevation difference in meters above the active river talweg (default: 30.0 m) that constitutes a hard topographic wall.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Relative elevation threshold in meters defining valley walls.</commandReference>
+			</param>
+			<param name="enable_landsat_infill" displayname="Enable Landsat Cloud/Void Infill (for Sentinel-2 &gt;=2016)" type="Optional" direction="Input" datatype="GPBoolean">
+				<dialogReference>&lt;div&gt;&lt;p&gt;For epochs &gt;= 2016, keeps Sentinel-2 (10m) as the primary sensor while automatically infilling localized cloud, shadow, or sensor void pixels from secondary Landsat (30m) acquisitions. Native 30m index calculation is performed prior to snap-registered resampling to preserve radiometric integrity.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Enable Landsat infill for cloudy Sentinel-2 pixels.</commandReference>
+			</param>
+			<param name="water_index_method" displayname="Water Index Extraction Method" type="Optional" direction="Input" datatype="GPString">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Multi-water index algorithm for water body extraction. Options include:
+&lt;ul&gt;
+  &lt;li&gt;&lt;b&gt;Ensemble Consensus (MNDWI + AWEI + NDWI):&lt;/b&gt; Multi-index voting consensus with orthogonal NDVI vegetation veto (&amp;gt;0.18) and SWIR absorption ceiling.&lt;/li&gt;
+  &lt;li&gt;&lt;b&gt;MNDWI:&lt;/b&gt; Modified Normalized Difference Water Index (Xu, 2006).&lt;/li&gt;
+  &lt;li&gt;&lt;b&gt;AWEIsh:&lt;/b&gt; Automated Water Extraction Index with shadow elimination (Feyisa et al., 2014).&lt;/li&gt;
+  &lt;li&gt;&lt;b&gt;AWEInsh:&lt;/b&gt; Automated Water Extraction Index for non-shadow terrain (Feyisa et al., 2014).&lt;/li&gt;
+  &lt;li&gt;&lt;b&gt;NDWI:&lt;/b&gt; Normalized Difference Water Index (McFeeters, 1996).&lt;/li&gt;
+&lt;/ul&gt;&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Water extraction index method (Ensemble Consensus, MNDWI, AWEIsh, AWEInsh, NDWI).</commandReference>
+			</param>
 		</parameters>
 	</tool>
 </metadata>
