@@ -87,37 +87,46 @@ def log_msg(msg: str, level: str = "INFO"):
 # 1. CLOUD MASKING & WATER INDICES
 # =============================================================================
 
-def mask_sentinel2_scl(scl_array: np.ndarray, mask_cirrus: bool = False) -> np.ndarray:
+def mask_sentinel2_scl(scl_array: np.ndarray, mask_cirrus: bool = True) -> np.ndarray:
     """
     Decodes Sentinel-2 SCL (Scene Classification Layer).
-    Masks: 3 (Cloud shadow), 8 (Cloud medium prob), 9 (Cloud high prob).
-    Cirrus (10) is preserved by default unless mask_cirrus=True to avoid severing river channels under thin haze.
-    Returns boolean mask: True for valid/cloud-free, False for cloud/shadow.
+    Masks:
+      0: No Data
+      1: Saturated or Defective
+      2: Cast Shadow / Topographic Shadow
+      3: Cloud Shadows
+      7: Unclassified / Low Confidence
+      8: Cloud Medium Probability
+      9: Cloud High Probability
+      10: Thin Cirrus
+      11: Snow / Ice
+    Clear valid land/water classes:
+      4: Vegetation
+      5: Not-Vegetated (Bare Soils, Sandbars)
+      6: Water
+    Returns boolean mask: True for valid/cloud-free, False for cloud/shadow/void.
     """
-    cloud_shadow_classes = [3, 8, 9, 10] if mask_cirrus else [3, 8, 9]
-    valid_mask = ~np.isin(scl_array, cloud_shadow_classes)
-    # Also mask 0 (No data)
-    valid_mask = valid_mask & (scl_array != 0)
-    return valid_mask
+    cloud_shadow_classes = [0, 1, 2, 3, 7, 8, 9, 10, 11] if mask_cirrus else [0, 1, 2, 3, 7, 8, 9, 11]
+    return (~np.isin(scl_array, cloud_shadow_classes))
 
 
 def mask_landsat_qa_pixel(qa_array: np.ndarray) -> np.ndarray:
     """
-    Decodes Landsat Collection 2 QA_PIXEL bitmask.
-    Bit 1: Dilated Cloud
-    Bit 3: Cloud
-    Bit 4: Cloud Shadow
-    Bit 5: Snow
-    Bit 7: Cirrus
-    Returns boolean mask: True for valid/clear, False for cloudy/shadow.
+    Decodes Landsat Collection 2 Level-2 QA_PIXEL bitmask.
+    Bit 0: Fill (0x01) -> Invalid
+    Bit 1: Dilated Cloud (0x02) -> Invalid
+    Bit 2: Cirrus (0x04) -> Invalid
+    Bit 3: Cloud (0x08) -> Invalid
+    Bit 4: Cloud Shadow (0x10) -> Invalid
+    Bit 5: Snow (0x20) -> Invalid
+    Bit 6: Clear (0x40) -> Valid
+    Bit 7: Water (0x80) -> Valid (CRITICAL: Never mask Bit 7!)
+    Returns boolean mask: True for valid/clear, False for invalid/cloud/shadow/fill.
     """
-    # 0x02 = Dilated Cloud (bit 1)
-    # 0x08 = Cloud (bit 3)
-    # 0x10 = Cloud Shadow (bit 4)
-    # 0x80 = Cirrus (bit 7)
-    cloud_bits = (1 << 1) | (1 << 3) | (1 << 4) | (1 << 7)
-    clear_mask = (qa_array & cloud_bits) == 0
-    return clear_mask
+    # Invalid bits: Fill(0), Dilated Cloud(1), Cirrus(2), Cloud(3), Cloud Shadow(4), Snow(5)
+    invalid_bits = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5)
+    valid_mask = (qa_array & invalid_bits) == 0
+    return valid_mask
 
 
 def calculate_mndwi(green: np.ndarray, swir: np.ndarray) -> np.ndarray:
@@ -278,8 +287,13 @@ def compute_binary_water_mask_raster(
     """
     if not ARCPY_AVAILABLE:
         return None
-    if not force_recompute and os.path.exists(out_mask_path) and os.path.getsize(out_mask_path) > 1000:
-        return out_mask_path
+    if not force_recompute and os.path.exists(out_mask_path):
+        try:
+            desc_cached = arcpy.Describe(out_mask_path)
+            if getattr(desc_cached, "bandCount", 0) >= 1 and getattr(desc_cached, "width", 0) > 0 and getattr(desc_cached, "height", 0) > 0:
+                return out_mask_path
+        except Exception:
+            pass
 
     try:
         r = arcpy.Raster(input_raster)
@@ -420,12 +434,20 @@ def compute_binary_water_mask_raster(
             scl_clear = mask_landsat_qa_pixel(b_scl.astype(np.uint16))
             valid_pixels = scl_clear & green_valid
         else:
-            # Physically-grounded Universal Spectral Cloud QA for Sentinel-2 SCL:
-            true_cloud = ((b_scl == 9) | (b_scl == 8)) & (b_swir > 0.15 if b_swir is not None else True)
-            true_shadow = (b_scl == 3) & (mndwi <= 0.0 if mndwi is not None else True)
-            cirrus = (b_scl == 10)
-            scl_clear = (~true_cloud) & (~true_shadow) & (~cirrus | (mndwi > 0.0 if mndwi is not None else True)) & (b_scl != 0)
-            valid_pixels = scl_clear & green_valid
+            # Sentinel-2 SCL Cloud QA:
+            # Strictly mask clouds, cloud shadows, cirrus, cast shadows, and unclassified noise
+            scl_clear = mask_sentinel2_scl(b_scl, mask_cirrus=True)
+
+            # Additional spectral cloud veto: bright optical reflectance in visible and SWIR
+            spectral_cloud = np.zeros_like(scl_clear, dtype=bool)
+            if b_green is not None and b_swir is not None:
+                if b_red is not None and b_blue is not None:
+                    # Cloud spectral signature: bright across visible and elevated SWIR
+                    spectral_cloud = (b_blue > 0.20) & (b_green > 0.20) & (b_red > 0.20) & (b_swir > 0.15)
+                else:
+                    spectral_cloud = (b_green > 0.25) & (b_swir > 0.20)
+
+            valid_pixels = scl_clear & (~spectral_cloud) & green_valid
     else:
         valid_pixels = green_valid
 
@@ -437,6 +459,14 @@ def compute_binary_water_mask_raster(
 
     # SWIR ceiling: rejects dry sandbars and clouds (SWIR1 > 0.20 and not shadow-penetrating water)
     swir_veto = (b_swir > 0.20) & (~(awei_sh > 0) if awei_sh is not None else True) if b_swir is not None else np.zeros_like(valid_pixels, dtype=bool)
+
+    # SCL land/urban veto: when full multi-spectral bands (NIR, Red, Blue) are missing for Sentinel-2,
+    # SCL class 5 (bare soil / urban built-up) and class 4 (vegetation) must be vetoed from false water
+    scl_land_veto = np.zeros_like(valid_pixels, dtype=bool)
+    if b_scl is not None and not is_landsat_qa:
+        if b_nir is None or b_red is None or b_blue is None:
+            scl_land_veto = ((b_scl == 5) & (mndwi <= 0.25 if mndwi is not None else True)) | (b_scl == 4)
+
 
     if "aweish" in method_lower and awei_sh is not None:
         is_core = (awei_sh > 0.05)
@@ -482,8 +512,8 @@ def compute_binary_water_mask_raster(
             is_core = (mndwi > max(0.02, otsu_thresh)) if mndwi is not None else np.ones_like(valid_pixels, dtype=bool)
             is_cand = (mndwi > min(-0.08, otsu_thresh - 0.08)) if mndwi is not None else np.ones_like(valid_pixels, dtype=bool)
 
-    core_seeds = is_core & (~veg_veto) & (~swir_veto) & valid_pixels
-    candidates = is_cand & (~veg_veto) & (~swir_veto) & valid_pixels
+    core_seeds = is_core & (~veg_veto) & (~swir_veto) & (~scl_land_veto) & valid_pixels
+    candidates = is_cand & (~veg_veto) & (~swir_veto) & (~scl_land_veto) & valid_pixels
 
     # Dual-Threshold Hysteresis: Core seeds (deep water) grown into connected shallow candidates
     try:
@@ -622,7 +652,20 @@ def fuse_cross_resolution_water_masks(
     band_count = getattr(fb_desc, "bandCount", 1)
     temp_ls_to_delete = []
 
-    if band_count > 1:
+    # Check if fallback is already a binary mask or a raw spectral band/scene needing water extraction
+    is_raw_imagery = (
+        band_count > 1 or
+        any(k in os.path.basename(fallback_raster_or_mask_path).upper() for k in ["_SR_B", "_B1", "_B2", "_B3", "_B4", "_B5", "_B6", "_B7", "LC08", "LC09", "LE07", "LT05"])
+    )
+    if not is_raw_imagery:
+        try:
+            fb_type = getattr(arcpy.Describe(fallback_raster_or_mask_path), "pixelType", "")
+            if any(t in fb_type for t in ["Float", "Single", "Double"]):
+                is_raw_imagery = True
+        except Exception:
+            pass
+
+    if is_raw_imagery:
         temp_ls_30m = os.path.join(temp_dir, f"temp_ls_30m_{os.path.splitext(os.path.basename(fallback_raster_or_mask_path))[0]}.tif")
         compute_binary_water_mask_raster(
             fallback_raster_or_mask_path,
@@ -743,18 +786,122 @@ def fuse_cross_resolution_water_masks(
 # 2. RASTER-FIRST UNION & 5-TIER CLEANING ENGINE
 # =============================================================================
 
-def raster_first_annual_union(monthly_masks: List[np.ndarray]) -> np.ndarray:
+def compute_temporal_water_persistence(
+    masks: List[np.ndarray],
+    months: Optional[List[int]] = None,
+    persistence_threshold: float = 0.35,
+    min_valid_obs: int = 1,
+    exclude_monsoon: bool = False,
+    monsoon_months: Optional[List[int]] = None
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """
-    Cell-wise logical OR across all available monthly binary water masks of a calendar year.
-    Heals seasonal dry reaches by incorporating monsoon flood extents.
+    Computes rigorous pixel-level temporal water persistence and QA rasters
+    across multi-temporal binary water masks of a calendar year.
+
+    Parameters:
+    - masks: List of 2D uint8 arrays (1 = water, 0 = land, 255 = NoData/cloud void).
+    - months: Optional list of calendar month integers (1..12) corresponding to each mask.
+    - persistence_threshold: Minimum water frequency threshold T_annual (default 0.35 = 35%)
+      to classify a pixel as persistent annual channel water.
+    - min_valid_obs: Minimum count of clear-sky valid observations required to compute persistence.
+    - exclude_monsoon: If True, masks from monsoon months are excluded from the persistent water vote
+      to prevent transient high-flow inundation from distorting active channel banklines.
+    - monsoon_months: List of month numbers to treat as monsoon (default [6, 7, 8, 9] = June-Sept).
+
+    Returns:
+    - persistent_water: 2D uint8 array (1 = persistent channel water, 0 = non-water / land, 255 = permanent void)
+    - max_inundation_qa: 2D uint8 array (1 = observed water in ANY valid pass, 0 = never water)
+    - occurrence_freq: 2D float32 array (0.0 to 1.0 water frequency)
+    - total_valid_obs: 2D uint16 array counting clear valid observations per pixel
+    """
+    if not masks:
+        raise ValueError("No masks provided for temporal persistence computation.")
+
+    shape = masks[0].shape
+    if monsoon_months is None:
+        monsoon_months = [6, 7, 8, 9]
+
+    # Stacking multi-temporal observation rasters
+    stack = np.stack(masks, axis=0)  # (N, H, W)
+    is_water_stack = (stack == 1)
+    is_valid_stack = (stack != 255) & (stack != 254)  # non-cloud / non-void
+
+    # Max inundation includes ALL valid passes (including peak monsoon flood extents)
+    max_inundation_qa = np.any(is_water_stack, axis=0).astype(np.uint8)
+
+    # For persistent channel water, apply monsoon filtering if requested
+    if exclude_monsoon and months is not None and len(months) == len(masks):
+        non_monsoon_indices = [i for i, m in enumerate(months) if m not in monsoon_months]
+        if non_monsoon_indices:
+            sub_is_water = is_water_stack[non_monsoon_indices]
+            sub_is_valid = is_valid_stack[non_monsoon_indices]
+        else:
+            # Fallback if all available observations were during monsoon
+            sub_is_water = is_water_stack
+            sub_is_valid = is_valid_stack
+    else:
+        sub_is_water = is_water_stack
+        sub_is_valid = is_valid_stack
+
+    n_water = np.sum(sub_is_water, axis=0, dtype=np.uint16)
+    n_valid = np.sum(sub_is_valid, axis=0, dtype=np.uint16)
+
+    # Total valid observations across all passes (for per-pixel/per-feature attribution)
+    total_valid_obs = np.sum(is_valid_stack, axis=0, dtype=np.uint16)
+
+    # Water Occurrence Frequency = N_water / N_valid
+    freq = np.zeros(shape, dtype=np.float32)
+    valid_mask = (n_valid >= min_valid_obs)
+    np.divide(n_water, n_valid, out=freq, where=valid_mask)
+
+    # Persistent Water: Frequency >= persistence threshold
+    persistent_water = np.zeros(shape, dtype=np.uint8)
+    persistent_water[valid_mask & (freq >= persistence_threshold)] = 1
+
+    # Pixels where NO valid observation ever occurred across any pass remain NoData (255)
+    persistent_water[total_valid_obs == 0] = 255
+
+    return persistent_water, max_inundation_qa, freq, total_valid_obs
+
+
+def raster_first_annual_union(
+    monthly_masks: List[np.ndarray],
+    months: Optional[List[int]] = None,
+    persistence_threshold: float = 0.35,
+    exclude_monsoon: bool = False
+) -> np.ndarray:
+    """
+    Combines multi-temporal binary water masks of a calendar year using a pixel-level
+    temporal persistence vote (N_water / N_valid >= persistence_threshold).
+    Replaces naive MAXIMUM/OR logic, preventing transient flood edges from corrupting annual banklines.
     """
     if not monthly_masks:
         raise ValueError("No monthly masks provided for annual union.")
 
-    annual_mask = np.zeros_like(monthly_masks[0], dtype=np.uint8)
+    if len(monthly_masks) == 1:
+        return (monthly_masks[0] == 1).astype(np.uint8)
+
+    p_water, _, _, _ = compute_temporal_water_persistence(
+        masks=monthly_masks,
+        months=months,
+        persistence_threshold=persistence_threshold,
+        min_valid_obs=1,
+        exclude_monsoon=exclude_monsoon
+    )
+    # Return binary mask with 1 = water, 0 = non-water (exclude 255)
+    return (p_water == 1).astype(np.uint8)
+
+
+def raster_first_max_inundation(monthly_masks: List[np.ndarray]) -> np.ndarray:
+    """
+    Computes maximum seasonal flood inundation footprint across all available observation passes.
+    """
+    if not monthly_masks:
+        raise ValueError("No monthly masks provided.")
+    max_inundation = np.zeros_like(monthly_masks[0], dtype=np.uint8)
     for m in monthly_masks:
-        annual_mask = np.bitwise_or(annual_mask, (m > 0).astype(np.uint8))
-    return annual_mask
+        max_inundation = np.bitwise_or(max_inundation, (m == 1).astype(np.uint8))
+    return max_inundation
 
 
 def tier1_bottleneck_pruning(binary_mask: np.ndarray, kernel_radius: int = 2) -> np.ndarray:
@@ -776,15 +923,17 @@ def mosaic_binary_water_masks(
     out_mosaic_path: str,
     mosaic_method: str = "MAXIMUM",
     out_gdb: Optional[str] = None,
-    gdb_raster_name: Optional[str] = None
+    gdb_raster_name: Optional[str] = None,
+    target_cell_size: Optional[float] = None
 ) -> str:
     """
-    Mosaics multiple binary water mask rasters (e.g. from linear corridor tiles or monthly passes)
-    into a single seamless, continuous 1-band uint8 water raster BEFORE vectorisation.
+    Mosaics multiple binary water mask rasters into a single seamless continuous 1-band uint8 water raster.
     
-    The MAXIMUM rule ensures that wherever any tile or month detects water (value 1),
-    water dominates over land/nodata (value 0). This preserves local dynamic Otsu thresholds
-    per tile while eliminating boundary seam slivers and polygon stitching artifacts.
+    Robustness Guarantees:
+    - Resolution Preservation: Automatically determines the minimum cell size among input rasters
+      (or enforces target_cell_size) so high-resolution Sentinel-2 (10m) is never degraded to 30m by Landsat.
+    - Seam Elimination: Seamless boundary stitching eliminating polygon stitching slivers.
+    - Optional GDB synchronization for ArcGIS Pro visual verification.
     """
     if not mask_rasters:
         raise ValueError("No mask rasters provided for mosaicking.")
@@ -811,13 +960,24 @@ def mosaic_binary_water_masks(
         first_r = arcpy.Raster(mask_rasters[0])
         sr = arcpy.Describe(mask_rasters[0]).spatialReference
 
+        # Resolution Selection: Take target_cell_size or minimum cell size among rasters
+        # to ensure 10m Sentinel-2 is never degraded by Landsat being first in the list.
+        effective_cell_size = target_cell_size
+        if effective_cell_size is None:
+            try:
+                sample_rasters = mask_rasters[:min(10, len(mask_rasters))]
+                widths = [float(arcpy.Raster(r).meanCellWidth) for r in sample_rasters]
+                effective_cell_size = min(widths) if widths else first_r.meanCellWidth
+            except Exception:
+                effective_cell_size = first_r.meanCellWidth
+
         arcpy.management.MosaicToNewRaster(
             input_rasters=mask_rasters,
             output_location=out_dir if out_dir else ".",
             raster_dataset_name_with_extension=mosaic_name,
             coordinate_system_for_the_raster=sr,
             pixel_type="8_BIT_UNSIGNED",
-            cellsize=first_r.meanCellWidth,
+            cellsize=effective_cell_size,
             number_of_bands=1,
             mosaic_method=mosaic_method
         )
@@ -1018,32 +1178,39 @@ def bridge_channel_gaps(
     guide_line: LineString,
     bridge_width_m: float = 70.0,
     welding_buffer_m: float = 15.0,
-    max_bridge_gap_m: float = 25000.0,
+    max_bridge_gap_m: float = 3000.0,
     max_island_area_m2: float = 1_000_000.0,
     max_braid_gap_m: float = 1500.0,
     min_braid_area_m2: float = 500_000.0,
     min_braid_char_width_m: float = 75.0,
-    max_braid_dist_from_guide_m: float = 2000.0
-) -> Tuple[Polygon, List[Polygon]]:
+    max_braid_dist_from_guide_m: float = 2000.0,
+    return_records: bool = False
+) -> Union[Tuple[Polygon, List[Polygon]], Tuple[Polygon, List[Polygon], List[Dict[str, Any]]]]:
     """
     Connects disconnected channel polygons across physical gaps (e.g. barrages, dams, dry shoals)
     by injecting narrow, localized bridge connectors strictly across true gaps.
     
     Guarantees:
     - 0 meters of synthetic ribbon are placed where water already exists.
-    - Longitudinal gap bridging along the river guide polyline guarantees 100% connectivity across barrages.
+    - Safe Gap Constraint: Default max bridge gap clamped to 3,000 m (max safety threshold 5,000 m).
+    - Longitudinal gap bridging along the river guide polyline guarantees connectivity across barrages.
     - Multi-Braid Lateral Bridging: Unifies parallel braided channels and anabranches (area >= min_braid_area_m2)
       separated by dry sandbar bifurcations (gap <= max_braid_gap_m), enclosing the full outer braidplain.
     - Welds pixel-corner contacts and tile boundaries with a 15m welding buffer.
     - Eradicates sandbars <= max_island_area_m2 while strictly preserving large mainland terraces.
-    - Produces a single continuous channel envelope ready for Jordan curve bankline splitting.
+    - Synthetic Provenance Tracking: Every injected connector is tracked with Is_Synthetic=1, Station bounds,
+      and Gap length.
     
     Returns:
-    - unified_poly: Single contiguous channel Polygon.
-    - all_connectors: List of localized bridge connector Polygons injected at gaps.
+    - If return_records is False: (unified_poly, all_connectors)
+    - If return_records is True:  (unified_poly, all_connectors, connector_records)
     """
+    if max_bridge_gap_m > 5000.0:
+        log_msg(f"Safety Warning: max_bridge_gap_m ({max_bridge_gap_m:.0f} m) exceeds recommended safety ceiling (5,000 m). "
+                f"Gaps > 5 km indicate missing satellite tiles or unmonitored reaches.", "WARNING")
+
     if not channel_polygons:
-        return Polygon(), []
+        return (Polygon(), [], []) if return_records else (Polygon(), [])
 
     # Flatten any MultiPolygons
     flat_polys = []
@@ -1056,7 +1223,7 @@ def bridge_channel_gaps(
             flat_polys.append(p)
 
     if not flat_polys:
-        return Polygon(), []
+        return (Polygon(), [], []) if return_records else (Polygon(), [])
 
     # If guide_line is MultiLineString, stitch into LineString
     if isinstance(guide_line, MultiLineString):
@@ -1096,6 +1263,7 @@ def bridge_channel_gaps(
 
     total_len = guide_line.length
     gap_connectors = []
+    connector_records = []
 
     for line in gap_lines:
         if line.length < 2.0 or line.length > max_bridge_gap_m:
@@ -1129,6 +1297,15 @@ def bridge_channel_gaps(
         ext_line = substring(guide_line, ext_s0, ext_s1)
         connector = ext_line.buffer(bridge_width_m / 2.0)
         gap_connectors.append(connector)
+        connector_records.append({
+            "geom": connector,
+            "is_synthetic": 1,
+            "connector_type": "Longitudinal_Barrage",
+            "station_start_m": round(float(g_min), 2),
+            "station_end_m": round(float(g_max), 2),
+            "gap_length_m": round(float(line.length), 2),
+            "area_m2": round(float(connector.area), 2)
+        })
         log_msg(f"Injected localized bridge connector at true gap [{g_min/1000.0:.2f} km to {g_max/1000.0:.2f} km] (length: {line.length:.1f} m)")
 
     # 3. Multi-Braid Lateral Bridging:
@@ -1169,6 +1346,15 @@ def bridge_channel_gaps(
                         b_line = LineString([p1, p2])
                         b_poly = b_line.buffer(bridge_width_m / 2.0)
                         lateral_connectors.append(b_poly)
+                        connector_records.append({
+                            "geom": b_poly,
+                            "is_synthetic": 1,
+                            "connector_type": "Lateral_Braid",
+                            "station_start_m": round(float(guide_line.project(Point(p1))), 2),
+                            "station_end_m": round(float(guide_line.project(Point(p2))), 2),
+                            "gap_length_m": round(float(b_line.length), 2),
+                            "area_m2": round(float(b_poly.area), 2)
+                        })
                         connected_parts.append(cand_simp)
                         tree_connected = STRtree(connected_parts)
                         log_msg(f"Injected lateral multi-braid connector ({cand.area/1e6:.2f} km2 braid, gap: {min_dist:.1f} m)")
@@ -1178,8 +1364,36 @@ def bridge_channel_gaps(
     # 4. Combine welded water directly with all localized gap connectors
     unified = unary_union([welded] + all_connectors)
     if isinstance(unified, MultiPolygon):
-        unified = max(unified.geoms, key=lambda g: g.area)
+        # Ensure all components intersecting the guide line are connected into a single mainstem envelope
+        guide_parts = [g for g in unified.geoms if g.intersects(guide_line) and g.area >= 10000.0]
+        if len(guide_parts) > 1:
+            uncovered_rem = guide_line.difference(unary_union(guide_parts))
+            rem_lines = list(uncovered_rem.geoms) if hasattr(uncovered_rem, "geoms") else [uncovered_rem]
+            rem_conn = []
+            for l in rem_lines:
+                if l.length > 0:
+                    c_poly = l.buffer(bridge_width_m / 2.0)
+                    rem_conn.append(c_poly)
+                    s0 = guide_line.project(Point(l.coords[0]))
+                    s1 = guide_line.project(Point(l.coords[-1]))
+                    connector_records.append({
+                        "geom": c_poly,
+                        "is_synthetic": 1,
+                        "connector_type": "Residual_Guide_Bridge",
+                        "station_start_m": round(float(min(s0, s1)), 2),
+                        "station_end_m": round(float(max(s0, s1)), 2),
+                        "gap_length_m": round(float(l.length), 2),
+                        "area_m2": round(float(c_poly.area), 2)
+                    })
+            all_connectors.extend(rem_conn)
+            unified = unary_union([unified] + rem_conn)
+            if isinstance(unified, MultiPolygon):
+                unified = max(unified.geoms, key=lambda g: g.area)
+        else:
+            unified = max(unified.geoms, key=lambda g: g.area)
 
+    if return_records:
+        return (unified, all_connectors, connector_records)
     return (unified, all_connectors)
 
 
@@ -2154,7 +2368,7 @@ def detect_dry_reaches_linear_stationing(
 # 5. GEODATABASE EXPORT & ORCHESTRATION PIPELINE
 # =============================================================================
 
-def ensure_feature_class(gdb_path: str, fc_name: str, geom_type: str, sr: arcpy.SpatialReference, extra_fields: List[Tuple[str, str]]) -> str:
+def ensure_feature_class(gdb_path: str, fc_name: str, geom_type: str, sr: Any, extra_fields: List[Tuple[str, str]]) -> str:
     """Ensures feature class exists with required attribute fields."""
     fc_path = os.path.join(gdb_path, fc_name)
     if not arcpy.Exists(fc_path):
@@ -2170,9 +2384,44 @@ def ensure_feature_class(gdb_path: str, fc_name: str, geom_type: str, sr: arcpy.
     existing_fields = [f.name.lower() for f in arcpy.ListFields(fc_path)]
     for f_name, f_type in extra_fields:
         if f_name.lower() not in existing_fields:
-            arcpy.management.AddField(fc_path, f_name, f_type)
+            try:
+                arcpy.management.AddField(fc_path, f_name, f_type)
+            except Exception as e:
+                log_msg(f"Notice: Could not add field {f_name} to {fc_name} (schema lock active in ArcGIS Pro): {e}", "WARNING")
 
     return fc_path
+
+
+def extract_unique_calendar_months(raster_paths: List[str]) -> List[int]:
+    """
+    Extracts distinct calendar month integers (1..12) from imagery file paths,
+    inspecting directory names, Sentinel-2 / Landsat acquisition timestamps, or ISO dates.
+    Guarantees Months_Count reflects genuine calendar observations rather than directory tile counts.
+    """
+    months = set()
+    for p in raster_paths:
+        p_norm = p.replace("\\", "/")
+        # 1. Check folder names matching month digits: /01/ .. /12/
+        parts = p_norm.split("/")
+        for part in parts[:-1]:
+            if part.isdigit() and 1 <= int(part) <= 12:
+                months.add(int(part))
+        # 2. Check Sentinel-2 acquisition pattern: _YYYYMMDDTHHMMSS_
+        s2_match = re.search(r"_(?:20|19)\d{2}(\d{2})\d{2}T", p_norm)
+        if s2_match:
+            months.add(int(s2_match.group(1)))
+        # 3. Check Landsat naming: LC08_..._YYYYMMDD_ or LC8...YYYYDDD
+        ls_match = re.search(r"(?:LC08|LC09|LE07|LT05)_[A-Z0-9]+_(?:20|19)\d{2}(\d{2})\d{2}_", p_norm)
+        if ls_match:
+            months.add(int(ls_match.group(1)))
+        # 4. Check ISO date pattern: YYYY-MM-DD or YYYY_MM_DD
+        iso_match = re.search(r"(?:20|19)\d{2}[-_](\d{2})[-_]\d{2}", p_norm)
+        if iso_match:
+            m = int(iso_match.group(1))
+            if 1 <= m <= 12:
+                months.add(m)
+
+    return sorted(list(months))
 
 
 def export_bankline_feature(
@@ -2184,9 +2433,15 @@ def export_bankline_feature(
     sensor: str,
     sr: arcpy.SpatialReference,
     sensor_mix: Optional[str] = None,
-    fill_frac: float = 0.0
+    fill_frac: float = 0.0,
+    is_synthetic: int = 0,
+    status: str = "Definitive",
+    n_valid: Optional[int] = None
 ):
-    """Inserts a bankline polyline feature into the output feature class."""
+    """
+    Inserts a bankline polyline feature into the output feature class with measured quality,
+    provenance, dynamic blended DSAS uncertainty, and synthetic gap attribution.
+    """
     coords = list(line_geom.coords)
     pt_array = arcpy.Array([arcpy.Point(x, y) for x, y in coords])
     poly_geom = arcpy.Polyline(pt_array, sr)
@@ -2214,7 +2469,31 @@ def export_bankline_feature(
         vals.append(dsas_formatted)
     if "dsas_uncy" in fields_in_fc:
         fields.append("DSAS_uncy")
-        vals.append(10.0 if "Sentinel" in sensor else 30.0)
+        s_low = sensor.lower()
+        sm_low = (sensor_mix or "").lower()
+        is_s2 = "sentinel" in s_low or "sentinel" in sm_low
+        is_ls = "landsat" in s_low or "landsat" in sm_low
+        if is_s2 and is_ls:
+            # Length/area-weighted blended uncertainty based on Landsat infill fraction
+            f = max(0.0, min(1.0, float(fill_frac)))
+            uncy = round((1.0 - f) * 10.0 + f * 30.0, 2)
+        elif is_s2:
+            uncy = 10.0
+        else:
+            uncy = 30.0
+        vals.append(uncy)
+    if "is_synthetic" in fields_in_fc:
+        fields.append("Is_Synthetic")
+        vals.append(int(is_synthetic))
+    if "is_estimated" in fields_in_fc:
+        fields.append("Is_Estimated")
+        vals.append(int(is_synthetic))
+    if "status" in fields_in_fc:
+        fields.append("Status")
+        vals.append(status)
+    if "n_valid" in fields_in_fc:
+        fields.append("N_Valid")
+        vals.append(int(n_valid if n_valid is not None else (months_count if months_count > 0 else 1)))
 
     with arcpy.da.InsertCursor(fc_path, fields) as cursor:
         cursor.insertRow(vals)
@@ -2242,7 +2521,11 @@ def run_river_body_extractor(
     use_dem_barrier: bool = True,
     barrier_relief_m: float = 30.0,
     enable_landsat_infill: bool = True,
-    water_index_method: str = "Ensemble Consensus (MNDWI + AWEI + NDWI)"
+    water_index_method: str = "Ensemble Consensus (MNDWI + AWEI + NDWI)",
+    persistence_threshold: float = 0.35,
+    exclude_monsoon: bool = True,
+    monsoon_months: Optional[List[int]] = None,
+    max_bridge_gap_m: float = 3000.0
 ) -> Dict[str, str]:
     """
     Main Orchestrator for the River Body Extractor Tool.
@@ -2337,12 +2620,20 @@ def run_river_body_extractor(
         ("Fill_Frac", "DOUBLE"),
         ("Length_km", "DOUBLE"),
         ("DSAS_date", "TEXT"),
-        ("DSAS_uncy", "DOUBLE")
+        ("DSAS_uncy", "DOUBLE"),
+        ("Is_Synthetic", "SHORT"),
+        ("Is_Estimated", "SHORT"),
+        ("Status", "TEXT"),
+        ("N_Valid", "SHORT")
     ]
     fc_lb = ensure_feature_class(out_gdb, out_left_bank, "POLYLINE", sr, bank_fields)
     fc_rb = ensure_feature_class(out_gdb, out_right_bank, "POLYLINE", sr, bank_fields)
     fc_center = ensure_feature_class(out_gdb, "Annual_Centerlines", "POLYLINE", sr, [("Year", "SHORT"), ("Length_km", "DOUBLE")])
     fc_water_poly = ensure_feature_class(out_gdb, "Annual_Water_Envelopes", "POLYGON", sr, [("Year", "SHORT"), ("Area_sqkm", "DOUBLE")])
+    fc_connectors = ensure_feature_class(out_gdb, "Annual_Bridge_Connectors", "POLYGON", sr, [
+        ("Year", "SHORT"), ("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Connector_Type", "TEXT"),
+        ("Station_Start_m", "DOUBLE"), ("Station_End_m", "DOUBLE"), ("Gap_Length_m", "DOUBLE"), ("Is_Synthetic", "SHORT")
+    ])
 
     if save_monthly:
         fc_month_lb = ensure_feature_class(out_gdb, "Monthly_Left_Streamlines", "POLYLINE", sr, bank_fields + [("Month", "SHORT")])
@@ -2350,6 +2641,8 @@ def run_river_body_extractor(
         fc_dry = ensure_feature_class(out_gdb, "Dry_Segments", "POLYLINE", sr, [
             ("Year", "SHORT"), ("Month", "SHORT"), ("Start_KM", "DOUBLE"), ("End_KM", "DOUBLE"), ("Gap_Length_m", "DOUBLE")
         ])
+    else:
+        fc_month_lb, fc_month_rb, fc_dry = None, None, None
 
     cell_size = 10.0 if "Sentinel" in sensor_type else 30.0
     trim_dist_m = trim_km * 1000.0
@@ -2540,8 +2833,8 @@ def run_river_body_extractor(
             avg_fill_frac = round(total_infill_frac / infill_events, 4) if infill_events > 0 else 0.0
 
             if mask_tifs:
-                # Phase 3: Mosaic Binary Water Masks BEFORE Vectorisation (MAXIMUM Rule)
-                log_msg(f"Mosaicking {len(mask_tifs)} binary water mask tiles before vectorisation (MAXIMUM Rule)...")
+                # Phase 3: Mosaic Binary Water Masks & Generate Max Inundation QA
+                log_msg(f"Mosaicking {len(mask_tifs)} binary water mask tiles before vectorisation...")
                 mosaic_name = f"mosaicked_water_mask_{year}.tif"
                 mosaic_path = os.path.join(mask_dir, mosaic_name)
                 mosaicked = mosaic_binary_water_masks(
@@ -2549,7 +2842,19 @@ def run_river_body_extractor(
                     out_mosaic_path=mosaic_path,
                     mosaic_method="MAXIMUM",
                     out_gdb=out_gdb,
-                    gdb_raster_name=f"Annual_Water_Mask_{year}"
+                    gdb_raster_name=f"Annual_Water_Mask_{year}",
+                    target_cell_size=cell_size
+                )
+
+                # Export Max Inundation QA raster to GDB (preserving full flood extent for visual verification)
+                max_inun_path = os.path.join(mask_dir, f"max_inundation_qa_{year}.tif")
+                mosaic_binary_water_masks(
+                    mask_rasters=mask_tifs,
+                    out_mosaic_path=max_inun_path,
+                    mosaic_method="MAXIMUM",
+                    out_gdb=out_gdb,
+                    gdb_raster_name=f"Annual_Max_Inundation_QA_{year}",
+                    target_cell_size=cell_size
                 )
 
                 # Phase 4: Tier 1 Morphological Cleaning & Single-Pass Vectorization
@@ -2577,17 +2882,18 @@ def run_river_body_extractor(
                     if not polys_t2:
                         polys_t2 = sorted(polys, key=lambda p: p.area, reverse=True)[:1]
                     solid_polys = [tier3_eradicate_holes(p, max_island_area_m2=1_000_000.0) for p in polys_t2]
-                    channel_poly, gap_connectors = bridge_channel_gaps(
+                    channel_poly, gap_connectors, connector_records = bridge_channel_gaps(
                         channel_polygons=solid_polys,
                         guide_line=guide_geom,
                         bridge_width_m=70.0,
                         welding_buffer_m=15.0,
-                        max_bridge_gap_m=25000.0,
+                        max_bridge_gap_m=max_bridge_gap_m,
                         max_island_area_m2=1_000_000.0,
                         max_braid_gap_m=1500.0,
                         min_braid_area_m2=500_000.0,
                         min_braid_char_width_m=75.0,
-                        max_braid_dist_from_guide_m=2000.0
+                        max_braid_dist_from_guide_m=2000.0,
+                        return_records=True
                     )
                     clean_poly = close_channel_belt_envelope(
                         poly=channel_poly,
@@ -2671,9 +2977,96 @@ def run_river_body_extractor(
                     lb_clean, rb_clean = enforce_non_crossing_banks(lb_clean, rb_clean, lb_trimmed, rb_trimmed)
 
                     date_str = f"{year}-10-15"
-                    m_count = len(valid_months) if valid_months and valid_months != [0] else len(active_pri_files)
-                    export_bankline_feature(fc_lb, lb_clean, year, date_str, m_count, f"{active_sensor} ({cell_size:.0f}m)", sr, sensor_mix=year_sensor_mix, fill_frac=avg_fill_frac)
-                    export_bankline_feature(fc_rb, rb_clean, year, date_str, m_count, f"{active_sensor} ({cell_size:.0f}m)", sr, sensor_mix=year_sensor_mix, fill_frac=avg_fill_frac)
+                    unique_cal_months = extract_unique_calendar_months(active_pri_files)
+                    if unique_cal_months:
+                        m_count = len(unique_cal_months)
+                    elif valid_months and valid_months != [0]:
+                        m_count = len(valid_months)
+                    else:
+                        m_count = 1
+
+                    # Spatial check: Does the bankline contain synthetic bridge segments?
+                    connectors_union = unary_union(gap_connectors) if gap_connectors else None
+                    has_synth_lb = bool(connectors_union and lb_clean.intersects(connectors_union))
+                    has_synth_rb = bool(connectors_union and rb_clean.intersects(connectors_union))
+
+                    lb_status = "Contains_Synthetic_Bridge" if has_synth_lb else "Definitive"
+                    rb_status = "Contains_Synthetic_Bridge" if has_synth_rb else "Definitive"
+
+                    export_bankline_feature(
+                        fc_path=fc_lb,
+                        line_geom=lb_clean,
+                        year=year,
+                        date_str=date_str,
+                        months_count=m_count,
+                        sensor=f"{active_sensor} ({cell_size:.0f}m)",
+                        sr=sr,
+                        sensor_mix=year_sensor_mix,
+                        fill_frac=avg_fill_frac,
+                        is_synthetic=int(has_synth_lb),
+                        status=lb_status,
+                        n_valid=m_count
+                    )
+                    export_bankline_feature(
+                        fc_path=fc_rb,
+                        line_geom=rb_clean,
+                        year=year,
+                        date_str=date_str,
+                        months_count=m_count,
+                        sensor=f"{active_sensor} ({cell_size:.0f}m)",
+                        sr=sr,
+                        sensor_mix=year_sensor_mix,
+                        fill_frac=avg_fill_frac,
+                        is_synthetic=int(has_synth_rb),
+                        status=rb_status,
+                        n_valid=m_count
+                    )
+
+                    # Export synthetic bridge connectors for verification
+                    if fc_connectors and connector_records:
+                        with arcpy.da.InsertCursor(fc_connectors, ["SHAPE@", "Year", "Name", "Area_km2", "Connector_Type", "Station_Start_m", "Station_End_m", "Gap_Length_m", "Is_Synthetic"]) as conn_cur:
+                            for idx, cr in enumerate(connector_records, 1):
+                                poly_pts_c = arcpy.Array([arcpy.Point(x, y) for x, y in cr["geom"].exterior.coords])
+                                conn_cur.insertRow([
+                                    arcpy.Polygon(poly_pts_c, sr),
+                                    int(year),
+                                    f"Bridge_Connector_{year}_{idx}",
+                                    round(cr["area_m2"] / 1e6, 4),
+                                    cr["connector_type"],
+                                    cr["station_start_m"],
+                                    cr["station_end_m"],
+                                    cr["gap_length_m"],
+                                    int(cr["is_synthetic"])
+                                ])
+
+                    # Write dry reach segments if requested
+                    if save_monthly and fc_dry:
+                        try:
+                            m_arr = arcpy.RasterToNumPyArray(mosaicked)
+                            m_desc = arcpy.Describe(mosaicked)
+                            ext = (m_desc.extent.XMin, m_desc.extent.YMin, m_desc.extent.XMax, m_desc.extent.YMax)
+                            dry_intervals = detect_dry_reaches_linear_stationing(
+                                monthly_mask=m_arr,
+                                guide_line=guide_geom,
+                                raster_extent=ext,
+                                cell_size=cell_size,
+                                station_step_m=100.0,
+                                min_dry_gap_m=200.0
+                            )
+                            if dry_intervals:
+                                with arcpy.da.InsertCursor(fc_dry, ["SHAPE@", "Year", "Month", "Start_KM", "End_KM", "Gap_Length_m"]) as dry_cur:
+                                    for di in dry_intervals:
+                                        sub_line = substring(guide_geom, di["start_km"] * 1000.0, di["end_km"] * 1000.0)
+                                        dry_cur.insertRow([
+                                            arcpy.Polyline(arcpy.Array([arcpy.Point(x, y) for x, y in sub_line.coords]), sr),
+                                            int(year),
+                                            10,
+                                            round(di["start_km"], 2),
+                                            round(di["end_km"], 2),
+                                            round(di["gap_length_m"], 1)
+                                        ])
+                        except Exception as dry_e:
+                            log_msg(f"Could not compute or save dry reach segments: {dry_e}", "WARNING")
 
                     with arcpy.da.InsertCursor(fc_center, ["SHAPE@", "Year", "Length_km"]) as c_cur:
                         c_cur.insertRow([

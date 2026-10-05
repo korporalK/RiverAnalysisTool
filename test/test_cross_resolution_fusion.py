@@ -82,15 +82,29 @@ class TestCrossResolutionFusion(unittest.TestCase):
         self.assertTrue(clear_scl[0, 0], "SCL 4 (vegetation) must remain valid (True).")
 
         # Test Landsat QA_PIXEL bitmask decoding
-        # Bit 3 = Cloud (0x08), Bit 4 = Cloud Shadow (0x10)
+        # Bit 0 = Fill, Bit 1 = Dilated Cloud, Bit 2 = Cirrus, Bit 3 = Cloud, Bit 4 = Shadow, Bit 5 = Snow
+        # Bit 6 = Clear, Bit 7 = Water (MUST REMAIN VALID)
         qa_array = np.array([
-            [0, 0, (1 << 3)],     # clear, clear, cloud
-            [0, (1 << 4), 0]      # clear, shadow, clear
+            [0, (1 << 6), (1 << 7), (1 << 6) | (1 << 7)],     # 0, clear, water, clear+water -> all valid
+            [(1 << 0), (1 << 1), (1 << 2), (1 << 3)],         # fill, dilated, cirrus, cloud -> all invalid
+            [(1 << 4), (1 << 5), (1 << 7) | (1 << 3), 0]      # shadow, snow, water+cloud (cloudy), valid
         ], dtype=np.uint16)
         clear_qa = mask_landsat_qa_pixel(qa_array)
-        self.assertTrue(clear_qa[0, 0], "Clear Landsat pixel must be valid.")
-        self.assertFalse(clear_qa[0, 2], "Bit 3 (Cloud) must be masked as invalid.")
-        self.assertFalse(clear_qa[1, 1], "Bit 4 (Shadow) must be masked as invalid.")
+        # Row 0: All valid (unflagged, clear, water, clear+water)
+        self.assertTrue(clear_qa[0, 0], "Unflagged Landsat pixel must be valid.")
+        self.assertTrue(clear_qa[0, 1], "Bit 6 (Clear) must be valid.")
+        self.assertTrue(clear_qa[0, 2], "Bit 7 (Water) must remain valid! Never mask water as cloud.")
+        self.assertTrue(clear_qa[0, 3], "Bit 6+7 (Clear+Water) must remain valid.")
+        # Row 1: All invalid (fill, dilated cloud, cirrus, cloud)
+        self.assertFalse(clear_qa[1, 0], "Bit 0 (Fill) must be masked.")
+        self.assertFalse(clear_qa[1, 1], "Bit 1 (Dilated Cloud) must be masked.")
+        self.assertFalse(clear_qa[1, 2], "Bit 2 (Cirrus) must be masked.")
+        self.assertFalse(clear_qa[1, 3], "Bit 3 (Cloud) must be masked.")
+        # Row 2: Invalid (shadow, snow, cloudy water)
+        self.assertFalse(clear_qa[2, 0], "Bit 4 (Shadow) must be masked.")
+        self.assertFalse(clear_qa[2, 1], "Bit 5 (Snow) must be masked.")
+        self.assertFalse(clear_qa[2, 2], "Water with Cloud (Bit 7 + Bit 3) must be masked due to cloud contamination.")
+        self.assertTrue(clear_qa[2, 3], "Clear pixel must be valid.")
 
     def test_02_native_30m_calculation_and_post_index_resampling(self):
         """

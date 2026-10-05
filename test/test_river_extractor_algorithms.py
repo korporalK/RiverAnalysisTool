@@ -20,6 +20,7 @@ from RiverBodyExtractor import (
     calculate_otsu_threshold,
     mask_sentinel2_scl,
     mask_landsat_qa_pixel,
+    compute_temporal_water_persistence,
     raster_first_annual_union,
     tier1_bottleneck_pruning,
     tier2_reach_span_filter,
@@ -198,6 +199,57 @@ class TestRiverExtractorAlgorithms(unittest.TestCase):
         self.assertTrue(0.9 <= gap["start_km"] <= 1.1)
         self.assertTrue(1.9 <= gap["end_km"] <= 2.1)
         self.assertTrue(800.0 <= gap["gap_length_m"] <= 1100.0)
+
+    def test_temporal_water_persistence(self):
+        # 4 temporal passes across the year:
+        # Months: [2 (Feb), 5 (May), 8 (Aug - Monsoon), 11 (Nov)]
+        # Pixel (0,0): Permanent channel (water in Feb, May, Aug, Nov) -> Freq = 4/4 = 1.0
+        # Pixel (0,1): Ephemeral flood plain (water ONLY in Aug monsoon) -> Freq = 1/4 = 0.25
+        # Pixel (1,0): Seasonal channel (water in Feb, Aug, Nov) -> Freq = 3/4 = 0.75
+        # Pixel (1,1): Cloud void in Feb & May (255), Land in Aug & Nov (0) -> Freq = 0/2 = 0.0, Valid = 2
+        m_feb = np.array([[1, 0], [1, 255]], dtype=np.uint8)
+        m_may = np.array([[1, 0], [0, 255]], dtype=np.uint8)
+        m_aug = np.array([[1, 1], [1, 0]], dtype=np.uint8)  # Monsoon month
+        m_nov = np.array([[1, 0], [1, 0]], dtype=np.uint8)
+
+        masks = [m_feb, m_may, m_aug, m_nov]
+        months = [2, 5, 8, 11]
+
+        # Case 1: Standard persistence vote (T = 0.35, include all months)
+        p_water, max_inun, freq, n_valid = compute_temporal_water_persistence(
+            masks=masks,
+            months=months,
+            persistence_threshold=0.35,
+            min_valid_obs=1,
+            exclude_monsoon=False
+        )
+
+        # Permanent water (0,0) and seasonal water (1,0) exceed 0.35
+        self.assertEqual(p_water[0, 0], 1)
+        self.assertEqual(p_water[1, 0], 1)
+        # Ephemeral flood pixel (0,1) with freq 0.25 must be EXCLUDED from persistent channel
+        self.assertEqual(p_water[0, 1], 0)
+        self.assertAlmostEqual(freq[0, 1], 0.25, places=2)
+        # Max Inundation QA raster MUST capture the flood pixel (0,1)
+        self.assertEqual(max_inun[0, 1], 1)
+        self.assertEqual(max_inun[0, 0], 1)
+        # Valid observation counts
+        self.assertEqual(n_valid[0, 0], 4)
+        self.assertEqual(n_valid[1, 1], 2)  # 2 voids, 2 valid
+
+        # Case 2: Monsoon toggle active (exclude August monsoon from persistence vote)
+        p_water_nomon, _, freq_nomon, _ = compute_temporal_water_persistence(
+            masks=masks,
+            months=months,
+            persistence_threshold=0.35,
+            min_valid_obs=1,
+            exclude_monsoon=True
+        )
+        # Ephemeral flood pixel (0,1) in non-monsoon is 0/3 = 0.0
+        self.assertEqual(p_water_nomon[0, 1], 0)
+        self.assertEqual(freq_nomon[0, 1], 0.0)
+        # Permanent channel (0,0) remains 3/3 = 1.0
+        self.assertEqual(p_water_nomon[0, 0], 1)
 
 
 if __name__ == "__main__":

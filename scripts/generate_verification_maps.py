@@ -15,10 +15,18 @@ import numpy as np
 import matplotlib.pyplot as plt
 from shapely.geometry import shape, box, Polygon, MultiPolygon, LineString, MultiLineString
 
-def main():
+def main(out_dir: str = None):
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     int_gdb = os.path.join(repo_root, "Ganga_Intermediates.gdb")
-    art_dir = r"C:\Users\aadil\.gemini\antigravity\brain\65abc5d6-c1d3-4111-ae49-3b0171163910"
+    if out_dir is None:
+        # Default to scratch/verification_maps or current brain artifact dir
+        current_brain = os.path.join(os.path.expanduser("~"), ".gemini", "antigravity", "brain", "3b604f20-c6cc-43ed-ae3a-a4ef88422f5d")
+        if os.path.exists(current_brain):
+            art_dir = current_brain
+        else:
+            art_dir = os.path.join(repo_root, "scratch", "verification_maps")
+    else:
+        art_dir = out_dir
     os.makedirs(art_dir, exist_ok=True)
 
     plt.rcParams['font.sans-serif'] = 'Arial'
@@ -228,4 +236,8 @@ def main():
     print(f"Saved Map 2 to: {p2_path}")
 
 if __name__ == "__main__":
-    main()
+    import argparse
+    parser = argparse.ArgumentParser(description="Generate Ganga geomorphology verification maps")
+    parser.add_argument("--out-dir", type=str, default=None, help="Directory to save generated map images")
+    args = parser.parse_args()
+    main(out_dir=args.out_dir)

@@ -53,11 +53,19 @@ def calculate_bankline_morphometrics(transects_fc, intersects_fc, baseline_fc, o
     n_transects = len(sorted_tids)
     arcpy.AddMessage(f"  - Loaded {n_transects} transects (TransectID range: {sorted_tids[0]} to {sorted_tids[-1]})")
 
-    # 2. Extract intersection timeseries
-    arcpy.AddMessage("Step 2/5: Extracting multi-temporal intersection distances...")
+    # 2. Extract intersection timeseries & DSAS uncertainty
+    arcpy.AddMessage("Step 2/5: Extracting multi-temporal intersection distances and DSAS uncertainty...")
     raw_hits = []
-    with arcpy.da.SearchCursor(intersects_fc, ["TransectID", "Bank_Side", date_field, "SHAPE@X", "SHAPE@Y"]) as cur:
-        for tid, side, dt, x, y in cur:
+    int_fields = [f.name for f in arcpy.ListFields(intersects_fc)]
+    uncy_f = next((f for f in int_fields if f.lower() in ["dsas_uncy", "uncertainty", "uncy"]), None)
+    search_cols = ["TransectID", "Bank_Side", date_field, "SHAPE@X", "SHAPE@Y"]
+    if uncy_f:
+        search_cols.append(uncy_f)
+
+    with arcpy.da.SearchCursor(intersects_fc, search_cols) as cur:
+        for row in cur:
+            tid, side, dt, x, y = row[0], row[1], row[2], row[3], row[4]
+            uncy_val = float(row[5]) if uncy_f and row[5] is not None else 10.0
             if tid is not None and dt is not None and side is not None:
                 tid_int = int(tid)
                 if tid_int in transects_data:
@@ -73,6 +81,7 @@ def calculate_bankline_morphometrics(transects_fc, intersects_fc, baseline_fc, o
                         "Side": bank_side,
                         "Year": yr,
                         "Dist": dist,
+                        "Uncy": uncy_val,
                         "X": x,
                         "Y": y
                     })
@@ -81,12 +90,14 @@ def calculate_bankline_morphometrics(transects_fc, intersects_fc, baseline_fc, o
     years = sorted(df_hits['Year'].unique())
     arcpy.AddMessage(f"  - Found {len(df_hits)} intersection records across {len(years)} survey years: {years}")
 
-    # Pivot Left and Right distances
+    # Pivot Left, Right distances, and Uncertainty
     p_left = df_hits[df_hits['Side'] == 'Left'].pivot(index='TransectID', columns='Year', values='Dist').reindex(sorted_tids)
     p_right = df_hits[df_hits['Side'] == 'Right'].pivot(index='TransectID', columns='Year', values='Dist').reindex(sorted_tids)
+    p_uncy = df_hits.pivot_table(index='TransectID', columns='Year', values='Uncy', aggfunc='mean').reindex(sorted_tids)
     
     p_left = p_left.interpolate(method='linear', limit_direction='both', axis=0).ffill(axis=1).bfill(axis=1)
     p_right = p_right.interpolate(method='linear', limit_direction='both', axis=0).ffill(axis=1).bfill(axis=1)
+    p_uncy = p_uncy.interpolate(method='linear', limit_direction='both', axis=0).ffill(axis=1).bfill(axis=1)
 
     # 3. Derive Centerline and Width for each year
     arcpy.AddMessage("Step 3/5: Deriving centerline and channel width timeseries...")
@@ -134,19 +145,48 @@ def calculate_bankline_morphometrics(transects_fc, intersects_fc, baseline_fc, o
     accel = (v_curr - v_prev) / ((dt_recent + dt_prev) / 2.0)
     w_exp = (w_curr_arr - p_width[prev_yr].values) / dt_recent
 
-    # Volatility and Linearity R2 over all years
+    # Volatility, LRR, and Weighted Linear Regression (WLR) over all survey years
     volatility = np.zeros(n_transects)
     r2_linear = np.zeros(n_transects)
+    wlr_c = np.zeros(n_transects)
+    wlr_c_r2 = np.zeros(n_transects)
     yr_vals = np.array(years)
+
     for i in range(n_transects):
         c_series = p_center.iloc[i].values
         deltas = np.diff(c_series)
         volatility[i] = np.std(deltas) if len(deltas) > 0 else 0.0
+
+        # Ordinary Least Squares (LRR)
         slope, intercept = np.polyfit(yr_vals, c_series, 1)
         y_pred = slope * yr_vals + intercept
         ss_res = np.sum((c_series - y_pred) ** 2)
         ss_tot = np.sum((c_series - np.mean(c_series)) ** 2)
         r2_linear[i] = max(0.0, 1.0 - (ss_res / ss_tot)) if ss_tot > 0 else 1.0
+
+        # Weighted Linear Regression (WLR) with weights w_i = 1 / uncy^2
+        u_series = np.maximum(0.1, p_uncy.iloc[i].values) if not p_uncy.empty else np.full(len(yr_vals), 10.0)
+        w_vec = 1.0 / (u_series ** 2)
+        w_sum = np.sum(w_vec)
+        x_w = np.sum(w_vec * yr_vals) / w_sum
+        y_w = np.sum(w_vec * c_series) / w_sum
+        ss_xx = np.sum(w_vec * (yr_vals - x_w)**2)
+        ss_xy = np.sum(w_vec * (yr_vals - x_w) * (c_series - y_w))
+        if ss_xx > 1e-9:
+            w_slope = ss_xy / ss_xx
+            w_intercept = y_w - w_slope * x_w
+            wlr_c[i] = w_slope
+            ss_tot_w = np.sum(w_vec * (c_series - y_w)**2)
+            ss_res_w = np.sum(w_vec * (c_series - (w_intercept + w_slope * yr_vals))**2)
+            wlr_c_r2[i] = max(0.0, min(1.0, 1.0 - (ss_res_w / ss_tot_w))) if ss_tot_w > 1e-9 else 1.0
+        else:
+            wlr_c[i] = slope
+            wlr_c_r2[i] = r2_linear[i]
+
+    # Geodesic Metric Scale Distortion Factor (eradicate EPSG:3857 latitude scale inflation)
+    sr_target = arcpy.Describe(target_fc).spatialReference
+    is_web_mercator = (sr_target and getattr(sr_target, "factoryCode", 0) == 3857) or ("mercator" in (getattr(sr_target, "name", "") or "").lower())
+    scale_k = 1.0 / np.cosh(np.clip(cy_curr / 6378137.0, -1.5, 1.5)) if is_web_mercator else np.ones(n_transects)
 
     # Family 2: Curvature Function (Menger curvature / circumcircle formula)
     def compute_menger_curvature(x_arr, y_arr):
@@ -284,7 +324,10 @@ def calculate_bankline_morphometrics(transects_fc, intersects_fc, baseline_fc, o
         ("Neck_Width_Ratio", "DOUBLE", "Neck-to-Width Ratio"),
         ("Disp_Volatility", "DOUBLE", "Displacement Volatility (m)"),
         ("Historical_LRR_R2", "DOUBLE", "Historical Linearity R2"),
-        ("Spatial_Var_Disp", "DOUBLE", "Spatial Variance of Velocity")
+        ("Spatial_Var_Disp", "DOUBLE", "Spatial Variance of Velocity"),
+        ("WLR_C_m_yr", "DOUBLE", "Weighted Centerline Migration Rate (m/yr)"),
+        ("WLR_C_R2", "DOUBLE", "Weighted Migration Linearity R2"),
+        ("Scale_Correction_k", "DOUBLE", "Geodetic Metric Scale Factor")
     ]
 
     existing_fields = [f.name for f in arcpy.ListFields(target_fc)]
@@ -326,9 +369,12 @@ def calculate_bankline_morphometrics(transects_fc, intersects_fc, baseline_fc, o
                 row[24] = float(volatility[i])
                 row[25] = float(r2_linear[i])
                 row[26] = float(spatial_var[i])
+                row[27] = float(wlr_c[i])
+                row[28] = float(wlr_c_r2[i])
+                row[29] = float(scale_k[i])
                 cur.updateRow(row)
 
-    arcpy.AddMessage(f"Successfully populated all 26 morphodynamic parameters across all {n_transects} transects in {target_fc}!")
+    arcpy.AddMessage(f"Successfully populated all 29 morphodynamic parameters (including WLR and Geodetic Scale Correction) across all {n_transects} transects in {target_fc}!")
     return {
         "output_fc": target_fc,
         "n_transects": n_transects,

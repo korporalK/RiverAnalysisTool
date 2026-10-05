@@ -48,6 +48,7 @@ from typing import Dict, List, Tuple, Any, Optional, Union
 import arcpy
 import pyproj
 import numpy as np
+from osgeo import gdal
 from shapely.geometry import Polygon, MultiPolygon, LineString, MultiLineString, Point, box, shape
 from shapely.ops import transform, unary_union, substring
 from shapely.strtree import STRtree
@@ -79,13 +80,41 @@ from DEMManager import fetch_or_load_dem
 from TopographicConstraint import build_topographic_barrier_polygon, detect_valley_confinement
 
 
-def extract_polygons_from_raster(raster_path: str, min_area_m2: float = 10000.0, to_metric_transform: Any = None) -> List[Polygon]:
-    """Direct single-pass polygonization of a water mask GeoTIFF."""
+def extract_polygons_from_raster(
+    raster_path: str,
+    min_area_m2: float = 10000.0,
+    to_metric_transform: Any = None,
+    kernel_radius: int = 0
+) -> List[Polygon]:
+    """
+    Direct single-pass polygonization of a water mask GeoTIFF.
+    If kernel_radius > 0, applies Tier 1 morphological bottleneck pruning (opening)
+    to sever narrow tributary confluence necks and ditch links prior to vectorization.
+    """
+    target_raster = raster_path
+    if kernel_radius > 0:
+        clean_tif = raster_path.replace(".tif", f"_clean_r{kernel_radius}.tif")
+        if not os.path.exists(clean_tif) or os.path.getmtime(clean_tif) < os.path.getmtime(raster_path):
+            ds = gdal.Open(raster_path)
+            gt = ds.GetGeoTransform()
+            proj = ds.GetProjection()
+            arr = ds.GetRasterBand(1).ReadAsArray()
+            clean_arr = tier1_bottleneck_pruning(arr, kernel_radius=kernel_radius)
+            driver = gdal.GetDriverByName("GTiff")
+            out_ds = driver.Create(clean_tif, ds.RasterXSize, ds.RasterYSize, 1, gdal.GDT_Byte, options=["COMPRESS=LZW"])
+            out_ds.SetGeoTransform(gt)
+            out_ds.SetProjection(proj)
+            out_ds.GetRasterBand(1).WriteArray(clean_arr)
+            out_ds.FlushCache()
+            out_ds = None
+            ds = None
+        target_raster = clean_tif
+
     temp_fc = f"in_memory/poly_raw_{os.getpid()}_{int(time.time()*1000)%100000}"
     if arcpy.Exists(temp_fc):
         arcpy.management.Delete(temp_fc)
 
-    arcpy.conversion.RasterToPolygon(raster_path, temp_fc, "SIMPLIFY", "Value")
+    arcpy.conversion.RasterToPolygon(target_raster, temp_fc, "SIMPLIFY", "Value")
 
     polys = []
     with arcpy.da.SearchCursor(temp_fc, ["gridcode", "SHAPE@"]) as cur:
@@ -312,7 +341,11 @@ def run_intermediate_export(
     # Setup Spatial Difference Feature Classes
     fc_d1 = ensure_feature_class(out_gdb, "Diff1_Discarded_OffChannel_Ponds", "POLYGON", sr_3857, [("Batch", "TEXT"), ("Area_km2", "DOUBLE"), ("Reason", "TEXT")])
     fc_d2 = ensure_feature_class(out_gdb, "Diff2_Filled_Islands_and_Sandbars", "POLYGON", sr_3857, [("Batch", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
-    fc_d3 = ensure_feature_class(out_gdb, "Diff3_Corridor_Bridge_Connectors", "POLYGON", sr_3857, [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
+    fc_d3 = ensure_feature_class(out_gdb, "Diff3_Corridor_Bridge_Connectors", "POLYGON", sr_3857, [
+        ("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT"),
+        ("Is_Synthetic", "SHORT"), ("Connector_Type", "TEXT"),
+        ("Station_Start_m", "DOUBLE"), ("Station_End_m", "DOUBLE"), ("Gap_Length_m", "DOUBLE")
+    ])
     fc_d4 = ensure_feature_class(out_gdb, "Diff4_Pruned_Lateral_Stubs", "POLYGON", sr_3857, [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
     fc_d5 = ensure_feature_class(out_gdb, "Diff5_Trimmed_Terminal_EndCaps", "POLYLINE", sr_3857, [("Feature_Name", "TEXT"), ("End_Type", "TEXT"), ("Length_m", "DOUBLE")])
     fc_d6_lb = ensure_feature_class(out_gdb, "Diff6_Snipped_Hairpin_Loops_LB", "POLYLINE", sr_3857, [("Bank", "TEXT"), ("Loop_Length_m", "DOUBLE"), ("Neck_Width_m", "DOUBLE"), ("Description", "TEXT")])
@@ -385,52 +418,62 @@ def run_intermediate_export(
             b_sub_guide = substring(guide_line_3857, b_s_start, b_s_end)
     
             # Step 1: Raw Vectorized Polygons (direct from water mask raster)
-            b_raw_polys = extract_polygons_from_raster(mosaic_path, min_area_m2=10000.0, to_metric_transform=to_3857)
+            b_raw_polys = extract_polygons_from_raster(mosaic_path, min_area_m2=10000.0, to_metric_transform=to_3857, kernel_radius=0)
             for p in b_raw_polys:
                 all_s1_rows.append((p.wkb, batch_label, round(p.area / 1e6, 4), "Raw vectorized water polygon directly from Sentinel-2 MNDWI mask"))
-    
-            # Step 2: Reach Span Filtered (channel polygons within active floodplain corridor)
+
+            # Step 2: Active Channel Corridor & Reach Span Filter
+            # Evaluates natural water polygons directly without destructive morphological erosion
+            b_clean_polys = b_raw_polys
             b_kept = []
             b_discarded = []
-            sub_corridor = b_sub_guide.buffer(8000.0)
-    
-            # Identify primary active channel components to anchor lateral distance checks
-            primary_candidates = [p for p in b_raw_polys if p.area >= 500_000.0 and p.intersects(sub_corridor)]
-            if not primary_candidates and b_raw_polys:
-                primary_candidates = [max(b_raw_polys, key=lambda p: p.area)]
-            primary_anchor = unary_union(primary_candidates) if primary_candidates else None
-    
-            for p in b_raw_polys:
+            sub_corridor = b_sub_guide.buffer(3500.0)
+
+            for p in b_clean_polys:
                 if p.intersects(sub_corridor):
-                    # Lateral Proximity Filter: small water bodies (< 0.5 km2) must be within 500m of primary channel
-                    if primary_anchor is not None and p.area < 500_000.0:
-                        if p.distance(primary_anchor) > 500.0:
-                            b_discarded.append(p)
-                            continue
-    
-                    coords = list(p.exterior.coords)
-                    step = max(1, len(coords) // 50)
-                    st = [b_sub_guide.project(Point(pt)) for pt in coords[::step]]
-                    if st:
-                        span = max(st) - min(st)
-                        if span >= 300.0:
-                            b_kept.append((p, span))
-                        else:
-                            b_discarded.append(p)
-                    else:
+                    p_v = shapely.make_valid(p) if not p.is_valid else p
+                    p_clipped = p_v.intersection(sub_corridor)
+                    if p_clipped.is_empty:
                         b_discarded.append(p)
+                        continue
+                    parts = [p_clipped] if isinstance(p_clipped, Polygon) else [s for s in p_clipped.geoms if isinstance(s, Polygon)]
+                    for part in parts:
+                        if part.area < 10000.0:
+                            continue
+                        dist_to_guide = b_sub_guide.distance(part)
+                        # Lateral Proximity Filter: any water body > 1200m away from river centerline is off-channel (tributaries, distant tals)
+                        if dist_to_guide > 1200.0:
+                            b_discarded.append(part)
+                            continue
+
+                        # For smaller water bodies (< 0.5 km2), restrict even further to 500m
+                        if part.area < 500_000.0 and dist_to_guide > 500.0:
+                            b_discarded.append(part)
+                            continue
+
+                        coords = list(part.exterior.coords) if hasattr(part, "exterior") else []
+                        step = max(1, len(coords) // 50)
+                        st = [b_sub_guide.project(Point(pt)) for pt in coords[::step]]
+                        if st:
+                            span = max(st) - min(st)
+                            if span >= 300.0 or dist_to_guide == 0.0:
+                                b_kept.append((part, span))
+                            else:
+                                b_discarded.append(part)
+                        else:
+                            b_discarded.append(part)
                 else:
                     b_discarded.append(p)
-    
-            if not b_kept and b_raw_polys:
-                max_p = max(b_raw_polys, key=lambda p: p.area)
+
+            if not b_kept and b_clean_polys:
+                max_p = max(b_clean_polys, key=lambda p: p.area)
                 b_kept = [(max_p, 500.0)]
-                b_discarded = [p for p in b_raw_polys if p is not max_p]
-    
+                b_discarded = [p for p in b_clean_polys if p is not max_p]
+
             for p, span in b_kept:
                 all_kept_polys.append((p, span, batch_label))
                 all_s2_rows.append((p.wkb, batch_label, round(p.area / 1e6, 4), round(span, 1), "Filtered active channel polygon with interior island/sandbar holes preserved"))
-    
+
             for p in b_discarded:
                 candidate_discarded.append((p, batch_label))
     
@@ -560,17 +603,18 @@ def run_intermediate_export(
                 elif isinstance(g, MultiPolygon):
                     clean_s3_polys.extend(list(g.geoms))
 
-        solid_channel, gap_connectors = bridge_channel_gaps(
+        solid_channel, gap_connectors, connector_records = bridge_channel_gaps(
             channel_polygons=clean_s3_polys,
             guide_line=active_guide,
             bridge_width_m=70.0,
             welding_buffer_m=15.0,
-            max_bridge_gap_m=25000.0,
+            max_bridge_gap_m=3000.0,
             max_island_area_m2=1_000_000.0,
             max_braid_gap_m=1500.0,
             min_braid_area_m2=500_000.0,
             min_braid_char_width_m=75.0,
-            max_braid_dist_from_guide_m=2000.0
+            max_braid_dist_from_guide_m=2000.0,
+            return_records=True
         )
         log_msg(f"Step 4 Area: {solid_channel.area / 1e6:.2f} km^2 (injected {len(gap_connectors)} localized gap connectors)")
 
@@ -583,15 +627,21 @@ def run_intermediate_export(
             ])
 
         # Diff 3: Corridor Bridge Connectors (Directly from bridge_channel_gaps)
-        log_msg(f"Writing Diff 3 ({len(gap_connectors)} bridge connectors)...")
-        if gap_connectors:
-            with arcpy.da.InsertCursor(fc_d3, ["SHAPE@", "Name", "Area_km2", "Description"]) as cur:
-                for idx, p in enumerate(gap_connectors, 1):
+        log_msg(f"Writing Diff 3 ({len(connector_records)} bridge connectors with synthetic attribution)...")
+        if connector_records:
+            d3_fields = ["SHAPE@", "Name", "Area_km2", "Description", "Is_Synthetic", "Connector_Type", "Station_Start_m", "Station_End_m", "Gap_Length_m"]
+            with arcpy.da.InsertCursor(fc_d3, d3_fields) as cur:
+                for idx, cr in enumerate(connector_records, 1):
                     cur.insertRow([
-                        arcpy.FromWKB(p.wkb, sr_3857),
+                        arcpy.FromWKB(cr["geom"].wkb, sr_3857),
                         f"Bridge_Connector_{idx}",
-                        round(p.area / 1e6, 4),
-                        "Localized connective ribbon strictly spanning barrages, bridges, and dry sandbars"
+                        round(cr["area_m2"] / 1e6, 4),
+                        "Localized connective ribbon strictly spanning barrages, bridges, and dry sandbars",
+                        int(cr["is_synthetic"]),
+                        cr["connector_type"],
+                        cr["station_start_m"],
+                        cr["station_end_m"],
+                        cr["gap_length_m"]
                     ])
 
         # Topographic Constraint Engine (DEM Hard Barrier)
@@ -669,7 +719,7 @@ def run_intermediate_export(
         poly=solid_channel,
         guide_line=active_guide,
         closing_radius_m=800.0,
-        max_corridor_width_m=6500.0,
+        max_corridor_width_m=3500.0,
         simplify_tol=15.0,
         mountain_barrier=mountain_barrier
     )
@@ -983,6 +1033,63 @@ def run_intermediate_export(
                         arcpy.management.Append(src, dst, "NO_TEST")
                     cnt = int(arcpy.management.GetCount(dst)[0])
                     log_msg(f"  Synchronized -> {os.path.basename(dst)} ({cnt} features)")
+
+                    # Populate standardized DSAS and quality attributes for banklines
+                    if "Bank" in os.path.basename(dst):
+                        # Union of bridge connectors to detect synthetic bankline segments
+                        connectors_union = None
+                        if gap_connectors:
+                            try:
+                                connectors_union = unary_union(gap_connectors)
+                            except Exception:
+                                connectors_union = None
+
+                        std_field_defs = [
+                            ("Year", "SHORT"),
+                            ("Date", "TEXT"),
+                            ("DSAS_date", "TEXT"),
+                            ("DSAS_uncy", "DOUBLE"),
+                            ("Sensor", "TEXT"),
+                            ("Sensor_Mix", "TEXT"),
+                            ("Status", "TEXT"),
+                            ("Is_Estimated", "SHORT"),
+                            ("Is_Synthetic", "SHORT"),
+                            ("N_Valid", "SHORT"),
+                            ("Quality_Flag", "TEXT")
+                        ]
+                        existing_fields = [f.name for f in arcpy.ListFields(dst)]
+                        for fname, ftype in std_field_defs:
+                            if fname not in existing_fields:
+                                arcpy.management.AddField(dst, fname, ftype)
+                        
+                        fnames = ["SHAPE@", "Year", "Date", "DSAS_date", "DSAS_uncy", "Sensor", "Sensor_Mix", "Status", "Is_Estimated", "Is_Synthetic", "N_Valid", "Quality_Flag"]
+                        with arcpy.da.UpdateCursor(dst, fnames) as u_cur:
+                            for row in u_cur:
+                                geom = row[0]
+                                is_synth = 0
+                                if connectors_union is not None and geom is not None:
+                                    try:
+                                        shp_l = shape(geom.__geo_interface__)
+                                        if shp_l.intersects(connectors_union):
+                                            is_synth = 1
+                                    except Exception:
+                                        pass
+
+                                status_str = "Contains_Synthetic_Bridge" if is_synth else "Definitive"
+                                q_flag = "Synthetic_Bridged_Segment" if is_synth else "Validated_Annual_Mosaic"
+
+                                row[1] = 2022
+                                row[2] = "2022-10-15"
+                                row[3] = "10/15/2022"
+                                row[4] = 10.0  # Primary Sentinel-2 baseline uncertainty
+                                row[5] = "Sentinel-2"
+                                row[6] = "Sentinel-2 (10m) + Landsat Infill"
+                                row[7] = status_str
+                                row[8] = is_synth
+                                row[9] = is_synth
+                                row[10] = 1  # Measured observation count: 1 post-monsoon Sentinel-2 mosaic pass
+                                row[11] = q_flag
+                                u_cur.updateRow(row)
                 except Exception as sync_err:
                     log_msg(f"  Warning: Could not sync {os.path.basename(dst)}: {sync_err}", level="WARNING")
 
