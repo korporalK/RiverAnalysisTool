@@ -1322,7 +1322,10 @@ def bridge_channel_gaps(
         
         for cand in net_parts[1:]:
             cand_width = max(0.0, (2.0 * cand.area / cand.length) - (2.0 * welding_buffer_m)) if cand.length > 0 else 0.0
+            cand_elongation = cand.length / max(1.0, 2.0 * cand.area / cand.length) if cand.length > 0 else 0.0
             dist_to_guide = guide_line.distance(cand)
+            if cand_elongation > 40.0:
+                continue
             if (cand.area >= min_braid_area_m2 and 
                 cand_width >= min_braid_char_width_m and 
                 dist_to_guide <= max_braid_dist_from_guide_m):
@@ -1441,7 +1444,7 @@ def close_channel_belt_envelope(
     poly: Union[Polygon, MultiPolygon],
     guide_line: LineString,
     closing_radius_m: float = 800.0,
-    max_corridor_width_m: float = 6500.0,
+    max_corridor_width_m: Optional[float] = None,
     simplify_tol: float = 15.0,
     mountain_barrier: Optional[Union[Polygon, MultiPolygon]] = None
 ) -> Polygon:
@@ -1453,7 +1456,7 @@ def close_channel_belt_envelope(
     1. Eradicates all internal island holes across the channel polygon components.
     2. Enforces Topographic Hard Constraints: Subtracts mountain barriers (Delta Z >= 30m) so
        dilation cannot cross mountain ridges or gorge necks.
-    3. Clips lateral extent to the active corridor buffer along the guide polyline (max_corridor_width_m).
+    3. Clips lateral extent to the active corridor buffer along the guide polyline only if explicitly provided.
     4. Performs morphological closing (dilation +R, erosion -R) across mid-channel chutes and sandbars.
     5. Extracts the continuous mainstem channel belt connected to or intersecting the guide polyline.
     6. Fills any remaining interior voids to produce a single solid outer bankfull Jordan curve.
@@ -1476,24 +1479,36 @@ def close_channel_belt_envelope(
     else:
         filled = poly
 
-    # 2. Constrain lateral extent to active floodplain corridor (clips deep tributary intrusions > max_corridor_width_m)
-    corridor_lim = guide_line.buffer(max_corridor_width_m)
-    if filled.intersects(corridor_lim):
-        filled = filled.intersection(corridor_lim)
+    # PHYSICAL TOPOGRAPHIC BARRIER EXCISION (Zero Mountain Shadows):
+    # Any terrain where Delta Z >= 30m above the riverbed is an impassable mountain slope/ridge.
+    # It cannot physically be river water. Excising it eliminates 100% of false mountain cast shadows.
+    effective_barrier = None
+    if mountain_barrier is not None and not mountain_barrier.is_empty:
+        # Protect riverbed talweg axis from being pinched by DEM raster misalignment
+        effective_barrier = mountain_barrier.difference(guide_line.buffer(35.0))
+        filled = filled.difference(effective_barrier)
         if not filled.is_valid:
             filled = shapely.make_valid(filled)
+
+    # 2. Constrain lateral extent if explicitly requested (default None to avoid artificial line-buffer clipping)
+    if max_corridor_width_m is not None and max_corridor_width_m > 0:
+        corridor_lim = guide_line.buffer(max_corridor_width_m)
+        if filled.intersects(corridor_lim):
+            filled = filled.intersection(corridor_lim)
+            if not filled.is_valid:
+                filled = shapely.make_valid(filled)
 
     # Simplify slightly before morphological closing to optimize execution across massive ribbons
     simp_pre = filled.simplify(simplify_tol, preserve_topology=True)
 
     # 3. Morphological closing across mid-channel chutes and sandbars (buffer +R, then -R)
-    if mountain_barrier is not None and not mountain_barrier.is_empty:
+    if effective_barrier is not None and not effective_barrier.is_empty:
         # Topographic constraint: Dilation cannot penetrate mountain barrier
-        dilated = simp_pre.buffer(closing_radius_m).difference(mountain_barrier)
-        closed = dilated.buffer(-closing_radius_m)
+        dilated = simp_pre.buffer(closing_radius_m).difference(effective_barrier)
+        closed = dilated.buffer(-closing_radius_m).difference(effective_barrier)
         if closed.is_empty:
             # In narrow bedrock canyons, fallback to canyon-scale closing
-            closed = simp_pre.buffer(60.0).difference(mountain_barrier).buffer(-40.0)
+            closed = simp_pre.buffer(60.0).difference(effective_barrier).buffer(-40.0)
     else:
         closed = simp_pre.buffer(closing_radius_m).buffer(-closing_radius_m)
 
@@ -1503,16 +1518,18 @@ def close_channel_belt_envelope(
     # 4. Mathematical Invariant: Morphological closing must enclose the active channel (A <= A * B)
     # Combining simp_pre with closed prevents negative erosion (-R) from pinching off narrow reaches.
     unified = unary_union([simp_pre, closed])
+    if effective_barrier is not None and not effective_barrier.is_empty:
+        unified = unified.difference(effective_barrier)
     if not unified.is_valid:
         unified = shapely.make_valid(unified)
 
     # 5. Extract continuous mainstem channel belt
     if isinstance(unified, MultiPolygon):
-        # Keep components that intersect the guide line or are within the active corridor
-        main_geoms = [g for g in unified.geoms if (g.intersects(guide_line) or g.distance(guide_line) < 1500.0) and g.area >= 10000.0]
+        # Keep all significant components that constitute the river channel corridor
+        main_geoms = [g for g in unified.geoms if g.area >= 10000.0]
         if main_geoms:
             if len(main_geoms) > 1:
-                # Ensure all disjoint reaches along the guide line are bridged
+                # Ensure all reaches along the guide line are bridged
                 main_geoms.sort(key=lambda g: guide_line.project(g.centroid))
                 connectors = []
                 for k in range(len(main_geoms) - 1):
@@ -1529,11 +1546,51 @@ def close_channel_belt_envelope(
     else:
         solid_main = unified
 
-    if isinstance(solid_main, MultiPolygon):
-        solid_main = max(solid_main.geoms, key=lambda g: g.area)
+    # 6. Extract pure outermost solid envelope across all braided branches (fill interior sandbars)
+    def extract_filled_polys(geom):
+        if isinstance(geom, Polygon):
+            return [Polygon(geom.exterior)]
+        elif isinstance(geom, MultiPolygon):
+            res = []
+            for sub in geom.geoms:
+                res.extend(extract_filled_polys(sub))
+            return res
+        return []
 
-    # 6. Extract pure outermost solid envelope (fill remaining interior sandbars/islands)
-    solid_envelope = Polygon(solid_main.exterior)
+    filled_parts = extract_filled_polys(solid_main)
+    if len(filled_parts) == 1:
+        solid_envelope = filled_parts[0]
+    elif len(filled_parts) > 1:
+        solid_envelope = unary_union(filled_parts)
+        if isinstance(solid_envelope, MultiPolygon):
+            # In braided reaches with parallel anabranches, weld them into unified envelope
+            solid_envelope = max(solid_envelope.geoms, key=lambda g: g.area)
+            if not isinstance(solid_envelope, Polygon):
+                solid_envelope = Polygon(solid_envelope.exterior)
+    else:
+        solid_envelope = Polygon(solid_main.exterior) if hasattr(solid_main, 'exterior') else solid_main
+
+    if effective_barrier is not None and not effective_barrier.is_empty:
+        solid_envelope = solid_envelope.difference(effective_barrier)
+        if isinstance(solid_envelope, MultiPolygon):
+            main_parts = [g for g in solid_envelope.geoms if g.area >= 10000.0]
+            if len(main_parts) > 1:
+                main_parts.sort(key=lambda g: guide_line.project(g.centroid))
+                connectors = []
+                for k in range(len(main_parts) - 1):
+                    s_curr = guide_line.project(main_parts[k].centroid)
+                    s_next = guide_line.project(main_parts[k+1].centroid)
+                    if s_next > s_curr:
+                        chord = substring(guide_line, s_curr, s_next)
+                        connectors.append(chord.buffer(80.0))
+                solid_envelope = unary_union(main_parts + connectors)
+                if isinstance(solid_envelope, MultiPolygon):
+                    solid_envelope = max(solid_envelope.geoms, key=lambda g: g.area)
+            elif main_parts:
+                solid_envelope = main_parts[0]
+            else:
+                solid_envelope = max(solid_envelope.geoms, key=lambda g: g.area)
+
     solid_envelope = solid_envelope.simplify(simplify_tol, preserve_topology=True)
     if not solid_envelope.is_valid:
         solid_envelope = solid_envelope.buffer(0)
@@ -2028,8 +2085,10 @@ def prune_dimensionless_confluence_loops(
                     glob_s_i = b_s1 + cum_lens[i]
                     glob_s_j = b_s1 + cum_lens[j]
                     shortcut = LineString([coords[i], coords[j]])
-                    if opposite_bank is not None and (shortcut.crosses(opposite_bank) or shortcut.intersects(opposite_bank)):
-                        continue
+                    # Mutual clearance invariant: must not cross and must maintain >= 150m clearance from opposite bank
+                    if opposite_bank is not None:
+                        if shortcut.crosses(opposite_bank) or shortcut.intersects(opposite_bank) or opposite_bank.distance(shortcut) < 150.0:
+                            continue
 
                     # Pillar 1: Topographic 3D Barrier Law (Bedrock Mountain Meander Preservation)
                     # Overland flow cannot tunnel through solid rock ridges. Reject shortcuts that penetrate rock.
@@ -2077,8 +2136,7 @@ def prune_dimensionless_confluence_loops(
         s_i, s_j, path_len, chord_dist, delta_guide, xi, eta, pt_i, pt_j = cut
         log_msg(f"  [{idx:02d}] Bank {s_i/1000.0:.2f}km -> {s_j/1000.0:.2f}km | Loop={path_len/1000.0:.2f}km, Mouth={chord_dist:.0f}m, DeltaGuide={delta_guide:.0f}m (xi={xi:.3f}, eta={eta:.3f})")
 
-        # Root-Snapping Invariant: If pt_i or pt_j are situated far down an off-stem branch,
-        # trace along the bankline back towards the primary river corridor to cut strictly at the bifurcation root.
+        # Bounded Root-Snapping (max 1500m) with strict mouth width ceiling & clearance enforcement
         d_i_guide = guide_line.distance(Point(pt_i))
         d_j_guide = guide_line.distance(Point(pt_j))
         if d_i_guide > 600.0 or d_j_guide > 600.0:
@@ -2086,7 +2144,8 @@ def prune_dimensionless_confluence_loops(
             best_root_i = s_i
             min_dist_i = d_i_guide
             curr_s = s_i
-            while curr_s > max(0.0, s_i - 25000.0):
+            max_trace = 1500.0  # Locally bounded trace (prevents runaway multi-kilometer hops)
+            while curr_s > max(0.0, s_i - max_trace):
                 curr_s -= step_trace
                 pt_samp = bankline.interpolate(curr_s)
                 d_samp = guide_line.distance(pt_samp)
@@ -2099,7 +2158,7 @@ def prune_dimensionless_confluence_loops(
             best_root_j = s_j
             min_dist_j = d_j_guide
             curr_s = s_j
-            while curr_s < min(bankline.length, s_j + 25000.0):
+            while curr_s < min(bankline.length, s_j + max_trace):
                 curr_s += step_trace
                 pt_samp = bankline.interpolate(curr_s)
                 d_samp = guide_line.distance(pt_samp)
@@ -2109,17 +2168,27 @@ def prune_dimensionless_confluence_loops(
                 elif d_samp > min_dist_j + 200.0:
                     break
 
-            # If roots closer to the main river corridor were reached, snap cut to roots
             if (min_dist_i < d_i_guide - 100.0) or (min_dist_j < d_j_guide - 100.0):
-                test_chord = LineString([bankline.interpolate(best_root_i), bankline.interpolate(best_root_j)])
-                if opposite_bank is None or not (test_chord.crosses(opposite_bank) or test_chord.intersects(opposite_bank)):
-                    log_msg(f"  Root-Snapping Invariant: Snapped cut from [{s_i/1000.0:.2f}km -> {s_j/1000.0:.2f}km] (dist {d_i_guide:.0f}m, {d_j_guide:.0f}m) to true roots [{best_root_i/1000.0:.2f}km -> {best_root_j/1000.0:.2f}km] (dist {min_dist_i:.0f}m, {min_dist_j:.0f}m)")
+                new_pt_i = (bankline.interpolate(best_root_i).x, bankline.interpolate(best_root_i).y)
+                new_pt_j = (bankline.interpolate(best_root_j).x, bankline.interpolate(best_root_j).y)
+                new_chord_dist = math.hypot(new_pt_j[0] - new_pt_i[0], new_pt_j[1] - new_pt_i[1])
+                test_chord = LineString([Point(new_pt_i), Point(new_pt_j)])
+                opp_clear = opposite_bank.distance(test_chord) if opposite_bank is not None else float("inf")
+                
+                # STRICT PHYSICAL INVARIANTS:
+                # 1. Mouth width cannot exceed max_mouth_width_m (prevents creating synthetic multi-kilometer chords)
+                # 2. Cannot cross opposite bank
+                # 3. Must maintain at least 150m clearance from opposite bank (prevents overlapping banklines)
+                if (new_chord_dist <= max_mouth_width_m and 
+                    (opposite_bank is None or not (test_chord.crosses(opposite_bank) or test_chord.intersects(opposite_bank))) and
+                    opp_clear >= 150.0):
+                    log_msg(f"  Root-Snapping Invariant: Snapped cut from [{s_i/1000.0:.2f}km -> {s_j/1000.0:.2f}km] (dist {d_i_guide:.0f}m, {d_j_guide:.0f}m) to true roots [{best_root_i/1000.0:.2f}km -> {best_root_j/1000.0:.2f}km] (dist {min_dist_i:.0f}m, {min_dist_j:.0f}m, mouth {new_chord_dist:.0f}m)")
                     s_i = best_root_i
                     s_j = best_root_j
-                    pt_i = (bankline.interpolate(s_i).x, bankline.interpolate(s_i).y)
-                    pt_j = (bankline.interpolate(s_j).x, bankline.interpolate(s_j).y)
+                    pt_i = new_pt_i
+                    pt_j = new_pt_j
                     path_len = s_j - s_i
-                    chord_dist = math.hypot(pt_j[0] - pt_i[0], pt_j[1] - pt_i[1])
+                    chord_dist = new_chord_dist
 
         if s_i > curr_pos:
             sub = substring(bankline, curr_pos, s_i)

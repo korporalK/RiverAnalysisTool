@@ -367,6 +367,16 @@ def run_intermediate_export(
             fc_d1, fc_d2, fc_d3, fc_d4, fc_d5, fc_d6_lb, fc_d6_rb, fc_d7_lb, fc_d7_rb,
             fc_d8_lb, fc_d8_rb
         ]
+    elif start_step <= 2:
+        fcs_to_clear = [
+            fc_s2, fc_s3, fc_s4, fc_s4c, fc_s5,
+            fc_s6_c, fc_s6_lb, fc_s6_rb,
+            fc_s7_c, fc_s7_lb, fc_s7_rb,
+            fc_s8_lb, fc_s8_rb,
+            fc_s9_lb, fc_s9_rb, fc_s9_c,
+            fc_d1, fc_d2, fc_d3, fc_d4, fc_d5, fc_d6_lb, fc_d6_rb, fc_d7_lb, fc_d7_rb,
+            fc_d8_lb, fc_d8_rb
+        ]
     elif start_step <= 4:
         fcs_to_clear = [
             fc_s4, fc_s4c, fc_s5,
@@ -395,7 +405,7 @@ def run_intermediate_export(
 
     log_msg(f"Cleared {len(fcs_to_clear)} target feature classes for start_step={start_step}.")
 
-    if start_step <= 1:
+    if start_step <= 2:
         # 5. Process Each Reach Batch
         all_s1_rows = []
         all_s2_rows = []
@@ -405,65 +415,90 @@ def run_intermediate_export(
         all_kept_polys = []
         candidate_discarded = []
 
-        log_msg("\n--- Processing 10 Reach Batches (Raster to Polygons) ---")
+        # If resuming from Step 2, load existing Step 1 raw polygons by batch
+        s1_by_batch = {}
+        if start_step == 2 and arcpy.Exists(fc_s1) and int(arcpy.management.GetCount(fc_s1)[0]) > 0:
+            log_msg("Loading Step 1 raw vectorized polygons from existing GDB layer...")
+            with arcpy.da.SearchCursor(fc_s1, ["SHAPE@", "Batch"]) as cur:
+                for row in cur:
+                    g = shape(row[0].__geo_interface__)
+                    b_lbl = row[1]
+                    s1_by_batch.setdefault(b_lbl, []).append(g)
+
+        log_msg(f"\n--- Processing 10 Reach Batches (start_step={start_step}) ---")
         for b_idx, (b_start, b_end) in enumerate(batches, 1):
             batch_label = f"Tiles_{b_start}_to_{b_end}"
-            mosaic_path = os.path.join(tiles_dir, f"mosaicked_water_mask_tiles_{b_start}_to_{b_end}.tif")
-            if not os.path.exists(mosaic_path):
-                log_msg(f"Warning: Mosaic {mosaic_path} not found. Skipping batch.", "WARNING")
-                continue
-    
             b_s_start = (b_start - 1) * (tile_size_km - overlap_km) * 1000.0
             b_s_end = min(guide_line_3857.length, b_end * (tile_size_km - overlap_km) * 1000.0 + overlap_km * 1000.0)
             b_sub_guide = substring(guide_line_3857, b_s_start, b_s_end)
-    
-            # Step 1: Raw Vectorized Polygons (direct from water mask raster)
-            b_raw_polys = extract_polygons_from_raster(mosaic_path, min_area_m2=10000.0, to_metric_transform=to_3857, kernel_radius=0)
-            for p in b_raw_polys:
-                all_s1_rows.append((p.wkb, batch_label, round(p.area / 1e6, 4), "Raw vectorized water polygon directly from Sentinel-2 MNDWI mask"))
 
-            # Step 2: Active Channel Corridor & Reach Span Filter
-            # Evaluates natural water polygons directly without destructive morphological erosion
-            b_clean_polys = b_raw_polys
+            if start_step <= 1:
+                mosaic_path = os.path.join(tiles_dir, f"mosaicked_water_mask_tiles_{b_start}_to_{b_end}.tif")
+                if not os.path.exists(mosaic_path):
+                    log_msg(f"Warning: Mosaic {mosaic_path} not found. Skipping batch.", "WARNING")
+                    continue
+                # Step 1: Raw Vectorized Polygons (direct from water mask raster)
+                b_raw_polys = extract_polygons_from_raster(mosaic_path, min_area_m2=10000.0, to_metric_transform=to_3857, kernel_radius=0)
+                for p in b_raw_polys:
+                    all_s1_rows.append((p.wkb, batch_label, round(p.area / 1e6, 4), "Raw vectorized water polygon directly from Sentinel-2 MNDWI mask"))
+            else:
+                b_raw_polys = s1_by_batch.get(batch_label, [])
+
+            # Step 2: Active Channel Network & Reach Span Filter (ZERO BUFFER ANALYSIS)
+            # Evaluates natural water polygons directly without arbitrary centerline buffer clipping
+            b_clean_polys = []
+            for p in b_raw_polys:
+                if p.is_empty:
+                    continue
+                if isinstance(p, MultiPolygon):
+                    b_clean_polys.extend([g for g in p.geoms if isinstance(g, Polygon) and not g.is_empty])
+                elif isinstance(p, Polygon):
+                    b_clean_polys.append(p)
+
             b_kept = []
             b_discarded = []
-            sub_corridor = b_sub_guide.buffer(3500.0)
+
+            # Identify primary river mainstem in this batch
+            intersecting_polys = [p for p in b_clean_polys if p.intersects(b_sub_guide)]
+            if intersecting_polys:
+                primary_water = unary_union(intersecting_polys)
+            elif b_clean_polys:
+                primary_water = max(b_clean_polys, key=lambda p: p.area)
+            else:
+                primary_water = None
 
             for p in b_clean_polys:
-                if p.intersects(sub_corridor):
-                    p_v = shapely.make_valid(p) if not p.is_valid else p
-                    p_clipped = p_v.intersection(sub_corridor)
-                    if p_clipped.is_empty:
-                        b_discarded.append(p)
+                if p.area < 10000.0:
+                    continue
+
+                # Compute reach span along the river guide polyline
+                coords = list(p.exterior.coords) if hasattr(p, "exterior") else []
+                step = max(1, len(coords) // 50)
+                st = [b_sub_guide.project(Point(pt)) for pt in coords[::step]]
+                span = (max(st) - min(st)) if st else 0.0
+
+                # 1. Primary River Mainstem: directly intersects the river reach guide polyline
+                if p.intersects(b_sub_guide):
+                    b_kept.append((p, span))
+                    continue
+
+                # 2. Braided Anabranches & Side Channels:
+                # Proximity to primary river water body across sandbars (water-to-water <= 3000m)
+                # and extends longitudinally (span >= 300m or substantial area >= 0.1 km2)
+                if primary_water is not None:
+                    dist_to_primary = p.distance(primary_water)
+                    if dist_to_primary <= 3000.0 and (span >= 300.0 or p.area >= 100_000.0):
+                        # Hydraulic Geometry Gatekeeper: reject narrow elongated artificial canals
+                        p_char_width = (2.0 * p.area / p.length) if p.length > 0 else 0.0
+                        p_elongation = p.length / max(1.0, p_char_width) if p_char_width > 0 else 0.0
+                        if p_char_width < 75.0 and (p_elongation > 40.0 or p.length > 3000.0):
+                            b_discarded.append(p)
+                            continue
+                        b_kept.append((p, span))
                         continue
-                    parts = [p_clipped] if isinstance(p_clipped, Polygon) else [s for s in p_clipped.geoms if isinstance(s, Polygon)]
-                    for part in parts:
-                        if part.area < 10000.0:
-                            continue
-                        dist_to_guide = b_sub_guide.distance(part)
-                        # Lateral Proximity Filter: any water body > 1200m away from river centerline is off-channel (tributaries, distant tals)
-                        if dist_to_guide > 1200.0:
-                            b_discarded.append(part)
-                            continue
 
-                        # For smaller water bodies (< 0.5 km2), restrict even further to 500m
-                        if part.area < 500_000.0 and dist_to_guide > 500.0:
-                            b_discarded.append(part)
-                            continue
-
-                        coords = list(part.exterior.coords) if hasattr(part, "exterior") else []
-                        step = max(1, len(coords) // 50)
-                        st = [b_sub_guide.project(Point(pt)) for pt in coords[::step]]
-                        if st:
-                            span = max(st) - min(st)
-                            if span >= 300.0 or dist_to_guide == 0.0:
-                                b_kept.append((part, span))
-                            else:
-                                b_discarded.append(part)
-                        else:
-                            b_discarded.append(part)
-                else:
-                    b_discarded.append(p)
+                # 3. Off-Channel: isolated ponds, tanks, and agricultural ditches far from the river
+                b_discarded.append(p)
 
             if not b_kept and b_clean_polys:
                 max_p = max(b_clean_polys, key=lambda p: p.area)
@@ -564,10 +599,11 @@ def run_intermediate_export(
         log_msg(f"Diff 1 Final Deduplicated Count: {len(all_d1_rows)} truly off-channel ponds (0 overlaps with Step 2).")
     
         # 6. Insert Stages 1, 2, 3 and Diff 1, 2 into GDB
-        log_msg(f"\nWriting Step 1 ({len(all_s1_rows)} features)...")
-        with arcpy.da.InsertCursor(fc_s1, ["SHAPE@", "Batch", "Area_km2", "Description"]) as cur:
-            for wkb_data, b_label, a_km2, desc in all_s1_rows:
-                cur.insertRow([arcpy.FromWKB(wkb_data, sr_3857), b_label, a_km2, desc])
+        if start_step <= 1:
+            log_msg(f"\nWriting Step 1 ({len(all_s1_rows)} features)...")
+            with arcpy.da.InsertCursor(fc_s1, ["SHAPE@", "Batch", "Area_km2", "Description"]) as cur:
+                for wkb_data, b_label, a_km2, desc in all_s1_rows:
+                    cur.insertRow([arcpy.FromWKB(wkb_data, sr_3857), b_label, a_km2, desc])
     
         log_msg(f"Writing Diff 1 ({len(all_d1_rows)} features)...")
         with arcpy.da.InsertCursor(fc_d1, ["SHAPE@", "Batch", "Area_km2", "Reason"]) as cur:
@@ -610,10 +646,10 @@ def run_intermediate_export(
             welding_buffer_m=15.0,
             max_bridge_gap_m=3000.0,
             max_island_area_m2=1_000_000.0,
-            max_braid_gap_m=1500.0,
-            min_braid_area_m2=500_000.0,
+            max_braid_gap_m=2000.0,
+            min_braid_area_m2=250_000.0,
             min_braid_char_width_m=75.0,
-            max_braid_dist_from_guide_m=2000.0,
+            max_braid_dist_from_guide_m=3500.0,
             return_records=True
         )
         log_msg(f"Step 4 Area: {solid_channel.area / 1e6:.2f} km^2 (injected {len(gap_connectors)} localized gap connectors)")
@@ -719,7 +755,7 @@ def run_intermediate_export(
         poly=solid_channel,
         guide_line=active_guide,
         closing_radius_m=800.0,
-        max_corridor_width_m=3500.0,
+        max_corridor_width_m=None,
         simplify_tol=15.0,
         mountain_barrier=mountain_barrier
     )
@@ -841,7 +877,7 @@ def run_intermediate_export(
             mountain_barrier=mountain_barrier,
             is_mountain_gorge=is_mountain_gorge,
             regime=regime_name,
-            max_mouth_width_m=2500.0
+            max_mouth_width_m=1000.0
         )
         rb_stem_pruned, rb_confluence_loops = prune_dimensionless_confluence_loops(
             bankline=rb_trimmed,
@@ -850,7 +886,7 @@ def run_intermediate_export(
             mountain_barrier=mountain_barrier,
             is_mountain_gorge=is_mountain_gorge,
             regime=regime_name,
-            max_mouth_width_m=2500.0
+            max_mouth_width_m=1000.0
         )
 
     # Export Diff 8 & Step 4c
@@ -1038,9 +1074,14 @@ def run_intermediate_export(
                     if "Bank" in os.path.basename(dst):
                         # Union of bridge connectors to detect synthetic bankline segments
                         connectors_union = None
-                        if gap_connectors:
+                        if 'gap_connectors' in locals() and gap_connectors:
                             try:
                                 connectors_union = unary_union(gap_connectors)
+                            except Exception:
+                                connectors_union = None
+                        elif arcpy.Exists(fc_d3):
+                            try:
+                                connectors_union = unary_union([shape(r[0].__geo_interface__) for r in arcpy.da.SearchCursor(fc_d3, ["SHAPE@"])])
                             except Exception:
                                 connectors_union = None
 
