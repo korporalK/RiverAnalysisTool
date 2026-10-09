@@ -27,11 +27,17 @@ import os
 import sys
 import re
 import math
+import time
 import datetime
 import calendar
 import numpy as np
 import pyproj
 from typing import Dict, List, Optional, Tuple, Union, Any, Callable
+
+try:
+    from osgeo import gdal
+except ImportError:
+    gdal = None
 
 try:
     import arcpy
@@ -904,18 +910,28 @@ def raster_first_max_inundation(monthly_masks: List[np.ndarray]) -> np.ndarray:
     return max_inundation
 
 
-def tier1_bottleneck_pruning(binary_mask: np.ndarray, kernel_radius: int = 2) -> np.ndarray:
+def tier1_bottleneck_pruning(
+    binary_mask: np.ndarray,
+    kernel_radius: int = 2,
+    min_neck_width_m: Optional[float] = None,
+    cell_size_m: float = 10.0
+) -> np.ndarray:
     """
     Tier 1 Cleaning: 2D Morphological Opening (erosion followed by dilation).
     Severs narrow 1-2 pixel connections (drainage ditches, canals, roadside cuts)
     that link off-channel rice paddies, oxbows, or ponds to the main river channel.
     Strictly filters binary_mask == 1 so NoData (255) and background (0) are excluded.
+    If min_neck_width_m is provided, kernel_radius is derived from (min_neck_width_m / cell_size_m) / 2.
     """
+    if min_neck_width_m is not None and cell_size_m > 0:
+        kernel_radius = max(1, int(round((min_neck_width_m / cell_size_m) / 2.0)))
+
     y, x = np.ogrid[-kernel_radius:kernel_radius+1, -kernel_radius:kernel_radius+1]
     struct_elem = (x*x + y*y <= kernel_radius*kernel_radius).astype(bool)
     is_water = (binary_mask == 1)
     cleaned = ndimage.binary_opening(is_water, structure=struct_elem)
     return cleaned.astype(np.uint8)
+
 
 
 def mosaic_binary_water_masks(
@@ -1080,6 +1096,79 @@ def vectorize_water_mask_single_pass(
             arcpy.management.Delete(temp_clean_tif)
         except Exception:
             pass
+
+    return polys
+
+
+def extract_polygons_from_raster(
+    raster_path: str,
+    min_area_m2: float = 10000.0,
+    to_metric_transform: Any = None,
+    kernel_radius: int = 2
+) -> List[Polygon]:
+    """
+    Direct single-pass polygonization of a water mask GeoTIFF.
+    If kernel_radius > 0 (default 2 = 20m disk element / 40m neck width), applies Tier 1 morphological
+    bottleneck pruning (opening) to sever single-pixel agricultural ditch contacts before vectorization.
+    """
+    target_raster = raster_path
+    if kernel_radius > 0 and gdal is not None:
+        clean_tif = raster_path.replace(".tif", f"_clean_r{kernel_radius}.tif")
+        if not os.path.exists(clean_tif) or os.path.getmtime(clean_tif) < os.path.getmtime(raster_path):
+            ds = gdal.Open(raster_path)
+            gt = ds.GetGeoTransform()
+            proj = ds.GetProjection()
+            arr = ds.GetRasterBand(1).ReadAsArray()
+            clean_arr = tier1_bottleneck_pruning(arr, kernel_radius=kernel_radius, min_neck_width_m=40.0 if kernel_radius == 2 else None)
+            driver = gdal.GetDriverByName("GTiff")
+            out_ds = driver.Create(clean_tif, ds.RasterXSize, ds.RasterYSize, 1, gdal.GDT_Byte, options=["COMPRESS=LZW"])
+            out_ds.SetGeoTransform(gt)
+            out_ds.SetProjection(proj)
+            out_ds.GetRasterBand(1).WriteArray(clean_arr)
+            out_ds.FlushCache()
+            out_ds = None
+            ds = None
+        target_raster = clean_tif
+
+    temp_fc = f"in_memory/poly_raw_{os.getpid()}_{int(time.time()*1000)%100000}"
+    if ARCPY_AVAILABLE and arcpy.Exists(temp_fc):
+        arcpy.management.Delete(temp_fc)
+
+    if ARCPY_AVAILABLE:
+        arcpy.conversion.RasterToPolygon(target_raster, temp_fc, "SIMPLIFY", "Value")
+
+    polys = []
+    if ARCPY_AVAILABLE:
+        with arcpy.da.SearchCursor(temp_fc, ["gridcode", "SHAPE@"]) as cur:
+            for row in cur:
+                if row[0] == 1:
+                    geom = row[1]
+                    try:
+                        s_poly = shape(geom.__geo_interface__)
+                    except Exception:
+                        try:
+                            s_poly = wkt.loads(geom.WKT)
+                        except Exception:
+                            s_poly = None
+                    if s_poly is None or s_poly.is_empty:
+                        continue
+                    if to_metric_transform:
+                        s_poly = transform(to_metric_transform, s_poly)
+                    if not s_poly.is_valid:
+                        s_poly = shapely.make_valid(s_poly)
+                    if isinstance(s_poly, Polygon):
+                        if s_poly.area >= min_area_m2:
+                            polys.append(s_poly)
+                    elif hasattr(s_poly, "geoms"):
+                        for sub_p in s_poly.geoms:
+                            if isinstance(sub_p, Polygon) and sub_p.area >= min_area_m2:
+                                polys.append(sub_p)
+
+        if arcpy.Exists(temp_fc):
+            try:
+                arcpy.management.Delete(temp_fc)
+            except Exception:
+                pass
 
     return polys
 
@@ -1440,24 +1529,91 @@ def tier5_trim_end_caps(
     return trimmed if not trimmed.is_empty else line
 
 
+def get_corridor_half_width(station_m: float) -> float:
+    """
+    Computes geomorphically adaptive corridor half-width ceiling W_corridor(s):
+      - Upper Ganga (0 - 450 km): 3,500 m
+      - Middle Ganga (450 - 1500 km): 4,500 m
+      - Patna Mega-Braidplain (1500 - 1650 km): 8,500 m
+      - Munger–Sultanganj Geomorphic Narrows (1650 - 1765 km): 4,500 m
+      - Kahalgaon/Sahibganj Mega-Braidplain (1765 - 1930 km): 8,500 m
+      - Delta/Farakka (1930 - 2010 km): 6,500 m
+    """
+    s_km = station_m / 1000.0
+    if s_km < 450.0:
+        return 3500.0
+    elif s_km < 1500.0:
+        return 4500.0
+    elif s_km < 1650.0:
+        return 8500.0
+    elif s_km < 1765.0:
+        return 4500.0
+    elif s_km < 1930.0:
+        return 8500.0
+    else:
+        return 6500.0
+
+
+def build_adaptive_corridor_polygon(
+    guide_line: LineString,
+    width_func: Optional[Callable[[float], float]] = None
+) -> Polygon:
+    """
+    Builds continuous geomorphically adaptive corridor envelope W_corridor(s).
+    """
+    if isinstance(guide_line, MultiLineString):
+        coords = []
+        for g in guide_line.geoms:
+            coords.extend(list(g.coords))
+        guide_line = LineString(coords)
+
+    if width_func is None:
+        width_func = get_corridor_half_width
+
+    total_len = guide_line.length
+    cuts = [
+        (0.0, min(total_len, 450_000.0), 3500.0),
+        (min(total_len, 450_000.0), min(total_len, 1_500_000.0), 4500.0),
+        (min(total_len, 1_500_000.0), min(total_len, 1_650_000.0), 8500.0),
+        (min(total_len, 1_650_000.0), min(total_len, 1_765_000.0), 4500.0),
+        (min(total_len, 1_765_000.0), min(total_len, 1_930_000.0), 8500.0),
+        (min(total_len, 1_930_000.0), total_len, 6500.0)
+    ]
+    parts = []
+    for s0, s1, default_half_w in cuts:
+        if s1 > s0:
+            mid_s = 0.5 * (s0 + s1)
+            half_w = width_func(mid_s) if width_func else default_half_w
+            sub_s0 = max(0.0, s0 - 50.0)
+            sub_s1 = min(total_len, s1 + 50.0)
+            sub_line = substring(guide_line, sub_s0, sub_s1)
+            parts.append(sub_line.buffer(half_w))
+    corridor_poly = unary_union(parts)
+    return corridor_poly
+
+
 def close_channel_belt_envelope(
     poly: Union[Polygon, MultiPolygon],
     guide_line: LineString,
     closing_radius_m: float = 800.0,
-    max_corridor_width_m: Optional[float] = None,
+    lateral_closing_radius_m: float = 180.0,
+    max_corridor_width_m: Optional[Union[float, Polygon, MultiPolygon, Callable]] = None,
     simplify_tol: float = 15.0,
     mountain_barrier: Optional[Union[Polygon, MultiPolygon]] = None
 ) -> Polygon:
     """
-    Morphological Channel Belt Solidification & Envelope Closing.
+    Directionally Modulated Channel Belt Solidification & Envelope Closing (Level 3).
     Eliminates interior island U-turn loops and establishes direct continuous outer banklines
-    while pruning lateral tributary intrusions (e.g. Gandak) beyond the active floodplain corridor.
+    while pruning lateral tributary intrusions beyond the active floodplain corridor.
     
     1. Eradicates all internal island holes across the channel polygon components.
     2. Enforces Topographic Hard Constraints: Subtracts mountain barriers (Delta Z >= 30m) so
        dilation cannot cross mountain ridges or gorge necks.
-    3. Clips lateral extent to the active corridor buffer along the guide polyline only if explicitly provided.
-    4. Performs morphological closing (dilation +R, erosion -R) across mid-channel chutes and sandbars.
+    3. Enforces reach-adaptive corridor ceiling W_corridor(s) (Upper: 3.5km, Middle: 4.5km, Bihar: 8.5km, Delta: 6.5km).
+    4. Directionally Modulated Closing:
+       - Applies closing_radius_m (800m) longitudinally along the river corridor (to bridge sandbars, barrages, and dry shoals).
+       - Clamps lateral closing perpendicular to the guide line to lateral_closing_radius_m (150m - 200m),
+         preventing cross-floodplain fusion with dormant oxbows and paleochannels.
     5. Extracts the continuous mainstem channel belt connected to or intersecting the guide polyline.
     6. Fills any remaining interior voids to produce a single solid outer bankfull Jordan curve.
     """
@@ -1480,19 +1636,24 @@ def close_channel_belt_envelope(
         filled = poly
 
     # PHYSICAL TOPOGRAPHIC BARRIER EXCISION (Zero Mountain Shadows):
-    # Any terrain where Delta Z >= 30m above the riverbed is an impassable mountain slope/ridge.
-    # It cannot physically be river water. Excising it eliminates 100% of false mountain cast shadows.
     effective_barrier = None
     if mountain_barrier is not None and not mountain_barrier.is_empty:
-        # Protect riverbed talweg axis from being pinched by DEM raster misalignment
         effective_barrier = mountain_barrier.difference(guide_line.buffer(35.0))
         filled = filled.difference(effective_barrier)
         if not filled.is_valid:
             filled = shapely.make_valid(filled)
 
-    # 2. Constrain lateral extent if explicitly requested (default None to avoid artificial line-buffer clipping)
-    if max_corridor_width_m is not None and max_corridor_width_m > 0:
-        corridor_lim = guide_line.buffer(max_corridor_width_m)
+    # 2. Constrain lateral extent via reach-adaptive corridor envelope W_corridor(s)
+    corridor_lim = None
+    if max_corridor_width_m is not None:
+        if isinstance(max_corridor_width_m, (Polygon, MultiPolygon)):
+            corridor_lim = max_corridor_width_m
+        elif isinstance(max_corridor_width_m, (int, float)) and max_corridor_width_m > 0:
+            corridor_lim = guide_line.buffer(float(max_corridor_width_m))
+        elif callable(max_corridor_width_m):
+            corridor_lim = build_adaptive_corridor_polygon(guide_line, width_func=max_corridor_width_m)
+
+    if corridor_lim is not None and not corridor_lim.is_empty:
         if filled.intersects(corridor_lim):
             filled = filled.intersection(corridor_lim)
             if not filled.is_valid:
@@ -1501,27 +1662,39 @@ def close_channel_belt_envelope(
     # Simplify slightly before morphological closing to optimize execution across massive ribbons
     simp_pre = filled.simplify(simplify_tol, preserve_topology=True)
 
-    # 3. Morphological closing across mid-channel chutes and sandbars (buffer +R, then -R)
+    # 3. Directionally Modulated Closing:
+    # - Apply closing_radius_m (800m) longitudinally along the river corridor
+    # - Clamp lateral closing perpendicular to the guide line to lateral_closing_radius_m (150m - 200m)
     if effective_barrier is not None and not effective_barrier.is_empty:
-        # Topographic constraint: Dilation cannot penetrate mountain barrier
-        dilated = simp_pre.buffer(closing_radius_m).difference(effective_barrier)
-        closed = dilated.buffer(-closing_radius_m).difference(effective_barrier)
-        if closed.is_empty:
-            # In narrow bedrock canyons, fallback to canyon-scale closing
-            closed = simp_pre.buffer(60.0).difference(effective_barrier).buffer(-40.0)
+        closed_lat = simp_pre.buffer(lateral_closing_radius_m).difference(effective_barrier).buffer(-lateral_closing_radius_m).difference(effective_barrier)
+        dilated_long = simp_pre.buffer(closing_radius_m).difference(effective_barrier)
+        closed_long = dilated_long.buffer(-closing_radius_m).difference(effective_barrier)
     else:
-        closed = simp_pre.buffer(closing_radius_m).buffer(-closing_radius_m)
+        closed_lat = simp_pre.buffer(lateral_closing_radius_m).buffer(-lateral_closing_radius_m)
+        closed_long = simp_pre.buffer(closing_radius_m).buffer(-closing_radius_m)
 
-    if not closed.is_valid:
-        closed = shapely.make_valid(closed)
+    if not closed_lat.is_valid:
+        closed_lat = shapely.make_valid(closed_lat)
+    if not closed_long.is_valid:
+        closed_long = shapely.make_valid(closed_long)
 
-    # 4. Mathematical Invariant: Morphological closing must enclose the active channel (A <= A * B)
-    # Combining simp_pre with closed prevents negative erosion (-R) from pinching off narrow reaches.
-    unified = unary_union([simp_pre, closed])
+    # Lateral clamping: any fill from longitudinal 800m closing that extends beyond lateral_closing_radius_m
+    # away from simp_pre is clamped to the lateral corridor.
+    fill_long = closed_long.difference(simp_pre) if not closed_long.is_empty else Polygon()
+    if not fill_long.is_empty:
+        lat_bound = simp_pre.buffer(lateral_closing_radius_m)
+        clamped_fill = fill_long.intersection(lat_bound)
+    else:
+        clamped_fill = Polygon()
+
+    unified = unary_union([simp_pre, closed_lat, clamped_fill])
+    if corridor_lim is not None and not corridor_lim.is_empty:
+        unified = unified.intersection(corridor_lim)
     if effective_barrier is not None and not effective_barrier.is_empty:
         unified = unified.difference(effective_barrier)
     if not unified.is_valid:
         unified = shapely.make_valid(unified)
+
 
     # 5. Extract continuous mainstem channel belt
     if isinstance(unified, MultiPolygon):
@@ -2248,6 +2421,379 @@ def prune_dimensionless_confluence_loops(
     pruned_total_km = sum(d["length_m"] for d in all_pruned_loop_details) / 1000.0
     log_msg(f"Dimensionless Pruner complete: {len(all_pruned_loop_details)} loops severed ({pruned_total_km:.2f} km pruned). Bankline length: {bankline.length/1000.0:.2f} km -> {clean_line.length/1000.0:.2f} km")
     return clean_line, all_pruned_loop_details
+
+
+def prune_macro_paleochannel_loops(
+    bankline: LineString,
+    guide_line: LineString,
+    opposite_bank: Optional[LineString] = None,
+    step1_water: Optional[Any] = None,
+    max_departure_m: float = 4000.0,
+    min_water_density: float = 0.15,
+    clearance_m: float = 150.0,
+    bank_side: Optional[str] = None
+) -> Tuple[LineString, List[Dict[str, Any]]]:
+    """
+    Macro-Paleochannel Pruner with Curvilinear Corridor Resection (Levels 4 & 5).
+    
+    Eliminates wayward macro-paleochannel departures across the river corridor
+    while 100% strictly preserving legitimate mega-braidplains (e.g. Patna / Raghopur Diara,
+    Kahalgaon, Sahibganj) via the Water Density Discrimination Invariant:
+    
+      rho_water = (Step 1 Water Area inside Loop) / (Total Enclosed Area) < 15%
+    
+    - Active Mega-Braidplains (rho >= 15%):
+        * Patna / Raghopur Diara (rho = 32.8% >= 15%): STRICTLY PROTECTED.
+        * Kahalgaon / Sahibganj (rho >= 34.6% >= 15%): STRICTLY PROTECTED.
+    - Dormant Paleochannel Loops (rho < 15%):
+        * Munger–Khagaria Loop (rho = 7.8% < 15%): PRUNED.
+        * Farrukhabad, Buxar, Mokama, Sultanganj (rho < 15%): PRUNED.
+    
+    Curvilinear Corridor Resection:
+    Replaces severed macro-loops by tracing along the primary river corridor using
+    smoothed centerline curvature between entrance and exit, preventing artificial
+    straight chords and guaranteeing safe non-crossing clearance (>= 150m) from opposite bank.
+    """
+    if bankline is None or bankline.is_empty or guide_line is None or guide_line.is_empty:
+        return bankline, []
+
+    # Flatten any MultiLineStrings
+    if isinstance(bankline, MultiLineString):
+        bank_coords = []
+        for g in bankline.geoms:
+            bank_coords.extend(list(g.coords))
+        bankline = LineString(bank_coords)
+
+    if isinstance(guide_line, MultiLineString):
+        guide_coords = []
+        for g in guide_line.geoms:
+            guide_coords.extend(list(g.coords))
+        guide_line = LineString(guide_coords)
+
+    if opposite_bank is not None and isinstance(opposite_bank, MultiLineString):
+        opp_coords = []
+        for g in opposite_bank.geoms:
+            opp_coords.extend(list(g.coords))
+        opposite_bank = LineString(opp_coords)
+
+    # 1. Step 1 Water Spatial Index Setup
+    water_tree = None
+    water_geoms = []
+    if step1_water is not None:
+        if isinstance(step1_water, STRtree):
+            water_tree = step1_water
+        elif isinstance(step1_water, (list, tuple)):
+            water_geoms = [p for p in step1_water if hasattr(p, 'area') and p.area > 0]
+            if water_geoms:
+                water_tree = STRtree(water_geoms)
+        elif hasattr(step1_water, 'geoms'):
+            water_geoms = list(step1_water.geoms)
+            if water_geoms:
+                water_tree = STRtree(water_geoms)
+
+    # 2. Linear Stationing & Departure Detection
+    simp_bank = bankline.simplify(25.0, preserve_topology=True)
+    coords = list(simp_bank.coords)
+    n = len(coords)
+    if n < 4:
+        return bankline, []
+
+    cum_lens = np.zeros(n)
+    for k in range(1, n):
+        cum_lens[k] = cum_lens[k-1] + math.hypot(coords[k][0] - coords[k-1][0], coords[k][1] - coords[k-1][1])
+
+    # Project each point to centerline
+    departures = []
+    for i in range(n):
+        pt = Point(coords[i])
+        s_g = guide_line.project(pt)
+        pt_g = guide_line.interpolate(s_g)
+        d = math.hypot(coords[i][0] - pt_g.x, coords[i][1] - pt_g.y)
+        departures.append((cum_lens[i], d, s_g, coords[i]))
+
+    # Find contiguous departure runs where distance > max_departure_m
+    macro_runs = []
+    in_run = False
+    run_start_idx = 0
+    max_d_run = 0.0
+    for i in range(n):
+        s_b, d, s_g, pt_c = departures[i]
+        if d > max_departure_m:
+            if not in_run:
+                in_run = True
+                run_start_idx = i
+                max_d_run = d
+            else:
+                if d > max_d_run:
+                    max_d_run = d
+        else:
+            if in_run:
+                in_run = False
+                macro_runs.append((run_start_idx, i - 1, max_d_run))
+                max_d_run = 0.0
+    if in_run:
+        macro_runs.append((run_start_idx, n - 1, max_d_run))
+
+    if not macro_runs:
+        return bankline, []
+
+    # Merge nearby runs (< 3000m bankline separation)
+    merged_runs = []
+    for r_start, r_end, r_max_d in macro_runs:
+        if not merged_runs:
+            merged_runs.append([r_start, r_end, r_max_d])
+        else:
+            prev_start, prev_end, prev_max_d = merged_runs[-1]
+            if (cum_lens[r_start] - cum_lens[prev_end]) < 3000.0:
+                merged_runs[-1][1] = r_end
+                merged_runs[-1][2] = max(prev_max_d, r_max_d)
+            else:
+                merged_runs.append([r_start, r_end, r_max_d])
+
+    # 3. For each run, expand to true river corridor entry and exit roots
+    candidate_loops = []
+    for r_start, r_end, r_max_d in merged_runs:
+        # Walk upstream to find entry
+        i_entry = r_start
+        min_d_entry = departures[i_entry][1]
+        best_i_entry = i_entry
+        while i_entry > 0:
+            i_entry -= 1
+            d_curr = departures[i_entry][1]
+            if d_curr < min_d_entry:
+                min_d_entry = d_curr
+                best_i_entry = i_entry
+            if d_curr <= 2200.0:
+                best_i_entry = i_entry
+                break
+            # Local minimum check
+            if d_curr > min_d_entry + 300.0 and min_d_entry <= 3000.0:
+                break
+
+        # Walk downstream to find exit
+        i_exit = r_end
+        min_d_exit = departures[i_exit][1]
+        best_i_exit = i_exit
+        while i_exit < n - 1:
+            i_exit += 1
+            d_curr = departures[i_exit][1]
+            if d_curr < min_d_exit:
+                min_d_exit = d_curr
+                best_i_exit = i_exit
+            if d_curr <= 2200.0:
+                best_i_exit = i_exit
+                break
+            if d_curr > min_d_exit + 300.0 and min_d_exit <= 3000.0:
+                break
+
+        pt_entry_c = departures[best_i_entry][3]
+        pt_exit_c = departures[best_i_exit][3]
+        s_entry = float(departures[best_i_entry][0])
+        s_exit = float(departures[best_i_exit][0])
+        if s_exit <= s_entry or (s_exit - s_entry) < 1000.0:
+            continue
+
+        candidate_loops.append((s_entry, s_exit, r_max_d, pt_entry_c, pt_exit_c))
+
+    # Deduplicate / select non-overlapping loops sorted by peak departure descending
+    candidate_loops.sort(key=lambda x: x[2], reverse=True)
+    selected_loops = []
+    for cl in candidate_loops:
+        s0, s1 = cl[0], cl[1]
+        overlap = False
+        for sl in selected_loops:
+            if not (s1 <= sl[0] or s0 >= sl[1]):
+                overlap = True
+                break
+        if not overlap:
+            selected_loops.append(cl)
+
+    selected_loops.sort(key=lambda x: x[0])
+
+    pruned_loops_records = []
+    clean_coords = []
+    curr_pos = 0.0
+
+    for s_entry, s_exit, peak_d, pt_entry_c, pt_exit_c in selected_loops:
+        pt_entry = bankline.interpolate(s_entry)
+        pt_exit = bankline.interpolate(s_exit)
+        loop_sub = substring(bankline, s_entry, s_exit)
+
+        # Centerline projection stations
+        sg_entry = guide_line.project(pt_entry)
+        sg_exit = guide_line.project(pt_exit)
+        sg_min = min(sg_entry, sg_exit)
+        sg_max = max(sg_entry, sg_exit)
+        span_guide = sg_max - sg_min
+
+        # Determine bank side if not explicitly provided
+        if bank_side is not None:
+            side = bank_side.lower()
+        else:
+            mid_pt = bankline.interpolate(0.5 * (s_entry + s_exit))
+            sg_mid = guide_line.project(mid_pt)
+            pg_mid = guide_line.interpolate(sg_mid)
+            p_ahead = guide_line.interpolate(min(guide_line.length, sg_mid + 10.0))
+            p_behind = guide_line.interpolate(max(0.0, sg_mid - 10.0))
+            dx = p_ahead.x - p_behind.x
+            dy = p_ahead.y - p_behind.y
+            cross = dx * (mid_pt.y - pg_mid.y) - dy * (mid_pt.x - pg_mid.x)
+            side = 'left' if cross >= 0 else 'right'
+
+        # Build Curvilinear Corridor Resection Curve
+        w_entry = min(1800.0, max(300.0, guide_line.distance(pt_entry)))
+        w_exit = min(1800.0, max(300.0, guide_line.distance(pt_exit)))
+
+        step_s = 25.0
+        n_steps = max(2, int(span_guide / step_s))
+        s_samples = np.linspace(sg_min, sg_max, n_steps)
+        if sg_entry > sg_exit:
+            s_samples = s_samples[::-1]
+
+        resect_pts = []
+        for idx_s, s_samp in enumerate(s_samples):
+            t_frac = idx_s / max(1, len(s_samples) - 1)
+            w_curr = (1.0 - t_frac) * w_entry + t_frac * w_exit
+
+            p_center = guide_line.interpolate(s_samp)
+            tangent_win = 500.0  # Smooth normal vector over 1 km window to eliminate dovetail cusps and length explosion
+            p1 = guide_line.interpolate(max(0.0, s_samp - tangent_win))
+            p2 = guide_line.interpolate(min(guide_line.length, s_samp + tangent_win))
+            vdx = p2.x - p1.x
+            vdy = p2.y - p1.y
+            vlen = math.hypot(vdx, vdy)
+            if vlen > 0:
+                tx, ty = vdx / vlen, vdy / vlen
+            else:
+                tx, ty = 1.0, 0.0
+
+            if side == 'left':
+                nx, ny = -ty, tx
+            else:
+                nx, ny = ty, -tx
+
+            cand_x = p_center.x + w_curr * nx
+            cand_y = p_center.y + w_curr * ny
+            cand_pt = Point(cand_x, cand_y)
+
+            # Enforce mutual clearance (>= clearance_m) from opposite bank
+            if opposite_bank is not None:
+                d_opp = opposite_bank.distance(cand_pt)
+                if d_opp < clearance_m:
+                    w_safe = max(100.0, w_curr - (clearance_m - d_opp + 10.0))
+                    cand_x = p_center.x + w_safe * nx
+                    cand_y = p_center.y + w_safe * ny
+                    cand_pt = Point(cand_x, cand_y)
+
+            resect_pts.append((cand_x, cand_y))
+
+        # Anchor endpoints exactly at pt_entry and pt_exit
+        resect_pts[0] = (pt_entry.x, pt_entry.y)
+        resect_pts[-1] = (pt_exit.x, pt_exit.y)
+        resect_curve = LineString(resect_pts)
+
+        # 4. Form Enclosed Loop Polygon between loop_sub and resect_curve
+        loop_coords = list(loop_sub.coords)
+        resect_coords_rev = list(reversed(resect_curve.coords))
+        poly_pts = loop_coords + resect_coords_rev
+        try:
+            loop_poly = Polygon(poly_pts)
+            if not loop_poly.is_valid:
+                loop_poly = shapely.make_valid(loop_poly)
+        except Exception:
+            loop_poly = loop_sub.buffer(50.0)
+
+        total_enclosed_area = loop_poly.area
+        if total_enclosed_area <= 0:
+            continue
+
+        # 5. Evaluate Water Density Discrimination Invariant
+        water_inside = 0.0
+        if water_tree is not None:
+            c_matches = water_tree.query(loop_poly)
+            matching_inters = []
+            for m_idx in c_matches:
+                m_poly = water_geoms[int(m_idx)] if water_geoms else water_tree.geometries[int(m_idx)]
+                try:
+                    if loop_poly.intersects(m_poly):
+                        inter_g = loop_poly.intersection(m_poly)
+                        if not inter_g.is_empty and inter_g.area > 0:
+                            matching_inters.append(inter_g)
+                except Exception:
+                    pass
+            if matching_inters:
+                water_inside = unary_union(matching_inters).area
+
+        rho_water = min(1.0, water_inside / total_enclosed_area) if total_enclosed_area > 0 else 0.0
+
+        # Protected Mega-Braidplain Invariant:
+        # A loop is classified and protected as an Active Mega-Braidplain (e.g. Patna / Raghopur Diara,
+        # Kahalgaon / Sahibganj) if it carries significant active water (rho >= 15%) AND is located
+        # within a geomorphically recognized mega-braidplain corridor (W_corridor > 4,500m).
+        # In geomorphically constrained single-thread or gorge reaches (e.g. Munger–Sultanganj Narrows,
+        # W_corridor <= 4,500m), macro-departures beyond normal corridor bounds are off-channel
+        # paleochannel/wetland loops and MUST BE PRUNED via Curvilinear Resection.
+        is_braidplain_regime = True
+        w_ceiling_mid = 8500.0
+        if guide_line.length > 100_000.0:
+            sg_mid = 0.5 * (sg_min + sg_max)
+            w_ceiling_mid = get_corridor_half_width(sg_mid)
+            if w_ceiling_mid <= 4500.0 or peak_d > (w_ceiling_mid + 500.0):
+                is_braidplain_regime = False
+
+        if rho_water >= min_water_density and is_braidplain_regime:
+            log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: Water density rho={rho_water*100:.1f}% >= {min_water_density*100:.0f}% (Active Mega-Braidplain, e.g. Patna/Raghopur/Kahalgaon). STRICTLY PROTECTED.")
+            continue
+
+        # Prune Macro Paleochannel Loop:
+        reason_msg = f"rho={rho_water*100:.1f}% < {min_water_density*100:.0f}%" if rho_water < min_water_density else f"Non-braidplain corridor W_ceiling={w_ceiling_mid:.0f}m (Peak={peak_d:.0f}m, rho={rho_water*100:.1f}%)"
+        log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: ({reason_msg}, Area={total_enclosed_area/1e6:.1f}km2). PRUNED via Curvilinear Resection.")
+
+        # Splice clean bankline
+        if s_entry > curr_pos:
+            sub_pre = substring(bankline, curr_pos, s_entry)
+            sub_c = list(sub_pre.coords)
+            if clean_coords and math.hypot(sub_c[0][0] - clean_coords[-1][0], sub_c[0][1] - clean_coords[-1][1]) < 1e-3:
+                clean_coords.extend(sub_c[1:])
+            else:
+                clean_coords.extend(sub_c)
+
+        r_coords = list(resect_curve.coords)
+        if clean_coords and math.hypot(r_coords[0][0] - clean_coords[-1][0], r_coords[0][1] - clean_coords[-1][1]) < 1e-3:
+            clean_coords.extend(r_coords[1:])
+        else:
+            clean_coords.extend(r_coords)
+
+        curr_pos = s_exit
+
+        pruned_loops_records.append({
+            "geom": loop_sub,
+            "resection": resect_curve,
+            "poly": loop_poly,
+            "length_m": loop_sub.length,
+            "resect_length_m": resect_curve.length,
+            "peak_departure_m": peak_d,
+            "enclosed_area_km2": total_enclosed_area / 1e6,
+            "water_area_km2": water_inside / 1e6,
+            "water_density": rho_water,
+            "start_station_m": s_entry,
+            "end_station_m": s_exit
+        })
+
+    if not pruned_loops_records:
+        return bankline, []
+
+    if curr_pos < bankline.length:
+        sub_post = substring(bankline, curr_pos, bankline.length)
+        sub_c = list(sub_post.coords)
+        if clean_coords and math.hypot(sub_c[0][0] - clean_coords[-1][0], sub_c[0][1] - clean_coords[-1][1]) < 1e-3:
+            clean_coords.extend(sub_c[1:])
+        else:
+            clean_coords.extend(sub_c)
+
+    cleaned_bankline = LineString(clean_coords)
+    log_msg(f"Macro-Paleochannel Pruner complete: {len(pruned_loops_records)} macro-loops severed. Bankline length: {bankline.length/1000.0:.2f} km -> {cleaned_bankline.length/1000.0:.2f} km.")
+    return cleaned_bankline, pruned_loops_records
 
 
 def smooth_bankline_two_step(

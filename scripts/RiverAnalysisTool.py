@@ -15,6 +15,7 @@
 
 import arcpy
 import os
+import time
 import datetime
 import math
 from collections import defaultdict
@@ -40,11 +41,6 @@ def parallel_offset(gdf, distance, n_jobs=-1, quad_segs=8, join_style="round", m
         offsets = Parallel(n_jobs=n_jobs, prefer="processes")(
             delayed(_offset)(geom) for geom in gdf.geometry
         )
-    if distance < 0:
-        if hasattr(offsets, "apply"):
-            offsets = offsets.apply(lambda g: shapely.reverse(g) if g and not g.is_empty else g)
-        else:
-            offsets = [shapely.reverse(g) if g and not g.is_empty else g for g in offsets]
     return gpd.GeoDataFrame(gdf.drop(columns="geometry"), geometry=offsets, crs=gdf.crs)
 
 def parse_date_field(date_val):
@@ -541,22 +537,23 @@ def calculate_intersections(transects, banks, date_field, sr):
         arcpy.env.overwriteOutput = True
         bank_name = arcpy.ValidateTableName(os.path.basename(str(banks)), arcpy.env.scratchGDB)
         scratch_gdb = arcpy.env.scratchGDB
+        uid = f"{os.getpid()}_{int(time.time()*1000)%1000000}"
         
-        clean_transects_template_path = os.path.join(scratch_gdb, f"clean_transects_template_{bank_name}")
-        clean_banks_template_path = os.path.join(scratch_gdb, f"clean_banks_template_{bank_name}")
-        pure_2d_transects = os.path.join(scratch_gdb, f"pure_2d_transects_{bank_name}")
-        pure_2d_banks = os.path.join(scratch_gdb, f"pure_2d_banks_{bank_name}")
-        sanitized_banks = os.path.join(scratch_gdb, f"sanitized_banks_{bank_name}")
-        intersections_temp_fc = os.path.join(scratch_gdb, f"intersections_{bank_name}")
+        clean_transects_template_path = os.path.join(scratch_gdb, f"clean_transects_template_{bank_name}_{uid}")
+        clean_banks_template_path = os.path.join(scratch_gdb, f"clean_banks_template_{bank_name}_{uid}")
+        pure_2d_transects = os.path.join(scratch_gdb, f"pure_2d_transects_{bank_name}_{uid}")
+        pure_2d_banks = os.path.join(scratch_gdb, f"pure_2d_banks_{bank_name}_{uid}")
+        sanitized_banks = os.path.join(scratch_gdb, f"sanitized_banks_{bank_name}_{uid}")
+        intersections_temp_fc = os.path.join(scratch_gdb, f"intersections_{bank_name}_{uid}")
 
         for fc_path in [clean_transects_template_path, clean_banks_template_path, pure_2d_transects, pure_2d_banks, sanitized_banks, intersections_temp_fc]:
             if arcpy.Exists(fc_path):
                 try: arcpy.management.Delete(fc_path)
                 except Exception: pass
 
-        clean_transects_template = arcpy.management.CreateFeatureclass(scratch_gdb, f"clean_transects_template_{bank_name}", "POLYLINE", template=transects, spatial_reference=sr, has_m="DISABLED", has_z="DISABLED")[0]
-        clean_banks_template = arcpy.management.CreateFeatureclass(scratch_gdb, f"clean_banks_template_{bank_name}", "POLYLINE", template=banks, spatial_reference=sr, has_m="DISABLED", has_z="DISABLED")[0]
-        temp_files.extend([clean_transects_template, clean_banks_template])
+        clean_transects_template = arcpy.management.CreateFeatureclass(scratch_gdb, f"clean_transects_template_{bank_name}_{uid}", "POLYLINE", template=transects, spatial_reference=sr, has_m="DISABLED", has_z="DISABLED")[0]
+        clean_banks_template = arcpy.management.CreateFeatureclass(scratch_gdb, f"clean_banks_template_{bank_name}_{uid}", "POLYLINE", template=banks, spatial_reference=sr, has_m="DISABLED", has_z="DISABLED")[0]
+        temp_files.extend([clean_transects_template_path, clean_banks_template_path])
 
         arcpy.management.CopyFeatures(clean_transects_template, pure_2d_transects)
         arcpy.management.CopyFeatures(clean_banks_template, pure_2d_banks)
@@ -565,9 +562,8 @@ def calculate_intersections(transects, banks, date_field, sr):
         
         sanitized_transects = pure_2d_transects
         arcpy.management.MultipartToSinglepart(pure_2d_banks, sanitized_banks)
-        temp_files.extend([pure_2d_transects, pure_2d_banks, sanitized_banks])
+        temp_files.extend([pure_2d_transects, pure_2d_banks, sanitized_banks, intersections_temp_fc])
         
-        intersections_temp_fc = os.path.join(scratch_gdb, f"intersections_{bank_name}")
         arcpy.analysis.Intersect([sanitized_transects, sanitized_banks], intersections_temp_fc, "ALL", "0.001 Meters", "POINT")
         
         count = int(arcpy.management.GetCount(intersections_temp_fc)[0])

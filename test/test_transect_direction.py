@@ -26,9 +26,6 @@ def simulate_baseline_and_transect(bank_coords, offset_dist, transect_len):
     
     # parallel_offset logic from RiverAnalysisTool.py
     offsets = gdf.geometry.offset_curve(-offset_dist)
-    if -offset_dist < 0:
-        offsets = offsets.apply(lambda g: shapely.reverse(g) if g and not g.is_empty else g)
-    
     baseline = offsets.iloc[0]
     
     # Tangent from start of baseline

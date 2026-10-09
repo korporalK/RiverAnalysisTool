@@ -71,6 +71,9 @@ from RiverBodyExtractor import (
     split_banks_from_polygon,
     tier5_trim_end_caps,
     prune_dimensionless_confluence_loops,
+    prune_macro_paleochannel_loops,
+    get_corridor_half_width,
+    build_adaptive_corridor_polygon,
     smooth_bankline_two_step,
     enforce_non_crossing_banks,
     ensure_feature_class,
@@ -84,12 +87,12 @@ def extract_polygons_from_raster(
     raster_path: str,
     min_area_m2: float = 10000.0,
     to_metric_transform: Any = None,
-    kernel_radius: int = 0
+    kernel_radius: int = 2
 ) -> List[Polygon]:
     """
     Direct single-pass polygonization of a water mask GeoTIFF.
-    If kernel_radius > 0, applies Tier 1 morphological bottleneck pruning (opening)
-    to sever narrow tributary confluence necks and ditch links prior to vectorization.
+    If kernel_radius > 0 (default 2 = 20m disk element / 40m neck width), applies Tier 1 morphological
+    bottleneck pruning (opening) to sever single-pixel agricultural ditch contacts before vectorization.
     """
     target_raster = raster_path
     if kernel_radius > 0:
@@ -99,7 +102,7 @@ def extract_polygons_from_raster(
             gt = ds.GetGeoTransform()
             proj = ds.GetProjection()
             arr = ds.GetRasterBand(1).ReadAsArray()
-            clean_arr = tier1_bottleneck_pruning(arr, kernel_radius=kernel_radius)
+            clean_arr = tier1_bottleneck_pruning(arr, kernel_radius=kernel_radius, min_neck_width_m=40.0 if kernel_radius == 2 else None)
             driver = gdal.GetDriverByName("GTiff")
             out_ds = driver.Create(clean_tif, ds.RasterXSize, ds.RasterYSize, 1, gdal.GDT_Byte, options=["COMPRESS=LZW"])
             out_ds.SetGeoTransform(gt)
@@ -109,6 +112,7 @@ def extract_polygons_from_raster(
             out_ds = None
             ds = None
         target_raster = clean_tif
+
 
     temp_fc = f"in_memory/poly_raw_{os.getpid()}_{int(time.time()*1000)%100000}"
     if arcpy.Exists(temp_fc):
@@ -437,8 +441,8 @@ def run_intermediate_export(
                 if not os.path.exists(mosaic_path):
                     log_msg(f"Warning: Mosaic {mosaic_path} not found. Skipping batch.", "WARNING")
                     continue
-                # Step 1: Raw Vectorized Polygons (direct from water mask raster)
-                b_raw_polys = extract_polygons_from_raster(mosaic_path, min_area_m2=10000.0, to_metric_transform=to_3857, kernel_radius=0)
+                # Step 1: Raw Vectorized Polygons (direct from water mask raster with Level 1 opening)
+                b_raw_polys = extract_polygons_from_raster(mosaic_path, min_area_m2=10000.0, to_metric_transform=to_3857, kernel_radius=2)
                 for p in b_raw_polys:
                     all_s1_rows.append((p.wkb, batch_label, round(p.area / 1e6, 4), "Raw vectorized water polygon directly from Sentinel-2 MNDWI mask"))
             else:
@@ -477,6 +481,19 @@ def run_intermediate_export(
                 st = [b_sub_guide.project(Point(pt)) for pt in coords[::step]]
                 span = (max(st) - min(st)) if st else 0.0
 
+                # Level 2 (Geomorphically Adaptive Corridor Bounds):
+                # Enforce longitudinal corridor half-width ceilings W_corridor(s):
+                #   Upper: 3,500m, Middle: 4,500m, Bihar Mega-Braidplain: 8,500m, Delta: 6,500m.
+                # Discard candidate polygons whose centroid extends beyond W_corridor(s)
+                # unless longitudinal span >= 5.0 km and interior water area >= 10.0 km2 (protecting mega-braidplains).
+                s_poly_centroid = guide_line_3857.project(p.centroid)
+                w_ceiling = get_corridor_half_width(s_poly_centroid)
+                lat_dist_centroid = guide_line_3857.distance(p.centroid)
+                if lat_dist_centroid > w_ceiling:
+                    if not (span >= 5000.0 and p.area >= 10_000_000.0):
+                        b_discarded.append(p)
+                        continue
+
                 # 1. Primary River Mainstem: directly intersects the river reach guide polyline
                 if p.intersects(b_sub_guide):
                     b_kept.append((p, span))
@@ -499,6 +516,7 @@ def run_intermediate_export(
 
                 # 3. Off-Channel: isolated ponds, tanks, and agricultural ditches far from the river
                 b_discarded.append(p)
+
 
             if not b_kept and b_clean_polys:
                 max_p = max(b_clean_polys, key=lambda p: p.area)
@@ -751,11 +769,13 @@ def run_intermediate_export(
 
     # 8. Step 5: Pruned Channel Envelope (Solid Channel Belt Closing & Lateral Pruning)
     log_msg("\n--- Generating Step 5: Pruned Channel Envelope ---")
+    adaptive_corridor_poly = build_adaptive_corridor_polygon(active_guide)
     clean_poly = close_channel_belt_envelope(
         poly=solid_channel,
         guide_line=active_guide,
         closing_radius_m=800.0,
-        max_corridor_width_m=None,
+        lateral_closing_radius_m=180.0,
+        max_corridor_width_m=adaptive_corridor_poly,
         simplify_tol=15.0,
         mountain_barrier=mountain_barrier
     )
@@ -928,50 +948,106 @@ def run_intermediate_export(
                         pass
     log_msg(f"Diff 8 & Step 4c: Written {len(lb_confluence_loops)} loops on LB and {len(rb_confluence_loops)} loops on RB.")
 
-    # 11. Step 8: Hairpin & Cul-de-Sac Pruning & Diff 6: Snipped Loops
-    log_msg("\n--- Generating Step 8: Hairpin Loop Pruning & Diff 6 ---")
+    # 11. Step 8: Macro-Paleochannel Pruning & Hairpin Loop Pruning & Diff 6
+    log_msg("\n--- Generating Step 8: Macro-Paleochannel Pruning & Hairpin Pruning & Diff 6 ---")
     if is_mountain_gorge:
-        log_msg("Mountain Gorge Regime active: Bypassing hairpin pruning (bedrock meander loops are sacred and must not be snipped).")
+        log_msg("Mountain Gorge Regime active: Bypassing hairpin & macro pruning (bedrock meander loops are sacred and must not be snipped).")
         lb_pruned = lb_stem_pruned
         rb_pruned = rb_stem_pruned
+        lb_macro_loops = []
+        rb_macro_loops = []
         lb_snipped = []
         rb_snipped = []
     else:
-        lb_pruned, lb_snipped = prune_hairpin_loops_with_diff(lb_stem_pruned, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0, opposite_bank=rb_stem_pruned, mountain_barrier=mountain_barrier)
-        rb_pruned, rb_snipped = prune_hairpin_loops_with_diff(rb_stem_pruned, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0, opposite_bank=lb_stem_pruned, mountain_barrier=mountain_barrier)
+        # Load Step 1 water polygons for the Water Density Discrimination Invariant (rho < 15%)
+        step1_water_polys = []
+        if 'all_s1_polys' in locals() and all_s1_polys:
+            step1_water_polys = all_s1_polys
+        elif arcpy.Exists(fc_s1) and int(arcpy.management.GetCount(fc_s1)[0]) > 0:
+            with arcpy.da.SearchCursor(fc_s1, ["SHAPE@"]) as cur:
+                for row in cur:
+                    g = shape(row[0].__geo_interface__)
+                    if isinstance(g, Polygon):
+                        step1_water_polys.append(g)
+                    elif isinstance(g, MultiPolygon):
+                        step1_water_polys.extend(list(g.geoms))
 
-    log_msg(f"Step 8 Pruned Left Bank:  {lb_pruned.length / 1000.0:.2f} km ({len(lb_snipped)} loops snipped)")
-    log_msg(f"Step 8 Pruned Right Bank: {rb_pruned.length / 1000.0:.2f} km ({len(rb_snipped)} loops snipped)")
+        # Levels 4 & 5: Macro-Paleochannel Pruner with Curvilinear Corridor Resection
+        log_msg("Executing Levels 4 & 5 Macro-Paleochannel Pruner (departure > 4000m, rho < 15%)...")
+        lb_macro_pruned, lb_macro_loops = prune_macro_paleochannel_loops(
+            bankline=lb_stem_pruned,
+            guide_line=active_guide,
+            opposite_bank=rb_stem_pruned,
+            step1_water=step1_water_polys,
+            max_departure_m=4000.0,
+            min_water_density=0.15,
+            clearance_m=150.0,
+            bank_side="left"
+        )
+        rb_macro_pruned, rb_macro_loops = prune_macro_paleochannel_loops(
+            bankline=rb_stem_pruned,
+            guide_line=active_guide,
+            opposite_bank=lb_macro_pruned,
+            step1_water=step1_water_polys,
+            max_departure_m=4000.0,
+            min_water_density=0.15,
+            clearance_m=150.0,
+            bank_side="right"
+        )
+
+        lb_pruned, lb_snipped = prune_hairpin_loops_with_diff(
+            lb_macro_pruned,
+            max_neck_width=250.0,
+            min_loop_length=400.0,
+            max_loop_length=5000.0,
+            opposite_bank=rb_macro_pruned,
+            mountain_barrier=mountain_barrier
+        )
+        rb_pruned, rb_snipped = prune_hairpin_loops_with_diff(
+            rb_macro_pruned,
+            max_neck_width=250.0,
+            min_loop_length=400.0,
+            max_loop_length=5000.0,
+            opposite_bank=lb_pruned,
+            mountain_barrier=mountain_barrier
+        )
+
+    log_msg(f"Step 8 Pruned Left Bank:  {lb_pruned.length / 1000.0:.2f} km ({len(lb_macro_loops)} macro-loops, {len(lb_snipped)} hairpins snipped)")
+    log_msg(f"Step 8 Pruned Right Bank: {rb_pruned.length / 1000.0:.2f} km ({len(rb_macro_loops)} macro-loops, {len(rb_snipped)} hairpins snipped)")
 
     with arcpy.da.InsertCursor(fc_s8_lb, ["SHAPE@", "Name", "Length_km", "Description"]) as cur:
-        cur.insertRow([arcpy.FromWKB(lb_pruned.wkb, sr_3857), "Ganga_2022_Pruned_Left_Bank", round(lb_pruned.length / 1000.0, 3), "Left bankline after dead-end cul-de-sac & hairpin loop pruning"])
+        cur.insertRow([arcpy.FromWKB(lb_pruned.wkb, sr_3857), "Ganga_2022_Pruned_Left_Bank", round(lb_pruned.length / 1000.0, 3), "Left bankline after macro-paleochannel resection and hairpin loop pruning"])
 
     with arcpy.da.InsertCursor(fc_s8_rb, ["SHAPE@", "Name", "Length_km", "Description"]) as cur:
-        cur.insertRow([arcpy.FromWKB(rb_pruned.wkb, sr_3857), "Ganga_2022_Pruned_Right_Bank", round(rb_pruned.length / 1000.0, 3), "Right bankline after dead-end cul-de-sac & hairpin loop pruning"])
+        cur.insertRow([arcpy.FromWKB(rb_pruned.wkb, sr_3857), "Ganga_2022_Pruned_Right_Bank", round(rb_pruned.length / 1000.0, 3), "Right bankline after macro-paleochannel resection and hairpin loop pruning"])
 
-    # Diff 6: Snipped Hairpin Loops
+    # Diff 6: Snipped Macro & Hairpin Loops
+    all_snipped_lb = []
+    if lb_macro_loops:
+        for m in lb_macro_loops:
+            all_snipped_lb.append((m["geom"], m["length_m"], m["peak_departure_m"], f"Macro-paleochannel loop severed via curvilinear resection (rho={m['water_density']*100:.1f}%, resected_len={m['resect_length_m']/1000.0:.2f}km)"))
     if lb_snipped:
-        with arcpy.da.InsertCursor(fc_d6_lb, ["SHAPE@", "Bank", "Loop_Length_m", "Neck_Width_m", "Description"]) as cur:
-            for loop_item in lb_snipped:
-                cur.insertRow([
-                    arcpy.FromWKB(loop_item["geom"].wkb, sr_3857),
-                    "Left Bank",
-                    loop_item["length_m"],
-                    loop_item["neck_width_m"],
-                    "Dead-end cul-de-sac chute snipped across narrow neck"
-                ])
+        for s in lb_snipped:
+            all_snipped_lb.append((s["geom"], s["length_m"], s["neck_width_m"], "Dead-end cul-de-sac chute snipped across narrow neck"))
 
+    if all_snipped_lb:
+        with arcpy.da.InsertCursor(fc_d6_lb, ["SHAPE@", "Bank", "Loop_Length_m", "Neck_Width_m", "Description"]) as cur:
+            for geom, l_m, n_m, desc in all_snipped_lb:
+                cur.insertRow([arcpy.FromWKB(geom.wkb, sr_3857), "Left Bank", round(l_m, 1), round(n_m, 1), desc])
+
+    all_snipped_rb = []
+    if rb_macro_loops:
+        for m in rb_macro_loops:
+            all_snipped_rb.append((m["geom"], m["length_m"], m["peak_departure_m"], f"Macro-paleochannel loop severed via curvilinear resection (rho={m['water_density']*100:.1f}%, resected_len={m['resect_length_m']/1000.0:.2f}km)"))
     if rb_snipped:
+        for s in rb_snipped:
+            all_snipped_rb.append((s["geom"], s["length_m"], s["neck_width_m"], "Dead-end cul-de-sac chute snipped across narrow neck"))
+
+    if all_snipped_rb:
         with arcpy.da.InsertCursor(fc_d6_rb, ["SHAPE@", "Bank", "Loop_Length_m", "Neck_Width_m", "Description"]) as cur:
-            for loop_item in rb_snipped:
-                cur.insertRow([
-                    arcpy.FromWKB(loop_item["geom"].wkb, sr_3857),
-                    "Right Bank",
-                    loop_item["length_m"],
-                    loop_item["neck_width_m"],
-                    "Dead-end cul-de-sac chute snipped across narrow neck"
-                ])
-    log_msg(f"Written {len(lb_snipped)} loops to Diff 6 Left Bank, {len(rb_snipped)} loops to Diff 6 Right Bank.")
+            for geom, l_m, n_m, desc in all_snipped_rb:
+                cur.insertRow([arcpy.FromWKB(geom.wkb, sr_3857), "Right Bank", round(l_m, 1), round(n_m, 1), desc])
+    log_msg(f"Written {len(all_snipped_lb)} loops to Diff 6 Left Bank, {len(all_snipped_rb)} loops to Diff 6 Right Bank.")
 
     # 12. Step 9: Final Smoothed Banklines & Diff 7: Smoothing Deviations
     log_msg("\n--- Generating Step 9: Final Smoothed Banklines & Diff 7 ---")
