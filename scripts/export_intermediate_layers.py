@@ -1122,6 +1122,7 @@ def run_intermediate_export(
     if os.path.exists(ganga_gdb):
         log_msg(f"\n--- Synchronizing Final Products to Production Geodatabase ({ganga_gdb}) ---")
         sync_layers = [
+            (fc_s1,    os.path.join(ganga_gdb, "Ganga_2022_Stage1_Raw_Water_Polygons")),
             (fc_s9_lb, os.path.join(ganga_gdb, "Ganga_2022_Left_Bank")),
             (fc_s9_rb, os.path.join(ganga_gdb, "Ganga_2022_Right_Bank")),
             (fc_s9_c,  os.path.join(ganga_gdb, "Ganga_2022_Centerline")),
