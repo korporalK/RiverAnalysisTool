@@ -1269,10 +1269,10 @@ def bridge_channel_gaps(
     welding_buffer_m: float = 15.0,
     max_bridge_gap_m: float = 3000.0,
     max_island_area_m2: float = 1_000_000.0,
-    max_braid_gap_m: float = 1500.0,
+    max_braid_gap_m: Union[float, Callable[[float], float]] = 1500.0,
     min_braid_area_m2: float = 500_000.0,
     min_braid_char_width_m: float = 75.0,
-    max_braid_dist_from_guide_m: float = 2000.0,
+    max_braid_dist_from_guide_m: Union[float, Callable[[float], float]] = 2000.0,
     return_records: bool = False
 ) -> Union[Tuple[Polygon, List[Polygon]], Tuple[Polygon, List[Polygon], List[Dict[str, Any]]]]:
     """
@@ -1404,7 +1404,8 @@ def bridge_channel_gaps(
     net_parts = sorted(net_parts, key=lambda p: p.area, reverse=True)
 
     lateral_connectors = []
-    if len(net_parts) > 1 and max_braid_gap_m > 0:
+    has_braid_gap = callable(max_braid_gap_m) or (isinstance(max_braid_gap_m, (int, float)) and max_braid_gap_m > 0)
+    if len(net_parts) > 1 and has_braid_gap:
         mainstem = net_parts[0]
         connected_parts = [mainstem.simplify(25.0)]
         tree_connected = STRtree(connected_parts)
@@ -1415,14 +1416,19 @@ def bridge_channel_gaps(
             dist_to_guide = guide_line.distance(cand)
             if cand_elongation > 40.0:
                 continue
+
+            cand_s = float(guide_line.project(cand.centroid))
+            curr_max_dist = max_braid_dist_from_guide_m(cand_s) if callable(max_braid_dist_from_guide_m) else float(max_braid_dist_from_guide_m)
+            curr_max_gap = max_braid_gap_m(cand_s) if callable(max_braid_gap_m) else float(max_braid_gap_m)
+
             if (cand.area >= min_braid_area_m2 and 
                 cand_width >= min_braid_char_width_m and 
-                dist_to_guide <= max_braid_dist_from_guide_m):
+                dist_to_guide <= curr_max_dist):
                 cand_simp = cand.simplify(25.0)
-                cand_search_box = box(cand_simp.bounds[0] - max_braid_gap_m,
-                                      cand_simp.bounds[1] - max_braid_gap_m,
-                                      cand_simp.bounds[2] + max_braid_gap_m,
-                                      cand_simp.bounds[3] + max_braid_gap_m)
+                cand_search_box = box(cand_simp.bounds[0] - curr_max_gap,
+                                      cand_simp.bounds[1] - curr_max_gap,
+                                      cand_simp.bounds[2] + curr_max_gap,
+                                      cand_simp.bounds[3] + curr_max_gap)
                 nearby_indices = tree_connected.query(cand_search_box)
                 if len(nearby_indices) > 0:
                     best_comp = None
@@ -1433,7 +1439,7 @@ def bridge_channel_gaps(
                         if d < min_dist:
                             min_dist = d
                             best_comp = comp
-                    if min_dist <= max_braid_gap_m and best_comp is not None:
+                    if min_dist <= curr_max_gap and best_comp is not None:
                         p1, p2 = nearest_points(best_comp, cand_simp)
                         b_line = LineString([p1, p2])
                         b_poly = b_line.buffer(bridge_width_m / 2.0)
@@ -1554,6 +1560,82 @@ def get_corridor_half_width(station_m: float) -> float:
         return 6500.0
 
 
+def get_max_braid_proximity(station_m: float) -> float:
+    """
+    Computes geomorphically adaptive braid proximity threshold D_braid_max(s):
+      - Upper Ganga (0 - 450 km): 400 m
+      - Middle Ganga (450 - 1500 km): 700 m
+      - Bihar Mega-Braidplain (1500 - 1930 km): 2,500 m
+      - Delta / Farakka (1930 - 2010 km): 1,200 m
+    """
+    s_km = station_m / 1000.0
+    if s_km < 450.0:
+        return 400.0
+    elif s_km < 1500.0:
+        return 700.0
+    elif s_km < 1930.0:
+        return 2500.0
+    else:
+        return 1200.0
+
+
+def get_max_braid_gap(station_m: float) -> float:
+    """
+    Computes reach-adaptive maximum gap for lateral braiding:
+      - Upper Ganga (0 - 450 km): 600 m
+      - Middle Ganga (450 - 1500 km): 1,000 m
+      - Bihar Mega-Braidplain (1500 - 1930 km): 2,000 m
+      - Delta / Farakka (1930 - 2010 km): 1,200 m
+    """
+    s_km = station_m / 1000.0
+    if s_km < 450.0:
+        return 600.0
+    elif s_km < 1500.0:
+        return 1000.0
+    elif s_km < 1930.0:
+        return 2000.0
+    else:
+        return 1200.0
+
+
+def get_max_braid_dist_from_guide(station_m: float) -> float:
+    """
+    Computes reach-adaptive maximum lateral distance from guide polyline for lateral braiding:
+      - Upper Ganga (0 - 450 km): 1,200 m
+      - Middle Ganga (450 - 1500 km): 2,000 m
+      - Bihar Mega-Braidplain (1500 - 1930 km): 4,000 m
+      - Delta / Farakka (1930 - 2010 km): 2,500 m
+    """
+    s_km = station_m / 1000.0
+    if s_km < 450.0:
+        return 1200.0
+    elif s_km < 1500.0:
+        return 2000.0
+    elif s_km < 1930.0:
+        return 4000.0
+    else:
+        return 2500.0
+
+
+def get_macro_loop_departure_ceiling(station_m: float) -> float:
+    """
+    Computes reach-adaptive departure trigger threshold for macro-paleochannel loops:
+      - Upper Ganga (0 - 450 km): 1,000 m
+      - Middle Ganga (450 - 1500 km): 1,500 m
+      - Bihar Mega-Braidplain (1500 - 1930 km): 4,000 m
+      - Delta / Farakka (1930 - 2010 km): 2,500 m
+    """
+    s_km = station_m / 1000.0
+    if s_km < 450.0:
+        return 1000.0
+    elif s_km < 1500.0:
+        return 1500.0
+    elif s_km < 1930.0:
+        return 4000.0
+    else:
+        return 2500.0
+
+
 def build_adaptive_corridor_polygon(
     guide_line: LineString,
     width_func: Optional[Callable[[float], float]] = None
@@ -1596,7 +1678,7 @@ def close_channel_belt_envelope(
     poly: Union[Polygon, MultiPolygon],
     guide_line: LineString,
     closing_radius_m: float = 800.0,
-    lateral_closing_radius_m: float = 180.0,
+    lateral_closing_radius_m: float = 120.0,
     max_corridor_width_m: Optional[Union[float, Polygon, MultiPolygon, Callable]] = None,
     simplify_tol: float = 15.0,
     mountain_barrier: Optional[Union[Polygon, MultiPolygon]] = None
@@ -2428,7 +2510,7 @@ def prune_macro_paleochannel_loops(
     guide_line: LineString,
     opposite_bank: Optional[LineString] = None,
     step1_water: Optional[Any] = None,
-    max_departure_m: float = 4000.0,
+    max_departure_m: Union[float, Callable[[float], float]] = get_macro_loop_departure_ceiling,
     min_water_density: float = 0.15,
     clearance_m: float = 150.0,
     bank_side: Optional[str] = None
@@ -2518,7 +2600,8 @@ def prune_macro_paleochannel_loops(
     max_d_run = 0.0
     for i in range(n):
         s_b, d, s_g, pt_c = departures[i]
-        if d > max_departure_m:
+        curr_thresh = max_departure_m(s_g) if callable(max_departure_m) else float(max_departure_m)
+        if d > curr_thresh:
             if not in_run:
                 in_run = True
                 run_start_idx = i
@@ -2557,33 +2640,41 @@ def prune_macro_paleochannel_loops(
         i_entry = r_start
         min_d_entry = departures[i_entry][1]
         best_i_entry = i_entry
+        s_g_entry_curr = departures[i_entry][2]
+        curr_thresh_entry = max_departure_m(s_g_entry_curr) if callable(max_departure_m) else float(max_departure_m)
+        target_entry_d = min(2200.0, max(350.0, 0.7 * curr_thresh_entry))
+
         while i_entry > 0:
             i_entry -= 1
             d_curr = departures[i_entry][1]
             if d_curr < min_d_entry:
                 min_d_entry = d_curr
                 best_i_entry = i_entry
-            if d_curr <= 2200.0:
+            if d_curr <= target_entry_d:
                 best_i_entry = i_entry
                 break
             # Local minimum check
-            if d_curr > min_d_entry + 300.0 and min_d_entry <= 3000.0:
+            if d_curr > min_d_entry + 300.0 and min_d_entry <= (curr_thresh_entry * 0.9):
                 break
 
         # Walk downstream to find exit
         i_exit = r_end
         min_d_exit = departures[i_exit][1]
         best_i_exit = i_exit
+        s_g_exit_curr = departures[i_exit][2]
+        curr_thresh_exit = max_departure_m(s_g_exit_curr) if callable(max_departure_m) else float(max_departure_m)
+        target_exit_d = min(2200.0, max(350.0, 0.7 * curr_thresh_exit))
+
         while i_exit < n - 1:
             i_exit += 1
             d_curr = departures[i_exit][1]
             if d_curr < min_d_exit:
                 min_d_exit = d_curr
                 best_i_exit = i_exit
-            if d_curr <= 2200.0:
+            if d_curr <= target_exit_d:
                 best_i_exit = i_exit
                 break
-            if d_curr > min_d_exit + 300.0 and min_d_exit <= 3000.0:
+            if d_curr > min_d_exit + 300.0 and min_d_exit <= (curr_thresh_exit * 0.9):
                 break
 
         pt_entry_c = departures[best_i_entry][3]

@@ -73,6 +73,10 @@ from RiverBodyExtractor import (
     prune_dimensionless_confluence_loops,
     prune_macro_paleochannel_loops,
     get_corridor_half_width,
+    get_max_braid_proximity,
+    get_max_braid_gap,
+    get_max_braid_dist_from_guide,
+    get_macro_loop_departure_ceiling,
     build_adaptive_corridor_polygon,
     smooth_bankline_two_step,
     enforce_non_crossing_banks,
@@ -500,15 +504,28 @@ def run_intermediate_export(
                     continue
 
                 # 2. Braided Anabranches & Side Channels:
-                # Proximity to primary river water body across sandbars (water-to-water <= 3000m)
-                # and extends longitudinally (span >= 300m or substantial area >= 0.1 km2)
+                # Proximity to primary river water body across sandbars (reach-adaptive)
                 if primary_water is not None:
                     dist_to_primary = p.distance(primary_water)
-                    if dist_to_primary <= 3000.0 and (span >= 300.0 or p.area >= 100_000.0):
-                        # Hydraulic Geometry Gatekeeper: reject narrow elongated artificial canals
-                        p_char_width = (2.0 * p.area / p.length) if p.length > 0 else 0.0
-                        p_elongation = p.length / max(1.0, p_char_width) if p_char_width > 0 else 0.0
+                    max_prox = get_max_braid_proximity(s_poly_centroid)
+
+                    # Characteristic geometry of candidate polygon
+                    p_char_width = (2.0 * p.area / p.length) if p.length > 0 else 0.0
+                    p_elongation = p.length / max(1.0, p_char_width) if p_char_width > 0 else 0.0
+
+                    # Upper & Middle Ganga (single-thread / confined alluvial reaches km 0-1500)
+                    is_confined_reach = (s_poly_centroid / 1000.0 < 1500.0)
+                    min_braid_area = 150_000.0 if is_confined_reach else 100_000.0
+                    min_span = 500.0 if is_confined_reach else 300.0
+                    min_char_w = 60.0 if is_confined_reach else 50.0
+
+                    if dist_to_primary <= max_prox and (span >= min_span or p.area >= min_braid_area):
+                        # Hydraulic Geometry Gatekeeper: reject narrow elongated artificial canals & ditches
                         if p_char_width < 75.0 and (p_elongation > 40.0 or p.length > 3000.0):
+                            b_discarded.append(p)
+                            continue
+                        # Reject compact off-channel ponds and narrow agricultural ditches in confined reaches
+                        if is_confined_reach and (p_char_width < min_char_w or (dist_to_primary > 250.0 and (p.area < min_braid_area or span < min_span))):
                             b_discarded.append(p)
                             continue
                         b_kept.append((p, span))
@@ -664,10 +681,10 @@ def run_intermediate_export(
             welding_buffer_m=15.0,
             max_bridge_gap_m=3000.0,
             max_island_area_m2=1_000_000.0,
-            max_braid_gap_m=2000.0,
+            max_braid_gap_m=get_max_braid_gap,
             min_braid_area_m2=250_000.0,
             min_braid_char_width_m=75.0,
-            max_braid_dist_from_guide_m=3500.0,
+            max_braid_dist_from_guide_m=get_max_braid_dist_from_guide,
             return_records=True
         )
         log_msg(f"Step 4 Area: {solid_channel.area / 1e6:.2f} km^2 (injected {len(gap_connectors)} localized gap connectors)")
@@ -774,7 +791,7 @@ def run_intermediate_export(
         poly=solid_channel,
         guide_line=active_guide,
         closing_radius_m=800.0,
-        lateral_closing_radius_m=180.0,
+        lateral_closing_radius_m=120.0,
         max_corridor_width_m=adaptive_corridor_poly,
         simplify_tol=15.0,
         mountain_barrier=mountain_barrier
@@ -973,13 +990,13 @@ def run_intermediate_export(
                         step1_water_polys.extend(list(g.geoms))
 
         # Levels 4 & 5: Macro-Paleochannel Pruner with Curvilinear Corridor Resection
-        log_msg("Executing Levels 4 & 5 Macro-Paleochannel Pruner (departure > 4000m, rho < 15%)...")
+        log_msg("Executing Levels 4 & 5 Macro-Paleochannel Pruner (reach-adaptive departure ceiling, rho < 15%)...")
         lb_macro_pruned, lb_macro_loops = prune_macro_paleochannel_loops(
             bankline=lb_stem_pruned,
             guide_line=active_guide,
             opposite_bank=rb_stem_pruned,
             step1_water=step1_water_polys,
-            max_departure_m=4000.0,
+            max_departure_m=get_macro_loop_departure_ceiling,
             min_water_density=0.15,
             clearance_m=150.0,
             bank_side="left"
@@ -989,7 +1006,7 @@ def run_intermediate_export(
             guide_line=active_guide,
             opposite_bank=lb_macro_pruned,
             step1_water=step1_water_polys,
-            max_departure_m=4000.0,
+            max_departure_m=get_macro_loop_departure_ceiling,
             min_water_density=0.15,
             clearance_m=150.0,
             bank_side="right"

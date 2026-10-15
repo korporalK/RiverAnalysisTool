@@ -35,6 +35,10 @@ from RiverBodyExtractor import (
     bridge_channel_gaps,
     close_channel_belt_envelope,
     get_corridor_half_width,
+    get_max_braid_proximity,
+    get_max_braid_gap,
+    get_max_braid_dist_from_guide,
+    get_macro_loop_departure_ceiling,
     build_adaptive_corridor_polygon,
     prune_macro_paleochannel_loops
 )
@@ -404,6 +408,87 @@ class TestRiverExtractorAlgorithms(unittest.TestCase):
         self.assertEqual(len(pruned_records), 1, "Loop exceeding corridor ceiling (10.9 km > 9.0 km) must be PRUNED!")
         max_cleaned_dep = max(guide.distance(Point(pt)) for pt in cleaned_lb.coords)
         self.assertLess(max_cleaned_dep, 2500.0, "Pruned bankline departure must be back within normal corridor bounds!")
+
+    def test_reach_adaptive_braid_and_departure_functions(self):
+        # 1. Braid proximity
+        self.assertEqual(get_max_braid_proximity(100_000.0), 400.0)
+        self.assertEqual(get_max_braid_proximity(449_000.0), 400.0)
+        self.assertEqual(get_max_braid_proximity(451_000.0), 700.0)
+        self.assertEqual(get_max_braid_proximity(1_499_000.0), 700.0)
+        self.assertEqual(get_max_braid_proximity(1_501_000.0), 2500.0)
+        self.assertEqual(get_max_braid_proximity(1_929_000.0), 2500.0)
+        self.assertEqual(get_max_braid_proximity(1_931_000.0), 1200.0)
+
+        # 2. Macro-loop departure ceiling
+        self.assertEqual(get_macro_loop_departure_ceiling(100_000.0), 1000.0)
+        self.assertEqual(get_macro_loop_departure_ceiling(449_000.0), 1000.0)
+        self.assertEqual(get_macro_loop_departure_ceiling(451_000.0), 1500.0)
+        self.assertEqual(get_macro_loop_departure_ceiling(1_499_000.0), 1500.0)
+        self.assertEqual(get_macro_loop_departure_ceiling(1_501_000.0), 4000.0)
+        self.assertEqual(get_macro_loop_departure_ceiling(1_929_000.0), 4000.0)
+        self.assertEqual(get_macro_loop_departure_ceiling(1_931_000.0), 2500.0)
+
+        # 3. Braid gap and guide distance
+        self.assertEqual(get_max_braid_gap(200_000.0), 600.0)
+        self.assertEqual(get_max_braid_gap(1_600_000.0), 2000.0)
+        self.assertEqual(get_max_braid_dist_from_guide(200_000.0), 1200.0)
+        self.assertEqual(get_max_braid_dist_from_guide(1_600_000.0), 4000.0)
+
+    def test_upper_ganga_oxbow_loop_pruning(self):
+        # Station 228 km: Upper Ganga reach (0 - 450 km)
+        # Guide line representing station 220 km to 240 km
+        guide = LineString([(220_000, 0), (240_000, 0)])
+        lb = LineString([(220_000, 300), (240_000, 300)])
+
+        # Right bank with 2,146 m oxbow departure at station 228 km
+        rb_coords = [(220_000, -300), (225_000, -300)]
+        rb_coords.extend([(226_500, -1200), (228_000, -2146), (229_500, -1200)])
+        rb_coords.extend([(231_000, -300), (240_000, -300)])
+        rb = LineString(rb_coords)
+
+        # Oxbow lagoon with sparse/low water density (e.g. 5%)
+        sparse_water = [
+            Polygon([(227_500, -2000), (228_500, -2000), (228_500, -1800), (227_500, -1800)])
+        ]
+
+        # With reach-adaptive departure ceiling (1,000m for Upper Ganga):
+        # 2,146m departure MUST be pruned!
+        cleaned_rb, pruned_records = prune_macro_paleochannel_loops(
+            bankline=rb,
+            guide_line=guide,
+            opposite_bank=lb,
+            step1_water=sparse_water,
+            max_departure_m=get_macro_loop_departure_ceiling,
+            min_water_density=0.15,
+            clearance_m=150.0,
+            bank_side="right"
+        )
+        self.assertEqual(len(pruned_records), 1, "Upper Ganga 2.15 km oxbow loop must be PRUNED with adaptive ceiling!")
+        max_cleaned_dep = max(guide.distance(Point(pt)) for pt in cleaned_rb.coords)
+        self.assertLess(max_cleaned_dep, 1000.0, "Pruned bankline must remain within 1000m of guide line!")
+
+    def test_bridge_channel_gaps_reach_adaptive(self):
+        # Station 200 km: Upper Ganga
+        guide = LineString([(190_000, 0), (210_000, 0)])
+        mainstem = Polygon([(190_000, -200), (210_000, -200), (210_000, 200), (190_000, 200)])
+
+        # Off-channel waterbody at lateral distance 1,500m (beyond Upper Ganga ceiling of 1,200m)
+        off_channel = Polygon([(198_000, 1500), (202_000, 1500), (202_000, 1700), (198_000, 1700)])
+
+        unified, connectors = bridge_channel_gaps(
+            channel_polygons=[mainstem, off_channel],
+            guide_line=guide,
+            bridge_width_m=70.0,
+            max_bridge_gap_m=3000.0,
+            max_braid_gap_m=get_max_braid_gap,
+            min_braid_area_m2=250_000.0,
+            min_braid_char_width_m=75.0,
+            max_braid_dist_from_guide_m=get_max_braid_dist_from_guide,
+            return_records=False
+        )
+        # In Upper Ganga, lateral connector must NOT be created to 1,500m off-channel body
+        lateral_conn = [c for c in connectors if c.intersects(off_channel.buffer(10.0))]
+        self.assertEqual(len(lateral_conn), 0, "Off-channel waterbody at 1500m in Upper Ganga must NOT be bridged!")
 
 
 if __name__ == "__main__":
