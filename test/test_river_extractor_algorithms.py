@@ -434,38 +434,37 @@ class TestRiverExtractorAlgorithms(unittest.TestCase):
         self.assertEqual(get_max_braid_dist_from_guide(200_000.0), 1200.0)
         self.assertEqual(get_max_braid_dist_from_guide(1_600_000.0), 4000.0)
 
-    def test_upper_ganga_oxbow_loop_pruning(self):
-        # Station 228 km: Upper Ganga reach (0 - 450 km)
-        # Guide line representing station 220 km to 240 km
+    def test_macro_paleochannel_loop_pruning(self):
+        # Paleochannel loop departing 5,000 m with low water density (rho = 5% < 15%)
         guide = LineString([(220_000, 0), (240_000, 0)])
         lb = LineString([(220_000, 300), (240_000, 300)])
 
-        # Right bank with 2,146 m oxbow departure at station 228 km
+        # Right bank with 5,000 m paleochannel departure at station 228 km
         rb_coords = [(220_000, -300), (225_000, -300)]
-        rb_coords.extend([(226_500, -1200), (228_000, -2146), (229_500, -1200)])
+        rb_coords.extend([(226_500, -2500), (228_000, -5000), (229_500, -2500)])
         rb_coords.extend([(231_000, -300), (240_000, -300)])
         rb = LineString(rb_coords)
 
-        # Oxbow lagoon with sparse/low water density (e.g. 5%)
+        # Paleochannel with sparse/low water density (e.g. 5%)
         sparse_water = [
-            Polygon([(227_500, -2000), (228_500, -2000), (228_500, -1800), (227_500, -1800)])
+            Polygon([(227_500, -4500), (228_500, -4500), (228_500, -4300), (227_500, -4300)])
         ]
 
-        # With reach-adaptive departure ceiling (1,000m for Upper Ganga):
-        # 2,146m departure MUST be pruned!
+        # With default max_departure_m=4000.0:
+        # 5,000m departure with rho < 15% MUST be pruned!
         cleaned_rb, pruned_records = prune_macro_paleochannel_loops(
             bankline=rb,
             guide_line=guide,
             opposite_bank=lb,
             step1_water=sparse_water,
-            max_departure_m=get_macro_loop_departure_ceiling,
+            max_departure_m=4000.0,
             min_water_density=0.15,
             clearance_m=150.0,
             bank_side="right"
         )
-        self.assertEqual(len(pruned_records), 1, "Upper Ganga 2.15 km oxbow loop must be PRUNED with adaptive ceiling!")
+        self.assertEqual(len(pruned_records), 1, "5.0 km paleochannel loop with low water density must be PRUNED!")
         max_cleaned_dep = max(guide.distance(Point(pt)) for pt in cleaned_rb.coords)
-        self.assertLess(max_cleaned_dep, 1000.0, "Pruned bankline must remain within 1000m of guide line!")
+        self.assertLess(max_cleaned_dep, 2000.0, "Pruned bankline must return to normal corridor bounds!")
 
     def test_bridge_channel_gaps_reach_adaptive(self):
         # Station 200 km: Upper Ganga

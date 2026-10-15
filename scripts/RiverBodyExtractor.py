@@ -2510,7 +2510,7 @@ def prune_macro_paleochannel_loops(
     guide_line: LineString,
     opposite_bank: Optional[LineString] = None,
     step1_water: Optional[Any] = None,
-    max_departure_m: Union[float, Callable[[float], float]] = get_macro_loop_departure_ceiling,
+    max_departure_m: float = 4000.0,
     min_water_density: float = 0.15,
     clearance_m: float = 150.0,
     bank_side: Optional[str] = None
@@ -2817,27 +2817,21 @@ def prune_macro_paleochannel_loops(
 
         rho_water = min(1.0, water_inside / total_enclosed_area) if total_enclosed_area > 0 else 0.0
 
-        # Protected Mega-Braidplain Invariant:
-        # A loop is classified and protected as an Active Mega-Braidplain (e.g. Patna / Raghopur Diara,
-        # Kahalgaon / Sahibganj) if it carries significant active water (rho >= 15%) AND is located
-        # within a geomorphically recognized mega-braidplain corridor (W_corridor > 4,500m).
-        # In geomorphically constrained single-thread or gorge reaches (e.g. Munger–Sultanganj Narrows,
-        # W_corridor <= 4,500m), macro-departures beyond normal corridor bounds are off-channel
-        # paleochannel/wetland loops and MUST BE PRUNED via Curvilinear Resection.
-        is_braidplain_regime = True
+        # Protected Active Channel & Braidplain Invariant:
+        # If the enclosed loop has significant active water (rho >= 15%) within regional corridor bounds (peak_d <= 9000m),
+        # it is an ACTIVE RIVER CHANNEL and must be STRICTLY PROTECTED!
+        # It must NEVER be severed by resection.
         w_ceiling_mid = 8500.0
         if guide_line.length > 100_000.0:
             sg_mid = 0.5 * (sg_min + sg_max)
             w_ceiling_mid = get_corridor_half_width(sg_mid)
-            if w_ceiling_mid <= 4500.0 or peak_d > (w_ceiling_mid + 500.0):
-                is_braidplain_regime = False
 
-        if rho_water >= min_water_density and is_braidplain_regime:
-            log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: Water density rho={rho_water*100:.1f}% >= {min_water_density*100:.0f}% (Active Mega-Braidplain, e.g. Patna/Raghopur/Kahalgaon). STRICTLY PROTECTED.")
+        if rho_water >= min_water_density and peak_d <= 9000.0:
+            log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: Water density rho={rho_water*100:.1f}% >= {min_water_density*100:.0f}% (Active River Channel / Braidplain). STRICTLY PROTECTED.")
             continue
 
         # Prune Macro Paleochannel Loop:
-        reason_msg = f"rho={rho_water*100:.1f}% < {min_water_density*100:.0f}%" if rho_water < min_water_density else f"Non-braidplain corridor W_ceiling={w_ceiling_mid:.0f}m (Peak={peak_d:.0f}m, rho={rho_water*100:.1f}%)"
+        reason_msg = f"rho={rho_water*100:.1f}% < {min_water_density*100:.0f}%" if rho_water < min_water_density else f"Excessive departure beyond regional corridor (Peak={peak_d:.0f}m > 9000m)"
         log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: ({reason_msg}, Area={total_enclosed_area/1e6:.1f}km2). PRUNED via Curvilinear Resection.")
 
         # Splice clean bankline

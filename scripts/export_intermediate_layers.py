@@ -990,13 +990,13 @@ def run_intermediate_export(
                         step1_water_polys.extend(list(g.geoms))
 
         # Levels 4 & 5: Macro-Paleochannel Pruner with Curvilinear Corridor Resection
-        log_msg("Executing Levels 4 & 5 Macro-Paleochannel Pruner (reach-adaptive departure ceiling, rho < 15%)...")
+        log_msg("Executing Levels 4 & 5 Macro-Paleochannel Pruner (departure > 4000m, rho < 15%)...")
         lb_macro_pruned, lb_macro_loops = prune_macro_paleochannel_loops(
             bankline=lb_stem_pruned,
             guide_line=active_guide,
             opposite_bank=rb_stem_pruned,
             step1_water=step1_water_polys,
-            max_departure_m=get_macro_loop_departure_ceiling,
+            max_departure_m=4000.0,
             min_water_density=0.15,
             clearance_m=150.0,
             bank_side="left"
@@ -1006,7 +1006,7 @@ def run_intermediate_export(
             guide_line=active_guide,
             opposite_bank=lb_macro_pruned,
             step1_water=step1_water_polys,
-            max_departure_m=get_macro_loop_departure_ceiling,
+            max_departure_m=4000.0,
             min_water_density=0.15,
             clearance_m=150.0,
             bank_side="right"
