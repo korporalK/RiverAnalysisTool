@@ -9,7 +9,7 @@ import os
 import sys
 import unittest
 import numpy as np
-from shapely.geometry import Polygon, LineString, Point
+from shapely.geometry import Polygon, LineString, Point, MultiPolygon
 from shapely.ops import unary_union
 
 scripts_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts")
@@ -488,6 +488,42 @@ class TestRiverExtractorAlgorithms(unittest.TestCase):
         # In Upper Ganga, lateral connector must NOT be created to 1,500m off-channel body
         lateral_conn = [c for c in connectors if c.intersects(off_channel.buffer(10.0))]
         self.assertEqual(len(lateral_conn), 0, "Off-channel waterbody at 1500m in Upper Ganga must NOT be bridged!")
+
+    def test_residual_guide_bridge_length_cap(self):
+        # Centerline with a 6.0 km dry gap between two channels
+        guide = LineString([(0, 0), (20_000, 0)])
+        c1 = Polygon([(0, -100), (5000, -100), (5000, 100), (0, 100)])
+        c2 = Polygon([(11_000, -100), (20_000, -100), (20_000, 100), (11_000, 100)])
+        # Gap is from 5,000 to 11,000 m = 6,000 m (> max_bridge_gap_m of 3,000 m)
+
+        unified, connectors, records = bridge_channel_gaps(
+            channel_polygons=[c1, c2],
+            guide_line=guide,
+            bridge_width_m=70.0,
+            max_bridge_gap_m=3000.0,
+            return_records=True
+        )
+        # Verify that NO 6.0 km synthetic ribbon was injected
+        long_connectors = [r for r in records if r.get("gap_length_m", 0) > 3000.0]
+        self.assertEqual(len(long_connectors), 0, "Residual guide bridge MUST NOT bridge gaps > 3000m through dry land!")
+
+    def test_close_channel_belt_envelope_distant_components(self):
+        # Two distant water bodies separated by 10 km along guide line
+        guide = LineString([(0, 0), (30_000, 0)])
+        c1 = Polygon([(2000, -200), (5000, -200), (5000, 200), (2000, 200)])
+        c2 = Polygon([(15_000, -200), (18_000, -200), (18_000, 200), (15_000, 200)])
+
+        unified = MultiPolygon([c1, c2])
+        clean_env = close_channel_belt_envelope(
+            poly=unified,
+            guide_line=guide,
+            closing_radius_m=800.0,
+            lateral_closing_radius_m=120.0,
+            simplify_tol=15.0
+        )
+        # Kasganj-like point at (10,000, 50) in between the two components
+        mid_point = Point(10_000, 50)
+        self.assertFalse(clean_env.contains(mid_point), "Step 5 envelope MUST NOT bridge across 10 km dry gap to swallow midpoint!")
 
 
 if __name__ == "__main__":

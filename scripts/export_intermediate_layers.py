@@ -467,9 +467,18 @@ def run_intermediate_export(
             b_discarded = []
 
             # Identify primary river mainstem in this batch
-            intersecting_polys = [p for p in b_clean_polys if p.intersects(b_sub_guide)]
-            if intersecting_polys:
-                primary_water = unary_union(intersecting_polys)
+            # Substantial river channels intersecting guide line (span >= 1000m or area >= 250,000 m2)
+            intersecting_substantial = []
+            for p in b_clean_polys:
+                if p.intersects(b_sub_guide):
+                    coords = list(p.exterior.coords) if hasattr(p, "exterior") else []
+                    step = max(1, len(coords) // 50)
+                    st = [b_sub_guide.project(Point(pt)) for pt in coords[::step]]
+                    p_span = (max(st) - min(st)) if st else 0.0
+                    if p_span >= 1000.0 or p.area >= 250_000.0:
+                        intersecting_substantial.append(p)
+            if intersecting_substantial:
+                primary_water = unary_union(intersecting_substantial)
             elif b_clean_polys:
                 primary_water = max(b_clean_polys, key=lambda p: p.area)
             else:
@@ -498,8 +507,8 @@ def run_intermediate_export(
                         b_discarded.append(p)
                         continue
 
-                # 1. Primary River Mainstem: directly intersects the river reach guide polyline
-                if p.intersects(b_sub_guide):
+                # 1. Primary River Mainstem: substantial channel directly intersecting the river reach guide polyline
+                if p.intersects(b_sub_guide) and (span >= 1000.0 or p.area >= 250_000.0):
                     b_kept.append((p, span))
                     continue
 
@@ -1074,7 +1083,7 @@ def run_intermediate_export(
     c_final  = smooth_bankline_two_step(c_trimmed, cell_size=cell_size, prune_hairpins=False, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name)
 
     # Topological Invariant Enforcement: Guarantees LB ∩ RB = ∅
-    lb_final, rb_final = enforce_non_crossing_banks(lb_final, rb_final, lb_pruned, rb_pruned)
+    lb_final, rb_final = enforce_non_crossing_banks(lb_final, rb_final, lb_trimmed, rb_trimmed)
 
     log_msg(f"Step 9 Final Left Bank:  {lb_final.length / 1000.0:.2f} km")
     log_msg(f"Step 9 Final Right Bank: {rb_final.length / 1000.0:.2f} km")

@@ -1462,33 +1462,41 @@ def bridge_channel_gaps(
     # 4. Combine welded water directly with all localized gap connectors
     unified = unary_union([welded] + all_connectors)
     if isinstance(unified, MultiPolygon):
-        # Ensure all components intersecting the guide line are connected into a single mainstem envelope
-        guide_parts = [g for g in unified.geoms if g.intersects(guide_line) and g.area >= 10000.0]
-        if len(guide_parts) > 1:
-            uncovered_rem = guide_line.difference(unary_union(guide_parts))
-            rem_lines = list(uncovered_rem.geoms) if hasattr(uncovered_rem, "geoms") else [uncovered_rem]
-            rem_conn = []
-            for l in rem_lines:
-                if l.length > 0:
-                    c_poly = l.buffer(bridge_width_m / 2.0)
-                    rem_conn.append(c_poly)
-                    s0 = guide_line.project(Point(l.coords[0]))
-                    s1 = guide_line.project(Point(l.coords[-1]))
+        def is_in_corridor(g):
+            if g.intersects(guide_line):
+                return True
+            s = float(guide_line.project(g.centroid))
+            lim = max_braid_dist_from_guide_m(s) if callable(max_braid_dist_from_guide_m) else float(max_braid_dist_from_guide_m)
+            return guide_line.distance(g) <= lim
+
+        comps = [g for g in unified.geoms if g.area >= 10000.0 and is_in_corridor(g)]
+        if len(comps) > 1:
+            comps.sort(key=lambda g: guide_line.project(g.centroid))
+            channel_connectors = []
+            for k in range(len(comps) - 1):
+                c1 = comps[k]
+                c2 = comps[k+1]
+                d = c1.distance(c2)
+                if 0.1 < d <= max(max_bridge_gap_m, 5000.0):
+                    p1, p2 = nearest_points(c1, c2)
+                    chord = LineString([p1, p2])
+                    c_poly = chord.buffer(bridge_width_m / 2.0)
+                    channel_connectors.append(c_poly)
+                    s0 = guide_line.project(Point(p1))
+                    s1 = guide_line.project(Point(p2))
                     connector_records.append({
                         "geom": c_poly,
                         "is_synthetic": 1,
-                        "connector_type": "Residual_Guide_Bridge",
+                        "connector_type": "Channel_Bed_Bridge",
                         "station_start_m": round(float(min(s0, s1)), 2),
                         "station_end_m": round(float(max(s0, s1)), 2),
-                        "gap_length_m": round(float(l.length), 2),
+                        "gap_length_m": round(float(d), 2),
                         "area_m2": round(float(c_poly.area), 2)
                     })
-            all_connectors.extend(rem_conn)
-            unified = unary_union([unified] + rem_conn)
-            if isinstance(unified, MultiPolygon):
-                unified = max(unified.geoms, key=lambda g: g.area)
-        else:
-            unified = max(unified.geoms, key=lambda g: g.area)
+            all_connectors.extend(channel_connectors)
+            unified = unary_union(comps + channel_connectors)
+        elif comps:
+            unified = comps[0]
 
     if return_records:
         return (unified, all_connectors, connector_records)
@@ -1780,31 +1788,37 @@ def close_channel_belt_envelope(
 
     # 5. Extract continuous mainstem channel belt
     if isinstance(unified, MultiPolygon):
-        # Keep all significant components that constitute the river channel corridor
         main_geoms = [g for g in unified.geoms if g.area >= 10000.0]
-        if main_geoms:
-            if len(main_geoms) > 1:
-                # Ensure all reaches along the guide line are bridged
-                main_geoms.sort(key=lambda g: guide_line.project(g.centroid))
-                connectors = []
-                for k in range(len(main_geoms) - 1):
-                    s_curr = guide_line.project(main_geoms[k].centroid)
-                    s_next = guide_line.project(main_geoms[k+1].centroid)
-                    if s_next > s_curr:
-                        chord = substring(guide_line, s_curr, s_next)
-                        connectors.append(chord.buffer(80.0))
-                solid_main = unary_union(main_geoms + connectors)
-            else:
-                solid_main = main_geoms[0]
+        if len(main_geoms) > 1:
+            main_geoms.sort(key=lambda g: guide_line.project(g.centroid))
+            connectors = []
+            for k in range(len(main_geoms) - 1):
+                s_curr = guide_line.project(main_geoms[k].centroid)
+                s_next = guide_line.project(main_geoms[k+1].centroid)
+                long_gap = s_next - s_curr
+                d = main_geoms[k].distance(main_geoms[k+1])
+                # Only bridge sequential reaches along flow (long_gap > 50m), never lateral off-channel bodies
+                if long_gap > 50.0 and 0.1 < d <= 3500.0:
+                    p1, p2 = nearest_points(main_geoms[k], main_geoms[k+1])
+                    chord = LineString([p1, p2])
+                    connectors.append(chord.buffer(40.0))
+            solid_main = unary_union(main_geoms + connectors)
+        elif main_geoms:
+            solid_main = main_geoms[0]
         else:
-            solid_main = max(unified.geoms, key=lambda g: g.area)
+            solid_main = unified
     else:
         solid_main = unified
+
+    if isinstance(solid_main, MultiPolygon):
+        guide_parts = [g for g in solid_main.geoms if g.intersects(guide_line.buffer(300.0))]
+        if guide_parts:
+            solid_main = unary_union(guide_parts)
 
     # 6. Extract pure outermost solid envelope across all braided branches (fill interior sandbars)
     def extract_filled_polys(geom):
         if isinstance(geom, Polygon):
-            return [Polygon(geom.exterior)]
+            return [tier3_eradicate_holes(geom, max_island_area_m2=2_000_000.0)]
         elif isinstance(geom, MultiPolygon):
             res = []
             for sub in geom.geoms:
@@ -1818,12 +1832,21 @@ def close_channel_belt_envelope(
     elif len(filled_parts) > 1:
         solid_envelope = unary_union(filled_parts)
         if isinstance(solid_envelope, MultiPolygon):
-            # In braided reaches with parallel anabranches, weld them into unified envelope
-            solid_envelope = max(solid_envelope.geoms, key=lambda g: g.area)
-            if not isinstance(solid_envelope, Polygon):
-                solid_envelope = Polygon(solid_envelope.exterior)
+            m_parts = [g for g in solid_envelope.geoms if g.area >= 10000.0]
+            if len(m_parts) > 1:
+                m_parts.sort(key=lambda g: guide_line.project(g.centroid))
+                conns = []
+                for k in range(len(m_parts) - 1):
+                    d = m_parts[k].distance(m_parts[k+1])
+                    if d > 0.1:
+                        p1, p2 = nearest_points(m_parts[k], m_parts[k+1])
+                        chord = LineString([p1, p2])
+                        conns.append(chord.buffer(40.0))
+                solid_envelope = unary_union(m_parts + conns)
+            elif m_parts:
+                solid_envelope = m_parts[0]
     else:
-        solid_envelope = Polygon(solid_main.exterior) if hasattr(solid_main, 'exterior') else solid_main
+        solid_envelope = solid_main
 
     if effective_barrier is not None and not effective_barrier.is_empty:
         solid_envelope = solid_envelope.difference(effective_barrier)
@@ -1833,18 +1856,14 @@ def close_channel_belt_envelope(
                 main_parts.sort(key=lambda g: guide_line.project(g.centroid))
                 connectors = []
                 for k in range(len(main_parts) - 1):
-                    s_curr = guide_line.project(main_parts[k].centroid)
-                    s_next = guide_line.project(main_parts[k+1].centroid)
-                    if s_next > s_curr:
-                        chord = substring(guide_line, s_curr, s_next)
-                        connectors.append(chord.buffer(80.0))
+                    d = main_parts[k].distance(main_parts[k+1])
+                    if d > 0.1:
+                        p1, p2 = nearest_points(main_parts[k], main_parts[k+1])
+                        chord = LineString([p1, p2])
+                        connectors.append(chord.buffer(40.0))
                 solid_envelope = unary_union(main_parts + connectors)
-                if isinstance(solid_envelope, MultiPolygon):
-                    solid_envelope = max(solid_envelope.geoms, key=lambda g: g.area)
             elif main_parts:
                 solid_envelope = main_parts[0]
-            else:
-                solid_envelope = max(solid_envelope.geoms, key=lambda g: g.area)
 
     solid_envelope = solid_envelope.simplify(simplify_tol, preserve_topology=True)
     if not solid_envelope.is_valid:
@@ -2832,7 +2851,12 @@ def prune_macro_paleochannel_loops(
 
         # Prune Macro Paleochannel Loop:
         reason_msg = f"rho={rho_water*100:.1f}% < {min_water_density*100:.0f}%" if rho_water < min_water_density else f"Excessive departure beyond regional corridor (Peak={peak_d:.0f}m > 9000m)"
-        log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: ({reason_msg}, Area={total_enclosed_area/1e6:.1f}km2). PRUNED via Curvilinear Resection.")
+        # Mutual Non-Crossing Invariant:
+        # A resection curve must NEVER cross or intersect the opposite bank!
+        if opposite_bank is not None:
+            if resect_curve.intersects(opposite_bank) or resect_curve.crosses(opposite_bank):
+                log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: Resection curve would cross or intersect opposite bank. Resection REJECTED to maintain topological invariant LB ∩ RB = ∅.")
+                continue
 
         # Splice clean bankline
         if s_entry > curr_pos:
