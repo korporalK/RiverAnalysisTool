@@ -1107,7 +1107,8 @@ def run_intermediate_export(
     c_final  = smooth_bankline_two_step(c_trimmed, cell_size=cell_size, prune_hairpins=False, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name)
 
     # Topological Invariant Enforcement: Guarantees LB ∩ RB = ∅
-    lb_final, rb_final = enforce_non_crossing_banks(lb_final, rb_final, lb_trimmed, rb_trimmed)
+    # CRITICAL: Always fall back to lb_pruned and rb_pruned (Step 8), NEVER lb_trimmed (Step 7 unpruned Jordan curves)!
+    lb_final, rb_final = enforce_non_crossing_banks(lb_final, rb_final, lb_pruned, rb_pruned)
 
     log_msg(f"Step 9 Final Left Bank:  {lb_final.length / 1000.0:.2f} km")
     log_msg(f"Step 9 Final Right Bank: {rb_final.length / 1000.0:.2f} km")

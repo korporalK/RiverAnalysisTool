@@ -2915,20 +2915,25 @@ def prune_macro_paleochannel_loops(
         rho_water = min(1.0, water_inside / total_enclosed_area) if total_enclosed_area > 0 else 0.0
 
         # Protected Active Channel & Braidplain Invariant:
-        # If the enclosed loop has significant active water (rho >= 15%) within regional corridor bounds (peak_d <= 9000m),
-        # it is an ACTIVE RIVER CHANNEL and must be STRICTLY PROTECTED!
-        # It must NEVER be severed by resection.
+        # A loop is classified and protected as an Active Mega-Braidplain (e.g. Patna / Raghopur Diara,
+        # Kahalgaon / Sahibganj) if it carries significant active water (rho >= 15%) AND is located
+        # within a geomorphically recognized mega-braidplain corridor (W_corridor > 4,500m).
+        # In geomorphically constrained single-thread or narrows reaches (W_corridor <= 4,500m),
+        # macro-departures beyond normal corridor bounds are off-channel loops and MUST BE PRUNED.
+        is_braidplain_regime = True
         w_ceiling_mid = 8500.0
         if guide_line.length > 100_000.0:
             sg_mid = 0.5 * (sg_min + sg_max)
             w_ceiling_mid = get_corridor_half_width(sg_mid)
+            if w_ceiling_mid <= 4500.0 or peak_d > (w_ceiling_mid + 500.0):
+                is_braidplain_regime = False
 
-        if rho_water >= min_water_density and peak_d <= 9000.0:
-            log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: Water density rho={rho_water*100:.1f}% >= {min_water_density*100:.0f}% (Active River Channel / Braidplain). STRICTLY PROTECTED.")
+        if rho_water >= min_water_density and is_braidplain_regime:
+            log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: Water density rho={rho_water*100:.1f}% >= {min_water_density*100:.0f}% (Active Mega-Braidplain, e.g. Patna/Raghopur/Kahalgaon). STRICTLY PROTECTED.")
             continue
 
         # Prune Macro Paleochannel Loop:
-        reason_msg = f"rho={rho_water*100:.1f}% < {min_water_density*100:.0f}%" if rho_water < min_water_density else f"Excessive departure beyond regional corridor (Peak={peak_d:.0f}m > 9000m)"
+        reason_msg = f"rho={rho_water*100:.1f}% < {min_water_density*100:.0f}%" if rho_water < min_water_density else f"Non-braidplain corridor W_ceiling={w_ceiling_mid:.0f}m (Peak={peak_d:.0f}m, rho={rho_water*100:.1f}%)"
         # Mutual Non-Crossing Invariant:
         # A resection curve must NEVER cross or intersect the opposite bank!
         if opposite_bank is not None:
@@ -3069,6 +3074,11 @@ def smooth_bankline_two_step(
         smoothed = smoothed.simplify(cell_size * 1.2, preserve_topology=True)
     if not smoothed.is_simple:
         smoothed = simplified
+
+    # Validate mutual clearance: if Chaikin rounding causes crossing with opposite bank, revert to simplified
+    if opposite_bank is not None and (smoothed.crosses(opposite_bank) or smoothed.intersects(opposite_bank)):
+        if not simplified.crosses(opposite_bank):
+            smoothed = simplified
 
     return smoothed
 
