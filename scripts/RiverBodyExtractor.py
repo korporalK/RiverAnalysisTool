@@ -1493,15 +1493,15 @@ def bridge_channel_gaps(
             comp_spans.sort(key=lambda item: item[1][0])
 
             channel_connectors = []
-            for k in range(len(comp_spans) - 1):
-                c1, (s1_min, s1_max) = comp_spans[k]
-                c2, (s2_min, s2_max) = comp_spans[k+1]
+            curr_reach = comp_spans[0][1][1]
+            for k in range(1, len(comp_spans)):
+                cand_geom, (s_min, s_max) = comp_spans[k]
 
-                # Sequential reaches along flow
-                if s1_max < s2_min:
-                    gap_len = s2_min - s1_max
+                # True physical gap along river axis (no water polygon covers [curr_reach, s_min])
+                if s_min > curr_reach:
+                    gap_len = s_min - curr_reach
                     if gap_len <= max_bridge_gap_m:
-                        guide_seg = substring(guide_line, max(0.0, s1_max - 50.0), min(total_len, s2_min + 50.0))
+                        guide_seg = substring(guide_line, max(0.0, curr_reach - 50.0), min(total_len, s_min + 50.0))
                         c_poly = guide_seg.buffer(bridge_width_m / 2.0)
                         if mountain_barrier is not None and not mountain_barrier.is_empty:
                             eff_barrier = mountain_barrier.difference(guide_line.buffer(35.0))
@@ -1513,33 +1513,15 @@ def bridge_channel_gaps(
                             "geom": c_poly,
                             "is_synthetic": 1,
                             "connector_type": "Sequential_Channel_Bridge",
-                            "station_start_m": round(float(s1_max), 2),
-                            "station_end_m": round(float(s2_min), 2),
+                            "station_start_m": round(float(curr_reach), 2),
+                            "station_end_m": round(float(s_min), 2),
                             "gap_length_m": round(float(gap_len), 2),
                             "area_m2": round(float(c_poly.area), 2)
                         })
+                    curr_reach = s_max
                 else:
-                    # Parallel components: connect laterally via nearest points
-                    d = c1.distance(c2)
-                    if 0.1 < d <= 1500.0:
-                        p1, p2 = nearest_points(c1, c2)
-                        direct_line = LineString([p1, p2])
-                        c_poly = direct_line.buffer(bridge_width_m / 2.0)
-                        if mountain_barrier is not None and not mountain_barrier.is_empty:
-                            eff_barrier = mountain_barrier.difference(guide_line.buffer(35.0))
-                            c_diff = c_poly.difference(eff_barrier)
-                            if not c_diff.is_empty:
-                                c_poly = c_diff
-                        channel_connectors.append(c_poly)
-                        connector_records.append({
-                            "geom": c_poly,
-                            "is_synthetic": 1,
-                            "connector_type": "Parallel_Braid_Bridge",
-                            "station_start_m": round(float(guide_line.project(Point(p1))), 2),
-                            "station_end_m": round(float(guide_line.project(Point(p2))), 2),
-                            "gap_length_m": round(float(d), 2),
-                            "area_m2": round(float(c_poly.area), 2)
-                        })
+                    curr_reach = max(curr_reach, s_max)
+
             all_connectors.extend(channel_connectors)
             unified = unary_union(comps + channel_connectors)
         elif comps:
@@ -1850,24 +1832,22 @@ def close_channel_belt_envelope(
         p_spans = [(g, get_s_span(g)) for g in parts_list]
         p_spans.sort(key=lambda item: item[1][0])
         conns = []
-        for k in range(len(p_spans) - 1):
-            c1, (s1_min, s1_max) = p_spans[k]
-            c2, (s2_min, s2_max) = p_spans[k+1]
-            if s1_max < s2_min:
-                gap_len = s2_min - s1_max
+        curr_reach = p_spans[0][1][1]
+        for k in range(1, len(p_spans)):
+            cand_geom, (s_min, s_max) = p_spans[k]
+            if s_min > curr_reach:
+                gap_len = s_min - curr_reach
                 if gap_len <= 25000.0:
-                    seg = substring(guide_line, max(0.0, s1_max - 50.0), min(guide_line.length, s2_min + 50.0))
+                    seg = substring(guide_line, max(0.0, curr_reach - 50.0), min(guide_line.length, s_min + 50.0))
                     c_poly = seg.buffer(40.0)
                     if effective_barrier is not None and not effective_barrier.is_empty:
                         c_diff = c_poly.difference(effective_barrier)
                         if not c_diff.is_empty:
                             c_poly = c_diff
                     conns.append(c_poly)
+                curr_reach = s_max
             else:
-                d = c1.distance(c2)
-                if 0.1 < d <= min(200.0, lateral_closing_radius_m):
-                    p1, p2 = nearest_points(c1, c2)
-                    conns.append(LineString([p1, p2]).buffer(40.0))
+                curr_reach = max(curr_reach, s_max)
         return unary_union(parts_list + conns)
 
     # 5. Extract continuous mainstem channel belt

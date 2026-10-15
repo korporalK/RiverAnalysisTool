@@ -753,6 +753,23 @@ def run_intermediate_export(
 
     if start_step <= 4:
         log_msg("\n--- Generating Step 4: Unified Corridor Envelope ---")
+        # Truncate downstream layers to prevent appending duplicate/stale records
+        downstream_fcs = [
+            fc_s4, fc_d3, fc_s5, fc_d4, fc_s6_c, fc_s6_lb, fc_s6_rb,
+            fc_s7_c, fc_s7_lb, fc_s7_rb, fc_d5, fc_s4c, fc_d8_lb, fc_d8_rb,
+            fc_s8_lb, fc_s8_rb, fc_d6_lb, fc_d6_rb, fc_s9_lb, fc_s9_rb, fc_s9_c,
+            fc_d7_lb, fc_d7_rb
+        ]
+        for dfc in downstream_fcs:
+            if arcpy.Exists(dfc):
+                try:
+                    arcpy.management.TruncateTable(dfc)
+                except Exception:
+                    try:
+                        arcpy.management.DeleteRows(dfc)
+                    except Exception:
+                        pass
+
         # Read clean snapped polygons from fc_s3 for robust topological precision
         clean_s3_polys = []
         with arcpy.da.SearchCursor(fc_s3, ["SHAPE@"]) as cur:
