@@ -165,7 +165,8 @@ def prune_hairpin_loops_with_diff(
     min_loop_length: float = 400.0,
     max_loop_length: float = 5000.0,
     opposite_bank: Optional[LineString] = None,
-    mountain_barrier: Optional[Union[Polygon, MultiPolygon]] = None
+    mountain_barrier: Optional[Union[Polygon, MultiPolygon]] = None,
+    guide_line: Optional[LineString] = None
 ) -> Tuple[LineString, List[Dict[str, Any]]]:
     """
     Detects and prunes dead-end cul-de-sac chutes and hairpin loops,
@@ -213,6 +214,9 @@ def prune_hairpin_loops_with_diff(
             if j > i + 3:
                 loop_len = dists[j] - dists[i]
                 if min_loop_length <= loop_len <= max_loop_length:
+                    # In mountain gorge (< 80 km), bedrock meander loops are sacred and must not be snipped
+                    if guide_line is not None and float(guide_line.project(Point(coords[i]))) < 80000.0:
+                        continue
                     neck_d = seg_i.distance(segments[j])
                     if neck_d <= max_neck_width:
                         shortcut = LineString([coords[i], coords[j]])
@@ -227,7 +231,7 @@ def prune_hairpin_loops_with_diff(
                             if opposite_bank is not None and (shortcut.crosses(opposite_bank) or shortcut.intersects(opposite_bank)):
                                 continue
                             if mountain_barrier is not None and not mountain_barrier.is_empty:
-                                if shortcut.intersection(mountain_barrier).length > 20.0:
+                                if shortcut.intersects(mountain_barrier):
                                     continue
                             if loop_len > max_loop:
                                 max_loop = loop_len
@@ -280,6 +284,7 @@ def run_intermediate_export(
         tiles_dir = os.path.join(repo_root, "scratch", "Ganga_2022_Tiles")
     if out_gdb is None:
         out_gdb = os.path.join(repo_root, "Ganga_Intermediates.gdb")
+    ganga_gdb = os.path.join(repo_root, "Ganga.gdb")
     t_start = time.time()
     log_msg("=" * 85)
     log_msg("GANGA INTERMEDIATE & SPATIAL DIFFERENCE LAYERS GENERATOR")
@@ -449,6 +454,21 @@ def run_intermediate_export(
                 b_raw_polys = extract_polygons_from_raster(mosaic_path, min_area_m2=10000.0, to_metric_transform=to_3857, kernel_radius=2)
                 for p in b_raw_polys:
                     all_s1_rows.append((p.wkb, batch_label, round(p.area / 1e6, 4), "Raw vectorized water polygon directly from Sentinel-2 MNDWI mask"))
+
+                # Cross-Resolution Fusion: Ingest Landsat Infill Patches for cloud voids
+                landsat_fc = os.path.join(ganga_gdb, "Ganga_2022_Landsat_Infill_Patches")
+                if arcpy.Exists(landsat_fc):
+                    infill_cnt = 0
+                    with arcpy.da.SearchCursor(landsat_fc, ["SHAPE@"]) as l_cur:
+                        for l_row in l_cur:
+                            lp = shape(l_row[0].__geo_interface__)
+                            s_lp = guide_line_3857.project(lp.centroid)
+                            if b_s_start <= s_lp < b_s_end and lp.area >= 10000.0:
+                                b_raw_polys.append(lp)
+                                all_s1_rows.append((lp.wkb, batch_label, round(lp.area / 1e6, 4), "Infilled water polygon from Landsat 8/9 Collection-2 (cloud QA void)"))
+                                infill_cnt += 1
+                    if infill_cnt > 0:
+                        log_msg(f"Batch {batch_label}: Incorporated {infill_cnt} Landsat cloud-infill water patches.")
             else:
                 b_raw_polys = s1_by_batch.get(batch_label, [])
 
@@ -467,16 +487,27 @@ def run_intermediate_export(
             b_discarded = []
 
             # Identify primary river mainstem in this batch
-            # Substantial river channels intersecting guide line (span >= 1000m or area >= 250,000 m2)
+            # Mountain Gorge: All channel segments within gorge (<= 80km) within 250m of guide line
+            # Alluvial: substantial channels intersecting guide line (span >= 500m or area >= 75,000 m2)
+            #           or within corridor (span >= 800m or area >= 150,000 m2)
             intersecting_substantial = []
             for p in b_clean_polys:
-                if p.intersects(b_sub_guide):
-                    coords = list(p.exterior.coords) if hasattr(p, "exterior") else []
-                    step = max(1, len(coords) // 50)
-                    st = [b_sub_guide.project(Point(pt)) for pt in coords[::step]]
-                    p_span = (max(st) - min(st)) if st else 0.0
-                    if p_span >= 1000.0 or p.area >= 250_000.0:
+                coords = list(p.exterior.coords) if hasattr(p, "exterior") else []
+                step = max(1, len(coords) // 50)
+                st = [b_sub_guide.project(Point(pt)) for pt in coords[::step]]
+                p_span = (max(st) - min(st)) if st else 0.0
+                s_poly_centroid = guide_line_3857.project(p.centroid)
+                lat_dist_centroid = guide_line_3857.distance(p.centroid)
+                w_ceiling = get_corridor_half_width(s_poly_centroid)
+
+                if s_poly_centroid <= 80000.0:
+                    if p.intersects(b_sub_guide) or lat_dist_centroid <= 250.0:
                         intersecting_substantial.append(p)
+                else:
+                    if (p.intersects(b_sub_guide) and (p_span >= 500.0 or p.area >= 75_000.0)) or \
+                       (lat_dist_centroid <= w_ceiling and (p_span >= 800.0 or p.area >= 150_000.0)):
+                        intersecting_substantial.append(p)
+
             if intersecting_substantial:
                 primary_water = unary_union(intersecting_substantial)
             elif b_clean_polys:
@@ -488,59 +519,59 @@ def run_intermediate_export(
                 if p.area < 10000.0:
                     continue
 
-                # Compute reach span along the river guide polyline
                 coords = list(p.exterior.coords) if hasattr(p, "exterior") else []
                 step = max(1, len(coords) // 50)
                 st = [b_sub_guide.project(Point(pt)) for pt in coords[::step]]
                 span = (max(st) - min(st)) if st else 0.0
 
-                # Level 2 (Geomorphically Adaptive Corridor Bounds):
-                # Enforce longitudinal corridor half-width ceilings W_corridor(s):
-                #   Upper: 3,500m, Middle: 4,500m, Bihar Mega-Braidplain: 8,500m, Delta: 6,500m.
-                # Discard candidate polygons whose centroid extends beyond W_corridor(s)
-                # unless longitudinal span >= 5.0 km and interior water area >= 10.0 km2 (protecting mega-braidplains).
                 s_poly_centroid = guide_line_3857.project(p.centroid)
                 w_ceiling = get_corridor_half_width(s_poly_centroid)
                 lat_dist_centroid = guide_line_3857.distance(p.centroid)
+
+                # 1. Mountain Gorge Reach (<= 80 km / Uttarakhand bedrock canyon):
+                # Unconditionally preserve active river gorge pools and rapids
+                if s_poly_centroid <= 80000.0:
+                    if p.intersects(b_sub_guide) or lat_dist_centroid <= 300.0:
+                        b_kept.append((p, span))
+                        continue
+                    else:
+                        b_discarded.append(p)
+                        continue
+
+                # 2. Corridor half-width ceiling for alluvial plains:
                 if lat_dist_centroid > w_ceiling:
                     if not (span >= 5000.0 and p.area >= 10_000_000.0):
                         b_discarded.append(p)
                         continue
 
-                # 1. Primary River Mainstem: substantial channel directly intersecting the river reach guide polyline
-                if p.intersects(b_sub_guide) and (span >= 1000.0 or p.area >= 250_000.0):
+                # 3. Primary River Mainstem:
+                if (p.intersects(b_sub_guide) and (span >= 500.0 or p.area >= 75_000.0)) or \
+                   (lat_dist_centroid <= w_ceiling and (span >= 800.0 or p.area >= 150_000.0)):
                     b_kept.append((p, span))
                     continue
 
-                # 2. Braided Anabranches & Side Channels:
-                # Proximity to primary river water body across sandbars (reach-adaptive)
+                # 4. Braided Anabranches & Side Channels:
                 if primary_water is not None:
                     dist_to_primary = p.distance(primary_water)
                     max_prox = get_max_braid_proximity(s_poly_centroid)
 
-                    # Characteristic geometry of candidate polygon
                     p_char_width = (2.0 * p.area / p.length) if p.length > 0 else 0.0
                     p_elongation = p.length / max(1.0, p_char_width) if p_char_width > 0 else 0.0
-
-                    # Upper & Middle Ganga (single-thread / confined alluvial reaches km 0-1500)
                     is_confined_reach = (s_poly_centroid / 1000.0 < 1500.0)
-                    min_braid_area = 150_000.0 if is_confined_reach else 100_000.0
-                    min_span = 500.0 if is_confined_reach else 300.0
-                    min_char_w = 60.0 if is_confined_reach else 50.0
 
-                    if dist_to_primary <= max_prox and (span >= min_span or p.area >= min_braid_area):
-                        # Hydraulic Geometry Gatekeeper: reject narrow elongated artificial canals & ditches
-                        if p_char_width < 75.0 and (p_elongation > 40.0 or p.length > 3000.0):
+                    if dist_to_primary <= max_prox and (span >= 250.0 or p.area >= 30_000.0):
+                        # Reject narrow elongated artificial canals & ditches
+                        if p_char_width < 45.0 and (p_elongation > 40.0 or p.length > 3000.0):
                             b_discarded.append(p)
                             continue
-                        # Reject compact off-channel ponds and narrow agricultural ditches in confined reaches
-                        if is_confined_reach and (p_char_width < min_char_w or (dist_to_primary > 250.0 and (p.area < min_braid_area or span < min_span))):
+                        # Reject isolated off-channel ponds far across dry terraces
+                        if is_confined_reach and dist_to_primary > 400.0 and (p.area < 50_000.0 and span < 300.0):
                             b_discarded.append(p)
                             continue
                         b_kept.append((p, span))
                         continue
 
-                # 3. Off-Channel: isolated ponds, tanks, and agricultural ditches far from the river
+                # 5. Off-Channel: isolated ponds, tanks, and agricultural ditches far from the river
                 b_discarded.append(p)
 
 
@@ -671,6 +702,55 @@ def run_intermediate_export(
     
     # 7. Step 4: Unified Corridor Envelope (Bridged with Localized Gap Connectors)
     active_guide = guide_line_3857
+
+    # Topographic Constraint Engine (DEM Hard Barrier)
+    log_msg("\n--- Initializing Topographic Constraint Engine (DEM Hard Barrier) ---")
+    mountain_barrier = None
+    is_mountain_gorge = (active_guide.length <= 80000.0)
+    regime_name = "Mountain_Gorge" if is_mountain_gorge else "Alluvial_Plain"
+    if arcpy.Exists(fc_s4b) and int(arcpy.management.GetCount(fc_s4b)[0]) > 0:
+        log_msg(f"Loading cached Topographic Barrier from {fc_s4b}...")
+        barrier_parts = []
+        with arcpy.da.SearchCursor(fc_s4b, ["SHAPE@"]) as cur:
+            for row in cur:
+                g = shape(row[0].__geo_interface__)
+                if isinstance(g, Polygon):
+                    barrier_parts.append(g)
+                elif isinstance(g, MultiPolygon):
+                    barrier_parts.extend(list(g.geoms))
+        if barrier_parts:
+            mountain_barrier = unary_union(barrier_parts)
+            log_msg(f"Loaded {len(barrier_parts)} cached barrier polygons (Area = {mountain_barrier.area/1e6:.2f} km^2).")
+
+    if mountain_barrier is None:
+        try:
+            to_wgs84_conv = pyproj.Transformer.from_crs("EPSG:3857", "EPSG:4326", always_xy=True).transform
+            guide_wgs84_corr = transform(to_wgs84_conv, active_guide)
+            b_corr = active_guide.buffer(4000.0).bounds
+            dem_corr = fetch_or_load_dem(guide_line_wgs84=guide_wgs84_corr, target_crs="EPSG:3857", prefer_cloud=True)
+            if dem_corr:
+                regime_info = detect_valley_confinement(active_guide, dem_corr, proj_crs="EPSG:3857")
+                regime_name = regime_info.get("regime", "Alluvial_Plain")
+                is_mountain_gorge = bool(regime_info.get("is_mountain_gorge", False))
+                log_msg(f"Geomorphic Regime Detected: {regime_name} (Mean Valley Relief = {regime_info.get('mean_relief_m', 0.0):.1f}m, Is Gorge = {is_mountain_gorge})")
+
+                mountain_barrier = build_topographic_barrier_polygon(
+                    guide_line=active_guide,
+                    dem_path=dem_corr,
+                    corridor_bbox_proj=None if active_guide.length > 80000.0 else b_corr,
+                    barrier_relief_m=30.0
+                )
+                if mountain_barrier:
+                    log_msg(f"Topographic Hard Barrier Active: Area = {mountain_barrier.area/1e6:.2f} km^2.")
+                    with arcpy.da.InsertCursor(fc_s4b, ["SHAPE@", "Name", "Area_km2", "Description"]) as cur:
+                        if mountain_barrier.geom_type == 'Polygon':
+                            cur.insertRow([arcpy.FromWKB(mountain_barrier.wkb, sr_3857), "Topographic_Barrier", round(mountain_barrier.area/1e6, 3), "Impassable mountain ridge barrier (Delta Z >= 30m)"])
+                        elif mountain_barrier.geom_type == 'MultiPolygon':
+                            for idx, p in enumerate(mountain_barrier.geoms, 1):
+                                cur.insertRow([arcpy.FromWKB(p.wkb, sr_3857), f"Topographic_Barrier_Part_{idx}", round(p.area/1e6, 3), "Impassable mountain ridge barrier (Delta Z >= 30m)"])
+        except Exception as dem_e:
+            log_msg(f"Topographic constraint setup encountered an issue: {dem_e}", level="WARNING")
+
     if start_step <= 4:
         log_msg("\n--- Generating Step 4: Unified Corridor Envelope ---")
         # Read clean snapped polygons from fc_s3 for robust topological precision
@@ -688,13 +768,15 @@ def run_intermediate_export(
             guide_line=active_guide,
             bridge_width_m=70.0,
             welding_buffer_m=15.0,
-            max_bridge_gap_m=3000.0,
+            max_bridge_gap_m=25000.0,
             max_island_area_m2=1_000_000.0,
             max_braid_gap_m=get_max_braid_gap,
-            min_braid_area_m2=250_000.0,
-            min_braid_char_width_m=75.0,
+            min_braid_area_m2=30_000.0,
+            min_braid_char_width_m=25.0,
             max_braid_dist_from_guide_m=get_max_braid_dist_from_guide,
-            return_records=True
+            return_records=True,
+            mountain_barrier=mountain_barrier,
+            is_mountain_gorge=is_mountain_gorge
         )
         log_msg(f"Step 4 Area: {solid_channel.area / 1e6:.2f} km^2 (injected {len(gap_connectors)} localized gap connectors)")
 
@@ -723,75 +805,13 @@ def run_intermediate_export(
                         cr["station_end_m"],
                         cr["gap_length_m"]
                     ])
-
-        # Topographic Constraint Engine (DEM Hard Barrier)
-        log_msg("\n--- Initializing Topographic Constraint Engine (DEM Hard Barrier) ---")
-        mountain_barrier = None
-        is_mountain_gorge = False
-        regime_name = "Alluvial_Plain"
-        if arcpy.Exists(fc_s4b) and int(arcpy.management.GetCount(fc_s4b)[0]) > 0:
-            log_msg(f"Loading cached Topographic Barrier from {fc_s4b}...")
-            barrier_parts = []
-            with arcpy.da.SearchCursor(fc_s4b, ["SHAPE@"]) as cur:
-                for row in cur:
-                    g = shape(row[0].__geo_interface__)
-                    if isinstance(g, Polygon):
-                        barrier_parts.append(g)
-                    elif isinstance(g, MultiPolygon):
-                        barrier_parts.extend(list(g.geoms))
-            if barrier_parts:
-                mountain_barrier = unary_union(barrier_parts)
-                log_msg(f"Loaded {len(barrier_parts)} cached barrier polygons (Area = {mountain_barrier.area/1e6:.2f} km^2).")
-
-        if mountain_barrier is None:
-            try:
-                to_wgs84_conv = pyproj.Transformer.from_crs("EPSG:3857", "EPSG:4326", always_xy=True).transform
-                guide_wgs84_corr = transform(to_wgs84_conv, active_guide)
-                b_corr = active_guide.buffer(4000.0).bounds
-                dem_corr = fetch_or_load_dem(guide_line_wgs84=guide_wgs84_corr, target_crs="EPSG:3857", prefer_cloud=True)
-                if dem_corr:
-                    regime_info = detect_valley_confinement(active_guide, dem_corr, proj_crs="EPSG:3857")
-                    regime_name = regime_info.get("regime", "Alluvial_Plain")
-                    is_mountain_gorge = bool(regime_info.get("is_mountain_gorge", False))
-                    log_msg(f"Geomorphic Regime Detected: {regime_name} (Mean Valley Relief = {regime_info.get('mean_relief_m', 0.0):.1f}m, Is Gorge = {is_mountain_gorge})")
-
-                    mountain_barrier = build_topographic_barrier_polygon(
-                        guide_line=active_guide,
-                        dem_path=dem_corr,
-                        corridor_bbox_proj=None if active_guide.length > 80000.0 else b_corr,
-                        barrier_relief_m=30.0
-                    )
-                    if mountain_barrier:
-                        log_msg(f"Topographic Hard Barrier Active: Area = {mountain_barrier.area/1e6:.2f} km^2.")
-                        with arcpy.da.InsertCursor(fc_s4b, ["SHAPE@", "Name", "Area_km2", "Description"]) as cur:
-                            if mountain_barrier.geom_type == 'Polygon':
-                                cur.insertRow([arcpy.FromWKB(mountain_barrier.wkb, sr_3857), "Topographic_Barrier", round(mountain_barrier.area/1e6, 3), "Impassable mountain ridge barrier (Delta Z >= 30m)"])
-                            elif mountain_barrier.geom_type == 'MultiPolygon':
-                                for idx, p in enumerate(mountain_barrier.geoms, 1):
-                                    cur.insertRow([arcpy.FromWKB(p.wkb, sr_3857), f"Topographic_Barrier_Part_{idx}", round(p.area/1e6, 3), "Impassable mountain ridge barrier (Delta Z >= 30m)"])
-            except Exception as dem_e:
-                log_msg(f"Topographic constraint setup encountered an issue: {dem_e}", level="WARNING")
     else:
         log_msg("\n--- Resuming from Step 5: Loading Step 4 Corridor Envelope from GDB ---")
         with arcpy.da.SearchCursor(fc_s4, ["SHAPE@"]) as cur:
             for row in cur:
                 solid_channel = shape(row[0].__geo_interface__)
                 break
-        mountain_barrier = None
-        if arcpy.Exists(fc_s4b) and int(arcpy.management.GetCount(fc_s4b)[0]) > 0:
-            barrier_parts = []
-            with arcpy.da.SearchCursor(fc_s4b, ["SHAPE@"]) as cur:
-                for row in cur:
-                    g = shape(row[0].__geo_interface__)
-                    if isinstance(g, Polygon):
-                        barrier_parts.append(g)
-                    elif isinstance(g, MultiPolygon):
-                        barrier_parts.extend(list(g.geoms))
-            if barrier_parts:
-                mountain_barrier = unary_union(barrier_parts)
         log_msg(f"Loaded Step 4 Envelope (Area={solid_channel.area/1e6:.2f} km2), Barrier={'Present' if mountain_barrier else 'None'}")
-        is_mountain_gorge = False
-        regime_name = "Alluvial_Plain"
 
     # 8. Step 5: Pruned Channel Envelope (Solid Channel Belt Closing & Lateral Pruning)
     log_msg("\n--- Generating Step 5: Pruned Channel Envelope ---")
@@ -807,6 +827,8 @@ def run_intermediate_export(
     )
     if not clean_poly.is_valid:
         clean_poly = clean_poly.buffer(0)
+    if isinstance(clean_poly, MultiPolygon):
+        clean_poly = max(clean_poly.geoms, key=lambda p: (p.intersection(active_guide).length, p.area))
     log_msg(f"Step 5 Area: {clean_poly.area / 1e6:.2f} km^2")
 
     with arcpy.da.InsertCursor(fc_s5, ["SHAPE@", "Name", "Area_km2", "Description"]) as cur:
@@ -1027,7 +1049,8 @@ def run_intermediate_export(
             min_loop_length=400.0,
             max_loop_length=5000.0,
             opposite_bank=rb_macro_pruned,
-            mountain_barrier=mountain_barrier
+            mountain_barrier=mountain_barrier,
+            guide_line=active_guide
         )
         rb_pruned, rb_snipped = prune_hairpin_loops_with_diff(
             rb_macro_pruned,
@@ -1035,7 +1058,8 @@ def run_intermediate_export(
             min_loop_length=400.0,
             max_loop_length=5000.0,
             opposite_bank=lb_pruned,
-            mountain_barrier=mountain_barrier
+            mountain_barrier=mountain_barrier,
+            guide_line=active_guide
         )
 
     log_msg(f"Step 8 Pruned Left Bank:  {lb_pruned.length / 1000.0:.2f} km ({len(lb_macro_loops)} macro-loops, {len(lb_snipped)} hairpins snipped)")

@@ -1267,13 +1267,15 @@ def bridge_channel_gaps(
     guide_line: LineString,
     bridge_width_m: float = 70.0,
     welding_buffer_m: float = 15.0,
-    max_bridge_gap_m: float = 3000.0,
+    max_bridge_gap_m: float = 25000.0,
     max_island_area_m2: float = 1_000_000.0,
     max_braid_gap_m: Union[float, Callable[[float], float]] = 1500.0,
-    min_braid_area_m2: float = 500_000.0,
-    min_braid_char_width_m: float = 75.0,
+    min_braid_area_m2: float = 30_000.0,
+    min_braid_char_width_m: float = 25.0,
     max_braid_dist_from_guide_m: Union[float, Callable[[float], float]] = 2000.0,
-    return_records: bool = False
+    return_records: bool = False,
+    mountain_barrier: Optional[Union[Polygon, MultiPolygon]] = None,
+    is_mountain_gorge: bool = False
 ) -> Union[Tuple[Polygon, List[Polygon]], Tuple[Polygon, List[Polygon], List[Dict[str, Any]]]]:
     """
     Connects disconnected channel polygons across physical gaps (e.g. barrages, dams, dry shoals)
@@ -1281,7 +1283,7 @@ def bridge_channel_gaps(
     
     Guarantees:
     - 0 meters of synthetic ribbon are placed where water already exists.
-    - Safe Gap Constraint: Default max bridge gap clamped to 3,000 m (max safety threshold 5,000 m).
+    - Safe Gap Constraint: Default max bridge gap up to 25,000 m for long seasonal dry stretches and barrages.
     - Longitudinal gap bridging along the river guide polyline guarantees connectivity across barrages.
     - Multi-Braid Lateral Bridging: Unifies parallel braided channels and anabranches (area >= min_braid_area_m2)
       separated by dry sandbar bifurcations (gap <= max_braid_gap_m), enclosing the full outer braidplain.
@@ -1294,9 +1296,9 @@ def bridge_channel_gaps(
     - If return_records is False: (unified_poly, all_connectors)
     - If return_records is True:  (unified_poly, all_connectors, connector_records)
     """
-    if max_bridge_gap_m > 5000.0:
-        log_msg(f"Safety Warning: max_bridge_gap_m ({max_bridge_gap_m:.0f} m) exceeds recommended safety ceiling (5,000 m). "
-                f"Gaps > 5 km indicate missing satellite tiles or unmonitored reaches.", "WARNING")
+    if max_bridge_gap_m > 35000.0:
+        log_msg(f"Safety Warning: max_bridge_gap_m ({max_bridge_gap_m:.0f} m) exceeds recommended safety ceiling (35,000 m). "
+                f"Gaps > 35 km indicate missing satellite tiles or unmonitored reaches.", "WARNING")
 
     if not channel_polygons:
         return (Polygon(), [], []) if return_records else (Polygon(), [])
@@ -1421,8 +1423,14 @@ def bridge_channel_gaps(
             curr_max_dist = max_braid_dist_from_guide_m(cand_s) if callable(max_braid_dist_from_guide_m) else float(max_braid_dist_from_guide_m)
             curr_max_gap = max_braid_gap_m(cand_s) if callable(max_braid_gap_m) else float(max_braid_gap_m)
 
-            if (cand.area >= min_braid_area_m2 and 
-                cand_width >= min_braid_char_width_m and 
+            # Reach-adaptive braid admission: in Upper Plains (s <= 300km, e.g. Haridwar/Bijnor),
+            # active braided side channels are narrower (25-50m) and smaller (0.03 - 0.2 km2).
+            # Lowering the admission threshold ensures active braids at Haridwar (SS4-SS5) are kept.
+            curr_min_area = 30_000.0 if cand_s <= 300_000.0 else min_braid_area_m2
+            curr_min_width = 25.0 if cand_s <= 300_000.0 else min_braid_char_width_m
+
+            if (cand.area >= curr_min_area and 
+                cand_width >= curr_min_width and 
                 dist_to_guide <= curr_max_dist):
                 cand_simp = cand.simplify(25.0)
                 cand_search_box = box(cand_simp.bounds[0] - curr_max_gap,
@@ -1471,28 +1479,67 @@ def bridge_channel_gaps(
 
         comps = [g for g in unified.geoms if g.area >= 10000.0 and is_in_corridor(g)]
         if len(comps) > 1:
-            comps.sort(key=lambda g: guide_line.project(g.centroid))
+            def get_s_span(g):
+                coords = list(g.exterior.coords) if hasattr(g, 'exterior') else []
+                if not coords:
+                    s_c = float(guide_line.project(g.centroid))
+                    return (s_c, s_c)
+                step = max(1, len(coords) // 50)
+                stns = [float(guide_line.project(Point(c))) for c in coords[::step]]
+                return (min(stns), max(stns))
+
+            comp_spans = [(g, get_s_span(g)) for g in comps]
+            # Strictly order by upstream station s_min (NEVER by centroid!)
+            comp_spans.sort(key=lambda item: item[1][0])
+
             channel_connectors = []
-            for k in range(len(comps) - 1):
-                c1 = comps[k]
-                c2 = comps[k+1]
-                d = c1.distance(c2)
-                if 0.1 < d <= max(max_bridge_gap_m, 5000.0):
-                    p1, p2 = nearest_points(c1, c2)
-                    chord = LineString([p1, p2])
-                    c_poly = chord.buffer(bridge_width_m / 2.0)
-                    channel_connectors.append(c_poly)
-                    s0 = guide_line.project(Point(p1))
-                    s1 = guide_line.project(Point(p2))
-                    connector_records.append({
-                        "geom": c_poly,
-                        "is_synthetic": 1,
-                        "connector_type": "Channel_Bed_Bridge",
-                        "station_start_m": round(float(min(s0, s1)), 2),
-                        "station_end_m": round(float(max(s0, s1)), 2),
-                        "gap_length_m": round(float(d), 2),
-                        "area_m2": round(float(c_poly.area), 2)
-                    })
+            for k in range(len(comp_spans) - 1):
+                c1, (s1_min, s1_max) = comp_spans[k]
+                c2, (s2_min, s2_max) = comp_spans[k+1]
+
+                # Sequential reaches along flow
+                if s1_max < s2_min:
+                    gap_len = s2_min - s1_max
+                    if gap_len <= max_bridge_gap_m:
+                        guide_seg = substring(guide_line, max(0.0, s1_max - 50.0), min(total_len, s2_min + 50.0))
+                        c_poly = guide_seg.buffer(bridge_width_m / 2.0)
+                        if mountain_barrier is not None and not mountain_barrier.is_empty:
+                            eff_barrier = mountain_barrier.difference(guide_line.buffer(35.0))
+                            c_diff = c_poly.difference(eff_barrier)
+                            if not c_diff.is_empty:
+                                c_poly = c_diff
+                        channel_connectors.append(c_poly)
+                        connector_records.append({
+                            "geom": c_poly,
+                            "is_synthetic": 1,
+                            "connector_type": "Sequential_Channel_Bridge",
+                            "station_start_m": round(float(s1_max), 2),
+                            "station_end_m": round(float(s2_min), 2),
+                            "gap_length_m": round(float(gap_len), 2),
+                            "area_m2": round(float(c_poly.area), 2)
+                        })
+                else:
+                    # Parallel components: connect laterally via nearest points
+                    d = c1.distance(c2)
+                    if 0.1 < d <= 1500.0:
+                        p1, p2 = nearest_points(c1, c2)
+                        direct_line = LineString([p1, p2])
+                        c_poly = direct_line.buffer(bridge_width_m / 2.0)
+                        if mountain_barrier is not None and not mountain_barrier.is_empty:
+                            eff_barrier = mountain_barrier.difference(guide_line.buffer(35.0))
+                            c_diff = c_poly.difference(eff_barrier)
+                            if not c_diff.is_empty:
+                                c_poly = c_diff
+                        channel_connectors.append(c_poly)
+                        connector_records.append({
+                            "geom": c_poly,
+                            "is_synthetic": 1,
+                            "connector_type": "Parallel_Braid_Bridge",
+                            "station_start_m": round(float(guide_line.project(Point(p1))), 2),
+                            "station_end_m": round(float(guide_line.project(Point(p2))), 2),
+                            "gap_length_m": round(float(d), 2),
+                            "area_m2": round(float(c_poly.area), 2)
+                        })
             all_connectors.extend(channel_connectors)
             unified = unary_union(comps + channel_connectors)
         elif comps:
@@ -1728,7 +1775,7 @@ def close_channel_belt_envelope(
     # PHYSICAL TOPOGRAPHIC BARRIER EXCISION (Zero Mountain Shadows):
     effective_barrier = None
     if mountain_barrier is not None and not mountain_barrier.is_empty:
-        effective_barrier = mountain_barrier.difference(guide_line.buffer(35.0))
+        effective_barrier = mountain_barrier.difference(guide_line.buffer(50.0))
         filled = filled.difference(effective_barrier)
         if not filled.is_valid:
             filled = shapely.make_valid(filled)
@@ -1786,27 +1833,48 @@ def close_channel_belt_envelope(
         unified = shapely.make_valid(unified)
 
 
+    def get_s_span(g):
+        coords = list(g.exterior.coords) if hasattr(g, 'exterior') else []
+        if not coords:
+            s_c = float(guide_line.project(g.centroid))
+            return (s_c, s_c)
+        step = max(1, len(coords) // 50)
+        stns = [float(guide_line.project(Point(c))) for c in coords[::step]]
+        return (min(stns), max(stns))
+
+    def unify_mainstem_parts(parts_list):
+        if not parts_list:
+            return Polygon()
+        if len(parts_list) == 1:
+            return parts_list[0]
+        p_spans = [(g, get_s_span(g)) for g in parts_list]
+        p_spans.sort(key=lambda item: item[1][0])
+        conns = []
+        for k in range(len(p_spans) - 1):
+            c1, (s1_min, s1_max) = p_spans[k]
+            c2, (s2_min, s2_max) = p_spans[k+1]
+            if s1_max < s2_min:
+                gap_len = s2_min - s1_max
+                if gap_len <= 25000.0:
+                    seg = substring(guide_line, max(0.0, s1_max - 50.0), min(guide_line.length, s2_min + 50.0))
+                    c_poly = seg.buffer(40.0)
+                    if effective_barrier is not None and not effective_barrier.is_empty:
+                        c_diff = c_poly.difference(effective_barrier)
+                        if not c_diff.is_empty:
+                            c_poly = c_diff
+                    conns.append(c_poly)
+            else:
+                d = c1.distance(c2)
+                if 0.1 < d <= min(200.0, lateral_closing_radius_m):
+                    p1, p2 = nearest_points(c1, c2)
+                    conns.append(LineString([p1, p2]).buffer(40.0))
+        return unary_union(parts_list + conns)
+
     # 5. Extract continuous mainstem channel belt
     if isinstance(unified, MultiPolygon):
-        main_geoms = [g for g in unified.geoms if g.area >= 10000.0]
-        if len(main_geoms) > 1:
-            main_geoms.sort(key=lambda g: guide_line.project(g.centroid))
-            connectors = []
-            for k in range(len(main_geoms) - 1):
-                s_curr = guide_line.project(main_geoms[k].centroid)
-                s_next = guide_line.project(main_geoms[k+1].centroid)
-                long_gap = s_next - s_curr
-                d = main_geoms[k].distance(main_geoms[k+1])
-                # Only bridge sequential reaches along flow (long_gap > 50m), never lateral off-channel bodies
-                if long_gap > 50.0 and 0.1 < d <= 3500.0:
-                    p1, p2 = nearest_points(main_geoms[k], main_geoms[k+1])
-                    chord = LineString([p1, p2])
-                    connectors.append(chord.buffer(40.0))
-            solid_main = unary_union(main_geoms + connectors)
-        elif main_geoms:
-            solid_main = main_geoms[0]
-        else:
-            solid_main = unified
+        guide_parts = [g for g in unified.geoms if g.intersects(guide_line.buffer(300.0))]
+        main_geoms = guide_parts if guide_parts else [g for g in unified.geoms if g.area >= 10000.0]
+        solid_main = unify_mainstem_parts(main_geoms) if main_geoms else unified
     else:
         solid_main = unified
 
@@ -1833,18 +1901,7 @@ def close_channel_belt_envelope(
         solid_envelope = unary_union(filled_parts)
         if isinstance(solid_envelope, MultiPolygon):
             m_parts = [g for g in solid_envelope.geoms if g.area >= 10000.0]
-            if len(m_parts) > 1:
-                m_parts.sort(key=lambda g: guide_line.project(g.centroid))
-                conns = []
-                for k in range(len(m_parts) - 1):
-                    d = m_parts[k].distance(m_parts[k+1])
-                    if d > 0.1:
-                        p1, p2 = nearest_points(m_parts[k], m_parts[k+1])
-                        chord = LineString([p1, p2])
-                        conns.append(chord.buffer(40.0))
-                solid_envelope = unary_union(m_parts + conns)
-            elif m_parts:
-                solid_envelope = m_parts[0]
+            solid_envelope = unify_mainstem_parts(m_parts) if m_parts else solid_envelope
     else:
         solid_envelope = solid_main
 
@@ -1852,22 +1909,28 @@ def close_channel_belt_envelope(
         solid_envelope = solid_envelope.difference(effective_barrier)
         if isinstance(solid_envelope, MultiPolygon):
             main_parts = [g for g in solid_envelope.geoms if g.area >= 10000.0]
-            if len(main_parts) > 1:
-                main_parts.sort(key=lambda g: guide_line.project(g.centroid))
-                connectors = []
-                for k in range(len(main_parts) - 1):
-                    d = main_parts[k].distance(main_parts[k+1])
-                    if d > 0.1:
-                        p1, p2 = nearest_points(main_parts[k], main_parts[k+1])
-                        chord = LineString([p1, p2])
-                        connectors.append(chord.buffer(40.0))
-                solid_envelope = unary_union(main_parts + connectors)
-            elif main_parts:
-                solid_envelope = main_parts[0]
+            solid_envelope = unify_mainstem_parts(main_parts) if main_parts else solid_envelope
 
     solid_envelope = solid_envelope.simplify(simplify_tol, preserve_topology=True)
     if not solid_envelope.is_valid:
         solid_envelope = solid_envelope.buffer(0)
+
+    if isinstance(solid_envelope, MultiPolygon):
+        parts = list(solid_envelope.geoms)
+        parts.sort(key=lambda g: get_s_span(g)[0])
+        bridges = []
+        for i in range(len(parts) - 1):
+            d = parts[i].distance(parts[i+1])
+            if 0.1 < d <= min(200.0, lateral_closing_radius_m):
+                p1, p2 = nearest_points(parts[i], parts[i+1])
+                bridges.append(LineString([p1, p2]).buffer(35.0))
+        if bridges:
+            solid_envelope = unary_union(parts + bridges)
+
+    if isinstance(solid_envelope, MultiPolygon):
+        candidates = [g for g in solid_envelope.geoms if not g.is_empty]
+        if candidates:
+            solid_envelope = max(candidates, key=lambda p: (p.intersection(guide_line).length, p.area))
 
     return solid_envelope
 
@@ -1967,6 +2030,13 @@ def split_banks_from_polygon(
       preventing self-intersections (is_simple = True).
     - Upstream and downstream cross-cut boundaries are excluded from the banks.
     """
+    if isinstance(river_poly, MultiPolygon):
+        candidates = [g for g in river_poly.geoms if not g.is_empty]
+        if candidates:
+            river_poly = max(candidates, key=lambda p: (p.intersection(centerline).length, p.area))
+        else:
+            return (LineString(), LineString())
+
     boundary = river_poly.exterior
     total_b = boundary.length
     if isinstance(centerline, MultiLineString):
@@ -2358,6 +2428,8 @@ def prune_dimensionless_confluence_loops(
                 if xi < xi_threshold and eta < eta_threshold:
                     glob_s_i = b_s1 + cum_lens[i]
                     glob_s_j = b_s1 + cum_lens[j]
+                    if (guide_line.length >= 500_000.0 and glob_s_i < 80000.0) or is_mountain_gorge:
+                        continue
                     shortcut = LineString([coords[i], coords[j]])
                     # Mutual clearance invariant: must not cross and must maintain >= 150m clearance from opposite bank
                     if opposite_bank is not None:
@@ -2619,6 +2691,12 @@ def prune_macro_paleochannel_loops(
     max_d_run = 0.0
     for i in range(n):
         s_b, d, s_g, pt_c = departures[i]
+        if guide_line.length >= 500_000.0 and s_g <= 80000.0:
+            if in_run:
+                in_run = False
+                macro_runs.append((run_start_idx, i - 1, max_d_run))
+                max_d_run = 0.0
+            continue
         curr_thresh = max_departure_m(s_g) if callable(max_departure_m) else float(max_departure_m)
         if d > curr_thresh:
             if not in_run:
@@ -3617,7 +3695,9 @@ def run_river_body_extractor(
                         min_braid_area_m2=500_000.0,
                         min_braid_char_width_m=75.0,
                         max_braid_dist_from_guide_m=2000.0,
-                        return_records=True
+                        return_records=True,
+                        mountain_barrier=mountain_barrier,
+                        is_mountain_gorge=is_mountain_gorge
                     )
                     clean_poly = close_channel_belt_envelope(
                         poly=channel_poly,
