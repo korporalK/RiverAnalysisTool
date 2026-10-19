@@ -40,7 +40,8 @@ from RiverBodyExtractor import (
     get_max_braid_dist_from_guide,
     get_macro_loop_departure_ceiling,
     build_adaptive_corridor_polygon,
-    prune_macro_paleochannel_loops
+    prune_macro_paleochannel_loops,
+    prune_dimensionless_confluence_loops
 )
 
 
@@ -525,7 +526,49 @@ class TestRiverExtractorAlgorithms(unittest.TestCase):
         mid_point = Point(10_000, 50)
         self.assertFalse(clean_env.contains(mid_point), "Step 5 envelope MUST NOT bridge across 10 km dry gap to swallow midpoint!")
 
+    def test_confluence_pruner_active_meander_preservation(self):
+        # 1. Active River Meander: 5.0 km loop with 660 m mouth (xi = 0.13, eta = 0.05) and high water density (rho = 75%)
+        guide = LineString([(0, 0), (30_000, 0)])
+        lb = LineString([(0, 400), (30_000, 400)])
+        
+        # Right bank with 5.0 km meander loop departing laterally
+        rb_coords = [(0, -400), (10_000, -400)]
+        rb_coords.extend([(10_100, -1500), (10_300, -2500), (10_500, -1500)])
+        rb_coords.extend([(10_660, -400), (30_000, -400)])
+        rb = LineString(rb_coords)
+        
+        # Water polygons filling the meander channel (high water density)
+        active_water = [
+            Polygon([(10_050, -1600), (10_550, -1600), (10_550, -1400), (10_050, -1400)])
+        ]
+        
+        # Confluence pruner MUST NOT sever this 660m active river meander
+        cleaned_rb, pruned_loops = prune_dimensionless_confluence_loops(
+            bankline=rb,
+            guide_line=guide,
+            opposite_bank=lb,
+            max_mouth_width_m=500.0,
+            step1_water=active_water
+        )
+        self.assertEqual(len(pruned_loops), 0, "Active river meander with wide mouth or water density MUST NOT be severed!")
+
+        # 2. Narrow Canal: 3.0 km canal with 200 m mouth (xi = 0.06, eta = 0.01) and zero water density
+        rb_canal_raw = LineString([(0, -400), (10_000, -400), (10_050, -1500), (10_100, -2000), (10_150, -1500), (10_200, -400), (30_000, -400)])
+        # Densify along canal to realistic 25m vertex spacing
+        d_samples = np.linspace(0, rb_canal_raw.length, int(rb_canal_raw.length / 25.0))
+        rb_canal = LineString([rb_canal_raw.interpolate(d) for d in d_samples])
+
+        cleaned_canal, canal_loops = prune_dimensionless_confluence_loops(
+            bankline=rb_canal,
+            guide_line=guide,
+            opposite_bank=lb,
+            max_mouth_width_m=500.0,
+            step1_water=[]
+        )
+        self.assertEqual(len(canal_loops), 1, "Narrow dry canal loop (mouth=200m) MUST be pruned!")
+
 
 if __name__ == "__main__":
     unittest.main()
+
 

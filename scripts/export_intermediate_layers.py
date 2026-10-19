@@ -80,6 +80,7 @@ from RiverBodyExtractor import (
     build_adaptive_corridor_polygon,
     smooth_bankline_two_step,
     enforce_non_crossing_banks,
+    untangle_bankline_self_intersections,
     ensure_feature_class,
     log_msg
 )
@@ -274,7 +275,8 @@ def run_intermediate_export(
     guide_fc: str = None,
     tiles_dir: str = None,
     out_gdb: str = None,
-    start_step: int = 1
+    start_step: int = 1,
+    sync_target: str = "intermediate1"
 ):
     """Generates and exports all intermediate and difference layers to Ganga_Intermediates.gdb."""
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -505,7 +507,8 @@ def run_intermediate_export(
                         intersecting_substantial.append(p)
                 else:
                     if (p.intersects(b_sub_guide) and (p_span >= 500.0 or p.area >= 75_000.0)) or \
-                       (lat_dist_centroid <= w_ceiling and (p_span >= 800.0 or p.area >= 150_000.0)):
+                       (lat_dist_centroid <= w_ceiling and (p_span >= 800.0 or p.area >= 150_000.0)) or \
+                       (p.area >= 500_000.0 and p_span >= 3000.0 and lat_dist_centroid <= 8500.0):
                         intersecting_substantial.append(p)
 
             if intersecting_substantial:
@@ -540,13 +543,14 @@ def run_intermediate_export(
 
                 # 2. Corridor half-width ceiling for alluvial plains:
                 if lat_dist_centroid > w_ceiling:
-                    if not (span >= 5000.0 and p.area >= 10_000_000.0):
+                    if not (span >= 3000.0 and p.area >= 500_000.0 and lat_dist_centroid <= 11000.0):
                         b_discarded.append(p)
                         continue
 
-                # 3. Primary River Mainstem:
+                # 3. Primary River Mainstem & Substantial Braid Channels:
                 if (p.intersects(b_sub_guide) and (span >= 500.0 or p.area >= 75_000.0)) or \
-                   (lat_dist_centroid <= w_ceiling and (span >= 800.0 or p.area >= 150_000.0)):
+                   (lat_dist_centroid <= w_ceiling and (span >= 800.0 or p.area >= 150_000.0)) or \
+                   (p.area >= 500_000.0 and span >= 3000.0 and lat_dist_centroid <= 11000.0):
                     b_kept.append((p, span))
                     continue
 
@@ -780,10 +784,22 @@ def run_intermediate_export(
                 elif isinstance(g, MultiPolygon):
                     clean_s3_polys.extend(list(g.geoms))
 
+        def get_reach_bridge_width(station_m: float) -> float:
+            if station_m < 80_000.0:
+                return 80.0
+            elif station_m < 450_000.0:
+                return 300.0
+            elif station_m < 1500_000.0:
+                return 600.0
+            elif station_m < 1930_000.0:
+                return 800.0
+            else:
+                return 600.0
+
         solid_channel, gap_connectors, connector_records = bridge_channel_gaps(
             channel_polygons=clean_s3_polys,
             guide_line=active_guide,
-            bridge_width_m=70.0,
+            bridge_width_m=get_reach_bridge_width,
             welding_buffer_m=15.0,
             max_bridge_gap_m=25000.0,
             max_island_area_m2=1_000_000.0,
@@ -846,6 +862,10 @@ def run_intermediate_export(
         clean_poly = clean_poly.buffer(0)
     if isinstance(clean_poly, MultiPolygon):
         clean_poly = max(clean_poly.geoms, key=lambda p: (p.intersection(active_guide).length, p.area))
+    if hasattr(clean_poly, "exterior") and clean_poly.exterior:
+        clean_poly = Polygon(clean_poly.exterior)
+    if not clean_poly.is_valid:
+        clean_poly = clean_poly.buffer(0)
     log_msg(f"Step 5 Area: {clean_poly.area / 1e6:.2f} km^2")
 
     with arcpy.da.InsertCursor(fc_s5, ["SHAPE@", "Name", "Area_km2", "Description"]) as cur:
@@ -949,6 +969,18 @@ def run_intermediate_export(
 
     # 10b. Confluence & Canal Loop Pruning (Diff 8 & Step 4c)
     log_msg("\n--- Generating Diff 8: Pruned Tributary & Canal Loops & Step 4c ---")
+    step1_water_polys = []
+    if 'all_s1_polys' in locals() and all_s1_polys:
+        step1_water_polys = all_s1_polys
+    elif arcpy.Exists(fc_s1) and int(arcpy.management.GetCount(fc_s1)[0]) > 0:
+        with arcpy.da.SearchCursor(fc_s1, ["SHAPE@"]) as cur:
+            for row in cur:
+                g = shape(row[0].__geo_interface__)
+                if isinstance(g, Polygon):
+                    step1_water_polys.append(g)
+                elif isinstance(g, MultiPolygon):
+                    step1_water_polys.extend(list(g.geoms))
+
     if is_mountain_gorge:
         lb_stem_pruned = lb_trimmed
         rb_stem_pruned = rb_trimmed
@@ -962,7 +994,8 @@ def run_intermediate_export(
             mountain_barrier=mountain_barrier,
             is_mountain_gorge=is_mountain_gorge,
             regime=regime_name,
-            max_mouth_width_m=1000.0
+            max_mouth_width_m=1200.0,
+            step1_water=step1_water_polys
         )
         rb_stem_pruned, rb_confluence_loops = prune_dimensionless_confluence_loops(
             bankline=rb_trimmed,
@@ -971,7 +1004,8 @@ def run_intermediate_export(
             mountain_barrier=mountain_barrier,
             is_mountain_gorge=is_mountain_gorge,
             regime=regime_name,
-            max_mouth_width_m=1000.0
+            max_mouth_width_m=1200.0,
+            step1_water=step1_water_polys
         )
 
     # Export Diff 8 & Step 4c
@@ -1024,18 +1058,18 @@ def run_intermediate_export(
         lb_snipped = []
         rb_snipped = []
     else:
-        # Load Step 1 water polygons for the Water Density Discrimination Invariant (rho < 15%)
-        step1_water_polys = []
-        if 'all_s1_polys' in locals() and all_s1_polys:
-            step1_water_polys = all_s1_polys
-        elif arcpy.Exists(fc_s1) and int(arcpy.management.GetCount(fc_s1)[0]) > 0:
-            with arcpy.da.SearchCursor(fc_s1, ["SHAPE@"]) as cur:
-                for row in cur:
-                    g = shape(row[0].__geo_interface__)
-                    if isinstance(g, Polygon):
-                        step1_water_polys.append(g)
-                    elif isinstance(g, MultiPolygon):
-                        step1_water_polys.extend(list(g.geoms))
+        # Step 1 water polygons for the Water Density Discrimination Invariant (rho < 15%)
+        if not step1_water_polys:
+            if 'all_s1_polys' in locals() and all_s1_polys:
+                step1_water_polys = all_s1_polys
+            elif arcpy.Exists(fc_s1) and int(arcpy.management.GetCount(fc_s1)[0]) > 0:
+                with arcpy.da.SearchCursor(fc_s1, ["SHAPE@"]) as cur:
+                    for row in cur:
+                        g = shape(row[0].__geo_interface__)
+                        if isinstance(g, Polygon):
+                            step1_water_polys.append(g)
+                        elif isinstance(g, MultiPolygon):
+                            step1_water_polys.extend(list(g.geoms))
 
         # Levels 4 & 5: Macro-Paleochannel Pruner with Curvilinear Corridor Resection
         log_msg("Executing Levels 4 & 5 Macro-Paleochannel Pruner (departure > 4000m, rho < 15%)...")
@@ -1079,8 +1113,11 @@ def run_intermediate_export(
             guide_line=active_guide
         )
 
-    log_msg(f"Step 8 Pruned Left Bank:  {lb_pruned.length / 1000.0:.2f} km ({len(lb_macro_loops)} macro-loops, {len(lb_snipped)} hairpins snipped)")
-    log_msg(f"Step 8 Pruned Right Bank: {rb_pruned.length / 1000.0:.2f} km ({len(rb_macro_loops)} macro-loops, {len(rb_snipped)} hairpins snipped)")
+    lb_pruned = untangle_bankline_self_intersections(lb_pruned)
+    rb_pruned = untangle_bankline_self_intersections(rb_pruned)
+
+    log_msg(f"Step 8 Pruned Left Bank:  {lb_pruned.length / 1000.0:.2f} km (is_simple={lb_pruned.is_simple}, {len(lb_macro_loops)} macro-loops, {len(lb_snipped)} hairpins snipped)")
+    log_msg(f"Step 8 Pruned Right Bank: {rb_pruned.length / 1000.0:.2f} km (is_simple={rb_pruned.is_simple}, {len(rb_macro_loops)} macro-loops, {len(rb_snipped)} hairpins snipped)")
 
     with arcpy.da.InsertCursor(fc_s8_lb, ["SHAPE@", "Name", "Length_km", "Description"]) as cur:
         cur.insertRow([arcpy.FromWKB(lb_pruned.wkb, sr_3857), "Ganga_2022_Pruned_Left_Bank", round(lb_pruned.length / 1000.0, 3), "Left bankline after macro-paleochannel resection and hairpin loop pruning"])
@@ -1123,12 +1160,15 @@ def run_intermediate_export(
     rb_final = smooth_bankline_two_step(rb_pruned, cell_size=cell_size, prune_hairpins=False, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=lb_pruned, mountain_barrier=mountain_barrier)
     c_final  = smooth_bankline_two_step(c_trimmed, cell_size=cell_size, prune_hairpins=False, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name)
 
-    # Topological Invariant Enforcement: Guarantees LB ∩ RB = ∅
-    # CRITICAL: Always fall back to lb_pruned and rb_pruned (Step 8), NEVER lb_trimmed (Step 7 unpruned Jordan curves)!
+    # Topological Invariant Enforcement: Guarantees LB ∩ RB = ∅ and is_simple == True
+    lb_final = untangle_bankline_self_intersections(lb_final)
+    rb_final = untangle_bankline_self_intersections(rb_final)
     lb_final, rb_final = enforce_non_crossing_banks(lb_final, rb_final, lb_pruned, rb_pruned)
+    lb_final = untangle_bankline_self_intersections(lb_final)
+    rb_final = untangle_bankline_self_intersections(rb_final)
 
-    log_msg(f"Step 9 Final Left Bank:  {lb_final.length / 1000.0:.2f} km")
-    log_msg(f"Step 9 Final Right Bank: {rb_final.length / 1000.0:.2f} km")
+    log_msg(f"Step 9 Final Left Bank:  {lb_final.length / 1000.0:.2f} km (is_simple={lb_final.is_simple})")
+    log_msg(f"Step 9 Final Right Bank: {rb_final.length / 1000.0:.2f} km (is_simple={rb_final.is_simple})")
     log_msg(f"Step 9 Final Centerline: {c_final.length / 1000.0:.2f} km")
 
     for fc, geom, name in [
@@ -1185,99 +1225,126 @@ def run_intermediate_export(
                     ])
         log_msg(f"Written {len(dev_polys)} deviation ribbons for {bank_label} to Diff 7.")
 
-    # 13. Synchronize Final Banklines and Pruning Products to Production Ganga.gdb
-    ganga_gdb = os.path.join(repo_root, "Ganga.gdb")
-    if os.path.exists(ganga_gdb):
-        log_msg(f"\n--- Synchronizing Final Products to Production Geodatabase ({ganga_gdb}) ---")
-        sync_layers = [
-            (fc_s1,    os.path.join(ganga_gdb, "Ganga_2022_Stage1_Raw_Water_Polygons")),
-            (fc_s9_lb, os.path.join(ganga_gdb, "Ganga_2022_Left_Bank")),
-            (fc_s9_rb, os.path.join(ganga_gdb, "Ganga_2022_Right_Bank")),
-            (fc_s9_c,  os.path.join(ganga_gdb, "Ganga_2022_Centerline")),
-            (fc_s5,    os.path.join(ganga_gdb, "Ganga_2022_Water_Envelope")),
-            (fc_d8_lb, os.path.join(ganga_gdb, "Ganga_2022_Pruned_Tributary_Canal_Loops_LB")),
-            (fc_d8_rb, os.path.join(ganga_gdb, "Ganga_2022_Pruned_Tributary_Canal_Loops_RB")),
-            (fc_s4c,   os.path.join(ganga_gdb, "Ganga_2022_Identified_Canals_and_Tributaries")),
-        ]
-        for src, dst in sync_layers:
-            if arcpy.Exists(src):
-                try:
-                    if not arcpy.Exists(dst):
-                        arcpy.management.CopyFeatures(src, dst)
-                    else:
-                        try:
-                            arcpy.management.TruncateTable(dst)
-                        except Exception:
-                            with arcpy.da.UpdateCursor(dst, ["OID@"]) as cur:
-                                for _ in cur:
-                                    cur.deleteRow()
-                        arcpy.management.Append(src, dst, "NO_TEST")
-                    cnt = int(arcpy.management.GetCount(dst)[0])
-                    log_msg(f"  Synchronized -> {os.path.basename(dst)} ({cnt} features)")
-
-                    # Populate standardized DSAS and quality attributes for banklines
-                    if "Bank" in os.path.basename(dst):
-                        # Union of bridge connectors to detect synthetic bankline segments
-                        connectors_union = None
-                        if 'gap_connectors' in locals() and gap_connectors:
+    # 13. Synchronize Final Products
+    if sync_target == "intermediate1":
+        int1_gdb = os.path.join(repo_root, "Ganga_Intermediate1.gdb")
+        if os.path.exists(int1_gdb):
+            log_msg(f"\n--- Synchronizing Test Products to Ganga_Intermediate1.gdb ({int1_gdb}) ---")
+            sync_layers = [
+                (fc_s9_lb, os.path.join(int1_gdb, "test_jordan_lb")),
+                (fc_s9_rb, os.path.join(int1_gdb, "test_jordan_rb")),
+                (fc_s5,    os.path.join(int1_gdb, "test_jordan_water_envelope")),
+            ]
+            for src, dst in sync_layers:
+                if arcpy.Exists(src):
+                    try:
+                        if not arcpy.Exists(dst):
+                            arcpy.management.CopyFeatures(src, dst)
+                        else:
                             try:
-                                connectors_union = unary_union(gap_connectors)
+                                arcpy.management.TruncateTable(dst)
                             except Exception:
-                                connectors_union = None
-                        elif arcpy.Exists(fc_d3):
+                                with arcpy.da.UpdateCursor(dst, ["OID@"]) as cur:
+                                    for _ in cur:
+                                        cur.deleteRow()
+                            arcpy.management.Append(src, dst, "NO_TEST")
+                        cnt = int(arcpy.management.GetCount(dst)[0])
+                        log_msg(f"  Synchronized -> {os.path.basename(dst)} ({cnt} features)")
+                    except Exception as sync_err:
+                        log_msg(f"  Warning: Could not sync {os.path.basename(dst)}: {sync_err}", level="WARNING")
+    elif sync_target == "ganga_prod":
+        ganga_gdb = os.path.join(repo_root, "Ganga.gdb")
+        if os.path.exists(ganga_gdb):
+            log_msg(f"\n--- Synchronizing Final Products to Production Geodatabase ({ganga_gdb}) ---")
+            sync_layers = [
+                (fc_s1,    os.path.join(ganga_gdb, "Ganga_2022_Stage1_Raw_Water_Polygons")),
+                (fc_s9_lb, os.path.join(ganga_gdb, "Ganga_2022_Left_Bank")),
+                (fc_s9_rb, os.path.join(ganga_gdb, "Ganga_2022_Right_Bank")),
+                (fc_s9_c,  os.path.join(ganga_gdb, "Ganga_2022_Centerline")),
+                (fc_s5,    os.path.join(ganga_gdb, "Ganga_2022_Water_Envelope")),
+                (fc_d8_lb, os.path.join(ganga_gdb, "Ganga_2022_Pruned_Tributary_Canal_Loops_LB")),
+                (fc_d8_rb, os.path.join(ganga_gdb, "Ganga_2022_Pruned_Tributary_Canal_Loops_RB")),
+                (fc_s4c,   os.path.join(ganga_gdb, "Ganga_2022_Identified_Canals_and_Tributaries")),
+            ]
+            for src, dst in sync_layers:
+                if arcpy.Exists(src):
+                    try:
+                        if not arcpy.Exists(dst):
+                            arcpy.management.CopyFeatures(src, dst)
+                        else:
                             try:
-                                connectors_union = unary_union([shape(r[0].__geo_interface__) for r in arcpy.da.SearchCursor(fc_d3, ["SHAPE@"])])
+                                arcpy.management.TruncateTable(dst)
                             except Exception:
-                                connectors_union = None
+                                with arcpy.da.UpdateCursor(dst, ["OID@"]) as cur:
+                                    for _ in cur:
+                                        cur.deleteRow()
+                            arcpy.management.Append(src, dst, "NO_TEST")
+                        cnt = int(arcpy.management.GetCount(dst)[0])
+                        log_msg(f"  Synchronized -> {os.path.basename(dst)} ({cnt} features)")
 
-                        std_field_defs = [
-                            ("Year", "SHORT"),
-                            ("Date", "TEXT"),
-                            ("DSAS_date", "TEXT"),
-                            ("DSAS_uncy", "DOUBLE"),
-                            ("Sensor", "TEXT"),
-                            ("Sensor_Mix", "TEXT"),
-                            ("Status", "TEXT"),
-                            ("Is_Estimated", "SHORT"),
-                            ("Is_Synthetic", "SHORT"),
-                            ("N_Valid", "SHORT"),
-                            ("Quality_Flag", "TEXT")
-                        ]
-                        existing_fields = [f.name for f in arcpy.ListFields(dst)]
-                        for fname, ftype in std_field_defs:
-                            if fname not in existing_fields:
-                                arcpy.management.AddField(dst, fname, ftype)
-                        
-                        fnames = ["SHAPE@", "Year", "Date", "DSAS_date", "DSAS_uncy", "Sensor", "Sensor_Mix", "Status", "Is_Estimated", "Is_Synthetic", "N_Valid", "Quality_Flag"]
-                        with arcpy.da.UpdateCursor(dst, fnames) as u_cur:
-                            for row in u_cur:
-                                geom = row[0]
-                                is_synth = 0
-                                if connectors_union is not None and geom is not None:
-                                    try:
-                                        shp_l = shape(geom.__geo_interface__)
-                                        if shp_l.intersects(connectors_union):
-                                            is_synth = 1
-                                    except Exception:
-                                        pass
+                        # Populate standardized DSAS and quality attributes for banklines
+                        if "Bank" in os.path.basename(dst):
+                            # Union of bridge connectors to detect synthetic bankline segments
+                            connectors_union = None
+                            if 'gap_connectors' in locals() and gap_connectors:
+                                try:
+                                    connectors_union = unary_union(gap_connectors)
+                                except Exception:
+                                    connectors_union = None
+                            elif arcpy.Exists(fc_d3):
+                                try:
+                                    connectors_union = unary_union([shape(r[0].__geo_interface__) for r in arcpy.da.SearchCursor(fc_d3, ["SHAPE@"])])
+                                except Exception:
+                                    connectors_union = None
 
-                                status_str = "Contains_Synthetic_Bridge" if is_synth else "Definitive"
-                                q_flag = "Synthetic_Bridged_Segment" if is_synth else "Validated_Annual_Mosaic"
+                            std_field_defs = [
+                                ("Year", "SHORT"),
+                                ("Date", "TEXT"),
+                                ("DSAS_date", "TEXT"),
+                                ("DSAS_uncy", "DOUBLE"),
+                                ("Sensor", "TEXT"),
+                                ("Sensor_Mix", "TEXT"),
+                                ("Status", "TEXT"),
+                                ("Is_Estimated", "SHORT"),
+                                ("Is_Synthetic", "SHORT"),
+                                ("N_Valid", "SHORT"),
+                                ("Quality_Flag", "TEXT")
+                            ]
+                            existing_fields = [f.name for f in arcpy.ListFields(dst)]
+                            for fname, ftype in std_field_defs:
+                                if fname not in existing_fields:
+                                    arcpy.management.AddField(dst, fname, ftype)
+                            
+                            fnames = ["SHAPE@", "Year", "Date", "DSAS_date", "DSAS_uncy", "Sensor", "Sensor_Mix", "Status", "Is_Estimated", "Is_Synthetic", "N_Valid", "Quality_Flag"]
+                            with arcpy.da.UpdateCursor(dst, fnames) as u_cur:
+                                for row in u_cur:
+                                    geom = row[0]
+                                    is_synth = 0
+                                    if connectors_union is not None and geom is not None:
+                                        try:
+                                            shp_l = shape(geom.__geo_interface__)
+                                            if shp_l.intersects(connectors_union):
+                                                is_synth = 1
+                                        except Exception:
+                                            pass
 
-                                row[1] = 2022
-                                row[2] = "2022-10-15"
-                                row[3] = "10/15/2022"
-                                row[4] = 10.0  # Primary Sentinel-2 baseline uncertainty
-                                row[5] = "Sentinel-2"
-                                row[6] = "Sentinel-2 (10m) + Landsat Infill"
-                                row[7] = status_str
-                                row[8] = is_synth
-                                row[9] = is_synth
-                                row[10] = 1  # Measured observation count: 1 post-monsoon Sentinel-2 mosaic pass
-                                row[11] = q_flag
-                                u_cur.updateRow(row)
-                except Exception as sync_err:
-                    log_msg(f"  Warning: Could not sync {os.path.basename(dst)}: {sync_err}", level="WARNING")
+                                    status_str = "Contains_Synthetic_Bridge" if is_synth else "Definitive"
+                                    q_flag = "Synthetic_Bridged_Segment" if is_synth else "Validated_Annual_Mosaic"
+
+                                    row[1] = 2022
+                                    row[2] = "2022-10-15"
+                                    row[3] = "10/15/2022"
+                                    row[4] = 10.0  # Primary Sentinel-2 baseline uncertainty
+                                    row[5] = "Sentinel-2"
+                                    row[6] = "Sentinel-2 (10m) + Landsat Infill"
+                                    row[7] = status_str
+                                    row[8] = is_synth
+                                    row[9] = is_synth
+                                    row[10] = 1  # Measured observation count: 1 post-monsoon Sentinel-2 mosaic pass
+                                    row[11] = q_flag
+                                    u_cur.updateRow(row)
+                    except Exception as sync_err:
+                        log_msg(f"  Warning: Could not sync {os.path.basename(dst)}: {sync_err}", level="WARNING")
 
     elapsed = time.time() - t_start
     log_msg("\n" + "=" * 85)
@@ -1289,6 +1356,7 @@ def run_intermediate_export(
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Export Ganga Intermediate Layers")
-    parser.add_argument("--start-step", type=int, default=1, help="Start step (1=from raw rasters, 5=from Step 4 corridor envelope)")
+    parser.add_argument("--start-step", type=int, default=1, help="Start step (1=from raw rasters, 4=from Step 3 bankfull, 5=from Step 4 corridor envelope)")
+    parser.add_argument("--sync-target", choices=["intermediate1", "ganga_prod", "none"], default="intermediate1", help="Target GDB for synchronization (default: intermediate1)")
     args = parser.parse_args()
-    run_intermediate_export(start_step=args.start_step)
+    run_intermediate_export(start_step=args.start_step, sync_target=args.sync_target)
