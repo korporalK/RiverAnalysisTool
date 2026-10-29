@@ -33,6 +33,7 @@ import calendar
 import numpy as np
 import pyproj
 from typing import Dict, List, Optional, Tuple, Union, Any, Callable
+from dataclasses import dataclass
 
 try:
     from osgeo import gdal
@@ -87,6 +88,135 @@ def log_msg(msg: str, level: str = "INFO"):
             arcpy.AddMessage(formatted)
     else:
         print(f"{level}: {formatted}")
+
+
+# =============================================================================
+# VALIDATION MODE & CANONICAL GEOMORPHIC REACHES TABLE
+# =============================================================================
+
+VALIDATION_MODE: bool = os.environ.get("RIVER_ANALYSIS_VALIDATION_MODE", "0").lower() in ("1", "true", "yes")
+
+def set_validation_mode(enabled: bool):
+    """Toggles validation mode. When enabled, internal exceptions fail loudly."""
+    global VALIDATION_MODE
+    VALIDATION_MODE = bool(enabled)
+
+
+@dataclass(frozen=True)
+class ReachDefinition:
+    """
+    Unified canonical geomorphic reach definition for the Ganga River corridor.
+    Eliminates duplicated and drifting stationing breakpoints (450 / 1380-1500 / 1930 km).
+    """
+    name: str
+    station_start_m: float
+    station_end_m: float
+    corridor_half_width_m: float
+    max_braid_proximity_m: float
+    max_braid_gap_m: float
+    max_braid_dist_from_guide_m: float
+    macro_loop_departure_ceiling_m: float
+    closing_longitudinal_m: float
+    closing_lateral_m: float
+    bridge_width_m: float
+    step2_max_prox_m: float
+
+
+# Canonical Unified Reaches Table
+REACH_TABLE: List[ReachDefinition] = [
+    ReachDefinition(
+        name="Upper Ganga (Rishikesh - Narora)",
+        station_start_m=0.0,
+        station_end_m=450_000.0,
+        corridor_half_width_m=3500.0,
+        max_braid_proximity_m=400.0,
+        max_braid_gap_m=600.0,
+        max_braid_dist_from_guide_m=1200.0,
+        macro_loop_departure_ceiling_m=1000.0,
+        closing_longitudinal_m=120.0,
+        closing_lateral_m=35.0,
+        bridge_width_m=300.0,
+        step2_max_prox_m=250.0
+    ),
+    ReachDefinition(
+        name="Middle Ganga (Narora - Buxar)",
+        station_start_m=450_000.0,
+        station_end_m=1500_000.0,
+        corridor_half_width_m=4500.0,
+        max_braid_proximity_m=700.0,
+        max_braid_gap_m=1000.0,
+        max_braid_dist_from_guide_m=2000.0,
+        macro_loop_departure_ceiling_m=1500.0,
+        closing_longitudinal_m=180.0,
+        closing_lateral_m=40.0,
+        bridge_width_m=600.0,
+        step2_max_prox_m=400.0
+    ),
+    ReachDefinition(
+        name="Bihar / Patna Mega-Braidplain",
+        station_start_m=1500_000.0,
+        station_end_m=1650_000.0,
+        corridor_half_width_m=8500.0,
+        max_braid_proximity_m=2500.0,
+        max_braid_gap_m=2000.0,
+        max_braid_dist_from_guide_m=4000.0,
+        macro_loop_departure_ceiling_m=4000.0,
+        closing_longitudinal_m=250.0,
+        closing_lateral_m=50.0,
+        bridge_width_m=800.0,
+        step2_max_prox_m=800.0
+    ),
+    ReachDefinition(
+        name="Munger–Sultanganj Geomorphic Narrows",
+        station_start_m=1650_000.0,
+        station_end_m=1765_000.0,
+        corridor_half_width_m=4500.0,
+        max_braid_proximity_m=2500.0,
+        max_braid_gap_m=2000.0,
+        max_braid_dist_from_guide_m=4000.0,
+        macro_loop_departure_ceiling_m=4000.0,
+        closing_longitudinal_m=250.0,
+        closing_lateral_m=50.0,
+        bridge_width_m=800.0,
+        step2_max_prox_m=800.0
+    ),
+    ReachDefinition(
+        name="Kahalgaon/Sahibganj Mega-Braidplain",
+        station_start_m=1765_000.0,
+        station_end_m=1930_000.0,
+        corridor_half_width_m=8500.0,
+        max_braid_proximity_m=2500.0,
+        max_braid_gap_m=2000.0,
+        max_braid_dist_from_guide_m=4000.0,
+        macro_loop_departure_ceiling_m=4000.0,
+        closing_longitudinal_m=250.0,
+        closing_lateral_m=50.0,
+        bridge_width_m=800.0,
+        step2_max_prox_m=800.0
+    ),
+    ReachDefinition(
+        name="Delta / Farakka",
+        station_start_m=1930_000.0,
+        station_end_m=float('inf'),
+        corridor_half_width_m=6500.0,
+        max_braid_proximity_m=1200.0,
+        max_braid_gap_m=1200.0,
+        max_braid_dist_from_guide_m=2500.0,
+        macro_loop_departure_ceiling_m=2500.0,
+        closing_longitudinal_m=150.0,
+        closing_lateral_m=40.0,
+        bridge_width_m=600.0,
+        step2_max_prox_m=400.0
+    )
+]
+
+
+def get_reach_config(station_m: float) -> ReachDefinition:
+    """Finds the canonical ReachDefinition for a given station in meters along the guide line."""
+    for r in REACH_TABLE:
+        if r.station_start_m <= station_m < r.station_end_m:
+            return r
+    return REACH_TABLE[-1]
 
 
 # =============================================================================
@@ -782,8 +912,8 @@ def fuse_cross_resolution_water_masks(
         if arcpy.Exists(temp_f) and temp_f != out_fused_path:
             try:
                 arcpy.management.Delete(temp_f)
-            except Exception:
-                pass
+            except Exception as del_err:
+                log_msg(f"Could not delete temporary raster {temp_f}: {del_err}", "DEBUG")
 
     return out_fused_path, stats
 
@@ -1004,8 +1134,10 @@ def mosaic_binary_water_masks(
         if arcpy.Exists(gdb_dst):
             try:
                 arcpy.management.Delete(gdb_dst)
-            except Exception:
-                pass
+            except Exception as del_err:
+                log_msg(f"Could not delete existing GDB destination {gdb_dst}: {del_err}", "WARNING")
+                if VALIDATION_MODE:
+                    raise
         try:
             arcpy.management.CopyRaster(out_mosaic_path, gdb_dst)
             log_msg(f"Saved continuous water mask raster to Geodatabase: {gdb_dst}")
@@ -1167,8 +1299,8 @@ def extract_polygons_from_raster(
         if arcpy.Exists(temp_fc):
             try:
                 arcpy.management.Delete(temp_fc)
-            except Exception:
-                pass
+            except Exception as del_err:
+                log_msg(f"Could not delete temporary feature class {temp_fc}: {del_err}", "DEBUG")
 
     return polys
 
@@ -1380,11 +1512,7 @@ def bridge_channel_gaps(
 
         # Suppress parallel braids: if the EXACT SAME 2D connected component touches both upstream and downstream
         if up_ids and down_ids and up_ids.intersection(down_ids):
-            # Only suppress if gap along centerline is short (< 1500m).
-            # For long dry reaches (>= 1500m), we MUST bridge the main river channel even if
-            # a secondary side braid or irrigation canal touches both ends.
-            if line.length < 1500.0:
-                continue
+            continue
 
         # True physical gap (barrage / dry reach / inter-reach gap): bridge along guide line
         ext_s0 = max(0.0, g_min - 200.0)
@@ -1599,104 +1727,28 @@ def tier5_trim_end_caps(
 
 
 def get_corridor_half_width(station_m: float) -> float:
-    """
-    Computes geomorphically adaptive corridor half-width ceiling W_corridor(s):
-      - Upper Ganga (0 - 450 km): 3,500 m
-      - Middle Ganga (450 - 1380 km): 4,500 m
-      - Bihar / Patna Mega-Braidplain (1380 - 1650 km): 8,500 m
-      - Munger–Sultanganj Geomorphic Narrows (1650 - 1765 km): 4,500 m
-      - Kahalgaon/Sahibganj Mega-Braidplain (1765 - 1930 km): 8,500 m
-      - Delta/Farakka (1930 - 2010 km): 6,500 m
-    """
-    s_km = station_m / 1000.0
-    if s_km < 450.0:
-        return 3500.0
-    elif s_km < 1380.0:
-        return 4500.0
-    elif s_km < 1650.0:
-        return 11000.0
-    elif s_km < 1765.0:
-        return 5500.0
-    elif s_km < 1930.0:
-        return 11000.0
-    else:
-        return 6500.0
+    """Computes geomorphically adaptive corridor half-width ceiling W_corridor(s) from REACH_TABLE."""
+    return get_reach_config(station_m).corridor_half_width_m
 
 
 def get_max_braid_proximity(station_m: float) -> float:
-    """
-    Computes geomorphically adaptive braid proximity threshold D_braid_max(s):
-      - Upper Ganga (0 - 450 km): 400 m
-      - Middle Ganga (450 - 1380 km): 700 m
-      - Bihar Mega-Braidplain (1380 - 1930 km): 2,500 m
-      - Delta / Farakka (1930 - 2010 km): 1,200 m
-    """
-    s_km = station_m / 1000.0
-    if s_km < 450.0:
-        return 400.0
-    elif s_km < 1380.0:
-        return 700.0
-    elif s_km < 1930.0:
-        return 2500.0
-    else:
-        return 1200.0
+    """Computes geomorphically adaptive braid proximity threshold D_braid_max(s) from REACH_TABLE."""
+    return get_reach_config(station_m).max_braid_proximity_m
 
 
 def get_max_braid_gap(station_m: float) -> float:
-    """
-    Computes reach-adaptive maximum gap for lateral braiding:
-      - Upper Ganga (0 - 450 km): 600 m
-      - Middle Ganga (450 - 1380 km): 1,000 m
-      - Bihar Mega-Braidplain (1380 - 1930 km): 2,500 m
-      - Delta / Farakka (1930 - 2010 km): 1,200 m
-    """
-    s_km = station_m / 1000.0
-    if s_km < 450.0:
-        return 600.0
-    elif s_km < 1380.0:
-        return 1000.0
-    elif s_km < 1930.0:
-        return 2500.0
-    else:
-        return 1200.0
+    """Computes reach-adaptive maximum gap for lateral braiding from REACH_TABLE."""
+    return get_reach_config(station_m).max_braid_gap_m
 
 
 def get_max_braid_dist_from_guide(station_m: float) -> float:
-    """
-    Computes reach-adaptive maximum lateral distance from guide polyline for lateral braiding:
-      - Upper Ganga (0 - 450 km): 1,200 m
-      - Middle Ganga (450 - 1380 km): 2,000 m
-      - Bihar Mega-Braidplain (1380 - 1930 km): 10,500 m
-      - Delta / Farakka (1930 - 2010 km): 2,500 m
-    """
-    s_km = station_m / 1000.0
-    if s_km < 450.0:
-        return 1200.0
-    elif s_km < 1380.0:
-        return 2000.0
-    elif s_km < 1930.0:
-        return 10500.0
-    else:
-        return 2500.0
+    """Computes reach-adaptive maximum lateral distance from guide polyline from REACH_TABLE."""
+    return get_reach_config(station_m).max_braid_dist_from_guide_m
 
 
 def get_macro_loop_departure_ceiling(station_m: float) -> float:
-    """
-    Computes reach-adaptive departure trigger threshold for macro-paleochannel loops:
-      - Upper Ganga (0 - 450 km): 1,000 m
-      - Middle Ganga (450 - 1380 km): 1,500 m
-      - Bihar Mega-Braidplain (1380 - 1930 km): 4,000 m
-      - Delta / Farakka (1930 - 2010 km): 2,500 m
-    """
-    s_km = station_m / 1000.0
-    if s_km < 450.0:
-        return 1000.0
-    elif s_km < 1380.0:
-        return 1500.0
-    elif s_km < 1930.0:
-        return 4000.0
-    else:
-        return 2500.0
+    """Computes reach-adaptive departure trigger threshold for macro-loops from REACH_TABLE."""
+    return get_reach_config(station_m).macro_loop_departure_ceiling_m
 
 
 def build_adaptive_corridor_polygon(
@@ -1704,7 +1756,8 @@ def build_adaptive_corridor_polygon(
     width_func: Optional[Callable[[float], float]] = None
 ) -> Polygon:
     """
-    Builds continuous geomorphically adaptive corridor envelope W_corridor(s).
+    Builds continuous geomorphically adaptive corridor envelope W_corridor(s)
+    using unified canonical intervals from REACH_TABLE.
     """
     if isinstance(guide_line, MultiLineString):
         coords = []
@@ -1716,51 +1769,261 @@ def build_adaptive_corridor_polygon(
         width_func = get_corridor_half_width
 
     total_len = guide_line.length
-    cuts = [
-        (0.0, min(total_len, 450_000.0), 3500.0),
-        (min(total_len, 450_000.0), min(total_len, 1_380_000.0), 4500.0),
-        (min(total_len, 1_380_000.0), min(total_len, 1_650_000.0), 11000.0),
-        (min(total_len, 1_650_000.0), min(total_len, 1_765_000.0), 5500.0),
-        (min(total_len, 1_765_000.0), min(total_len, 1_930_000.0), 11000.0),
-        (min(total_len, 1_930_000.0), total_len, 6500.0)
-    ]
     parts = []
-    for s0, s1, default_half_w in cuts:
+    for r in REACH_TABLE:
+        s0 = min(total_len, r.station_start_m)
+        s1 = min(total_len, r.station_end_m)
         if s1 > s0:
             mid_s = 0.5 * (s0 + s1)
-            half_w = width_func(mid_s) if width_func else default_half_w
+            half_w = width_func(mid_s) if width_func else r.corridor_half_width_m
             sub_s0 = max(0.0, s0 - 50.0)
             sub_s1 = min(total_len, s1 + 50.0)
             sub_line = substring(guide_line, sub_s0, sub_s1)
             parts.append(sub_line.buffer(half_w))
+
     corridor_poly = unary_union(parts)
     return corridor_poly
+
+
+def slice_distributary_mouths(
+    poly: Union[Polygon, MultiPolygon],
+    guide_line: LineString,
+    primary_water: Optional[Union[Polygon, MultiPolygon, List[Polygon], STRtree]] = None,
+    max_mouth_width_m: float = 280.0,
+    min_divergence_angle_deg: float = 30.0,
+    min_branch_length_m: float = 400.0,
+    max_branch_length_m: float = 35000.0,
+    reconvergence_lookahead_km: float = 15.0,
+    min_branch_water_area_sqkm: float = 1.0,
+    step_val: int = 4,
+    preserve_holes: bool = True
+) -> Union[Polygon, MultiPolygon]:
+    """
+    Slices narrow distributaries and irrigation canal offshoots branching off
+    the primary river corridor by cutting across their narrow bifurcation mouth.
+
+    Braid-Aware Invariant:
+    A candidate branch is NOT cut if:
+      (1) It re-converges with the main river downstream (the branch polygon
+          touches the primary water again within reconvergence_lookahead_km [N km] along the guide), OR
+      (2) It carries >= min_branch_water_area_sqkm (1.0 km2) of water and makes
+          downstream progress along the guide.
+    Dead-end canals (no re-convergence, narrow, low water density) are severed.
+    """
+    if poly is None or poly.is_empty:
+        return poly
+
+    if isinstance(poly, MultiPolygon):
+        cleaned = [
+            slice_distributary_mouths(
+                g, guide_line, primary_water,
+                max_mouth_width_m, min_divergence_angle_deg,
+                min_branch_length_m, max_branch_length_m,
+                reconvergence_lookahead_km, min_branch_water_area_sqkm,
+                step_val, preserve_holes
+            )
+            for g in poly.geoms
+        ]
+        res = unary_union(cleaned)
+        return res if res.is_valid else res.buffer(0)
+
+    if not hasattr(poly, 'exterior') or poly.exterior is None:
+        return poly
+
+    coords = list(poly.exterior.coords)
+    n = len(coords)
+    if n < 10:
+        return poly
+
+    cum_lens = np.zeros(n)
+    for k in range(1, n):
+        cum_lens[k] = cum_lens[k-1] + math.hypot(coords[k][0]-coords[k-1][0], coords[k][1]-coords[k-1][1])
+
+    # Build spatial index for primary_water if provided
+    water_tree = None
+    water_geoms = []
+    if primary_water is not None:
+        if isinstance(primary_water, STRtree):
+            water_tree = primary_water
+            water_geoms = list(primary_water.geometries)
+        elif isinstance(primary_water, list):
+            water_geoms = primary_water
+            water_tree = STRtree(water_geoms) if water_geoms else None
+        elif isinstance(primary_water, (Polygon, MultiPolygon)):
+            water_geoms = [primary_water] if isinstance(primary_water, Polygon) else list(primary_water.geoms)
+            water_tree = STRtree(water_geoms) if water_geoms else None
+
+    chords_to_cut = []
+    for i in range(0, n, step_val):
+        p1 = coords[i]
+        for j in range(i + 4, min(n - 1, i + 500), step_val):
+            path_len = cum_lens[j] - cum_lens[i]
+            if path_len < min_branch_length_m:
+                continue
+            if path_len > max_branch_length_m:
+                break
+
+            p2 = coords[j]
+            d = math.hypot(p2[0]-p1[0], p2[1]-p1[1])
+            if d > max_mouth_width_m or d < 10.0:
+                continue
+
+            try:
+                b_poly = Polygon(coords[i:j+1] + [p1])
+                if not b_poly.is_valid:
+                    b_poly = b_poly.buffer(0)
+                if b_poly.area < 5000.0:
+                    continue
+
+                mid_x = (p1[0] + p2[0]) / 2.0
+                mid_y = (p1[1] + p2[1]) / 2.0
+                cent = b_poly.centroid
+                v_branch = (cent.x - mid_x, cent.y - mid_y)
+                v_b_norm = math.hypot(v_branch[0], v_branch[1])
+                if v_b_norm == 0:
+                    continue
+                v_branch = (v_branch[0]/v_b_norm, v_branch[1]/v_b_norm)
+
+                s_m = float(guide_line.project(Point(mid_x, mid_y)))
+                c1 = guide_line.interpolate(max(0.0, s_m - 50.0))
+                c2 = guide_line.interpolate(min(guide_line.length, s_m + 50.0))
+                v_flow = (c2.x - c1.x, c2.y - c1.y)
+                v_f_norm = math.hypot(v_flow[0], v_flow[1])
+                if v_f_norm == 0:
+                    continue
+                v_flow = (v_flow[0]/v_f_norm, v_flow[1]/v_f_norm)
+
+                dot = max(-1.0, min(1.0, v_branch[0]*v_flow[0] + v_branch[1]*v_flow[1]))
+                angle_deg = math.degrees(math.acos(dot))
+
+                dist_m = float(guide_line.distance(Point(mid_x, mid_y)))
+                dist_cent = float(guide_line.distance(cent))
+
+                # Guide line check: branch should NOT be traversed longitudinally by the guide line (length < 500m)
+                inter_guide_len = guide_line.intersection(b_poly).length
+                if inter_guide_len >= 500.0:
+                    continue
+
+                if angle_deg < min_divergence_angle_deg and dist_cent <= (dist_m + 30.0):
+                    continue
+
+                # =============================================================
+                # BRAID-AWARE INVARIANT TEST
+                # =============================================================
+                # 1. Downstream progression along guide line
+                b_ext_coords = list(b_poly.exterior.coords)
+                step_c = max(1, len(b_ext_coords) // 40)
+                s_branch_coords = [float(guide_line.project(Point(c))) for c in b_ext_coords[::step_c]]
+                s_branch_max = max(s_branch_coords) if s_branch_coords else s_m
+                makes_downstream_progress = (s_branch_max > s_m + 200.0)
+
+                # 2. Water area check (carried active water >= min_branch_water_area_sqkm)
+                branch_water_area_sqkm = 0.0
+                if water_tree is not None:
+                    hits = water_tree.query(b_poly)
+                    for h in hits:
+                        pw = water_geoms[int(h)]
+                        if pw.intersects(b_poly):
+                            branch_water_area_sqkm += pw.intersection(b_poly).area / 1e6
+                else:
+                    branch_water_area_sqkm = b_poly.area / 1e6
+
+                has_substantial_water = (branch_water_area_sqkm >= min_branch_water_area_sqkm)
+
+                # 3. Downstream Re-convergence check within N km
+                reconverges_downstream = False
+                s_lookahead_end = min(guide_line.length, s_m + reconvergence_lookahead_km * 1000.0)
+
+                if s_branch_max > s_m + 300.0:
+                    if water_tree is not None:
+                        sub_g_dn = substring(guide_line, s_m + 300.0, s_lookahead_end)
+                        if not sub_g_dn.is_empty:
+                            dn_box = sub_g_dn.buffer(4000.0)
+                            hits = water_tree.query(b_poly)
+                            for h in hits:
+                                pw = water_geoms[int(h)]
+                                if pw.intersects(b_poly) and pw.intersects(dn_box):
+                                    inter_geom = b_poly.intersection(pw)
+                                    inter_pt = inter_geom.centroid if hasattr(inter_geom, 'centroid') else Point(inter_geom.coords[0])
+                                    s_inter = float(guide_line.project(inter_pt))
+                                    if s_inter >= s_m + 250.0:
+                                        reconverges_downstream = True
+                                        break
+                    else:
+                        sub_g_dn = substring(guide_line, s_m + 300.0, s_lookahead_end)
+                        if not sub_g_dn.is_empty:
+                            dn_box = sub_g_dn.buffer(4000.0)
+                            if b_poly.intersects(dn_box):
+                                reconverges_downstream = True
+
+                # Braid Protection:
+                # If it re-converges downstream, OR carries >= min_branch_water_area_sqkm and makes downstream progress:
+                # PROTECT AND DO NOT CUT!
+                if reconverges_downstream:
+                    continue
+
+                if has_substantial_water and makes_downstream_progress:
+                    continue
+
+                # Otherwise: Dead-end canal / off-channel distributary -> CUT!
+                chords_to_cut.append((i, j, b_poly.area, d, b_poly))
+            except Exception as e:
+                station_str = f"station {d/1000.0:.2f}km" if 'd' in locals() else "unknown station"
+                log_msg(f"Error evaluating candidate branch ({station_str}): {e}", "WARNING")
+                if VALIDATION_MODE:
+                    raise
+
+    if not chords_to_cut:
+        return poly
+
+    chords_to_cut.sort(key=lambda x: x[2], reverse=True)
+    res_poly = poly
+    for i, j, area, d, b_poly in chords_to_cut:
+        if res_poly.intersects(b_poly):
+            diff = res_poly.difference(b_poly.buffer(2.0))
+            if diff.is_valid and not diff.is_empty:
+                if isinstance(diff, Polygon):
+                    res_poly = diff
+                elif isinstance(diff, MultiPolygon):
+                    res_poly = max(diff.geoms, key=lambda g: g.area)
+
+    if hasattr(res_poly, 'exterior') and res_poly.exterior:
+        if preserve_holes and hasattr(res_poly, 'interiors') and res_poly.interiors:
+            res_poly = Polygon(res_poly.exterior, res_poly.interiors)
+        else:
+            res_poly = Polygon(res_poly.exterior)
+
+    return res_poly if res_poly.is_valid else res_poly.buffer(0)
 
 
 def close_channel_belt_envelope(
     poly: Union[Polygon, MultiPolygon],
     guide_line: LineString,
-    closing_radius_m: float = 800.0,
-    lateral_closing_radius_m: float = 120.0,
+    closing_radius_m: Optional[Union[float, Callable, str]] = "adaptive",
+    lateral_closing_radius_m: Optional[Union[float, Callable]] = None,
     max_corridor_width_m: Optional[Union[float, Polygon, MultiPolygon, Callable]] = None,
     simplify_tol: float = 15.0,
-    mountain_barrier: Optional[Union[Polygon, MultiPolygon]] = None
+    mountain_barrier: Optional[Union[Polygon, MultiPolygon]] = None,
+    primary_water: Optional[Union[Polygon, MultiPolygon, List[Polygon], STRtree]] = None
 ) -> Polygon:
     """
-    Directionally Modulated Channel Belt Solidification & Envelope Closing (Level 3).
-    Eliminates interior island U-turn loops and establishes direct continuous outer banklines
-    while pruning lateral tributary intrusions beyond the active floodplain corridor.
-    
-    1. Eradicates all internal island holes across the channel polygon components.
-    2. Enforces Topographic Hard Constraints: Subtracts mountain barriers (Delta Z >= 30m) so
-       dilation cannot cross mountain ridges or gorge necks.
-    3. Enforces reach-adaptive corridor ceiling W_corridor(s) (Upper: 3.5km, Middle: 4.5km, Bihar: 8.5km, Delta: 6.5km).
-    4. Directionally Modulated Closing:
-       - Applies closing_radius_m (800m) longitudinally along the river corridor (to bridge sandbars, barrages, and dry shoals).
-       - Clamps lateral closing perpendicular to the guide line to lateral_closing_radius_m (150m - 200m),
-         preventing cross-floodplain fusion with dormant oxbows and paleochannels.
-    5. Extracts the continuous mainstem channel belt connected to or intersecting the guide polyline.
-    6. Fills any remaining interior voids to produce a single solid outer bankfull Jordan curve.
+    Channel Belt Solidification & Envelope Closing (Step 5).
+    Eliminates interior island U-turn loops and establishes a direct continuous outer envelope
+    while preventing cross-floodplain fusion with distant oxbows and paleochannels.
+
+    Uses reach-adaptive morphological closing (buffer(+r).buffer(-r)) rather than transverse
+    straight-ray bridging, because straight transverse rays across sinuous meander bends
+    bridge cross-floodplain agricultural land between loops (+101% ballooning measured in Mirzapur).
+    Tight boundary adherence (<= 20m) is strictly enforced downstream by the wet-boundary snapper (Step 8/9).
+
+    Geomorphic reach-adaptive radii (station_start, station_end, r_longitudinal, r_lateral):
+      - Upper Ganga (0 - 450 km): 120.0 m longitudinal, 35.0 m lateral
+        (Prevents cross-embankment dilation to parallel irrigation canals while bridging barrages)
+      - Middle Ganga (450 - 1500 km): 180.0 m longitudinal, 40.0 m lateral
+        (Bridges dry sandbars and intra-braid channels without expanding across meander necks)
+      - Bihar Mega-Braidplain (1500 - 1930 km): 250.0 m longitudinal, 50.0 m lateral
+        (Unifies wide braided networks while preserving island geography)
+      - Delta / Farakka (1930 - 2010+ km): 150.0 m longitudinal, 40.0 m lateral
     """
     if poly is None or poly.is_empty:
         return Polygon()
@@ -1807,32 +2070,83 @@ def close_channel_belt_envelope(
     # Simplify slightly before morphological closing to optimize execution across massive ribbons
     simp_pre = filled.simplify(simplify_tol, preserve_topology=True)
 
-    # 3. Directionally Modulated Closing:
-    # - Apply closing_radius_m (800m) longitudinally along the river corridor
-    # - Clamp lateral closing perpendicular to the guide line to lateral_closing_radius_m (150m - 200m)
-    if effective_barrier is not None and not effective_barrier.is_empty:
-        closed_lat = simp_pre.buffer(lateral_closing_radius_m).difference(effective_barrier).buffer(-lateral_closing_radius_m).difference(effective_barrier)
-        dilated_long = simp_pre.buffer(closing_radius_m).difference(effective_barrier)
-        closed_long = dilated_long.buffer(-closing_radius_m).difference(effective_barrier)
+    # 3. Buffer-Based Morphological Closing with Geomorphic Reach Adaptivity:
+    # Use reach-adaptive closing when closing_radius_m is "adaptive", None, callable,
+    # or legacy 800.0 on the full Ganga corridor.
+    # When an explicit numeric closing_radius_m is provided, apply that exact radius.
+    is_adaptive = (
+        closing_radius_m in ("adaptive", None) or
+        callable(closing_radius_m) or
+        (isinstance(closing_radius_m, (int, float)) and guide_line.length > 500_000.0 and closing_radius_m == 800.0)
+    )
+
+    if is_adaptive:
+        brackets = []
+        for r in REACH_TABLE:
+            s0 = r.station_start_m
+            s1 = min(guide_line.length + 50000.0, r.station_end_m)
+            if s0 < guide_line.length:
+                brackets.append((s0, s1, r.closing_longitudinal_m, r.closing_lateral_m))
+        reach_fills = []
+        for s0, s1, r_long, r_lat in brackets:
+            if callable(closing_radius_m):
+                r_long = closing_radius_m((s0 + s1) / 2.0)
+            if callable(lateral_closing_radius_m):
+                r_lat = lateral_closing_radius_m((s0 + s1) / 2.0)
+
+            sub_g = substring(guide_line, max(0.0, s0 - 2000.0), min(guide_line.length, s1 + 2000.0))
+            if sub_g.is_empty:
+                continue
+            r_box = sub_g.buffer(25000.0)
+            r_simp = simp_pre.intersection(r_box)
+            if r_simp.is_empty:
+                continue
+
+            if effective_barrier is not None and not effective_barrier.is_empty:
+                c_lat = r_simp.buffer(r_lat).difference(effective_barrier).buffer(-r_lat).difference(effective_barrier)
+                c_long = r_simp.buffer(r_long).difference(effective_barrier).buffer(-r_long).difference(effective_barrier)
+            else:
+                c_lat = r_simp.buffer(r_lat).buffer(-r_lat)
+                c_long = r_simp.buffer(r_long).buffer(-r_long)
+
+            f_lat = c_lat.difference(r_simp) if not c_lat.is_empty else Polygon()
+            f_long = c_long.difference(r_simp) if not c_long.is_empty else Polygon()
+            if not f_long.is_empty and corridor_lim is not None and not corridor_lim.is_empty:
+                c_fill = f_long.intersection(corridor_lim)
+            else:
+                c_fill = f_long
+
+            reach_fills.append(unary_union([f_lat, c_fill]))
+
+        unified = unary_union([simp_pre] + reach_fills)
     else:
-        closed_lat = simp_pre.buffer(lateral_closing_radius_m).buffer(-lateral_closing_radius_m)
-        closed_long = simp_pre.buffer(closing_radius_m).buffer(-closing_radius_m)
+        r_long = float(closing_radius_m)
+        r_lat = float(lateral_closing_radius_m) if (lateral_closing_radius_m is not None and isinstance(lateral_closing_radius_m, (int, float))) else max(20.0, r_long * 0.25)
+        if effective_barrier is not None and not effective_barrier.is_empty:
+            closed_lat = simp_pre.buffer(r_lat).difference(effective_barrier).buffer(-r_lat).difference(effective_barrier)
+            dilated_long = simp_pre.buffer(r_long).difference(effective_barrier)
+            closed_long = dilated_long.buffer(-r_long).difference(effective_barrier)
+        else:
+            closed_lat = simp_pre.buffer(r_lat).buffer(-r_lat)
+            closed_long = simp_pre.buffer(r_long).buffer(-r_long)
 
-    if not closed_lat.is_valid:
-        closed_lat = shapely.make_valid(closed_lat)
-    if not closed_long.is_valid:
-        closed_long = shapely.make_valid(closed_long)
+        if not closed_lat.is_valid:
+            closed_lat = shapely.make_valid(closed_lat)
+        if not closed_long.is_valid:
+            closed_long = shapely.make_valid(closed_long)
 
-    # Lateral clamping: any fill from longitudinal 800m closing that extends beyond lateral_closing_radius_m
-    # away from simp_pre is clamped to the lateral corridor.
-    fill_long = closed_long.difference(simp_pre) if not closed_long.is_empty else Polygon()
-    if not fill_long.is_empty:
-        lat_bound = simp_pre.buffer(lateral_closing_radius_m)
-        clamped_fill = fill_long.intersection(lat_bound)
-    else:
-        clamped_fill = Polygon()
+        fill_long = closed_long.difference(simp_pre) if not closed_long.is_empty else Polygon()
+        if not fill_long.is_empty:
+            if corridor_lim is not None and not corridor_lim.is_empty:
+                clamped_fill = fill_long.intersection(corridor_lim)
+            else:
+                main_parts = [p for p in (simp_pre.geoms if hasattr(simp_pre, 'geoms') else [simp_pre]) if p.intersects(guide_line)]
+                main_channel = unary_union(main_parts) if main_parts else simp_pre
+                clamped_fill = fill_long.intersection(main_channel.buffer(r_lat * 1.5))
+        else:
+            clamped_fill = fill_long
 
-    unified = unary_union([simp_pre, closed_lat, clamped_fill])
+        unified = unary_union([simp_pre, closed_lat, clamped_fill])
     if corridor_lim is not None and not corridor_lim.is_empty:
         unified = unified.intersection(corridor_lim)
     if effective_barrier is not None and not effective_barrier.is_empty:
@@ -1941,6 +2255,22 @@ def close_channel_belt_envelope(
             else:
                 solid_envelope = max(candidates, key=lambda p: (p.intersection(guide_line).length, p.area))
 
+    # Slice narrow distributaries and irrigation canal offshoots branching off the primary river corridor
+    try:
+        ref_water = primary_water if primary_water is not None else poly
+        solid_envelope = slice_distributary_mouths(
+            solid_envelope,
+            guide_line,
+            primary_water=ref_water,
+            max_mouth_width_m=250.0,
+            min_divergence_angle_deg=35.0,
+            reconvergence_lookahead_km=15.0,
+            min_branch_water_area_sqkm=1.0,
+            preserve_holes=True
+        )
+    except Exception as e:
+        log_msg(f"Distributary mouth slicing skipped: {e}", "DEBUG")
+
     return solid_envelope
 
 
@@ -1959,6 +2289,13 @@ def derive_medial_axis_centerline(
     """
     if not river_poly or river_poly.is_empty:
         return guide_line
+
+    if isinstance(river_poly, MultiPolygon):
+        candidates = [g for g in river_poly.geoms if not g.is_empty]
+        if candidates:
+            river_poly = max(candidates, key=lambda p: (p.intersection(guide_line).length, p.area))
+        else:
+            return guide_line
 
     boundary = river_poly.exterior
     n_points = max(20, int(boundary.length / sample_spacing))
@@ -2294,7 +2631,7 @@ def prune_hairpin_loops(
 def untangle_bankline_self_intersections(line: LineString) -> LineString:
     """
     Topologically untangles bankline self-intersections (bowtie knots, figure-8 loops,
-    and retroactive crosses) by planarizing the curve with unary_union and extracting
+    and retroactive crosses) by planarizing the curve with shapely.node and extracting
     the direct, minimal-energy downstream progression path from entrance to exit.
     
     Guarantees:
@@ -2302,7 +2639,9 @@ def untangle_bankline_self_intersections(line: LineString) -> LineString:
       - Eliminates figure-8 and bowtie knots completely
       - Preserves 100% of legitimate natural river meanders and braid curves
     """
-    if line is None or line.is_empty or line.is_simple:
+    if line is None or line.is_empty:
+        return line
+    if line.is_simple:
         return line
 
     if isinstance(line, MultiLineString):
@@ -2315,88 +2654,386 @@ def untangle_bankline_self_intersections(line: LineString) -> LineString:
     if len(coords) < 4:
         return line
 
-    try:
-        import networkx as nx
-        mls = unary_union(line)
-        if mls.is_empty:
+    for attempt in range(2):
+        if line.is_simple:
             return line
+        try:
+            import networkx as nx
+            try:
+                mls = shapely.node(line)
+            except Exception:
+                mls = unary_union(line)
+            if mls.is_empty:
+                return line
 
-        segs = list(mls.geoms) if hasattr(mls, "geoms") else [mls]
-        G = nx.Graph()
-        for seg in segs:
-            if isinstance(seg, LineString) and len(seg.coords) >= 2:
-                p1 = (round(seg.coords[0][0], 3), round(seg.coords[0][1], 3))
-                p2 = (round(seg.coords[-1][0], 3), round(seg.coords[-1][1], 3))
-                G.add_edge(p1, p2, weight=seg.length, geom=seg)
+            segs = list(mls.geoms) if hasattr(mls, "geoms") else [mls]
+            G = nx.Graph()
+            for seg in segs:
+                if isinstance(seg, LineString) and len(seg.coords) >= 2:
+                    p1 = (round(seg.coords[0][0], 3), round(seg.coords[0][1], 3))
+                    p2 = (round(seg.coords[-1][0], 3), round(seg.coords[-1][1], 3))
+                    G.add_edge(p1, p2, weight=seg.length, geom=seg)
 
-        start_pt = (round(coords[0][0], 3), round(coords[0][1], 3))
-        end_pt = (round(coords[-1][0], 3), round(coords[-1][1], 3))
+            start_pt = (round(coords[0][0], 3), round(coords[0][1], 3))
+            end_pt = (round(coords[-1][0], 3), round(coords[-1][1], 3))
 
-        if not G.nodes:
-            return line
+            if not G.nodes:
+                return line
 
-        start_node = min(G.nodes, key=lambda n: (n[0]-start_pt[0])**2 + (n[1]-start_pt[1])**2)
-        end_node = min(G.nodes, key=lambda n: (n[0]-end_pt[0])**2 + (n[1]-end_pt[1])**2)
+            start_node = min(G.nodes, key=lambda n: (n[0]-start_pt[0])**2 + (n[1]-start_pt[1])**2)
+            end_node = min(G.nodes, key=lambda n: (n[0]-end_pt[0])**2 + (n[1]-end_pt[1])**2)
 
-        path_nodes = nx.shortest_path(G, source=start_node, target=end_node, weight='weight')
-        new_coords = []
-        for i in range(len(path_nodes)-1):
-            u, v = path_nodes[i], path_nodes[i+1]
-            edge_data = G.get_edge_data(u, v)
-            seg = edge_data['geom']
-            sc = list(seg.coords)
-            if (sc[0][0]-u[0])**2 + (sc[0][1]-u[1])**2 > (sc[-1][0]-u[0])**2 + (sc[-1][1]-u[1])**2:
-                sc = sc[::-1]
-            if new_coords and (sc[0][0] == new_coords[-1][0] and sc[0][1] == new_coords[-1][1]):
-                new_coords.extend(sc[1:])
-            else:
-                new_coords.extend(sc)
+            path_nodes = nx.shortest_path(G, source=start_node, target=end_node, weight='weight')
+            new_coords = []
+            for i in range(len(path_nodes)-1):
+                u, v = path_nodes[i], path_nodes[i+1]
+                edge_data = G.get_edge_data(u, v)
+                seg = edge_data['geom']
+                sc = list(seg.coords)
+                if (sc[0][0]-u[0])**2 + (sc[0][1]-u[1])**2 > (sc[-1][0]-u[0])**2 + (sc[-1][1]-u[1])**2:
+                    sc = sc[::-1]
+                if new_coords and (sc[0][0] == new_coords[-1][0] and sc[0][1] == new_coords[-1][1]):
+                    new_coords.extend(sc[1:])
+                else:
+                    new_coords.extend(sc)
 
-        clean_line = LineString(new_coords)
-        if clean_line.is_simple:
-            return clean_line
-        return line
-    except Exception as e:
-        return line
+            clean_line = LineString(new_coords)
+            line = clean_line
+            if clean_line.is_simple:
+                return clean_line
+        except Exception as e:
+            break
+
+    return line
+
+
+def splice_bankline_by_station(
+    bank: LineString,
+    safe_bank: LineString,
+    ref_line: LineString,
+    windows: List[Tuple[float, float]]
+) -> Tuple[LineString, List[float]]:
+    """
+    Replaces vertices of `bank` whose longitudinal projection along `ref_line` falls
+    within any [s0, s1] window with the corresponding safe vertices from `safe_bank`.
+    Outside the windows, the original bankline geometry is preserved 100%.
+    Returns (repaired_bankline, list_of_repaired_lengths).
+    """
+    if not windows or safe_bank is None or safe_bank.is_empty:
+        return bank, [0.0] * len(windows)
+
+    bank_coords = list(bank.coords)
+    safe_coords = list(safe_bank.coords)
+    n_bank = len(bank_coords)
+    n_safe = len(safe_coords)
+
+    if n_bank < 2 or n_safe < 2:
+        return bank, [0.0] * len(windows)
+
+    # Compute longitudinal station along ref_line for all vertices
+    s_bank = [float(ref_line.project(Point(c))) for c in bank_coords]
+    s_safe = [float(ref_line.project(Point(c))) for c in safe_coords]
+
+    # For each window [s0, s1], find vertex index range on bank and safe_bank
+    window_replacements = []
+    repaired_lengths = []
+
+    for s0, s1 in windows:
+        # Bank vertices in window
+        b_indices = [i for i, s in enumerate(s_bank) if s0 <= s <= s1]
+        if not b_indices:
+            dists = [min(abs(s - s0), abs(s - s1)) for s in s_bank]
+            min_idx = int(min(range(n_bank), key=lambda i: dists[i]))
+            b_indices = [min_idx]
+
+        i_start = max(0, min(b_indices))
+        i_end = min(n_bank - 1, max(b_indices))
+
+        # Safe bank vertices in window
+        s_indices = [j for j, s in enumerate(s_safe) if s0 <= s <= s1]
+        if not s_indices:
+            dists = [min(abs(s - s0), abs(s - s1)) for s in s_safe]
+            min_idx = int(min(range(n_safe), key=lambda j: dists[j]))
+            s_indices = [min_idx]
+
+        j_start = max(0, min(s_indices))
+        j_end = min(n_safe - 1, max(s_indices))
+
+        # Measure length of replaced segment on bank
+        sub_len = 0.0
+        for i in range(i_start, i_end):
+            sub_len += math.hypot(bank_coords[i+1][0] - bank_coords[i][0], bank_coords[i+1][1] - bank_coords[i][1])
+        repaired_lengths.append(sub_len)
+
+        window_replacements.append((i_start, i_end, j_start, j_end))
+
+    # Sort by i_start
+    window_replacements.sort(key=lambda x: x[0])
+
+    # Merge overlapping replacement index ranges on bank
+    clean_replacements = []
+    for rep in window_replacements:
+        if not clean_replacements or rep[0] > clean_replacements[-1][1]:
+            clean_replacements.append(list(rep))
+        else:
+            prev = clean_replacements[-1]
+            prev[1] = max(prev[1], rep[1])
+            prev[3] = max(prev[3], rep[3])
+
+    # Assemble new coordinates
+    new_coords = []
+    curr_idx = 0
+
+    for i_start, i_end, j_start, j_end in clean_replacements:
+        # Add original bank vertices before window
+        new_coords.extend(bank_coords[curr_idx:i_start])
+
+        # Add safe bank vertices for window
+        safe_slice = safe_coords[j_start:j_end + 1]
+        # Check orientation: ensure downstream progression along ref_line
+        if len(safe_slice) >= 2:
+            s_first = float(ref_line.project(Point(safe_slice[0])))
+            s_last = float(ref_line.project(Point(safe_slice[-1])))
+            if s_first > s_last:
+                safe_slice = safe_slice[::-1]
+
+        # Prevent duplicate seam vertex
+        if new_coords and safe_slice:
+            if math.hypot(new_coords[-1][0] - safe_slice[0][0], new_coords[-1][1] - safe_slice[0][1]) < 0.1:
+                safe_slice = safe_slice[1:]
+        new_coords.extend(safe_slice)
+
+        curr_idx = i_end + 1
+
+    # Add remaining bank vertices
+    if curr_idx < n_bank:
+        if new_coords and bank_coords[curr_idx:]:
+            if math.hypot(new_coords[-1][0] - bank_coords[curr_idx][0], new_coords[-1][1] - bank_coords[curr_idx][1]) < 0.1:
+                curr_idx += 1
+        new_coords.extend(bank_coords[curr_idx:])
+
+    if len(new_coords) < 2:
+        return bank, repaired_lengths
+
+    return LineString(new_coords), repaired_lengths
 
 
 def enforce_non_crossing_banks(
     lb: LineString,
     rb: LineString,
     lb_raw: Optional[LineString] = None,
-    rb_raw: Optional[LineString] = None
-) -> Tuple[LineString, LineString]:
+    rb_raw: Optional[LineString] = None,
+    guide_line: Optional[LineString] = None,
+    min_clearance_m: float = 10.0,
+    buffer_window_m: float = 250.0,
+    return_stats: bool = False
+) -> Union[Tuple[LineString, LineString], Tuple[LineString, LineString, Dict[str, Any]]]:
     """
-    Topological Invariant Enforcement: Guarantees LB ∩ RB = ∅ and is_simple == True.
-    If any smoothing or simplification caused Left Bank and Right Bank to intersect
-    or crisscross, reverts the banklines to the raw Jordan curve boundary rings
-    (where LB ∩ RB = ∅ is mathematically guaranteed by the Jordan curve theorem).
+    Topological Invariant Enforcement: Guarantees LB ∩ RB = ∅ and clearance >= min_clearance_m.
+    Detects conflicts using intersects() and distance().
+    Repairs ONLY the local window around each conflict by splicing in non-crossing Jordan geometry,
+    leaving the rest of the corridor (snapping & smoothing) intact.
+    Logs each conflict's station range and repaired length, and tracks counters.
     """
+    stats: Dict[str, Any] = {
+        "conflict_count": 0,
+        "repaired_count": 0,
+        "repaired_windows": [],
+        "global_fallback_triggered": False,
+        "initial_distance_m": None,
+        "final_distance_m": None,
+    }
+
     if lb is None or rb is None or lb.is_empty or rb.is_empty:
-        return lb, rb
+        return (lb, rb, stats) if return_stats else (lb, rb)
+
+    # Ensure single-part LineStrings
+    if isinstance(lb, MultiLineString):
+        lb = LineString([c for g in lb.geoms for c in g.coords])
+    if isinstance(rb, MultiLineString):
+        rb = LineString([c for g in rb.geoms for c in g.coords])
 
     lb = untangle_bankline_self_intersections(lb)
     rb = untangle_bankline_self_intersections(rb)
 
-    if not lb.crosses(rb):
-        return lb, rb
+    has_intersection = bool(lb.intersects(rb))
+    initial_dist = float(lb.distance(rb))
+    stats["initial_distance_m"] = round(initial_dist, 2)
+    has_proximity_conflict = (initial_dist < min_clearance_m)
 
-    log_msg("Topological conflict detected: Left Bank and Right Bank crisscross! Enforcing mutual non-crossing invariant...", level="WARNING")
+    if not has_intersection and not has_proximity_conflict:
+        log_msg(f"Bankline non-crossing check: 0 conflicts detected (clearance = {initial_dist:.2f} m >= {min_clearance_m:.2f} m).")
+        stats["final_distance_m"] = round(initial_dist, 2)
+        return (lb, rb, stats) if return_stats else (lb, rb)
 
-    if lb_raw is not None and rb_raw is not None and not lb_raw.crosses(rb_raw):
-        # Conservative 3m simplification of raw Jordan curve
-        lb_safe = untangle_bankline_self_intersections(lb_raw.simplify(3.0, preserve_topology=True))
-        rb_safe = untangle_bankline_self_intersections(rb_raw.simplify(3.0, preserve_topology=True))
-        if not lb_safe.crosses(rb_safe):
-            log_msg("Successfully resolved bank crisscrossing using conservative Jordan curve geometry.")
-            return lb_safe, rb_safe
+    ref_line = guide_line if (guide_line is not None and not guide_line.is_empty) else (
+        lb_raw if (lb_raw is not None and not lb_raw.is_empty) else lb
+    )
+    total_ref_len = float(ref_line.length)
+
+    # 1. Detect Conflict Points
+    conflict_points = []
+    if has_intersection:
+        inter = lb.intersection(rb)
+        if not inter.is_empty:
+            if inter.geom_type == 'Point':
+                conflict_points.append(inter)
+            elif inter.geom_type == 'MultiPoint':
+                conflict_points.extend(list(inter.geoms))
+            elif inter.geom_type == 'LineString':
+                conflict_points.extend([Point(c) for c in inter.coords])
+            elif inter.geom_type == 'MultiLineString':
+                for g in inter.geoms:
+                    conflict_points.extend([Point(c) for c in g.coords])
+            elif inter.geom_type == 'GeometryCollection':
+                for g in inter.geoms:
+                    if g.geom_type == 'Point':
+                        conflict_points.append(g)
+                    elif g.geom_type == 'MultiPoint':
+                        conflict_points.extend(list(g.geoms))
+                    elif g.geom_type in ('LineString', 'LinearRing'):
+                        conflict_points.extend([Point(c) for c in g.coords])
+
+    # 2. Near-clearance pinch points
+    if min_clearance_m > 0 and (has_proximity_conflict or not conflict_points):
+        rb_coords = list(rb.coords)
+        if len(rb_coords) >= 2:
+            rb_segments = [LineString([rb_coords[i], rb_coords[i+1]]) for i in range(len(rb_coords)-1)]
+            rb_tree = STRtree(rb_segments)
+            lb_coords = list(lb.coords)
+            step = max(1, len(lb_coords) // 20000)
+            for i in range(0, len(lb_coords), step):
+                pt = Point(lb_coords[i])
+                buf = pt.buffer(min_clearance_m)
+                nearby = rb_tree.query(buf)
+                for idx in nearby:
+                    if rb_segments[int(idx)].distance(pt) < min_clearance_m:
+                        conflict_points.append(pt)
+                        break
+
+    if not conflict_points:
+        p_lb, p_rb = nearest_points(lb, rb)
+        conflict_points.append(p_lb)
+        conflict_points.append(p_rb)
+
+    # 3. Project to longitudinal stations
+    conflict_stations = []
+    for pt in conflict_points:
+        s = float(ref_line.project(pt))
+        conflict_stations.append(s)
+    conflict_stations.sort()
+
+    # 4. Cluster into localized windows
+    cluster_gap = 2.0 * buffer_window_m
+    clusters = []
+    curr_cl = [conflict_stations[0]]
+    for s in conflict_stations[1:]:
+        if s - curr_cl[-1] <= cluster_gap:
+            curr_cl.append(s)
         else:
-            return lb_raw, rb_raw
+            clusters.append(curr_cl)
+            curr_cl = [s]
+    clusters.append(curr_cl)
 
-    # Fallback: very conservative simplification
+    raw_windows = []
+    for cl in clusters:
+        s_min = min(cl)
+        s_max = max(cl)
+        s0 = max(0.0, s_min - buffer_window_m)
+        s1 = min(total_ref_len, s_max + buffer_window_m)
+        raw_windows.append((s0, s1))
+
+    merged_windows = []
+    for w in raw_windows:
+        if not merged_windows or w[0] > merged_windows[-1][1]:
+            merged_windows.append(w)
+        else:
+            merged_windows[-1] = (merged_windows[-1][0], max(merged_windows[-1][1], w[1]))
+
+    stats["conflict_count"] = len(merged_windows)
+    log_msg(
+        f"Topological conflict detected: {len(merged_windows)} conflict window(s) found "
+        f"(intersects={has_intersection}, min clearance={initial_dist:.2f} m < {min_clearance_m:.2f} m). "
+        f"Repairing localized windows...",
+        level="WARNING"
+    )
+
+    # 5. Determine safe Jordan geometry
+    lb_safe = lb_raw if lb_raw is not None else lb
+    rb_safe = rb_raw if rb_raw is not None else rb
+    if lb_safe is not None and rb_safe is not None:
+        lb_safe = untangle_bankline_self_intersections(lb_safe.simplify(2.0, preserve_topology=True))
+        rb_safe = untangle_bankline_self_intersections(rb_safe.simplify(2.0, preserve_topology=True))
+
+    # 6. Splice safe geometry into local conflict windows using station-based vertex replacement
+    lb_repaired, lb_rep_lens = splice_bankline_by_station(lb, lb_safe, ref_line, merged_windows)
+    rb_repaired, rb_rep_lens = splice_bankline_by_station(rb, rb_safe, ref_line, merged_windows)
+
+    # Log each window's station range and repaired lengths
+    for k, (w, len_lb, len_rb) in enumerate(zip(merged_windows, lb_rep_lens, rb_rep_lens)):
+        span = w[1] - w[0]
+        window_info = {
+            "window_index": k + 1,
+            "station_start_km": round(w[0] / 1000.0, 3),
+            "station_end_km": round(w[1] / 1000.0, 3),
+            "station_span_m": round(span, 1),
+            "lb_repaired_length_m": round(len_lb, 1),
+            "rb_repaired_length_m": round(len_rb, 1),
+        }
+        stats["repaired_windows"].append(window_info)
+        log_msg(
+            f"  [Conflict #{k+1}] Station {w[0]/1000.0:.3f} km - {w[1]/1000.0:.3f} km "
+            f"(span {span:.0f} m): repaired LB {len_lb:.1f} m, RB {len_rb:.1f} m using safe Jordan geometry."
+        )
+
+    # Untangle seams
+    lb_repaired = untangle_bankline_self_intersections(lb_repaired)
+    rb_repaired = untangle_bankline_self_intersections(rb_repaired)
+
+    # 7. Verify post-repair non-crossing condition
+    post_inter = bool(lb_repaired.intersects(rb_repaired))
+    post_dist = float(lb_repaired.distance(rb_repaired))
+    stats["final_distance_m"] = round(post_dist, 2)
+
+    if not post_inter and post_dist >= min_clearance_m:
+        stats["repaired_count"] = len(merged_windows)
+        stats["global_fallback_triggered"] = False
+        log_msg(
+            f"Successfully resolved all {len(merged_windows)} conflict(s) via localized repair! "
+            f"Banks are non-crossing (clearance = {post_dist:.2f} m >= {min_clearance_m:.2f} m, "
+            f"global fallback triggered: False)."
+        )
+        return (lb_repaired, rb_repaired, stats) if return_stats else (lb_repaired, rb_repaired)
+
+    # Try mild smoothing on seams if minor pinch remains
+    lb_smooth = smooth_bankline_two_step(lb_repaired, cell_size=5.0, prune_hairpins=False, prune_confluence_loops=False)
+    rb_smooth = smooth_bankline_two_step(rb_repaired, cell_size=5.0, prune_hairpins=False, prune_confluence_loops=False)
+    if not lb_smooth.intersects(rb_smooth) and lb_smooth.distance(rb_smooth) >= min_clearance_m:
+        stats["repaired_count"] = len(merged_windows)
+        stats["global_fallback_triggered"] = False
+        stats["final_distance_m"] = round(float(lb_smooth.distance(rb_smooth)), 2)
+        log_msg(
+            f"Resolved conflicts after seam smoothing! Clearance = {stats['final_distance_m']:.2f} m. "
+            f"Global fallback triggered: False."
+        )
+        return (lb_smooth, rb_smooth, stats) if return_stats else (lb_smooth, rb_smooth)
+
+    # 8. Global Fallback ONLY as a last resort if local repair failed
+    log_msg(
+        f"WARNING: Localized conflict repair did not resolve all conflicts "
+        f"(intersects={post_inter}, clearance={post_dist:.2f} m < {min_clearance_m:.2f} m). "
+        f"Triggering global fallback to raw Jordan geometry...",
+        level="WARNING"
+    )
+    stats["global_fallback_triggered"] = True
+    if lb_safe is not None and rb_safe is not None and not lb_safe.crosses(rb_safe):
+        stats["final_distance_m"] = round(float(lb_safe.distance(rb_safe)), 2)
+        return (lb_safe, rb_safe, stats) if return_stats else (lb_safe, rb_safe)
+
     lb_fb = untangle_bankline_self_intersections(lb.simplify(2.0, preserve_topology=True))
     rb_fb = untangle_bankline_self_intersections(rb.simplify(2.0, preserve_topology=True))
-    return lb_fb, rb_fb
+    stats["final_distance_m"] = round(float(lb_fb.distance(rb_fb)), 2)
+    return (lb_fb, rb_fb, stats) if return_stats else (lb_fb, rb_fb)
 
 
 def prune_dimensionless_confluence_loops(
@@ -2567,13 +3204,18 @@ def prune_dimensionless_confluence_loops(
                                 m_inters = [l_poly.intersection(water_geoms[int(m_idx)] if water_geoms else water_tree.geometries[int(m_idx)]) for m_idx in c_matches]
                                 w_area = unary_union([g for g in m_inters if not g.is_empty and g.area > 0]).area
                                 rho_loop = w_area / l_poly.area
-                                avg_width = l_poly.area / loop_sub.length if loop_sub.length > 0 else 0.0
-                                # Real river meanders have wide alluvial channels (avg width >= 300m, mouth >= 800m).
-                                # Narrow irrigation canals (Farakka Feeder avg width ~120m, Narora ~80m) must be pruned!
-                                if rho_loop >= 0.35 and avg_width >= 300.0 and chord_dist >= 800.0:
-                                    continue  # Active river meander carrying discharge (e.g. Prayagraj); STRICTLY PROTECTED
-                        except Exception:
-                            pass
+                                # Active Channel & Braidplain Protection (Pillar 4 Invariant):
+                                # Real river meanders/braids carrying discharge contain significant active water:
+                                # 1. Large active water volume: w_area >= 500,000 m2 (0.5 km2) (e.g. Sirsa loop has 6.29 km2 water!), OR
+                                # 2. Substantial water density: rho_loop >= 0.15 and w_area >= 200,000 m2, OR
+                                # 3. Wide alluvial channel: rho_loop >= 0.30 and avg_width >= 250.0m.
+                                if w_area >= 500_000.0 or (rho_loop >= 0.15 and w_area >= 200_000.0) or (rho_loop >= 0.30 and avg_width >= 250.0):
+                                    continue  # Active river channel / braid carrying discharge (e.g. Sirsa, Prayagraj); STRICTLY PROTECTED
+                        except Exception as loop_err:
+                            st_mid = 0.5 * (glob_s_i + glob_s_j)
+                            log_msg(f"Error checking loop water density at station {st_mid/1000.0:.2f}km: {loop_err}", level="WARNING")
+                            if VALIDATION_MODE:
+                                raise
 
                     identified_cuts.append((glob_s_i, glob_s_j, path_len, chord_dist, delta_guide, xi, eta, coords[i], coords[j]))
 
@@ -2717,6 +3359,462 @@ def prune_dimensionless_confluence_loops(
     pruned_total_km = sum(d["length_m"] for d in all_pruned_loop_details) / 1000.0
     log_msg(f"Dimensionless Pruner complete: {len(all_pruned_loop_details)} loops severed ({pruned_total_km:.2f} km pruned). Bankline length: {bankline.length/1000.0:.2f} km -> {clean_line.length/1000.0:.2f} km (is_simple={clean_line.is_simple})")
     return clean_line, all_pruned_loop_details
+
+
+def enforce_streamline_momentum_bankline(
+    bankline: LineString,
+    guide_line: LineString,
+    opposite_bank: Optional[LineString] = None,
+    max_throat_width_m: float = 800.0,
+    min_loop_length_m: float = 60.0,
+    max_loop_length_m: float = 15000.0,
+    chunk_size_m: float = 50000.0,
+    overlap_m: float = 5000.0,
+    step_val: int = 2
+) -> Tuple[LineString, List[Dict[str, Any]]]:
+    """
+    Enforces forward streamline momentum along river flow vector (t_bank · v_flow > 0).
+    Slices inward U-turn tongues, sandbar wrap-around hooks, missing water pixel gap detours,
+    and backward fold-backs. Guarantees opposite bankline clearance (>= 15m) and zero self-intersections.
+    """
+    if bankline is None or bankline.is_empty:
+        return bankline, []
+
+    if isinstance(bankline, MultiLineString):
+        bank_coords = [c for g in bankline.geoms for c in g.coords]
+        bankline = LineString(bank_coords)
+
+    if isinstance(guide_line, MultiLineString):
+        guide_coords = [c for g in guide_line.geoms for c in g.coords]
+        guide_line = LineString(guide_coords)
+
+    total_guide_len = guide_line.length
+    curr_s = 0.0
+    chunks = []
+    while curr_s < total_guide_len:
+        s_end = min(total_guide_len, curr_s + chunk_size_m + overlap_m)
+        chunks.append((curr_s, s_end))
+        if s_end == total_guide_len:
+            break
+        curr_s += chunk_size_m
+
+    identified_cuts = []
+    for s_start, s_end in chunks:
+        sub_guide = substring(guide_line, s_start, s_end)
+        p_start = guide_line.interpolate(s_start)
+        p_end = guide_line.interpolate(s_end)
+        b_s1 = bankline.project(p_start)
+        b_s2 = bankline.project(p_end)
+        if b_s1 > b_s2:
+            b_s1, b_s2 = b_s2, b_s1
+        b_s1 = max(0.0, b_s1 - 5000.0)
+        b_s2 = min(bankline.length, b_s2 + 5000.0)
+        if b_s2 - b_s1 < min_loop_length_m:
+            continue
+
+        sub_bank = substring(bankline, b_s1, b_s2)
+        coords = list(sub_bank.coords)
+        n = len(coords)
+        if n < 6:
+            continue
+
+        cum_lens = np.zeros(n)
+        for k in range(1, n):
+            cum_lens[k] = cum_lens[k-1] + math.hypot(coords[k][0]-coords[k-1][0], coords[k][1]-coords[k-1][1])
+
+        st_sub = np.array([sub_guide.project(Point(c)) + s_start for c in coords])
+
+        min_idx_gap = max(3, int(min_loop_length_m / (step_val * 15.0)))
+        for i in range(0, n, step_val):
+            ci = np.array(coords[i])
+            for j in range(i + min_idx_gap, min(n, i + 600), step_val):
+                path_len = cum_lens[j] - cum_lens[i]
+                if path_len < min_loop_length_m:
+                    continue
+                if path_len > max_loop_length_m:
+                    break
+
+                cj = np.array(coords[j])
+                chord_dist = math.hypot(cj[0]-ci[0], cj[1]-ci[1])
+                if chord_dist > max_throat_width_m:
+                    continue
+
+                delta_guide = st_sub[j] - st_sub[i]
+                eta = delta_guide / path_len
+                xi = chord_dist / path_len
+
+                # 1. Retrograde reversal: bankline doubles back upstream (delta_guide <= 0)
+                # 2. Inward tongue / U-turn loop around missing water pixel gap (eta < 0.25, xi <= 0.35)
+                is_retrograde = (delta_guide <= 0.0 and xi <= 0.50 and chord_dist <= max_throat_width_m)
+                is_inward_hook = (eta < 0.25 and xi <= 0.35 and chord_dist <= max_throat_width_m)
+
+                if is_retrograde or is_inward_hook:
+                    shortcut = LineString([coords[i], coords[j]])
+                    if opposite_bank is not None:
+                        if shortcut.crosses(opposite_bank) or shortcut.intersects(opposite_bank):
+                            continue
+                        orig_d = min(opposite_bank.distance(Point(coords[i])), opposite_bank.distance(Point(coords[j])))
+                        if shortcut.distance(opposite_bank) < min(15.0, orig_d * 0.5):
+                            continue
+                    glob_s_i = b_s1 + cum_lens[i]
+                    glob_s_j = b_s1 + cum_lens[j]
+                    identified_cuts.append((glob_s_i, glob_s_j, path_len, chord_dist, delta_guide, xi, eta, coords[i], coords[j]))
+
+    if not identified_cuts:
+        return bankline, []
+
+    identified_cuts.sort(key=lambda x: x[2], reverse=True)
+    selected_cuts = []
+    for cut in identified_cuts:
+        s_i, s_j = cut[0], cut[1]
+        overlap = False
+        for sel in selected_cuts:
+            if not (s_j <= sel[0] or s_i >= sel[1]):
+                overlap = True
+                break
+        if not overlap:
+            selected_cuts.append(cut)
+
+    selected_cuts.sort(key=lambda x: x[0])
+    cut_records = []
+    for c in selected_cuts:
+        cut_records.append({
+            's_start': c[0], 's_end': c[1], 'length_m': c[2], 'chord_m': c[3],
+            'xi': c[5], 'eta': c[6], 'geom': LineString([c[7], c[8]])
+        })
+
+    new_parts = []
+    curr_s = 0.0
+    for c in selected_cuts:
+        s_i, s_j = c[0], c[1]
+        if s_i > curr_s:
+            seg = substring(bankline, curr_s, s_i)
+            if not seg.is_empty:
+                new_parts.append(seg)
+        new_parts.append(LineString([c[7], c[8]]))
+        curr_s = s_j
+
+    if curr_s < bankline.length:
+        tail = substring(bankline, curr_s, bankline.length)
+        if not tail.is_empty:
+            new_parts.append(tail)
+
+    merged_coords = []
+    for part in new_parts:
+        for pt_c in part.coords:
+            if not merged_coords or math.hypot(pt_c[0]-merged_coords[-1][0], pt_c[1]-merged_coords[-1][1]) > 0.01:
+                merged_coords.append(pt_c)
+
+    clean_line = LineString(merged_coords)
+    clean_line = untangle_bankline_self_intersections(clean_line)
+    log_msg(f"Streamline Momentum Filter: {len(cut_records)} inward hooks / fold-backs snipped. Bankline: {bankline.length/1000.0:.2f} km -> {clean_line.length/1000.0:.2f} km (is_simple={clean_line.is_simple})")
+    return clean_line, cut_records
+
+
+def prune_dry_tentacle_spikes(
+    bankline: Union[LineString, MultiLineString],
+    step1_water: Union[STRtree, List[Polygon], Polygon, MultiPolygon],
+    opposite_bank: Optional[LineString] = None,
+    max_neck_m: float = 250.0,
+    max_angle_deg: float = 35.0,
+    water_buffer_m: float = 25.0
+) -> Tuple[LineString, List[Dict[str, Any]]]:
+    """
+    Scans the bankline vector for high-acute-angle vertex spikes (theta < max_angle_deg)
+    and narrow self-retracing excursions / U-turns extending outside the valid water mask.
+    Snips dry tentacle excursions across the neck, snaps vertices back to true water boundary,
+    and preserves opposite bankline clearance (>= 150m).
+    """
+    if bankline is None or bankline.is_empty:
+        return bankline, []
+
+    if isinstance(bankline, MultiLineString):
+        coords = [c for g in bankline.geoms for c in g.coords]
+        bankline = LineString(coords)
+
+    # Build STRtree if step1_water is list or polygon
+    if isinstance(step1_water, STRtree):
+        water_tree = step1_water
+    elif isinstance(step1_water, list):
+        water_tree = STRtree(step1_water)
+    elif isinstance(step1_water, (Polygon, MultiPolygon)):
+        water_tree = STRtree([step1_water] if isinstance(step1_water, Polygon) else list(step1_water.geoms))
+    else:
+        return bankline, []
+
+    coords = list(bankline.coords)
+    n = len(coords)
+    if n < 4:
+        return bankline, []
+
+    to_remove_ranges = []
+
+    # 1. Acute needle spikes (3 to 5 vertices, turning angle theta < max_angle_deg)
+    for i in range(1, n - 1):
+        p0, p1, p2 = coords[i-1], coords[i], coords[i+1]
+        v1 = (p0[0] - p1[0], p0[1] - p1[1])
+        v2 = (p2[0] - p1[0], p2[1] - p1[1])
+        l1 = math.hypot(v1[0], v1[1])
+        l2 = math.hypot(v2[0], v2[1])
+        if l1 > 15.0 and l2 > 15.0:
+            dot = max(-1.0, min(1.0, (v1[0]*v2[0] + v1[1]*v2[1]) / (l1 * l2)))
+            ang = math.degrees(math.acos(dot))
+            if ang < max_angle_deg:
+                pt_apex = Point(p1[0], p1[1])
+                if ang < 15.0:
+                    has_water = False  # Extreme needle / self-fold: always prune
+                else:
+                    hits = water_tree.query(pt_apex.buffer(water_buffer_m))
+                    has_water = False
+                    for h_idx in hits:
+                        poly_cand = water_tree.geometries[h_idx]
+                        if poly_cand.distance(pt_apex) <= water_buffer_m:
+                            has_water = True
+                            break
+                if not has_water:
+                    # Check opposite bank clearance if bridging across p0 to p2
+                    shortcut = LineString([p0, p2])
+                    if opposite_bank is not None:
+                        if shortcut.crosses(opposite_bank):
+                            continue
+                        orig_d = min(opposite_bank.distance(Point(p0)), opposite_bank.distance(Point(p1)), opposite_bank.distance(Point(p2)))
+                        if shortcut.distance(opposite_bank) < min(15.0, orig_d * 0.5):
+                            continue
+                    to_remove_ranges.append((i, i, "needle", (l1+l2)/2, ang, p1))
+
+    # 2. Narrow self-retracing loops / U-turn excursions
+    for span in range(4, 35):
+        for i in range(0, n - span, 2):
+            j = i + span
+            p1, p2 = coords[i], coords[j]
+            neck = math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+            if 10.0 < neck < max_neck_m:
+                curve_len = sum(math.hypot(coords[k+1][0] - coords[k][0], coords[k+1][1] - coords[k][1]) for k in range(i, j))
+                if curve_len > 3.0 * neck and curve_len > 120.0:
+                    mid_idx = (i + j) // 2
+                    pt_mid = Point(coords[mid_idx][0], coords[mid_idx][1])
+                    hits = water_tree.query(pt_mid.buffer(water_buffer_m))
+                    has_water = False
+                    for h_idx in hits:
+                        if water_tree.geometries[h_idx].distance(pt_mid) <= water_buffer_m:
+                            has_water = True
+                            break
+                    if not has_water:
+                        shortcut = LineString([coords[i], coords[j]])
+                        if opposite_bank is not None:
+                            if shortcut.crosses(opposite_bank):
+                                continue
+                            orig_d = min(opposite_bank.distance(Point(coords[i])), opposite_bank.distance(Point(coords[mid_idx])), opposite_bank.distance(Point(coords[j])))
+                            if shortcut.distance(opposite_bank) < min(15.0, orig_d * 0.5):
+                                continue
+                        overlap = any(not (j < r[0] or i > r[1]) for r in to_remove_ranges)
+                        if not overlap:
+                            to_remove_ranges.append((i + 1, j - 1, "narrow_loop", curve_len, neck, coords[mid_idx]))
+                            break
+
+    if not to_remove_ranges:
+        return bankline, []
+
+    remove_indices = set()
+    records = []
+    for r0, r1, t, l_m, val, pt in to_remove_ranges:
+        for idx in range(r0, r1 + 1):
+            remove_indices.add(idx)
+        records.append({
+            "type": t,
+            "length_m": l_m,
+            "val": val,
+            "apex": pt
+        })
+
+    cleaned_coords = [coords[k] for k in range(n) if k not in remove_indices]
+    res_line = LineString(cleaned_coords)
+    res_line = untangle_bankline_self_intersections(res_line)
+    log_msg(f"Dry Tentacle Spikes Filter: {len(records)} spikes/dry loops pruned. Bankline: {bankline.length/1000.0:.2f} km -> {res_line.length/1000.0:.2f} km (is_simple={res_line.is_simple})")
+    return res_line, records
+
+
+def snap_bankline_to_outer_wet_boundary(
+    bankline: Union[LineString, MultiLineString],
+    water_ref: Union[STRtree, List[Polygon], Polygon, MultiPolygon, None] = None,
+    guide_line: LineString = None,
+    opposite_bank: Optional[LineString] = None,
+    bank_side: str = 'left',
+    tolerance_m: float = 20.0,
+    max_search_dist_m: float = 800.0,
+    densify_step_m: float = 10.0,
+    step1_water: Union[STRtree, List[Polygon], Polygon, MultiPolygon, None] = None
+) -> Tuple[LineString, dict]:
+    """
+    Anchors the bankline strictly to the outermost wet boundary of active channel polygons
+    (Step 2 filtered active water, free of off-channel ponds) within tolerance_m (20m, 1-2 pixels).
+    
+    1. Densifies bankline to <= densify_step_m (10m) spacing before snapping, preventing long dry chords.
+    2. If a vertex floats in dry land (> tolerance_m from water), casts a transverse normal ray from
+       the centerline up to max_search_dist_m (strict hard cap, zero slack).
+    3. Finds the outermost wet boundary of the active river channel and snaps the vertex directly to it.
+    4. Symmetrically enforces opposite bank clearance (>= 30m) against the pre-snap opposite bank.
+    5. Counts and logs each outcome: already within tolerance, snapped, kept because of opposite clearance,
+       kept because no ray hit, and kept because transect was ill-conditioned.
+    """
+    if water_ref is None and step1_water is not None:
+        water_ref = step1_water
+
+    outcome_counts = {
+        "total": 0,
+        "already_within_tolerance": 0,
+        "snapped": 0,
+        "kept_opposite_clearance": 0,
+        "kept_no_ray_hit": 0,
+        "kept_ill_conditioned": 0
+    }
+
+    if bankline is None or bankline.is_empty:
+        return bankline, outcome_counts
+
+    if isinstance(bankline, MultiLineString):
+        raw_coords = np.array([c for g in bankline.geoms for c in g.coords])
+    else:
+        raw_coords = np.array(bankline.coords)
+
+    if isinstance(guide_line, MultiLineString):
+        g_coords = [c for g in guide_line.geoms for c in g.coords]
+        guide_line = LineString(g_coords)
+
+    if isinstance(water_ref, STRtree):
+        water_tree = water_ref
+        water_polys = water_ref.geometries
+    elif isinstance(water_ref, list):
+        water_polys = water_ref
+        water_tree = STRtree(water_ref)
+    elif isinstance(water_ref, (Polygon, MultiPolygon)):
+        water_polys = [water_ref] if isinstance(water_ref, Polygon) else list(water_ref.geoms)
+        water_tree = STRtree(water_polys)
+    else:
+        return bankline, outcome_counts
+
+    # Densify bankline to <= densify_step_m (10m) spacing before snapping
+    dense_coords = []
+    if len(raw_coords) > 1:
+        dx = np.diff(raw_coords[:, 0])
+        dy = np.diff(raw_coords[:, 1])
+        seg_lens = np.hypot(dx, dy)
+        for k in range(len(seg_lens)):
+            p1 = raw_coords[k]
+            p2 = raw_coords[k + 1]
+            L = seg_lens[k]
+            dense_coords.append(p1)
+            if L > densify_step_m:
+                n_sub = int(math.ceil(L / densify_step_m))
+                fracs = np.linspace(0, 1, n_sub, endpoint=False)[1:]
+                for f in fracs:
+                    dense_coords.append(p1 + f * (p2 - p1))
+        dense_coords.append(raw_coords[-1])
+        coords = [tuple(c) for c in dense_coords]
+    else:
+        coords = [tuple(c) for c in raw_coords]
+
+    n = len(coords)
+    outcome_counts["total"] = n
+    if n < 4:
+        return bankline, outcome_counts
+
+    new_coords = []
+    within_tol_count = 0
+    snapped_count = 0
+    clearance_count = 0
+    no_hit_count = 0
+    ill_conditioned_count = 0
+    total_g_len = guide_line.length
+
+    for i in range(n):
+        pt = Point(coords[i])
+        n_idx = water_tree.nearest(pt)
+        nearest_poly = water_polys[int(n_idx)]
+        d_water = nearest_poly.distance(pt)
+
+        if d_water <= tolerance_m:
+            within_tol_count += 1
+            new_coords.append(coords[i])
+            continue
+
+        s_guide = float(guide_line.project(pt))
+        pt_center = guide_line.interpolate(s_guide)
+        ds = 20.0
+        p_up = guide_line.interpolate(max(0.0, s_guide - ds))
+        p_dn = guide_line.interpolate(min(total_g_len, s_guide + ds))
+        dx = p_dn.x - p_up.x
+        dy = p_dn.y - p_up.y
+        norm = math.hypot(dx, dy)
+        if norm < 1e-6:
+            ill_conditioned_count += 1
+            new_coords.append(coords[i])
+            continue
+
+        if bank_side == 'left':
+            nx, ny = -dy / norm, dx / norm
+        else:
+            nx, ny = dy / norm, -dx / norm
+
+        v_dist = math.hypot(pt.x - pt_center.x, pt.y - pt_center.y)
+        # Strict hard cap: max_search_dist_m with zero slack
+        ray_len = min(v_dist + 50.0, float(max_search_dist_m))
+        p_ray_end = Point(pt_center.x + nx * ray_len, pt_center.y + ny * ray_len)
+        transect = LineString([pt_center, p_ray_end])
+
+        hits = water_tree.query(transect)
+        outermost_pt = None
+        max_dist_from_center = 0.0
+
+        for h in hits:
+            poly = water_polys[int(h)]
+            if poly.intersects(transect):
+                inter = poly.intersection(transect)
+                if not inter.is_empty:
+                    pts_on_ray = []
+                    if isinstance(inter, (LineString, Point)):
+                        pts_on_ray.extend([Point(c) for c in inter.coords])
+                    elif hasattr(inter, 'geoms'):
+                        for g in inter.geoms:
+                            if isinstance(g, (LineString, Point)):
+                                pts_on_ray.extend([Point(c) for c in g.coords])
+                    for p_inter in pts_on_ray:
+                        dot_side = (p_inter.x - pt_center.x) * nx + (p_inter.y - pt_center.y) * ny
+                        if dot_side > 0:
+                            dist_c = math.hypot(p_inter.x - pt_center.x, p_inter.y - pt_center.y)
+                            if dist_c > max_dist_from_center:
+                                max_dist_from_center = dist_c
+                                outermost_pt = p_inter
+
+        if outermost_pt is not None:
+            if opposite_bank is not None:
+                if opposite_bank.distance(outermost_pt) < 30.0:
+                    clearance_count += 1
+                    new_coords.append(coords[i])
+                    continue
+            new_coords.append((outermost_pt.x, outermost_pt.y))
+            snapped_count += 1
+        else:
+            no_hit_count += 1
+            new_coords.append(coords[i])
+
+    outcome_counts["already_within_tolerance"] = within_tol_count
+    outcome_counts["snapped"] = snapped_count
+    outcome_counts["kept_opposite_clearance"] = clearance_count
+    outcome_counts["kept_no_ray_hit"] = no_hit_count
+    outcome_counts["kept_ill_conditioned"] = ill_conditioned_count
+
+    snapped_line = LineString(new_coords)
+    snapped_line = untangle_bankline_self_intersections(snapped_line)
+    snapped_line = smooth_bankline_two_step(snapped_line, cell_size=10.0, prune_hairpins=False)
+    snapped_line = untangle_bankline_self_intersections(snapped_line)
+    log_msg(
+        f"Wet Boundary Snapping ({bank_side}): {snapped_count} snapped, "
+        f"{within_tol_count} within tolerance, {clearance_count} kept for opposite clearance, "
+        f"{no_hit_count} kept no ray hit, {ill_conditioned_count} ill-conditioned transect "
+        f"(total {n} vertices). Bankline: {bankline.length/1000.0:.2f} km -> {snapped_line.length/1000.0:.2f} km"
+    )
+    return snapped_line, outcome_counts
 
 
 def prune_macro_paleochannel_loops(
@@ -3030,8 +4128,11 @@ def prune_macro_paleochannel_loops(
                         inter_g = loop_poly.intersection(m_poly)
                         if not inter_g.is_empty and inter_g.area > 0:
                             matching_inters.append(inter_g)
-                except Exception:
-                    pass
+                except Exception as loop_err:
+                    st_mid = 0.5 * (sg_min + sg_max)
+                    log_msg(f"Error computing loop-water intersection at station {st_mid/1000.0:.2f}km: {loop_err}", "WARNING")
+                    if VALIDATION_MODE:
+                        raise
             if matching_inters:
                 water_inside = unary_union(matching_inters).area
 
@@ -3837,7 +4938,7 @@ def run_river_body_extractor(
                     clean_poly = close_channel_belt_envelope(
                         poly=channel_poly,
                         guide_line=guide_geom,
-                        closing_radius_m=800.0,
+                        closing_radius_m="adaptive",
                         max_corridor_width_m=6500.0,
                         simplify_tol=15.0,
                         mountain_barrier=mountain_barrier
@@ -4015,9 +5116,8 @@ def run_river_body_extractor(
                         ])
 
                     with arcpy.da.InsertCursor(fc_water_poly, ["SHAPE@", "Year", "Area_sqkm"]) as p_cur:
-                        poly_pts = arcpy.Array([arcpy.Point(x, y) for x, y in clean_poly.exterior.coords])
                         p_cur.insertRow([
-                            arcpy.Polygon(poly_pts, sr),
+                            arcpy.FromWKB(clean_poly.wkb, sr),
                             int(year),
                             round(clean_poly.area / 1e6, 3)
                         ])

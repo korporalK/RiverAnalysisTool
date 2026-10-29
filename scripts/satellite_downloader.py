@@ -51,11 +51,12 @@ def log_msg(msg: str, level: str = "INFO"):
 
 
 def load_credentials(credentials_path: Optional[str] = None) -> Dict[str, Any]:
-    """Loads API credentials from file or environment variables."""
+    """Loads API credentials from environment variables or external paths outside repository."""
     creds = {
         "usgs_m2m": {
             "username": os.environ.get("USGS_USERNAME", ""),
-            "application_token": os.environ.get("USGS_TOKEN", "")
+            "application_token": os.environ.get("USGS_TOKEN", os.environ.get("USGS_APPLICATION_TOKEN", os.environ.get("USGS_APP_TOKEN", ""))),
+            "password": os.environ.get("USGS_PASSWORD", "")
         },
         "copernicus_cdse": {
             "username": os.environ.get("CDSE_USERNAME", ""),
@@ -68,11 +69,15 @@ def load_credentials(credentials_path: Optional[str] = None) -> Dict[str, Any]:
     search_paths = []
     if credentials_path and os.path.exists(credentials_path):
         search_paths.append(credentials_path)
-    
-    # Default search locations
-    default_dir = os.path.dirname(os.path.abspath(__file__))
-    search_paths.append(os.path.join(default_dir, "api_credentials.json"))
-    search_paths.append(os.path.join(os.path.dirname(default_dir), "api_credentials.json"))
+
+    env_creds = os.environ.get("RIVER_ANALYSIS_CREDS")
+    if env_creds and os.path.exists(env_creds):
+        search_paths.append(env_creds)
+
+    # Search secure paths strictly outside repository
+    home_dir = os.path.expanduser("~")
+    search_paths.append(os.path.join(home_dir, ".config", "river_analysis", "api_credentials.json"))
+    search_paths.append(os.path.join(home_dir, "api_credentials.json"))
 
     for p in search_paths:
         if os.path.exists(p):

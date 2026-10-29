@@ -1,0 +1,13 @@
+{
+  "gdb_prod": "Ganga.gdb",
+  "gdb_intermediates": "Ganga_Intermediates.gdb",
+  "gdb_test": "Ganga_Intermediate1.gdb",
+  "guide_fc": "Ganga_Centerline_Simplified",
+  "water_fc": "Step2_Reach_Span_Filtered",
+  "water_secondary_fc": "Step1_Raw_Water_Polygons",
+  "left_bank_fc": "test_jordan_lb",
+  "right_bank_fc": "test_jordan_rb",
+  "threshold_m": 100.0,
+  "densify_step_m": 10.0,
+  "cluster_gap_m": 200.0
+}

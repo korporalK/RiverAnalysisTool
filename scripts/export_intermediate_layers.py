@@ -67,11 +67,15 @@ from RiverBodyExtractor import (
     bridge_channel_gaps,
     tier4_prune_tributary_stubs,
     close_channel_belt_envelope,
+    slice_distributary_mouths,
     derive_banklines_transverse_cross_sections,
     split_banks_from_polygon,
     tier5_trim_end_caps,
     prune_dimensionless_confluence_loops,
     prune_macro_paleochannel_loops,
+    enforce_streamline_momentum_bankline,
+    prune_dry_tentacle_spikes,
+    snap_bankline_to_outer_wet_boundary,
     get_corridor_half_width,
     get_max_braid_proximity,
     get_max_braid_gap,
@@ -82,7 +86,11 @@ from RiverBodyExtractor import (
     enforce_non_crossing_banks,
     untangle_bankline_self_intersections,
     ensure_feature_class,
-    log_msg
+    log_msg,
+    REACH_TABLE,
+    ReachDefinition,
+    get_reach_config,
+    VALIDATION_MODE
 )
 from DEMManager import fetch_or_load_dem
 from TopographicConstraint import build_topographic_barrier_polygon, detect_valley_confinement
@@ -402,6 +410,11 @@ def run_intermediate_export(
             fc_d3, fc_d4, fc_d5, fc_d6_lb, fc_d6_rb, fc_d7_lb, fc_d7_rb,
             fc_d8_lb, fc_d8_rb
         ]
+    elif start_step == 9:
+        fcs_to_clear = [
+            fc_s9_lb, fc_s9_rb, fc_s9_c,
+            fc_d7_lb, fc_d7_rb
+        ]
     else:
         fcs_to_clear = [
             fc_s4c, fc_s5,
@@ -506,9 +519,7 @@ def run_intermediate_export(
                     if p.intersects(b_sub_guide) or lat_dist_centroid <= 250.0:
                         intersecting_substantial.append(p)
                 else:
-                    if (p.intersects(b_sub_guide) and (p_span >= 500.0 or p.area >= 75_000.0)) or \
-                       (lat_dist_centroid <= w_ceiling and (p_span >= 800.0 or p.area >= 150_000.0)) or \
-                       (p.area >= 500_000.0 and p_span >= 3000.0 and lat_dist_centroid <= 8500.0):
+                    if (p.intersects(b_sub_guide) or b_sub_guide.distance(p) <= 100.0) and (p_span >= 300.0 or p.area >= 50_000.0):
                         intersecting_substantial.append(p)
 
             if intersecting_substantial:
@@ -532,50 +543,46 @@ def run_intermediate_export(
                 lat_dist_centroid = guide_line_3857.distance(p.centroid)
 
                 # 1. Mountain Gorge Reach (<= 80 km / Uttarakhand bedrock canyon):
-                # Unconditionally preserve active river gorge pools and rapids
                 if s_poly_centroid <= 80000.0:
-                    if p.intersects(b_sub_guide) or lat_dist_centroid <= 300.0:
+                    if p.intersects(guide_line_3857) or guide_line_3857.distance(p) <= 300.0:
                         b_kept.append((p, span))
                         continue
                     else:
                         b_discarded.append(p)
                         continue
 
-                # 2. Corridor half-width ceiling for alluvial plains:
-                if lat_dist_centroid > w_ceiling:
-                    if not (span >= 3000.0 and p.area >= 500_000.0 and lat_dist_centroid <= 11000.0):
-                        b_discarded.append(p)
+                # 2. Primary River Mainstem: intersects guide line or immediately adjacent (<= 150m)
+                # NEVER discard mainstem polygons based on centroid distance, as large serpentine meandering
+                # reaches (>50 km long) have centroids that sit kilometers away from the centerline.
+                if p.intersects(guide_line_3857) or guide_line_3857.distance(p) <= 150.0:
+                    if span >= 250.0 or p.area >= 50_000.0:
+                        b_kept.append((p, span))
                         continue
 
-                # 3. Primary River Mainstem & Substantial Braid Channels:
-                if (p.intersects(b_sub_guide) and (span >= 500.0 or p.area >= 75_000.0)) or \
-                   (lat_dist_centroid <= w_ceiling and (span >= 800.0 or p.area >= 150_000.0)) or \
-                   (p.area >= 500_000.0 and span >= 3000.0 and lat_dist_centroid <= 11000.0):
-                    b_kept.append((p, span))
+                # 3. Off-Corridor Discard for Secondary Features:
+                # Any secondary feature whose closest point exceeds corridor ceiling is discarded
+                if lat_dist_centroid > w_ceiling and guide_line_3857.distance(p) > (w_ceiling * 0.7):
+                    b_discarded.append(p)
                     continue
 
-                # 4. Braided Anabranches & Side Channels:
+                # 4. Braided Anabranches & Side Channels (MUST be hydrologically proximate to primary water):
                 if primary_water is not None:
                     dist_to_primary = p.distance(primary_water)
-                    max_prox = get_max_braid_proximity(s_poly_centroid)
+                    # Strict proximity ceiling: prevents swallowing off-channel ponds and town reservoirs (from REACH_TABLE)
+                    max_allowed_dist = get_reach_config(s_poly_centroid).step2_max_prox_m
 
                     p_char_width = (2.0 * p.area / p.length) if p.length > 0 else 0.0
                     p_elongation = p.length / max(1.0, p_char_width) if p_char_width > 0 else 0.0
-                    is_confined_reach = (s_poly_centroid / 1000.0 < 1500.0)
 
-                    if dist_to_primary <= max_prox and (span >= 250.0 or p.area >= 30_000.0):
+                    if dist_to_primary <= max_allowed_dist and (span >= 250.0 or p.area >= 50_000.0):
                         # Reject narrow elongated artificial canals & ditches
-                        if p_char_width < 45.0 and (p_elongation > 40.0 or p.length > 3000.0):
-                            b_discarded.append(p)
-                            continue
-                        # Reject isolated off-channel ponds far across dry terraces
-                        if is_confined_reach and dist_to_primary > 400.0 and (p.area < 50_000.0 and span < 300.0):
+                        if p_char_width < 35.0 and (p_elongation > 40.0 or p.length > 3000.0):
                             b_discarded.append(p)
                             continue
                         b_kept.append((p, span))
                         continue
 
-                # 5. Off-Channel: isolated ponds, tanks, and agricultural ditches far from the river
+                # 5. Off-Channel: isolated ponds, city tanks, and agricultural depressions far from the river
                 b_discarded.append(p)
 
 
@@ -755,7 +762,7 @@ def run_intermediate_export(
         except Exception as dem_e:
             log_msg(f"Topographic constraint setup encountered an issue: {dem_e}", level="WARNING")
 
-    if start_step <= 4:
+    if start_step <= 8:
         log_msg("\n--- Generating Step 4: Unified Corridor Envelope ---")
         # Truncate downstream layers to prevent appending duplicate/stale records
         downstream_fcs = [
@@ -771,37 +778,56 @@ def run_intermediate_export(
                 except Exception:
                     try:
                         arcpy.management.DeleteRows(dfc)
-                    except Exception:
-                        pass
+                    except Exception as del_err:
+                        log_msg(f"Notice: Could not clear downstream feature class {os.path.basename(dfc)}: {del_err}", level="WARNING")
+                        if VALIDATION_MODE:
+                            raise
+
+        # Read Step 2 filtered active water polygons to anchor braid-aware slicing
+        s2_water_geoms = []
+        if arcpy.Exists(fc_s2) and int(arcpy.management.GetCount(fc_s2)[0]) > 0:
+            with arcpy.da.SearchCursor(fc_s2, ["SHAPE@"]) as cur:
+                for row in cur:
+                    geom_s2 = shape(row[0].__geo_interface__)
+                    if isinstance(geom_s2, Polygon):
+                        s2_water_geoms.append(geom_s2)
+                    elif isinstance(geom_s2, MultiPolygon):
+                        s2_water_geoms.extend(list(geom_s2.geoms))
+        s2_water_tree = STRtree(s2_water_geoms) if s2_water_geoms else None
 
         # Read clean snapped polygons from fc_s3 for robust topological precision
         clean_s3_polys = []
         with arcpy.da.SearchCursor(fc_s3, ["SHAPE@"]) as cur:
             for row in cur:
                 g = shape(row[0].__geo_interface__)
-                if isinstance(g, Polygon):
-                    clean_s3_polys.append(g)
-                elif isinstance(g, MultiPolygon):
-                    clean_s3_polys.extend(list(g.geoms))
+                # Braid-aware distributary slicing: preserves multi-thread braided channels and anabranches
+                # while severing narrow artificial irrigation canal intakes (e.g. Upper Ganga Canal)
+                g_sliced = slice_distributary_mouths(
+                    g,
+                    active_guide,
+                    primary_water=s2_water_tree if s2_water_tree is not None else s2_water_geoms,
+                    max_mouth_width_m=280.0,
+                    min_divergence_angle_deg=30.0,
+                    reconvergence_lookahead_km=15.0,
+                    min_branch_water_area_sqkm=1.0,
+                    preserve_holes=True
+                )
+                if isinstance(g_sliced, Polygon):
+                    clean_s3_polys.append(g_sliced)
+                elif isinstance(g_sliced, MultiPolygon):
+                    clean_s3_polys.extend(list(g_sliced.geoms))
 
         def get_reach_bridge_width(station_m: float) -> float:
             if station_m < 80_000.0:
                 return 80.0
-            elif station_m < 450_000.0:
-                return 300.0
-            elif station_m < 1500_000.0:
-                return 600.0
-            elif station_m < 1930_000.0:
-                return 800.0
-            else:
-                return 600.0
+            return get_reach_config(station_m).bridge_width_m
 
         solid_channel, gap_connectors, connector_records = bridge_channel_gaps(
             channel_polygons=clean_s3_polys,
             guide_line=active_guide,
             bridge_width_m=get_reach_bridge_width,
             welding_buffer_m=15.0,
-            max_bridge_gap_m=25000.0,
+            max_bridge_gap_m=35000.0,
             max_island_area_m2=1_000_000.0,
             max_braid_gap_m=get_max_braid_gap,
             min_braid_area_m2=30_000.0,
@@ -849,14 +875,15 @@ def run_intermediate_export(
     # 8. Step 5: Pruned Channel Envelope (Solid Channel Belt Closing & Lateral Pruning)
     log_msg("\n--- Generating Step 5: Pruned Channel Envelope ---")
     adaptive_corridor_poly = build_adaptive_corridor_polygon(active_guide)
+    main_solid = max(solid_channel.geoms, key=lambda p: (p.intersection(active_guide).length, p.area)) if isinstance(solid_channel, MultiPolygon) else solid_channel
     clean_poly = close_channel_belt_envelope(
-        poly=solid_channel,
+        poly=main_solid,
         guide_line=active_guide,
-        closing_radius_m=800.0,
-        lateral_closing_radius_m=120.0,
+        closing_radius_m="adaptive",
         max_corridor_width_m=adaptive_corridor_poly,
         simplify_tol=15.0,
-        mountain_barrier=mountain_barrier
+        mountain_barrier=mountain_barrier,
+        primary_water=s2_water_tree if s2_water_tree is not None else s2_water_geoms
     )
     if not clean_poly.is_valid:
         clean_poly = clean_poly.buffer(0)
@@ -1043,8 +1070,11 @@ def run_intermediate_export(
                             round(item["eta"], 3),
                             f"Identified canal / tributary polygon (xi={item['xi']:.3f}, eta={item['eta']:.3f})"
                         ])
-                    except Exception:
-                        pass
+                    except Exception as ins_err:
+                        st_m = item.get("delta_guide_m", 0.0)
+                        log_msg(f"Failed to insert Diff 8 row at station {st_m/1000.0:.2f}km: {ins_err}", level="WARNING")
+                        if VALIDATION_MODE:
+                            raise
     log_msg(f"Diff 8 & Step 4c: Written {len(lb_confluence_loops)} loops on LB and {len(rb_confluence_loops)} loops on RB.")
 
     # 11. Step 8: Macro-Paleochannel Pruning & Hairpin Loop Pruning & Diff 6
@@ -1113,11 +1143,25 @@ def run_intermediate_export(
             guide_line=active_guide
         )
 
+    # Enforce forward streamline momentum and eliminate inward hooks / sandbar wrap-arounds
+    lb_pruned, lb_streamline_cuts = enforce_streamline_momentum_bankline(
+        lb_pruned, active_guide, opposite_bank=rb_pruned, max_throat_width_m=800.0
+    )
+    rb_pruned, rb_streamline_cuts = enforce_streamline_momentum_bankline(
+        rb_pruned, active_guide, opposite_bank=lb_pruned, max_throat_width_m=800.0
+    )
+
     lb_pruned = untangle_bankline_self_intersections(lb_pruned)
     rb_pruned = untangle_bankline_self_intersections(rb_pruned)
 
-    log_msg(f"Step 8 Pruned Left Bank:  {lb_pruned.length / 1000.0:.2f} km (is_simple={lb_pruned.is_simple}, {len(lb_macro_loops)} macro-loops, {len(lb_snipped)} hairpins snipped)")
-    log_msg(f"Step 8 Pruned Right Bank: {rb_pruned.length / 1000.0:.2f} km (is_simple={rb_pruned.is_simple}, {len(rb_macro_loops)} macro-loops, {len(rb_snipped)} hairpins snipped)")
+    # Eliminate acute needle spikes and dry self-retracing tentacle excursions
+    lb_spikes, rb_spikes = [], []
+    if step1_water_polys:
+        lb_pruned, lb_spikes = prune_dry_tentacle_spikes(lb_pruned, step1_water_polys, opposite_bank=rb_pruned)
+        rb_pruned, rb_spikes = prune_dry_tentacle_spikes(rb_pruned, step1_water_polys, opposite_bank=lb_pruned)
+
+    log_msg(f"Step 8 Pruned Left Bank:  {lb_pruned.length / 1000.0:.2f} km (is_simple={lb_pruned.is_simple}, {len(lb_macro_loops)} macro-loops, {len(lb_snipped)} hairpins, {len(lb_streamline_cuts)} streamline hooks, {len(lb_spikes)} dry spikes snipped)")
+    log_msg(f"Step 8 Pruned Right Bank: {rb_pruned.length / 1000.0:.2f} km (is_simple={rb_pruned.is_simple}, {len(rb_macro_loops)} macro-loops, {len(rb_snipped)} hairpins, {len(rb_streamline_cuts)} streamline hooks, {len(rb_spikes)} dry spikes snipped)")
 
     with arcpy.da.InsertCursor(fc_s8_lb, ["SHAPE@", "Name", "Length_km", "Description"]) as cur:
         cur.insertRow([arcpy.FromWKB(lb_pruned.wkb, sr_3857), "Ganga_2022_Pruned_Left_Bank", round(lb_pruned.length / 1000.0, 3), "Left bankline after macro-paleochannel resection and hairpin loop pruning"])
@@ -1133,6 +1177,9 @@ def run_intermediate_export(
     if lb_snipped:
         for s in lb_snipped:
             all_snipped_lb.append((s["geom"], s["length_m"], s["neck_width_m"], "Dead-end cul-de-sac chute snipped across narrow neck"))
+    if lb_streamline_cuts:
+        for s in lb_streamline_cuts:
+            all_snipped_lb.append((s["geom"], s["length_m"], s["chord_m"], f"Inward sandbar hook / backward fold-back snipped across throat (mouth={s['chord_m']:.0f}m, xi={s['xi']:.3f}, eta={s['eta']:.3f})"))
 
     if all_snipped_lb:
         with arcpy.da.InsertCursor(fc_d6_lb, ["SHAPE@", "Bank", "Loop_Length_m", "Neck_Width_m", "Description"]) as cur:
@@ -1146,6 +1193,9 @@ def run_intermediate_export(
     if rb_snipped:
         for s in rb_snipped:
             all_snipped_rb.append((s["geom"], s["length_m"], s["neck_width_m"], "Dead-end cul-de-sac chute snipped across narrow neck"))
+    if rb_streamline_cuts:
+        for s in rb_streamline_cuts:
+            all_snipped_rb.append((s["geom"], s["length_m"], s["chord_m"], f"Inward sandbar hook / backward fold-back snipped across throat (mouth={s['chord_m']:.0f}m, xi={s['xi']:.3f}, eta={s['eta']:.3f})"))
 
     if all_snipped_rb:
         with arcpy.da.InsertCursor(fc_d6_rb, ["SHAPE@", "Bank", "Loop_Length_m", "Neck_Width_m", "Description"]) as cur:
@@ -1155,6 +1205,22 @@ def run_intermediate_export(
 
     # 12. Step 9: Final Smoothed Banklines & Diff 7: Smoothing Deviations
     log_msg("\n--- Generating Step 9: Final Smoothed Banklines & Diff 7 ---")
+    if start_step == 9:
+        log_msg("Loading Step 8 pruned banklines and Step 7 centerline for Step 9...")
+        with arcpy.da.SearchCursor(fc_s8_lb, ["SHAPE@"]) as cur:
+            g = shape(next(cur)[0].__geo_interface__)
+            lb_pruned = LineString([c for part in g.geoms for c in part.coords]) if isinstance(g, MultiLineString) else g
+        with arcpy.da.SearchCursor(fc_s8_rb, ["SHAPE@"]) as cur:
+            g = shape(next(cur)[0].__geo_interface__)
+            rb_pruned = LineString([c for part in g.geoms for c in part.coords]) if isinstance(g, MultiLineString) else g
+        with arcpy.da.SearchCursor(fc_s7_c, ["SHAPE@"]) as cur:
+            g = shape(next(cur)[0].__geo_interface__)
+            c_trimmed = LineString([c for part in g.geoms for c in part.coords]) if isinstance(g, MultiLineString) else g
+        regime_name = "Alluvial Plain"
+        is_mountain_gorge = False
+        mountain_barrier = None
+        active_guide = guide_line_3857
+
     cell_size = 10.0
     lb_final = smooth_bankline_two_step(lb_pruned, cell_size=cell_size, prune_hairpins=False, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=rb_pruned, mountain_barrier=mountain_barrier)
     rb_final = smooth_bankline_two_step(rb_pruned, cell_size=cell_size, prune_hairpins=False, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=lb_pruned, mountain_barrier=mountain_barrier)
@@ -1163,7 +1229,48 @@ def run_intermediate_export(
     # Topological Invariant Enforcement: Guarantees LB ∩ RB = ∅ and is_simple == True
     lb_final = untangle_bankline_self_intersections(lb_final)
     rb_final = untangle_bankline_self_intersections(rb_final)
-    lb_final, rb_final = enforce_non_crossing_banks(lb_final, rb_final, lb_pruned, rb_pruned)
+    lb_final, rb_final = enforce_non_crossing_banks(lb_final, rb_final, lb_pruned, rb_pruned, guide_line=active_guide)
+    lb_final = untangle_bankline_self_intersections(lb_final)
+    rb_final = untangle_bankline_self_intersections(rb_final)
+
+    # Step 2 Filtered Water Reference for Snapping (Prompt 3 Requirement a)
+    step2_water_polys = []
+    if 's2_geoms' in locals() and s2_geoms:
+        step2_water_polys = s2_geoms
+    elif arcpy.Exists(fc_s2) and int(arcpy.management.GetCount(fc_s2)[0]) > 0:
+        with arcpy.da.SearchCursor(fc_s2, ["SHAPE@"]) as cur:
+            for row in cur:
+                g = shape(row[0].__geo_interface__)
+                if isinstance(g, Polygon):
+                    step2_water_polys.append(g)
+                elif isinstance(g, MultiPolygon):
+                    step2_water_polys.extend(list(g.geoms))
+
+    if step2_water_polys:
+        lb_final, _ = prune_dry_tentacle_spikes(lb_final, step2_water_polys, opposite_bank=rb_final)
+        rb_final, _ = prune_dry_tentacle_spikes(rb_final, step2_water_polys, opposite_bank=lb_final)
+
+        # Symmetric Pre-Snap Opposite Bank Assignment (Prompt 3 Requirement e)
+        pre_snap_lb = lb_final
+        pre_snap_rb = rb_final
+
+        # Snap LB and RB against the same pre-snap opposite bank (10m densification, 800m hard cap)
+        lb_final, lb_counts = snap_bankline_to_outer_wet_boundary(
+            lb_final, step2_water_polys, active_guide, opposite_bank=pre_snap_rb,
+            bank_side="left", tolerance_m=20.0, max_search_dist_m=800.0, densify_step_m=10.0
+        )
+        rb_final, rb_counts = snap_bankline_to_outer_wet_boundary(
+            rb_final, step2_water_polys, active_guide, opposite_bank=pre_snap_lb,
+            bank_side="right", tolerance_m=20.0, max_search_dist_m=800.0, densify_step_m=10.0
+        )
+
+        # Check mutual clearance once afterwards (Prompt 3 Requirement e)
+        post_snap_clearance = float(lb_final.distance(rb_final))
+        log_msg(f"Post-snap mutual bank clearance check: distance = {post_snap_clearance:.2f} m (threshold >= 30.0 m)")
+        if post_snap_clearance < 30.0:
+            log_msg(f"Post-snap bank clearance warning: {post_snap_clearance:.2f} m < 30.0 m", level="WARNING")
+
+    lb_final, rb_final = enforce_non_crossing_banks(lb_final, rb_final, lb_pruned, rb_pruned, guide_line=active_guide)
     lb_final = untangle_bankline_self_intersections(lb_final)
     rb_final = untangle_bankline_self_intersections(rb_final)
 
@@ -1242,11 +1349,16 @@ def run_intermediate_export(
                             arcpy.management.CopyFeatures(src, dst)
                         else:
                             try:
-                                arcpy.management.TruncateTable(dst)
-                            except Exception:
                                 with arcpy.da.UpdateCursor(dst, ["OID@"]) as cur:
                                     for _ in cur:
                                         cur.deleteRow()
+                            except Exception:
+                                try:
+                                    arcpy.management.TruncateTable(dst)
+                                except Exception as trunc_err:
+                                    log_msg(f"Could not clear sync target {os.path.basename(dst)}: {trunc_err}", level="WARNING")
+                                    if VALIDATION_MODE:
+                                        raise
                             arcpy.management.Append(src, dst, "NO_TEST")
                         cnt = int(arcpy.management.GetCount(dst)[0])
                         log_msg(f"  Synchronized -> {os.path.basename(dst)} ({cnt} features)")
@@ -1289,12 +1401,18 @@ def run_intermediate_export(
                             if 'gap_connectors' in locals() and gap_connectors:
                                 try:
                                     connectors_union = unary_union(gap_connectors)
-                                except Exception:
+                                except Exception as u_err:
+                                    log_msg(f"Could not unary_union gap_connectors: {u_err}", "WARNING")
+                                    if VALIDATION_MODE:
+                                        raise
                                     connectors_union = None
                             elif arcpy.Exists(fc_d3):
                                 try:
                                     connectors_union = unary_union([shape(r[0].__geo_interface__) for r in arcpy.da.SearchCursor(fc_d3, ["SHAPE@"])])
-                                except Exception:
+                                except Exception as u_err:
+                                    log_msg(f"Could not unary_union fc_d3: {u_err}", "WARNING")
+                                    if VALIDATION_MODE:
+                                        raise
                                     connectors_union = None
 
                             std_field_defs = [
@@ -1325,8 +1443,10 @@ def run_intermediate_export(
                                             shp_l = shape(geom.__geo_interface__)
                                             if shp_l.intersects(connectors_union):
                                                 is_synth = 1
-                                        except Exception:
-                                            pass
+                                        except Exception as synth_err:
+                                            log_msg(f"Error checking synthetic bridge connector intersection: {synth_err}", level="WARNING")
+                                            if VALIDATION_MODE:
+                                                raise
 
                                     status_str = "Contains_Synthetic_Bridge" if is_synth else "Definitive"
                                     q_flag = "Synthetic_Bridged_Segment" if is_synth else "Validated_Annual_Mosaic"
@@ -1356,7 +1476,7 @@ def run_intermediate_export(
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Export Ganga Intermediate Layers")
-    parser.add_argument("--start-step", type=int, default=1, help="Start step (1=from raw rasters, 4=from Step 3 bankfull, 5=from Step 4 corridor envelope)")
+    parser.add_argument("--start-step", type=int, default=1, help="Start step (1=from raw rasters, 4=from Step 3 bankfull, 5=from Step 4 corridor envelope, 9=Step 9 smoothing/snapping)")
     parser.add_argument("--sync-target", choices=["intermediate1", "ganga_prod", "none"], default="intermediate1", help="Target GDB for synchronization (default: intermediate1)")
     args = parser.parse_args()
     run_intermediate_export(start_step=args.start_step, sync_target=args.sync_target)
