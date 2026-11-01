@@ -221,54 +221,37 @@ def classify_water_features(
             e_fluvial += 0.15
             pos_reasons.append(f"Substantial fluvial width ({mean_width:.1f}m >= 50m)")
             
-        # Criterion D: Multi-Temporal Persistence (+0.15)
-        if prep_hist is not None and prep_hist.intersects(poly):
-            e_fluvial += 0.15
-            pos_reasons.append("Persistent water across historical stage")
+        # Criterion D: Multi-Temporal Persistence (Set to NEUTRAL 0.0 until full corridor multi-date masks exist)
+        # No points added or subtracted; purely neutral.
             
-        # 2. EVALUATE POSITIVE ARTIFICIAL CANAL EVIDENCE E_canal
-        # Strict Rule: A feature CANNOT be ARTIFICIAL without multiple positive proofs!
-        canal_proofs = []
-        
-        # Proof 1: Rectilinear straightness over substantial length
-        if straightness >= config.canal_min_straightness and axis_len >= config.canal_min_length_m:
-            canal_proofs.append(f"Rectilinear straightness ({straightness:.2f} >= {config.canal_min_straightness}) over {axis_len:.0f}m length")
-            
-        # Proof 2: Uniform narrow width with high elongation
-        if mean_width <= config.canal_max_mean_width_m and aspect_ratio >= config.canal_min_aspect_ratio:
-            canal_proofs.append(f"Uniform narrow width ({mean_width:.0f}m) with high aspect ratio ({aspect_ratio:.0f})")
-            
-        # Proof 3: Completely outside active channel belt
-        if not is_inside_belt and dist_to_belt >= 300.0:
-            canal_proofs.append(f"Located {dist_to_belt:.0f}m outside active channel belt")
-            
-        # Proof 4: Off-corridor isolated pond
-        is_isolated_pond = (not is_inside_belt and dist_to_belt >= config.pond_min_dist_to_belt_m and aspect_ratio <= config.pond_max_aspect_ratio)
-        if is_isolated_pond:
-            canal_proofs.append(f"Isolated compact pond {dist_to_belt:.0f}m outside river belt")
-            
-        num_canal_proofs = len(canal_proofs)
+        # 2. EVALUATE POSITIVE ARTIFICIAL CANAL EVIDENCE
+        # Strict Rule: A feature is ARTIFICIAL ONLY IF it meets confirmed rectilinear canal criteria:
+        # Rectilinear straightness (>= 0.85) AND Length >= 1.5 km AND Narrow uniform width <= 45m AND Aspect ratio >= 15 AND Outside active belt
+        is_confirmed_canal = (
+            not is_inside_belt and
+            straightness >= config.canal_min_straightness and
+            axis_len >= config.canal_min_length_m and
+            mean_width <= config.canal_max_mean_width_m and
+            aspect_ratio >= 15.0
+        )
         
         # 3. FINAL SCORE AND DECISION LOGIC
         score = min(1.0, e_fluvial)
         
-        if num_canal_proofs >= 2 and not is_inside_belt:
-            # Positive proof of artificial canal or off-corridor pond: Multiple criteria satisfied!
+        if is_confirmed_canal:
             classification = "ARTIFICIAL"
             reason_code = "PRUNE_POSITIVE_ARTIFICIAL"
-            score = round(max(0.0, 0.30 - (num_canal_proofs * 0.08)), 2)
-            rule_desc = f"Confirmed Artificial/Canal ({num_canal_proofs} positive proofs): " + "; ".join(canal_proofs)
-        elif score >= config.score_keep_threshold or is_inside_belt:
-            # Inside active channel belt OR high fluvial evidence -> 100% MAIN_RIVER
+            score = 0.10
+            rule_desc = f"Confirmed Artificial Canal: Straightness={straightness:.2f}>=0.85, Len={axis_len:.0f}m>=1500m, Width={mean_width:.1f}m<=45m, Aspect={aspect_ratio:.1f}>=15 outside belt"
+        elif is_inside_belt or score >= config.score_keep_threshold:
             classification = "MAIN_RIVER"
             reason_code = "KEEP_NATURAL_FLUVIAL"
-            rule_desc = "; ".join(pos_reasons) if pos_reasons else "Active fluvial corridor feature"
+            rule_desc = "; ".join(pos_reasons) if pos_reasons else "Inside active channel belt envelope"
         else:
-            # Lacking strong positive evidence, but ALSO lacking positive canal proof -> UNCERTAIN!
-            # Under DEFAULT TO KEEP, UNCERTAIN features are KEPT in the river mask and flagged!
+            # Ambiguous off-corridor feature (pond, oxbow, depression): DEFAULT TO KEEP (Flagged for review)
             classification = "UNCERTAIN"
             reason_code = "FLAG_UNCERTAIN_REVIEW"
-            rule_desc = f"Ambiguous feature (fluvial score {score:.2f}, canal proofs: {num_canal_proofs}). Kept in mask by default."
+            rule_desc = f"Ambiguous off-corridor feature (Dist={dist_to_belt:.0f}m outside belt, Width={mean_width:.1f}m, Area={area_ha:.1f}ha). Kept in mask by default."
             
         classified_results.append({
             "oid": oid,
