@@ -144,9 +144,9 @@ REACH_TABLE: List[ReachDefinition] = [
         station_end_m=1500_000.0,
         corridor_half_width_m=4500.0,
         max_braid_proximity_m=700.0,
-        max_braid_gap_m=1000.0,
-        max_braid_dist_from_guide_m=2000.0,
-        macro_loop_departure_ceiling_m=1500.0,
+        max_braid_gap_m=2500.0,
+        max_braid_dist_from_guide_m=4500.0,
+        macro_loop_departure_ceiling_m=4500.0,
         closing_longitudinal_m=180.0,
         closing_lateral_m=40.0,
         bridge_width_m=600.0,
@@ -158,8 +158,8 @@ REACH_TABLE: List[ReachDefinition] = [
         station_end_m=1650_000.0,
         corridor_half_width_m=8500.0,
         max_braid_proximity_m=2500.0,
-        max_braid_gap_m=2000.0,
-        max_braid_dist_from_guide_m=4000.0,
+        max_braid_gap_m=5000.0,
+        max_braid_dist_from_guide_m=8000.0,
         macro_loop_departure_ceiling_m=4000.0,
         closing_longitudinal_m=250.0,
         closing_lateral_m=50.0,
@@ -186,8 +186,8 @@ REACH_TABLE: List[ReachDefinition] = [
         station_end_m=1930_000.0,
         corridor_half_width_m=8500.0,
         max_braid_proximity_m=2500.0,
-        max_braid_gap_m=2000.0,
-        max_braid_dist_from_guide_m=4000.0,
+        max_braid_gap_m=5000.0,
+        max_braid_dist_from_guide_m=8000.0,
         macro_loop_departure_ceiling_m=4000.0,
         closing_longitudinal_m=250.0,
         closing_lateral_m=50.0,
@@ -1476,83 +1476,28 @@ def bridge_channel_gaps(
     # 1. Weld touching/adjacent polygons with small buffer to eliminate point/line contacts
     welded = unary_union([p.buffer(welding_buffer_m) for p in flat_polys])
     water_parts = list(welded.geoms) if isinstance(welded, MultiPolygon) else [welded]
+    water_parts = sorted(water_parts, key=lambda p: p.area, reverse=True)
 
-    # Build STRtree on welded 2D water components
-    tree = STRtree(water_parts)
-
-    # 2. Find uncovered segments of the guide line where no water touches the centerline
-    uncovered = guide_line.difference(welded)
-    gap_lines = list(uncovered.geoms) if hasattr(uncovered, "geoms") else [uncovered]
-
-    total_len = guide_line.length
-    gap_connectors = []
-    connector_records = []
-
-    for line in gap_lines:
-        if line.length < 2.0 or line.length > max_bridge_gap_m:
-            continue
-        c_coords = list(line.coords)
-        s0 = guide_line.project(Point(c_coords[0]))
-        s1 = guide_line.project(Point(c_coords[-1]))
-        g_min, g_max = min(s0, s1), max(s0, s1)
-
-        pt_up = guide_line.interpolate(max(0.0, g_min - 25.0))
-        pt_down = guide_line.interpolate(min(total_len, g_max + 25.0))
-
-        bw_local = bridge_width_m(g_min) if callable(bridge_width_m) else float(bridge_width_m)
-        search_radius = max(200.0, bw_local * 3.0)
-        res_up = tree.query(pt_up.buffer(search_radius))
-        res_down = tree.query(pt_down.buffer(search_radius))
-
-        up_geoms = [water_parts[int(i)] for i in res_up]
-        down_geoms = [water_parts[int(i)] for i in res_down]
-
-        up_ids = {id(g) for g in up_geoms if g.distance(pt_up) <= search_radius}
-        down_ids = {id(g) for g in down_geoms if g.distance(pt_down) <= search_radius}
-
-        # Suppress parallel braids: if the EXACT SAME 2D connected component touches both upstream and downstream
-        if up_ids and down_ids and up_ids.intersection(down_ids):
-            continue
-
-        # True physical gap (barrage / dry reach / inter-reach gap): bridge along guide line
-        ext_s0 = max(0.0, g_min - 200.0)
-        ext_s1 = min(total_len, g_max + 200.0)
-        ext_line = substring(guide_line, ext_s0, ext_s1)
-        curr_bw = bridge_width_m(g_min) if callable(bridge_width_m) else float(bridge_width_m)
-        connector = ext_line.buffer(curr_bw / 2.0)
-        gap_connectors.append(connector)
-        connector_records.append({
-            "geom": connector,
-            "is_synthetic": 1,
-            "connector_type": "Longitudinal_Barrage",
-            "station_start_m": round(float(g_min), 2),
-            "station_end_m": round(float(g_max), 2),
-            "gap_length_m": round(float(line.length), 2),
-            "area_m2": round(float(connector.area), 2)
-        })
-        log_msg(f"Injected localized bridge connector at true gap [{g_min/1000.0:.2f} km to {g_max/1000.0:.2f} km] (length: {line.length:.1f} m)")
-
-    # 3. Multi-Braid Lateral Bridging:
-    # Connect significant secondary channels (area >= min_braid_area_m2) separated by dry bifurcations
-    network = unary_union(water_parts + gap_connectors)
-    net_parts = list(network.geoms) if isinstance(network, MultiPolygon) else [network]
-    net_parts = sorted(net_parts, key=lambda p: p.area, reverse=True)
-
+    # 2. Multi-Braid Lateral & Inter-Channel Bridging:
+    # Connect secondary channels and meander limbs (area >= min_braid_area_m2) separated by dry sandbar shoals
+    # BEFORE running longitudinal guide line gap bridging. This guarantees that real fluvial channels
+    # around active meander bends are unified first, suppressing artificial dry-land shortcuts.
     lateral_connectors = []
+    connector_records = []
     has_braid_gap = callable(max_braid_gap_m) or (isinstance(max_braid_gap_m, (int, float)) and max_braid_gap_m > 0)
-    if len(net_parts) > 1 and has_braid_gap:
-        mainstem = net_parts[0]
+    if len(water_parts) > 1 and has_braid_gap:
+        mainstem = water_parts[0]
         connected_parts = [mainstem.simplify(25.0)]
         tree_connected = STRtree(connected_parts)
         
         # Collect qualified candidate braided channels within corridor
         candidates_pool = []
-        for cand in net_parts[1:]:
+        for cand in water_parts[1:]:
             cand_width = max(0.0, (2.0 * cand.area / cand.length) - (2.0 * welding_buffer_m)) if cand.length > 0 else 0.0
             cand_elongation = cand.length / max(1.0, 2.0 * cand.area / cand.length) if cand.length > 0 else 0.0
             
             # Reject narrow artificial canals/ditches, but preserve wide river channels (> 45m or area >= 100_000 m2)
-            if cand_width < min_braid_char_width_m and (cand_elongation > 40.0 or cand.length > 3000.0):
+            if cand.area < 1_000_000.0 and cand_width < min_braid_char_width_m and (cand_elongation > 40.0 or cand.length > 3000.0):
                 continue
 
             cand_s = float(guide_line.project(cand.centroid))
@@ -1560,16 +1505,14 @@ def bridge_channel_gaps(
             curr_min_area = 30_000.0 if cand_s <= 300_000.0 else min_braid_area_m2
             curr_min_width = 25.0 if cand_s <= 300_000.0 else min_braid_char_width_m
 
-            if (cand.area >= curr_min_area and 
-                cand_width >= curr_min_width and 
-                guide_line.distance(cand) <= curr_max_dist):
+            if ((cand.area >= curr_min_area and cand_width >= curr_min_width) or cand.area >= 1_000_000.0) and guide_line.distance(cand) <= curr_max_dist:
                 candidates_pool.append(cand)
 
         # Multi-hop iterative lateral bridging: candidates closer to the river axis connect first,
         # expanding the active network so outer anabranches connect across stepping stones.
         passes = 0
         added_in_pass = 1
-        while added_in_pass > 0 and passes < 4 and candidates_pool:
+        while added_in_pass > 0 and passes < 6 and candidates_pool:
             passes += 1
             added_in_pass = 0
             candidates_pool.sort(key=lambda p: guide_line.distance(p))
@@ -1618,7 +1561,64 @@ def bridge_channel_gaps(
                     remaining_pool.append(cand)
             candidates_pool = remaining_pool
 
-    all_connectors = gap_connectors + lateral_connectors
+    # 3. Longitudinal Centerline Gap Bridging (Across barrages & complete river cutoffs):
+    # Evaluated AFTER lateral/inter-channel bridging.
+    network_with_braids = unary_union(water_parts + lateral_connectors)
+    net_parts = list(network_with_braids.geoms) if isinstance(network_with_braids, MultiPolygon) else [network_with_braids]
+    tree_net = STRtree(net_parts)
+
+    uncovered = guide_line.difference(network_with_braids)
+    gap_lines = list(uncovered.geoms) if hasattr(uncovered, "geoms") else [uncovered]
+
+    total_len = guide_line.length
+    gap_connectors = []
+
+    for line in gap_lines:
+        if line.length < 2.0 or line.length > max_bridge_gap_m:
+            continue
+        c_coords = list(line.coords)
+        s0 = guide_line.project(Point(c_coords[0]))
+        s1 = guide_line.project(Point(c_coords[-1]))
+        g_min, g_max = min(s0, s1), max(s0, s1)
+
+        pt_up = guide_line.interpolate(max(0.0, g_min - 25.0))
+        pt_down = guide_line.interpolate(min(total_len, g_max + 25.0))
+
+        bw_local = bridge_width_m(g_min) if callable(bridge_width_m) else float(bridge_width_m)
+        search_radius = max(200.0, bw_local * 3.0)
+        res_up = tree_net.query(pt_up.buffer(search_radius))
+        res_down = tree_net.query(pt_down.buffer(search_radius))
+
+        up_geoms = [net_parts[int(i)] for i in res_up]
+        down_geoms = [net_parts[int(i)] for i in res_down]
+
+        up_ids = {id(g) for g in up_geoms if g.distance(pt_up) <= search_radius}
+        down_ids = {id(g) for g in down_geoms if g.distance(pt_down) <= search_radius}
+
+        # Suppress parallel braids / dry shortcuts: if the EXACT SAME 2D connected component touches both upstream and downstream
+        if up_ids and down_ids and up_ids.intersection(down_ids):
+            log_msg(f"Suppressed longitudinal connector at gap [{g_min/1000.0:.2f} km to {g_max/1000.0:.2f} km] (length: {line.length:.1f} m): upstream and downstream are already connected via channel network.")
+            continue
+
+        # True physical gap (barrage / dry reach / inter-reach gap): bridge along guide line
+        ext_s0 = max(0.0, g_min - 200.0)
+        ext_s1 = min(total_len, g_max + 200.0)
+        ext_line = substring(guide_line, ext_s0, ext_s1)
+        curr_bw = bridge_width_m(g_min) if callable(bridge_width_m) else float(bridge_width_m)
+        connector = ext_line.buffer(curr_bw / 2.0)
+        gap_connectors.append(connector)
+        connector_records.append({
+            "geom": connector,
+            "is_synthetic": 1,
+            "connector_type": "Longitudinal_Barrage",
+            "station_start_m": round(float(g_min), 2),
+            "station_end_m": round(float(g_max), 2),
+            "gap_length_m": round(float(line.length), 2),
+            "area_m2": round(float(connector.area), 2)
+        })
+        log_msg(f"Injected localized bridge connector at true gap [{g_min/1000.0:.2f} km to {g_max/1000.0:.2f} km] (length: {line.length:.1f} m)")
+
+    all_connectors = lateral_connectors + gap_connectors
 
     # 4. Combine welded water directly with all localized gap connectors
     unified = unary_union([welded] + all_connectors)
@@ -1813,6 +1813,9 @@ def slice_distributary_mouths(
     if poly is None or poly.is_empty:
         return poly
 
+    if isinstance(guide_line, MultiLineString):
+        guide_line = max(guide_line.geoms, key=lambda l: l.length)
+
     if isinstance(poly, MultiPolygon):
         cleaned = [
             slice_distributary_mouths(
@@ -1911,7 +1914,12 @@ def slice_distributary_mouths(
                 # BRAID-AWARE INVARIANT TEST
                 # =============================================================
                 # 1. Downstream progression along guide line
-                b_ext_coords = list(b_poly.exterior.coords)
+                if isinstance(b_poly, MultiPolygon):
+                    b_ext_coords = [c for p in b_poly.geoms for c in p.exterior.coords]
+                elif hasattr(b_poly, "exterior") and b_poly.exterior:
+                    b_ext_coords = list(b_poly.exterior.coords)
+                else:
+                    b_ext_coords = []
                 step_c = max(1, len(b_ext_coords) // 40)
                 s_branch_coords = [float(guide_line.project(Point(c))) for c in b_ext_coords[::step_c]]
                 s_branch_max = max(s_branch_coords) if s_branch_coords else s_m
@@ -3205,11 +3213,11 @@ def prune_dimensionless_confluence_loops(
                                 w_area = unary_union([g for g in m_inters if not g.is_empty and g.area > 0]).area
                                 rho_loop = w_area / l_poly.area
                                 # Active Channel & Braidplain Protection (Pillar 4 Invariant):
-                                # Real river meanders/braids carrying discharge contain significant active water:
-                                # 1. Large active water volume: w_area >= 500,000 m2 (0.5 km2) (e.g. Sirsa loop has 6.29 km2 water!), OR
-                                # 2. Substantial water density: rho_loop >= 0.15 and w_area >= 200,000 m2, OR
-                                # 3. Wide alluvial channel: rho_loop >= 0.30 and avg_width >= 250.0m.
-                                if w_area >= 500_000.0 or (rho_loop >= 0.15 and w_area >= 200_000.0) or (rho_loop >= 0.30 and avg_width >= 250.0):
+                                # Legitimate river meander bends carrying mainstem discharge progress downstream (eta >= 0.15 or xi >= 0.18).
+                                # Perpendicular/dead-end tributary ditches, canals, and lateral intrusions have eta < 0.15 and xi < 0.18.
+                                is_longitudinal_channel = (eta >= 0.15 or xi >= 0.18)
+                                is_massive_meander = (w_area >= 3_000_000.0 and eta >= 0.08)  # e.g. Sirsa meander bend carrying 6.29 km2 water
+                                if (is_longitudinal_channel and (w_area >= 500_000.0 or (rho_loop >= 0.15 and w_area >= 200_000.0))) or is_massive_meander or (rho_loop >= 0.30 and avg_width >= 250.0 and is_longitudinal_channel):
                                     continue  # Active river channel / braid carrying discharge (e.g. Sirsa, Prayagraj); STRICTLY PROTECTED
                         except Exception as loop_err:
                             st_mid = 0.5 * (glob_s_i + glob_s_j)
@@ -3725,78 +3733,61 @@ def snap_bankline_to_outer_wet_boundary(
     clearance_count = 0
     no_hit_count = 0
     ill_conditioned_count = 0
-    total_g_len = guide_line.length
+    effective_max_dist = min(float(max_search_dist_m), 40.0)
 
     for i in range(n):
-        pt = Point(coords[i])
-        n_idx = water_tree.nearest(pt)
-        nearest_poly = water_polys[int(n_idx)]
-        d_water = nearest_poly.distance(pt)
+        p_curr = coords[i]
+        pt = Point(p_curr)
 
-        if d_water <= tolerance_m:
-            within_tol_count += 1
-            new_coords.append(coords[i])
-            continue
-
-        s_guide = float(guide_line.project(pt))
-        pt_center = guide_line.interpolate(s_guide)
-        ds = 20.0
-        p_up = guide_line.interpolate(max(0.0, s_guide - ds))
-        p_dn = guide_line.interpolate(min(total_g_len, s_guide + ds))
-        dx = p_dn.x - p_up.x
-        dy = p_dn.y - p_up.y
-        norm = math.hypot(dx, dy)
-        if norm < 1e-6:
-            ill_conditioned_count += 1
-            new_coords.append(coords[i])
-            continue
-
-        if bank_side == 'left':
-            nx, ny = -dy / norm, dx / norm
-        else:
-            nx, ny = dy / norm, -dx / norm
-
-        v_dist = math.hypot(pt.x - pt_center.x, pt.y - pt_center.y)
-        # Strict hard cap: max_search_dist_m with zero slack
-        ray_len = min(v_dist + 50.0, float(max_search_dist_m))
-        p_ray_end = Point(pt_center.x + nx * ray_len, pt_center.y + ny * ray_len)
-        transect = LineString([pt_center, p_ray_end])
-
-        hits = water_tree.query(transect)
-        outermost_pt = None
-        max_dist_from_center = 0.0
-
-        for h in hits:
-            poly = water_polys[int(h)]
-            if poly.intersects(transect):
-                inter = poly.intersection(transect)
-                if not inter.is_empty:
-                    pts_on_ray = []
-                    if isinstance(inter, (LineString, Point)):
-                        pts_on_ray.extend([Point(c) for c in inter.coords])
-                    elif hasattr(inter, 'geoms'):
-                        for g in inter.geoms:
-                            if isinstance(g, (LineString, Point)):
-                                pts_on_ray.extend([Point(c) for c in g.coords])
-                    for p_inter in pts_on_ray:
-                        dot_side = (p_inter.x - pt_center.x) * nx + (p_inter.y - pt_center.y) * ny
-                        if dot_side > 0:
-                            dist_c = math.hypot(p_inter.x - pt_center.x, p_inter.y - pt_center.y)
-                            if dist_c > max_dist_from_center:
-                                max_dist_from_center = dist_c
-                                outermost_pt = p_inter
-
-        if outermost_pt is not None:
-            if opposite_bank is not None:
-                if opposite_bank.distance(outermost_pt) < 30.0:
-                    clearance_count += 1
-                    new_coords.append(coords[i])
-                    continue
-            new_coords.append((outermost_pt.x, outermost_pt.y))
-            snapped_count += 1
-        else:
+        # Spatial query for candidate water polygons within effective_max_dist
+        cand_indices = water_tree.query(pt.buffer(effective_max_dist))
+        if len(cand_indices) == 0:
             no_hit_count += 1
-            new_coords.append(coords[i])
+            new_coords.append(p_curr)
+            continue
+
+        best_poly = None
+        min_d = 1e9
+        for idx in cand_indices:
+            p = water_polys[int(idx)]
+            d = p.distance(pt)
+            if d < min_d:
+                min_d = d
+                best_poly = p
+
+        if min_d <= tolerance_m:
+            within_tol_count += 1
+            new_coords.append(p_curr)
+            continue
+
+        if min_d > effective_max_dist or best_poly is None:
+            no_hit_count += 1
+            new_coords.append(p_curr)
+            continue
+
+        # Snap to nearest point on the outer boundary of this water polygon
+        from shapely.ops import nearest_points
+        _, p_near = nearest_points(pt, best_poly.boundary)
+
+        # Clearance constraint against opposite bank
+        if opposite_bank is not None and opposite_bank.distance(p_near) < 30.0:
+            clearance_count += 1
+            new_coords.append(p_curr)
+            continue
+
+        # Acute spike prevention: do not add a point that increases local path length excessively
+        if i > 0 and i < n - 1:
+            prev_pt = np.array(new_coords[-1])
+            next_pt = np.array(coords[i+1])
+            orig_chord = np.hypot(next_pt[0] - prev_pt[0], next_pt[1] - prev_pt[1])
+            new_chord = np.hypot(p_near.x - prev_pt[0], p_near.y - prev_pt[1]) + np.hypot(next_pt[0] - p_near.x, next_pt[1] - p_near.y)
+            if new_chord > orig_chord + 1.5 * effective_max_dist:
+                ill_conditioned_count += 1
+                new_coords.append(p_curr)
+                continue
+
+        new_coords.append((p_near.x, p_near.y))
+        snapped_count += 1
 
     outcome_counts["already_within_tolerance"] = within_tol_count
     outcome_counts["snapped"] = snapped_count
@@ -3806,7 +3797,7 @@ def snap_bankline_to_outer_wet_boundary(
 
     snapped_line = LineString(new_coords)
     snapped_line = untangle_bankline_self_intersections(snapped_line)
-    snapped_line = smooth_bankline_two_step(snapped_line, cell_size=10.0, prune_hairpins=False)
+    snapped_line = snapped_line.simplify(3.0, preserve_topology=True)
     snapped_line = untangle_bankline_self_intersections(snapped_line)
     log_msg(
         f"Wet Boundary Snapping ({bank_side}): {snapped_count} snapped, "

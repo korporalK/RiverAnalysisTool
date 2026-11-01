@@ -800,18 +800,26 @@ def run_intermediate_export(
         with arcpy.da.SearchCursor(fc_s3, ["SHAPE@"]) as cur:
             for row in cur:
                 g = shape(row[0].__geo_interface__)
-                # Braid-aware distributary slicing: preserves multi-thread braided channels and anabranches
-                # while severing narrow artificial irrigation canal intakes (e.g. Upper Ganga Canal)
-                g_sliced = slice_distributary_mouths(
-                    g,
-                    active_guide,
-                    primary_water=s2_water_tree if s2_water_tree is not None else s2_water_geoms,
-                    max_mouth_width_m=280.0,
-                    min_divergence_angle_deg=30.0,
-                    reconvergence_lookahead_km=15.0,
-                    min_branch_water_area_sqkm=1.0,
-                    preserve_holes=True
-                )
+                if g.is_empty:
+                    continue
+                # Braid-aware distributary slicing on major channel polygons:
+                # Restrict to artificial canal intakes (e.g. Upper Ganga Canal < 80 km) and delta distributaries (> 1930 km).
+                # Alluvial plain braidplains (450 km - 1930 km) consist of natural anabranches and multi-thread braids that must NOT be sliced.
+                poly_station = float(active_guide.project(g.centroid))
+                is_braidplain = (450_000.0 <= poly_station <= 1930_000.0)
+                if g.area >= 500_000.0 and not is_braidplain:
+                    g_sliced = slice_distributary_mouths(
+                        g,
+                        active_guide,
+                        primary_water=s2_water_tree if s2_water_tree is not None else s2_water_geoms,
+                        max_mouth_width_m=280.0,
+                        min_divergence_angle_deg=30.0,
+                        reconvergence_lookahead_km=15.0,
+                        min_branch_water_area_sqkm=1.0,
+                        preserve_holes=True
+                    )
+                else:
+                    g_sliced = g
                 if isinstance(g_sliced, Polygon):
                     clean_s3_polys.append(g_sliced)
                 elif isinstance(g_sliced, MultiPolygon):
@@ -866,6 +874,17 @@ def run_intermediate_export(
                     ])
     else:
         log_msg("\n--- Resuming from Step 5: Loading Step 4 Corridor Envelope from GDB ---")
+        if 's2_water_geoms' not in locals() or not s2_water_geoms:
+            s2_water_geoms = []
+            if arcpy.Exists(fc_s2):
+                with arcpy.da.SearchCursor(fc_s2, ["SHAPE@"]) as cur:
+                    for row in cur:
+                        geom_s2 = shape(row[0].__geo_interface__)
+                        if isinstance(geom_s2, Polygon):
+                            s2_water_geoms.append(geom_s2)
+                        elif isinstance(geom_s2, MultiPolygon):
+                            s2_water_geoms.extend(list(geom_s2.geoms))
+            s2_water_tree = STRtree(s2_water_geoms) if s2_water_geoms else None
         with arcpy.da.SearchCursor(fc_s4, ["SHAPE@"]) as cur:
             for row in cur:
                 solid_channel = shape(row[0].__geo_interface__)
@@ -997,7 +1016,17 @@ def run_intermediate_export(
     # 10b. Confluence & Canal Loop Pruning (Diff 8 & Step 4c)
     log_msg("\n--- Generating Diff 8: Pruned Tributary & Canal Loops & Step 4c ---")
     step1_water_polys = []
-    if 'all_s1_polys' in locals() and all_s1_polys:
+    if 'clean_s2_polys' in locals() and clean_s2_polys:
+        step1_water_polys = clean_s2_polys
+    elif arcpy.Exists(fc_s2) and int(arcpy.management.GetCount(fc_s2)[0]) > 0:
+        with arcpy.da.SearchCursor(fc_s2, ["SHAPE@"]) as cur:
+            for row in cur:
+                g = shape(row[0].__geo_interface__)
+                if isinstance(g, Polygon):
+                    step1_water_polys.append(g)
+                elif isinstance(g, MultiPolygon):
+                    step1_water_polys.extend(list(g.geoms))
+    elif 'all_s1_polys' in locals() and all_s1_polys:
         step1_water_polys = all_s1_polys
     elif arcpy.Exists(fc_s1) and int(arcpy.management.GetCount(fc_s1)[0]) > 0:
         with arcpy.da.SearchCursor(fc_s1, ["SHAPE@"]) as cur:
@@ -1254,14 +1283,14 @@ def run_intermediate_export(
         pre_snap_lb = lb_final
         pre_snap_rb = rb_final
 
-        # Snap LB and RB against the same pre-snap opposite bank (10m densification, 800m hard cap)
+        # Snap LB and RB against the same pre-snap opposite bank (20m densification, 40m safe local cap)
         lb_final, lb_counts = snap_bankline_to_outer_wet_boundary(
             lb_final, step2_water_polys, active_guide, opposite_bank=pre_snap_rb,
-            bank_side="left", tolerance_m=20.0, max_search_dist_m=800.0, densify_step_m=10.0
+            bank_side="left", tolerance_m=20.0, max_search_dist_m=40.0, densify_step_m=20.0
         )
         rb_final, rb_counts = snap_bankline_to_outer_wet_boundary(
             rb_final, step2_water_polys, active_guide, opposite_bank=pre_snap_lb,
-            bank_side="right", tolerance_m=20.0, max_search_dist_m=800.0, densify_step_m=10.0
+            bank_side="right", tolerance_m=20.0, max_search_dist_m=40.0, densify_step_m=20.0
         )
 
         # Check mutual clearance once afterwards (Prompt 3 Requirement e)
@@ -1341,6 +1370,9 @@ def run_intermediate_export(
                 (fc_s9_lb, os.path.join(int1_gdb, "test_jordan_lb")),
                 (fc_s9_rb, os.path.join(int1_gdb, "test_jordan_rb")),
                 (fc_s5,    os.path.join(int1_gdb, "test_jordan_water_envelope")),
+                (fc_s9_lb, os.path.join(int1_gdb, "walkthrough_jordan_lb")),
+                (fc_s9_rb, os.path.join(int1_gdb, "walkthrough_jordan_rb")),
+                (fc_s5,    os.path.join(int1_gdb, "walkthrough_water_envelope")),
             ]
             for src, dst in sync_layers:
                 if arcpy.Exists(src):
