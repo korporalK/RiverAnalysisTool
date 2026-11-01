@@ -87,28 +87,28 @@ When an off-stem branch or canal loop is identified, enforcing a static mouth ce
 
 ## 3. Parameter Alignment & Canonical Constants
 
-All scripts and tools are locked to these unified constants:
+All scripts and tools are locked to these unified constants and the canonical `REACH_TABLE`:
 
 | Parameter | Canonical Value | Physical Justification |
 | :--- | :--- | :--- |
 | `kernel_radius` | $\max(1, \text{int}(20.0 / \text{cell\_size}))$ | Removes sub-40 m ditches and single-pixel raster noise |
-| `reach_span_corridor` | $4,000.0\text{ m}$ | Longitudinal corridor bounding the active river reach |
+| `reach_span_corridor` | $1,200.0\text{ m} - 8,500.0\text{ m}$ (Reach Table) | Dynamic reach-adaptive corridor bounding active channels |
 | `min_reach_span_ratio` | $0.10$ | Retains continuous river branches spanning $\ge 10\%$ of reach |
 | `min_reach_span_m` | $1,000.0\text{ m}$ | Absolute floor for retaining valid river segments |
 | `max_island_area_m2` | $1,000,000.0\text{ m}^2$ ($1.0\text{ km}^2$) | Fills interior sandbars and braid islands for bankfull envelope |
-| `bridge_width_m` | $70.0\text{ m}$ | Connective ribbon width spanning barrages, bridges, and shoals |
+| `bridge_width_m` | $80.0\text{ m} - 800.0\text{ m}$ (Reach Table) | Connective ribbon width spanning barrages, bridges, and shoals |
 | `welding_buffer_m` | $15.0\text{ m}$ | Welds adjacent water polygons into continuous channel belt |
-| `min_braid_char_width_m` | $75.0\text{ m}$ | Gatekeeper floor: admits natural anabranches, excludes canals |
-| `max_braid_dist_from_guide_m`| $2,000.0\text{ m}$ | Maximum lateral distance for lateral anabranch admittance |
-| `closing_radius_m` | $800.0\text{ m}$ | Morphological closing radius fusing braided diara channels |
-| `max_corridor_width_m` | $6,500.0\text{ m}$ | Caps lateral expansion beyond the active meander belt |
+| `min_braid_char_width_m` | $25.0\text{ m} - 75.0\text{ m}$ | Gatekeeper floor: admits natural anabranches, excludes canals |
+| `max_braid_gap_m` | $400.0\text{ m} - 5,000.0\text{ m}$ (Reach Table) | Lateral braid bridging gap ceiling (5.0 km in mega-braidplains) |
+| `max_braid_dist_from_guide_m`| $600.0\text{ m} - 8,000.0\text{ m}$ (Reach Table) | Lateral distance for anabranch admittance (8.0 km in Patna/Sahibganj) |
+| `closing_radius_m` | $120.0\text{ m} - 250.0\text{ m}$ (Reach Table) | Directionally clamped morphological closing along river axis |
+| `closing_lateral_m` | $20.0\text{ m} - 50.0\text{ m}$ (Reach Table) | Clamped lateral growth preventing fusion with dormant oxbows |
+| `max_corridor_width_m` | $2,400.0\text{ m} - 17,000.0\text{ m}$ | Caps lateral expansion beyond the active meander belt |
 | `split_corridor_width_m` | $\max(15000.0, \text{buffer\_km} \times 1500)$ | Ensures complete Jordan curve boundary separation |
 | `trim_dist_m` | $1,000.0\text{ m}$ (or user `trim_km * 1000`) | Eliminates artificial entrance and exit corridor clipping caps |
-| `max_mouth_width_m` | $2,500.0\text{ m}$ | Maximum mouth width for off-stem confluence loop evaluation |
-| `max_neck_width` | $250.0\text{ m}$ | Maximum neck width for dead-end cul-de-sac chute pruning |
-| `min_loop_length` | $400.0\text{ m}$ | Prevents clipping natural small bank crenulations |
-| `max_loop_length` | $5,000.0\text{ m}$ | Ceiling preventing accidental clipping of major river braids |
-| `chaikin_iterations` | $1$ (Single-Pass) | Eliminates raster staircasing without shrinking meander apices |
+| `distributary_slicing_stations` | $< 80\text{ km}$ & $> 1,930\text{ km}$ | Slices canals and delta distributaries; protects alluvial braids |
+| `topological_untangling` | C-GEOS `shapely.node` + Dijkstra | Mathematically guarantees knot-free lines (`is_simple == True`) |
+| `min_bank_clearance_m` | $\ge 30.0\text{ m}$ | Hard constraint preventing Left and Right banks from touching |
 | `date_str` | `f"{year}-10-15"` | Unified post-monsoon bankfull date proxy across all feature classes |
 
 ---

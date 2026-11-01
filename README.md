@@ -12,9 +12,11 @@
 
 ## 🌊 Core Capabilities & Highlights
 
+* **Automated Satellite-to-Bankline Extraction Engine (Tool 0)**: Transforms raw multi-spectral satellite imagery (Sentinel-2 L2A & Landsat 8/9 OLI) across multi-thousand-kilometer corridors (e.g. 2,010 km Ganga Corridor) into topologically verified, knot-free Left and Right banklines through a 9-stage geomorphic pipeline.
 * **100% Self-Contained Geospatial Engine**: Zero reliance on external elevation DEMs, stream gauges, or satellite rainfall rasters. All fluid dynamic momentum, cross-sectional expansion, and boundary shear stress proxies are derived purely from multi-temporal planform geometry.
 * **Coupled Centerline + Width ML Engine (Zero Bank Inversions)**: Rather than forecasting Left and Right banks independently (which causes fatal channel inversions where banks cross each other), the forecaster predicts **Centerline Lateral Displacement ($\Delta C$)** and **Active Channel Width ($W_{\text{pred}} > 0$)**, mathematically guaranteeing that banklines never invert.
 * **Autonomous Hydrodynamic Law Discovery**: In data-driven benchmarks, the ML ensemble autonomously rediscovers the classic **Hickin-Nanson (1984)** fluid mechanics law, identifying maximum outer-bank shear stress at $R_c / W \approx 2.5 - 3.2$.
+* **Mathematical Topological Guarantees**: Banklines enforce `is_simple == True` via C-GEOS planar graph noding and Dijkstra shortest-path traversal (zero self-intersections or figure-8 knots), non-crossing banks (`LB ∩ RB = ∅`), and strict mutual bank clearance ($\ge 30.0\text{ m}$).
 * **Native Geodatabase Standalone Tables (`DETable`)**: Generates 5 native geodatabase tables with descriptive aliases, full statistical distributions (mean, std dev, min, max, percentiles), and native ArcGIS Pro charting support.
 * **8 High-Resolution 300 DPI Analytical Figures**: Automatically outputs training loss convergence curves, 9-model comparative benchmarks, 1:1 regression diagnostics, and explainable AI (XAI) feature rankings.
 * **100% Pure Python Toolbox (`.pyt`)**: Built with universal cross-platform compatibility, zero binary lock collisions, and clean Git transparency.
@@ -92,6 +94,8 @@ River_Migration/
 │   └── right_bank.shp                              <-- Multi-epoch right bank polyline shapefile
 │
 ├── scripts/                                        <-- Core Computational Engine & Utilities
+│   ├── RiverBodyExtractor.py                       <-- Tool 0: Automated Satellite-to-Bankline Extraction Engine
+│   ├── export_intermediate_layers.py               <-- 9-Stage Corridor Pipeline & Difference Layers Exporter
 │   ├── RiverAnalysisTool.py                        <-- Tool 1: Migration Rates & Baseline Transects
 │   ├── CustomPeriodChangeCalculator.py             <-- Tool 2: Custom Period Calculator
 │   ├── BanklineMorphometrics.py                    <-- Tool 3: 26 Morphometrics & Kinematics
@@ -99,20 +103,34 @@ River_Migration/
 │   ├── RiverMigrationForecaster.py                 <-- Tool 5: Coupled Centerline+Width Forecaster
 │   ├── RiverSummaryStatistics.py                   <-- Tool 6: Native Standalone Summary Tables
 │   ├── ModelInsightPlotter.py                      <-- Tool 5/6: 300 DPI Analytical Plotter
+│   ├── validate_banklines.py                       <-- Dual-Reference Invariant & Deviation Scanner
 │   ├── build_documentation.py                      <-- Automated Word/PDF Manual Generator
 │   ├── package_release.py                          <-- One-Click Release Distribution Packager
 │   ├── setup_environment.py                        <-- Python Environment Setup Utility
 │   └── setup_env.bat                               <-- Windows Environment Setup Batch Launcher
 │
-├── documentation/                                  <-- Publication Manuals & Benchmark Archives
+├── documentation/                                  <-- Publication Manuals & Technical Specifications
 │   ├── RiverAnalysisTools_UserGuide_v2.pdf         <-- Executive User Manual (Print-Ready PDF)
 │   ├── RiverAnalysisTools_UserGuide_v2.docx        <-- Executive User Manual (Editable Word DOCX)
 │   ├── RiverAnalysisTools_UserGuide_v2.md          <-- Master Technical Manual Source (Markdown)
+│   ├── FLUVIAL_EXTRACTION_WORKFLOW_AND_HEURISTICS.md <-- Ganga Bankline Extraction Engine Specification
+│   ├── UNIFIED_FLUVIAL_ARCHITECTURE.md             <-- The Four Fluvial Pillars & Unified Contract
 │   ├── convert_user_guide.py                       <-- Reusable Document Builder Script
-│   ├── figures/                                    <-- 8 High-Resolution 300 DPI Charts
+│   ├── figures/                                    <-- High-Resolution Analytical Charts & Verification Proofs
 │   ├── benchmarks/                                 <-- Empirical Model Benchmarks & Scaling Curves
 │   ├── developer/                                  <-- Developer Specifications & Architecture
 │   └── legacy/                                     <-- Historical v1 Documents & LaTeX Source
+│
+├── dev_tools/                                      <-- Advanced Diagnostic, Forensic & Inspection Tools
+│   ├── diagnose_*.py                               <-- Reach-specific geomorphic anomaly diagnostic tools
+│   ├── inspect_*.py                                <-- Stationing & topological cross-section inspection suites
+│   ├── plot_*.py                                   <-- Analytical reach & comparison plotting scripts
+│   └── test_*.py                                   <-- Algorithmic prototype & bridge validation scripts
+│
+├── scratch/                                        <-- Consolidated Scratch Directory
+│   ├── scratch_*.png                               <-- Diagnostic audit charts & before/after visual proof plots
+│   ├── *.tif / *.tfw                               <-- Temporary raster masks, test tiles & DEM validation subsets
+│   └── test_*.py                                   <-- One-off scratch scripts & diagnostic snippets
 │
 ├── test/                                           <-- Automated Test Suite & Benchmark Scripts
 │   ├── test_*.py                                   <-- 12 Automated Unit Test Modules (74 Tests)
