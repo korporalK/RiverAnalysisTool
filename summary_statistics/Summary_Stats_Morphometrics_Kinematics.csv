@@ -1,0 +1,21 @@
+Metric_Field,Display_Label,Category,Unit,Count_N,Mean_Val,Std_Dev,Variance,Median_Val,IQR_Val,Min_Val,Max_Val,Range_Span,Skewness
+Curv_Center_1_m,Centerline Menger Curvature (κ),Planform Geometry,1/m,356,0.0,0.0,0.0,-0.0,0.0,-0.002,0.002,0.004,0.274
+Radius_Rc_m,Bend Radius of Curvature (Rc),Planform Geometry,m,356,10124.942,13326.585,177597875.706,4823.611,8719.625,448.593,50000.0,49551.407,2.096
+Hickin_Rc_W,Hickin-Nanson Ratio (Rc / W),Hydrodynamics,dimensionless,356,9.671,12.349,152.509,4.785,10.091,0.151,50.0,49.849,2.136
+Curv_LB_1_m,Left Bankline Curvature,Planform Geometry,1/m,356,0.0,0.001,0.0,-0.0,0.0,-0.002,0.002,0.004,0.092
+Curv_RB_1_m,Right Bankline Curvature,Planform Geometry,1/m,356,-0.0,0.0,0.0,-0.0,0.0,-0.002,0.002,0.004,0.161
+Curv_Lag_Up1,Upstream Curvature Lag 1 (100m),Momentum Advection,1/m,356,0.0,0.0,0.0,-0.0,0.0,-0.002,0.002,0.004,0.274
+Curv_Lag_Up2,Upstream Curvature Lag 2 (200m),Momentum Advection,1/m,356,0.0,0.0,0.0,-0.0,0.0,-0.002,0.002,0.004,0.274
+Curv_Lag_Up3,Upstream Curvature Lag 3 (300m),Momentum Advection,1/m,356,0.0,0.0,0.0,-0.0,0.0,-0.002,0.002,0.004,0.271
+Curv_Grad,Longitudinal Curvature Gradient,Momentum Advection,1/m²,356,0.0,0.0,0.0,0.0,0.0,-0.002,0.001,0.003,0.109
+Sinuosity_Local,Local Meander Sinuosity,Planform Geometry,dimensionless,356,1.066,0.077,0.006,1.034,0.085,1.001,1.543,0.542,1.97
+Deflect_Angle_deg,Transect Deflection Angle,Planform Geometry,degrees,356,20.858,18.077,326.795,15.125,21.918,0.0,93.897,93.897,1.215
+Norm_Width,Normalized Channel Width (W / Mean_W),Cross-Section,dimensionless,356,1.0,0.597,0.357,0.794,0.544,0.316,4.321,4.004,2.179
+Asymmetry_Ratio,Cross-Sectional Asymmetry (W_L / W_R),Cross-Section,dimensionless,356,0.453,0.734,0.538,0.977,1.057,-1.0,1.0,2.0,-0.97
+Neck_Dist_m,Meander Neck Chord Distance,Cut-Off Hazard,m,356,7742.783,1310.525,1717475.458,7676.954,2060.97,4218.984,11484.088,7265.103,0.075
+Neck_Width_Ratio,Meander Neck Width Ratio (D_neck / W),Cut-Off Hazard,dimensionless,356,8.059,3.528,12.446,7.866,4.609,1.062,20.574,19.512,0.55
+Disp_Volatility,Historical Positional Volatility (σ),Kinematics,m,356,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,
+Historical_LRR_R2,Historical Trajectory Linearity (R²),Kinematics,dimensionless,356,1.0,0.0,0.0,1.0,0.0,1.0,1.0,0.0,
+Vel_C_m_yr,Centerline Lateral Velocity,Kinematics,m/yr,356,0.094,40.384,1630.831,-0.355,21.795,-150.033,171.517,321.551,-0.071
+Accel_C_m_yr2,Centerline Lateral Acceleration,Kinematics,m/yr²,356,0.021,8.974,80.535,-0.079,4.843,-33.341,38.115,71.456,-0.071
+Vel_W_m_yr,Channel Width Adjustment Rate,Kinematics,m/yr,356,38.962,69.802,4872.376,14.915,67.062,-155.385,296.474,451.858,1.1

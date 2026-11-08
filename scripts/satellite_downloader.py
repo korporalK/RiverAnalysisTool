@@ -51,11 +51,12 @@ def log_msg(msg: str, level: str = "INFO"):
 
 
 def load_credentials(credentials_path: Optional[str] = None) -> Dict[str, Any]:
-    """Loads API credentials from file or environment variables."""
+    """Loads API credentials from environment variables or external paths outside repository."""
     creds = {
         "usgs_m2m": {
             "username": os.environ.get("USGS_USERNAME", ""),
-            "application_token": os.environ.get("USGS_TOKEN", "")
+            "application_token": os.environ.get("USGS_TOKEN", os.environ.get("USGS_APPLICATION_TOKEN", os.environ.get("USGS_APP_TOKEN", ""))),
+            "password": os.environ.get("USGS_PASSWORD", "")
         },
         "copernicus_cdse": {
             "username": os.environ.get("CDSE_USERNAME", ""),
@@ -68,11 +69,15 @@ def load_credentials(credentials_path: Optional[str] = None) -> Dict[str, Any]:
     search_paths = []
     if credentials_path and os.path.exists(credentials_path):
         search_paths.append(credentials_path)
-    
-    # Default search locations
-    default_dir = os.path.dirname(os.path.abspath(__file__))
-    search_paths.append(os.path.join(default_dir, "api_credentials.json"))
-    search_paths.append(os.path.join(os.path.dirname(default_dir), "api_credentials.json"))
+
+    env_creds = os.environ.get("RIVER_ANALYSIS_CREDS")
+    if env_creds and os.path.exists(env_creds):
+        search_paths.append(env_creds)
+
+    # Search secure paths strictly outside repository
+    home_dir = os.path.expanduser("~")
+    search_paths.append(os.path.join(home_dir, ".config", "river_analysis", "api_credentials.json"))
+    search_paths.append(os.path.join(home_dir, "api_credentials.json"))
 
     for p in search_paths:
         if os.path.exists(p):
@@ -251,81 +256,150 @@ class USGSM2MClient:
                 pass
             self.api_key = None
 
-    def search_scenes(self, bbox: Tuple[float, float, float, float], start_date: str, end_date: str, max_cloud: int = 40) -> List[Dict]:
-        """Searches Landsat 8/9 Collection 2 Level-2 scenes."""
+    def search_scenes(
+        self,
+        bbox: Tuple[float, float, float, float],
+        start_date: str,
+        end_date: str,
+        max_cloud: int = 40,
+        dataset_name: Optional[str] = None
+    ) -> List[Dict]:
+        """Searches Landsat Collection 2 Level-2 scenes via USGS M2M API."""
         if not self.api_key:
             if not self.login():
                 return []
 
+        if not dataset_name:
+            try:
+                yr = int(start_date.split("-")[0])
+            except Exception:
+                yr = 2020
+            if yr >= 2013:
+                dataset_name = "landsat_ot_c2_l2"
+            elif yr >= 1999:
+                dataset_name = "landsat_etm_c2_l2"
+            else:
+                dataset_name = "landsat_tm_c2_l2"
+
         min_lon, min_lat, max_lon, max_lat = bbox
         url = f"{self.BASE_URL}/scene-search"
         payload = {
-            "datasetName": "landsat_ot_c2_l2",
-            "spatialFilter": {
-                "filterType": "mbr",
-                "lowerLeft": {"latitude": min_lat, "longitude": min_lon},
-                "upperRight": {"latitude": max_lat, "longitude": max_lon}
-            },
-            "temporalFilter": {
-                "start": start_date,
-                "end": end_date
-            },
-            "maxCloudCover": max_cloud,
+            "datasetName": dataset_name,
             "maxResults": 10,
-            "sortOrder": "ASC"
+            "sortOrder": "ASC",
+            "sceneFilter": {
+                "spatialFilter": {
+                    "filterType": "mbr",
+                    "lowerLeft": {"latitude": min_lat, "longitude": min_lon},
+                    "upperRight": {"latitude": max_lat, "longitude": max_lon}
+                },
+                "acquisitionFilter": {
+                    "start": start_date,
+                    "end": end_date
+                },
+                "cloudCoverFilter": {
+                    "min": 0,
+                    "max": max_cloud
+                }
+            }
         }
 
         try:
-            resp = self.session.post(url, json=payload, timeout=30)
+            resp = self.session.post(url, json=payload, timeout=60)
             data = resp.json()
             if data.get("errorCode"):
-                log_msg(f"USGS M2M search error: {data.get('errorMessage')}", "WARNING")
+                log_msg(f"USGS M2M search error ({dataset_name}): {data.get('errorMessage')}", "WARNING")
                 return []
             results = data.get("data", {}).get("results", [])
-            log_msg(f"USGS M2M found {len(results)} scenes for {start_date} to {end_date}.")
+            log_msg(f"USGS M2M found {len(results)} scenes ({dataset_name}) for {start_date} to {end_date}.")
             return results
         except Exception as e:
             log_msg(f"USGS M2M search failed: {e}", "ERROR")
             return []
 
-    def download_bands(self, scene_id: str, entity_id: str, dest_dir: str) -> List[str]:
-        """Requests download options and downloads ONLY SR_B3, SR_B6, and QA_PIXEL."""
+    def download_bands(self, scene_id: str, entity_id: str, dest_dir: str, dataset_name: Optional[str] = None) -> List[str]:
+        """Requests download options and selectively downloads optical and QA band GeoTIFFs."""
         if not self.api_key:
-            return []
+            if not self.login():
+                return []
+
+        if not dataset_name:
+            if entity_id.startswith("LE07") or "ETM" in entity_id:
+                dataset_name = "landsat_etm_c2_l2"
+            elif entity_id.startswith("LT05") or entity_id.startswith("LT04") or "TM" in entity_id:
+                dataset_name = "landsat_tm_c2_l2"
+            else:
+                dataset_name = "landsat_ot_c2_l2"
 
         url = f"{self.BASE_URL}/download-options"
-        payload = {"datasetName": "landsat_ot_c2_l2", "entityIds": [entity_id]}
+        payload = {"datasetName": dataset_name, "entityIds": [entity_id]}
         downloaded_files = []
 
         try:
-            resp = self.session.post(url, json=payload, timeout=30)
+            resp = self.session.post(url, json=payload, timeout=45)
             data = resp.json()
             options = data.get("data", [])
             
-            target_suffixes = ["_SR_B3.TIF", "_SR_B6.TIF", "_QA_PIXEL.TIF", "_SR_B5.TIF"]
+            target_suffixes = [
+                "_SR_B1.TIF", "_SR_B2.TIF", "_SR_B3.TIF", "_SR_B4.TIF",
+                "_SR_B5.TIF", "_SR_B6.TIF", "_SR_B7.TIF", "_QA_PIXEL.TIF"
+            ]
             os.makedirs(dest_dir, exist_ok=True)
 
-            targets = [
-                opt for opt in options
-                if any(opt.get("productName", "").upper().endswith(s.upper()) for s in target_suffixes)
-                or opt.get("secondaryId") in ["SR_B3", "SR_B6", "QA_PIXEL"]
-            ]
+            all_items = []
+            for opt in options:
+                all_items.append(opt)
+                for sec in opt.get("secondaryDownloads", []) or []:
+                    all_items.append(sec)
 
-            def _download_single(opt):
-                d_url = opt.get("url")
-                filename = opt.get("productName", f"{entity_id}_{opt.get('secondaryId')}.TIF")
+            targets = []
+            seen_ids = set()
+            for item in all_items:
+                name = (item.get("displayId") or item.get("productName") or "").upper()
+                sec_id = (item.get("secondaryId") or "").upper()
+                if any(name.endswith(s) for s in target_suffixes) or any(s in sec_id for s in ["SR_B", "QA_PIXEL"]):
+                    uid = item.get("entityId") or item.get("id")
+                    if uid and uid not in seen_ids:
+                        seen_ids.add(uid)
+                        targets.append(item)
+
+            download_tasks = []
+            to_request = []
+            for t in targets:
+                if t.get("url"):
+                    fname = t.get("displayId") or f"{entity_id}_{t.get('secondaryId', 'BAND')}.TIF"
+                    download_tasks.append((fname, t.get("url")))
+                elif t.get("entityId") and t.get("id"):
+                    to_request.append({"entityId": t["entityId"], "productId": t["id"], "displayId": t.get("displayId")})
+
+            if to_request:
+                req_payload = {"downloads": [{"entityId": r["entityId"], "productId": r["productId"]} for r in to_request]}
+                try:
+                    req_resp = self.session.post(f"{self.BASE_URL}/download-request", json=req_payload, timeout=45)
+                    req_data = req_resp.json().get("data", {})
+                    avail = req_data.get("availableDownloads", [])
+                    avail_map = {a.get("entityId"): a.get("url") for a in avail if a.get("url")}
+                    for r in to_request:
+                        if r["entityId"] in avail_map:
+                            fname = r.get("displayId") or f"{r['entityId']}.TIF"
+                            download_tasks.append((fname, avail_map[r["entityId"]]))
+                except Exception as req_err:
+                    log_msg(f"USGS download-request resolution error: {req_err}", "WARNING")
+
+            def _download_single(task):
+                filename, d_url = task
                 out_path = os.path.join(dest_dir, filename)
                 if os.path.exists(out_path) and os.path.getsize(out_path) > 1000:
                     log_msg(f"File already exists: {filename}")
                     return out_path
-                log_msg(f"Downloading selective band (resilient backoff): {filename}...")
-                success = download_file_with_backoff(self.session, d_url, out_path, max_attempts=5, initial_backoff=30.0)
+                log_msg(f"Downloading Landsat selective band: {filename}...")
+                success = download_file_with_backoff(self.session, d_url, out_path, max_attempts=5, initial_backoff=15.0)
                 return out_path if success else None
 
             # Parallel download across threads
-            max_workers = min(6, len(targets)) if targets else 1
+            max_workers = min(6, len(download_tasks)) if download_tasks else 1
             with ThreadPoolExecutor(max_workers=max_workers) as executor:
-                futures = [executor.submit(_download_single, opt) for opt in targets]
+                futures = [executor.submit(_download_single, task) for task in download_tasks]
                 for fut in as_completed(futures):
                     try:
                         p = fut.result()
@@ -461,8 +535,8 @@ class CopernicusCDSEClient:
         # Query child nodes for IMG_DATA
         nodes_url = f"{self.ODATA_URL}({product_id})/Nodes"
         try:
-            # For S2 L2A, files of interest contain B03_10m, B11_20m, SCL_20m
-            target_patterns = ["B03_10m", "B11_20m", "SCL_20m"]
+            # For S2 L2A, files of interest contain B02_10m, B03_10m, B04_10m, B08_10m, B11_20m, B12_20m, SCL_20m
+            target_patterns = ["B02_10m", "B03_10m", "B04_10m", "B08_10m", "B11_20m", "B12_20m", "SCL_20m"]
             
             # Recursive or flattened node search
             resp = self.session.get(f"{nodes_url}?$expand=Nodes", timeout=30)
@@ -545,12 +619,12 @@ class CopernicusCDSEClient:
             "evalscript": """//VERSION=3
 function setup() {
   return {
-    input: ['B03', 'B11', 'SCL', 'dataMask'],
-    output: { bands: 4, sampleType: 'FLOAT32' }
+    input: ['B02', 'B03', 'B04', 'B08', 'B11', 'B12', 'SCL', 'dataMask'],
+    output: { bands: 8, sampleType: 'FLOAT32' }
   };
 }
 function evaluatePixel(sample) {
-  return [sample.B03, sample.B11, sample.SCL, sample.dataMask];
+  return [sample.B02, sample.B03, sample.B04, sample.B08, sample.B11, sample.B12, sample.SCL, sample.dataMask];
 }
 """
         }
@@ -712,7 +786,8 @@ def download_satellite_pipeline(
     sensor_type: str,
     output_dir: str,
     credentials_path: Optional[str] = None,
-    max_cloud: int = 40
+    max_cloud: int = 40,
+    months: Optional[List[int]] = None
 ) -> Dict[str, List[str]]:
     """
     Main programmatic orchestrator: iterates years and months, querying and downloading
@@ -728,9 +803,10 @@ def download_satellite_pipeline(
     creds = load_credentials(credentials_path)
 
     results = {}
+    target_months = list(months) if months is not None else list(range(1, 13))
 
     for year in range(start_year, end_year + 1):
-        for month in range(1, 13):
+        for month in target_months:
             month_str = f"{month:02d}"
             last_day = calendar.monthrange(year, month)[1]
             start_date = f"{year}-{month_str}-01"
@@ -742,8 +818,19 @@ def download_satellite_pipeline(
 
             log_msg(f"\n--- Checking Window: {start_date} to {end_date} ---")
 
-            # 1. Landsat 8/9
-            if sensor_type in ["Landsat 8/9 (30m)", "All"]:
+            st_low = sensor_type.lower()
+            is_auto = "auto" in st_low
+            is_ls = "landsat" in st_low
+            is_s2 = "sentinel-2" in st_low
+            is_sar = "sentinel-1" in st_low or "sar" in st_low
+            is_all = "all" in st_low
+
+            need_landsat = is_ls or is_all or (is_auto and year < 2016)
+            need_s2 = (is_s2 or is_all or (is_auto and year >= 2016)) and (year >= 2015)
+            need_landsat_infill = is_auto and year >= 2016
+
+            # 1. Landsat Collection 2 Level-2 (TM, ETM+, OLI)
+            if need_landsat or need_landsat_infill:
                 usgs_client = USGSM2MClient(
                     username=creds["usgs_m2m"]["username"],
                     application_token=creds["usgs_m2m"]["application_token"]
@@ -761,7 +848,7 @@ def download_satellite_pipeline(
                 usgs_client.logout()
 
             # 2. Sentinel-2 L2A & Sentinel-1 SAR
-            if sensor_type in ["Sentinel-2 (10m)", "Sentinel-1 SAR (10m)", "All"]:
+            if need_s2 or is_sar:
                 cdse_client = CopernicusCDSEClient(
                     username=creds["copernicus_cdse"].get("username", ""),
                     password=creds["copernicus_cdse"].get("password", ""),
@@ -769,7 +856,7 @@ def download_satellite_pipeline(
                     client_secret=creds["copernicus_cdse"].get("client_secret", "")
                 )
 
-                if sensor_type in ["Sentinel-2 (10m)", "All"]:
+                if need_s2:
                     s2_products = cdse_client.search_sentinel2(bbox, start_date, end_date, max_cloud=max_cloud)
                     if s2_products:
                         dest = os.path.join(target_month_dir, "Sentinel2")
@@ -778,7 +865,7 @@ def download_satellite_pipeline(
                         results[key].extend(downloaded)
 
                 # If peak monsoon (months 6 to 9) or SAR requested, fetch Sentinel-1 SAR
-                if sensor_type in ["Sentinel-1 SAR (10m)", "All"] or (month in [6, 7, 8, 9] and sensor_type == "All"):
+                if is_sar or (month in [6, 7, 8, 9] and is_all):
                     s1_products = cdse_client.search_sentinel1(bbox, start_date, end_date)
                     if s1_products:
                         dest = os.path.join(target_month_dir, "Sentinel1")
@@ -800,6 +887,7 @@ if __name__ == "__main__":
     parser.add_argument("--sensor", default="Sentinel-2 (10m)", choices=["Sentinel-2 (10m)", "Landsat 8/9 (30m)", "Sentinel-1 SAR (10m)", "All"])
     parser.add_argument("--outdir", required=True, help="Target download directory")
     parser.add_argument("--creds", default=None, help="Path to api_credentials.json")
+    parser.add_argument("--months", nargs="+", type=int, default=None, help="Specific months to download (e.g. --months 10 for October)")
 
     args = parser.parse_args()
     download_satellite_pipeline(
@@ -809,5 +897,6 @@ if __name__ == "__main__":
         end_year=args.end_year,
         sensor_type=args.sensor,
         output_dir=args.outdir,
-        credentials_path=args.creds
+        credentials_path=args.creds,
+        months=args.months
     )

@@ -1,0 +1,5 @@
+Metric_Field,Display_Label,Category,Unit,Count_N,Mean_Val,Std_Dev,Variance,Median_Val,IQR_Val,Min_Val,Max_Val,Range_Span,Skewness
+EPR_L_m_yr,Left Bank End Point Rate (EPR),Historical Rate,m/yr,356,-16.775,43.169,1863.521,-3.256,35.676,-251.564,135.332,386.896,-0.899
+EPR_R_m_yr,Right Bank End Point Rate (EPR),Historical Rate,m/yr,356,-15.999,54.995,3024.437,-2.425,25.7,-237.219,294.718,531.937,-0.152
+LRR_L_m_yr,Left Bank Linear Regression Rate (LRR),Historical Rate,m/yr,356,-16.775,43.169,1863.521,-3.256,35.676,-251.564,135.332,386.896,-0.899
+LRR_R_m_yr,Right Bank Linear Regression Rate (LRR),Historical Rate,m/yr,356,-15.999,54.995,3024.437,-2.425,25.7,-237.219,294.718,531.937,-0.152

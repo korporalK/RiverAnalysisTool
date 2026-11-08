@@ -16,6 +16,7 @@
 
 import arcpy
 import os
+import time
 import datetime
 import math
 from collections import defaultdict
@@ -49,11 +50,6 @@ def parallel_offset(gdf, distance, n_jobs=-1, quad_segs=8, join_style="round", m
         offsets = Parallel(n_jobs=n_jobs, prefer="processes")(
             delayed(_offset)(geom) for geom in gdf.geometry
         )
-    if distance < 0:
-        if hasattr(offsets, "apply"):
-            offsets = offsets.apply(lambda g: shapely.reverse(g) if g and not g.is_empty else g)
-        else:
-            offsets = [shapely.reverse(g) if g and not g.is_empty else g for g in offsets]
     return gpd.GeoDataFrame(gdf.drop(columns="geometry"), geometry=offsets, crs=gdf.crs)
 
 def parse_date_field(date_val):
@@ -550,22 +546,23 @@ def calculate_intersections(transects, banks, date_field, sr):
         arcpy.env.overwriteOutput = True
         bank_name = arcpy.ValidateTableName(os.path.basename(str(banks)), arcpy.env.scratchGDB)
         scratch_gdb = arcpy.env.scratchGDB
+        uid = f"{os.getpid()}_{int(time.time()*1000)%1000000}"
         
-        clean_transects_template_path = os.path.join(scratch_gdb, f"clean_transects_template_{bank_name}")
-        clean_banks_template_path = os.path.join(scratch_gdb, f"clean_banks_template_{bank_name}")
-        pure_2d_transects = os.path.join(scratch_gdb, f"pure_2d_transects_{bank_name}")
-        pure_2d_banks = os.path.join(scratch_gdb, f"pure_2d_banks_{bank_name}")
-        sanitized_banks = os.path.join(scratch_gdb, f"sanitized_banks_{bank_name}")
-        intersections_temp_fc = os.path.join(scratch_gdb, f"intersections_{bank_name}")
+        clean_transects_template_path = os.path.join(scratch_gdb, f"clean_transects_template_{bank_name}_{uid}")
+        clean_banks_template_path = os.path.join(scratch_gdb, f"clean_banks_template_{bank_name}_{uid}")
+        pure_2d_transects = os.path.join(scratch_gdb, f"pure_2d_transects_{bank_name}_{uid}")
+        pure_2d_banks = os.path.join(scratch_gdb, f"pure_2d_banks_{bank_name}_{uid}")
+        sanitized_banks = os.path.join(scratch_gdb, f"sanitized_banks_{bank_name}_{uid}")
+        intersections_temp_fc = os.path.join(scratch_gdb, f"intersections_{bank_name}_{uid}")
 
         for fc_path in [clean_transects_template_path, clean_banks_template_path, pure_2d_transects, pure_2d_banks, sanitized_banks, intersections_temp_fc]:
             if arcpy.Exists(fc_path):
                 try: arcpy.management.Delete(fc_path)
                 except Exception: pass
 
-        clean_transects_template = arcpy.management.CreateFeatureclass(scratch_gdb, f"clean_transects_template_{bank_name}", "POLYLINE", template=transects, spatial_reference=sr, has_m="DISABLED", has_z="DISABLED")[0]
-        clean_banks_template = arcpy.management.CreateFeatureclass(scratch_gdb, f"clean_banks_template_{bank_name}", "POLYLINE", template=banks, spatial_reference=sr, has_m="DISABLED", has_z="DISABLED")[0]
-        temp_files.extend([clean_transects_template, clean_banks_template])
+        clean_transects_template = arcpy.management.CreateFeatureclass(scratch_gdb, f"clean_transects_template_{bank_name}_{uid}", "POLYLINE", template=transects, spatial_reference=sr, has_m="DISABLED", has_z="DISABLED")[0]
+        clean_banks_template = arcpy.management.CreateFeatureclass(scratch_gdb, f"clean_banks_template_{bank_name}_{uid}", "POLYLINE", template=banks, spatial_reference=sr, has_m="DISABLED", has_z="DISABLED")[0]
+        temp_files.extend([clean_transects_template_path, clean_banks_template_path])
 
         arcpy.management.CopyFeatures(clean_transects_template, pure_2d_transects)
         arcpy.management.CopyFeatures(clean_banks_template, pure_2d_banks)
@@ -574,9 +571,8 @@ def calculate_intersections(transects, banks, date_field, sr):
         
         sanitized_transects = pure_2d_transects
         arcpy.management.MultipartToSinglepart(pure_2d_banks, sanitized_banks)
-        temp_files.extend([pure_2d_transects, pure_2d_banks, sanitized_banks])
+        temp_files.extend([pure_2d_transects, pure_2d_banks, sanitized_banks, intersections_temp_fc])
         
-        intersections_temp_fc = os.path.join(scratch_gdb, f"intersections_{bank_name}")
         arcpy.analysis.Intersect([sanitized_transects, sanitized_banks], intersections_temp_fc, "ALL", "0.001 Meters", "POINT")
         
         count = int(arcpy.management.GetCount(intersections_temp_fc)[0])
@@ -616,15 +612,22 @@ def calculate_and_write_statistics(output_fc, left_intersects_fc, right_intersec
             if not d_field: 
                 raise RuntimeError(f"Cannot find field '{date_field}' in {intersects_fc}")
 
-            with arcpy.da.SearchCursor(intersects_fc, [t_id_field, d_field, "SHAPE@"]) as cursor:
-                for tid, date_val, geom in cursor:
+            u_field = next((f for f in all_fields if f.lower() in ["dsas_uncy", "uncertainty", "uncy"]), None)
+            search_cols = [t_id_field, d_field, "SHAPE@"]
+            if u_field:
+                search_cols.append(u_field)
+
+            with arcpy.da.SearchCursor(intersects_fc, search_cols) as cursor:
+                for row in cursor:
+                    tid, date_val, geom = row[0], row[1], row[2]
+                    uncy_val = float(row[3]) if u_field and row[3] is not None else 10.0
                     py_date = parse_date_field(date_val)
                     if py_date:
                         year = py_date.year
                         unique_years.add(year)
                         if min_year is None or year < min_year: min_year = year
                         if max_year is None or year > max_year: max_year = year
-                        all_intersects[tid][year][side_char] = geom
+                        all_intersects[tid][year][side_char] = {'point': geom, 'uncy': uncy_val}
 
         if left_intersects_fc: aggregate_data(left_intersects_fc, 'L')
         if right_intersects_fc: aggregate_data(right_intersects_fc, 'R')
@@ -633,25 +636,35 @@ def calculate_and_write_statistics(output_fc, left_intersects_fc, right_intersec
         nbm_r_field = f"NBM_{min_year}_{max_year}_R_m" if min_year and max_year else "NBM_R_m"
         
         if left_intersects_fc:
-            arcpy.management.AddField(output_fc, nbm_l_field, "DOUBLE"); arcpy.management.AddField(output_fc, "EPR_L_m_yr", "DOUBLE")
-            arcpy.management.AddField(output_fc, "LRR_L_m_yr", "DOUBLE"); arcpy.management.AddField(output_fc, "LRR_L_R2", "DOUBLE")
+            arcpy.management.AddField(output_fc, nbm_l_field, "DOUBLE")
+            arcpy.management.AddField(output_fc, "EPR_L_m_yr", "DOUBLE")
+            arcpy.management.AddField(output_fc, "LRR_L_m_yr", "DOUBLE")
+            arcpy.management.AddField(output_fc, "LRR_L_R2", "DOUBLE")
+            arcpy.management.AddField(output_fc, "WLR_L_m_yr", "DOUBLE")
+            arcpy.management.AddField(output_fc, "WLR_L_R2", "DOUBLE")
+            arcpy.management.AddField(output_fc, "WLR_L_SE", "DOUBLE")
         if right_intersects_fc:
-            arcpy.management.AddField(output_fc, nbm_r_field, "DOUBLE"); arcpy.management.AddField(output_fc, "EPR_R_m_yr", "DOUBLE")
-            arcpy.management.AddField(output_fc, "LRR_R_m_yr", "DOUBLE"); arcpy.management.AddField(output_fc, "LRR_R_R2", "DOUBLE")
+            arcpy.management.AddField(output_fc, nbm_r_field, "DOUBLE")
+            arcpy.management.AddField(output_fc, "EPR_R_m_yr", "DOUBLE")
+            arcpy.management.AddField(output_fc, "LRR_R_m_yr", "DOUBLE")
+            arcpy.management.AddField(output_fc, "LRR_R_R2", "DOUBLE")
+            arcpy.management.AddField(output_fc, "WLR_R_m_yr", "DOUBLE")
+            arcpy.management.AddField(output_fc, "WLR_R_R2", "DOUBLE")
+            arcpy.management.AddField(output_fc, "WLR_R_SE", "DOUBLE")
         
         sorted_years = sorted(list(unique_years))
         for year in sorted_years:
             arcpy.management.AddField(output_fc, f"Width_{year}_m", "DOUBLE")
 
-        update_fields = ["TransectID"] + [f.name for f in arcpy.ListFields(output_fc) if f.name.startswith(('NBM', 'EPR', 'LRR', 'Width'))]
+        update_fields = ["TransectID"] + [f.name for f in arcpy.ListFields(output_fc) if f.name.startswith(('NBM', 'EPR', 'LRR', 'WLR', 'Width'))]
         with arcpy.da.UpdateCursor(output_fc, update_fields) as cursor:
             for row in cursor:
                 tid = row[0]
                 transect_intersects = all_intersects.get(tid)
                 if not transect_intersects: continue
 
-                left_rate_data = [{'date': datetime.date(y, 1, 1), 'point': p['L']} for y, p in transect_intersects.items() if 'L' in p]
-                right_rate_data = [{'date': datetime.date(y, 1, 1), 'point': p['R']} for y, p in transect_intersects.items() if 'R' in p]
+                left_rate_data = [{'date': datetime.date(y, 1, 1), 'point': p['L']['point'], 'uncy': p['L']['uncy']} for y, p in transect_intersects.items() if 'L' in p]
+                right_rate_data = [{'date': datetime.date(y, 1, 1), 'point': p['R']['point'], 'uncy': p['R']['uncy']} for y, p in transect_intersects.items() if 'R' in p]
 
                 if left_rate_data: process_bank_rates(row, left_rate_data, 'L', update_fields, linregress, baseline_geom, nbm_l_field)
                 if right_rate_data: process_bank_rates(row, right_rate_data, 'R', update_fields, linregress, baseline_geom, nbm_r_field)
@@ -659,39 +672,84 @@ def calculate_and_write_statistics(output_fc, left_intersects_fc, right_intersec
                 for year in sorted_years:
                     year_data = transect_intersects.get(year)
                     if year_data and 'L' in year_data and 'R' in year_data:
-                        width = year_data['L'].distanceTo(year_data['R'])
+                        width = year_data['L']['point'].distanceTo(year_data['R']['point'])
                         row[update_fields.index(f"Width_{year}_m")] = width
                 
                 cursor.updateRow(row)
 
-        arcpy.AddMessage("Step 6/6: Analysis complete.")
+        arcpy.AddMessage("Step 6/6: Analysis complete (EPR, LRR, WLR, and Width timeseries calculated).")
     except ImportError: arcpy.AddError("'scipy' is required for LRR calculation."); raise
     except Exception as e: arcpy.AddError(f"Error calculating statistics: {e}"); raise
 
 def process_bank_rates(row, intersections, bank_suffix, fields, linregress, baseline_geom, nbm_field_name):
     if len(intersections) < 2: return
     
-    all_distances = [{'date': item['date'], 'distance': item['point'].distanceTo(baseline_geom)} for item in intersections]
+    all_distances = [{'date': item['date'], 'distance': item['point'].distanceTo(baseline_geom), 'uncy': item.get('uncy', 10.0)} for item in intersections]
     all_distances.sort(key=lambda x: x['date'])
     
     oldest, newest = all_distances[0], all_distances[-1]
     
     nbm = newest['distance'] - oldest['distance']
     if bank_suffix == 'L': nbm = -nbm
-    row[fields.index(nbm_field_name)] = nbm
+    if nbm_field_name in fields:
+        row[fields.index(nbm_field_name)] = nbm
     
     time_delta = (newest['date'] - oldest['date']).days / 365.25
-    if time_delta > 0: row[fields.index(f"EPR_{bank_suffix}_m_yr")] = nbm / time_delta
+    if time_delta > 0 and f"EPR_{bank_suffix}_m_yr" in fields:
+        row[fields.index(f"EPR_{bank_suffix}_m_yr")] = nbm / time_delta
     
     dates = [d['date'].toordinal() for d in all_distances]
     distances = [d['distance'] for d in all_distances]
+    uncies = [max(0.1, float(d.get('uncy', 10.0))) for d in all_distances]
+    
+    # 1. Ordinary Linear Regression Rate (LRR)
     try:
         slope, _, r_val, _, _ = linregress(dates, distances)
         lrr = slope * 365.25
         if bank_suffix == 'L': lrr = -lrr
-        row[fields.index(f"LRR_{bank_suffix}_m_yr")] = lrr
-        row[fields.index(f"LRR_{bank_suffix}_R2")] = r_val**2
-    except: pass
+        if f"LRR_{bank_suffix}_m_yr" in fields:
+            row[fields.index(f"LRR_{bank_suffix}_m_yr")] = lrr
+        if f"LRR_{bank_suffix}_R2" in fields:
+            row[fields.index(f"LRR_{bank_suffix}_R2")] = r_val**2
+    except Exception:
+        pass
+
+    # 2. Weighted Linear Regression Rate (WLR) based on DSAS inverse variance weights (w_i = 1 / uncy^2)
+    try:
+        weights = [1.0 / (u * u) for u in uncies]
+        w_sum = sum(weights)
+        x_w = sum(w * x for w, x in zip(weights, dates)) / w_sum
+        y_w = sum(w * y for w, y in zip(weights, distances)) / w_sum
+        
+        ss_xx_w = sum(w * (x - x_w)**2 for w, x in zip(weights, dates))
+        ss_xy_w = sum(w * (x - x_w) * (y - y_w) for w, x, y in zip(weights, dates, distances))
+        
+        if ss_xx_w > 1e-9:
+            w_slope = ss_xy_w / ss_xx_w
+            w_intercept = y_w - w_slope * x_w
+            wlr = w_slope * 365.25
+            if bank_suffix == 'L': wlr = -wlr
+            
+            ss_tot_w = sum(w * (y - y_w)**2 for w, y in zip(weights, distances))
+            ss_res_w = sum(w * (y - (w_intercept + w_slope * x))**2 for w, x, y in zip(weights, dates, distances))
+            wlr_r2 = max(0.0, min(1.0, 1.0 - (ss_res_w / ss_tot_w))) if ss_tot_w > 1e-9 else 1.0
+            
+            n_pts = len(dates)
+            if n_pts > 2:
+                s2 = ss_res_w / ((n_pts - 2) * (w_sum / n_pts))
+                wlr_se = math.sqrt(max(0.0, s2 / ss_xx_w)) * 365.25
+            else:
+                dt_days = abs(dates[1] - dates[0])
+                wlr_se = (math.hypot(uncies[0], uncies[1]) / max(1.0, dt_days)) * 365.25
+            
+            if f"WLR_{bank_suffix}_m_yr" in fields:
+                row[fields.index(f"WLR_{bank_suffix}_m_yr")] = wlr
+            if f"WLR_{bank_suffix}_R2" in fields:
+                row[fields.index(f"WLR_{bank_suffix}_R2")] = wlr_r2
+            if f"WLR_{bank_suffix}_SE" in fields:
+                row[fields.index(f"WLR_{bank_suffix}_SE")] = wlr_se
+    except Exception:
+        pass
 
 def main(left_fc=None, right_fc=None, date_field=None, spacing=None, output_baseline_fc=None, output_fc=None, output_intersections_fc=None):
     temp_data_to_clean = []
@@ -1033,8 +1091,13 @@ class RiverBodyExtractor(object):
             direction="Input",
             category="Satellite Data Source"
         )
-        p_sensor.filter.list = ["Sentinel-2 (10m)", "Landsat 8/9 (30m)", "Sentinel-1 SAR (10m)", "Auto-Detect"]
-        p_sensor.value = "Sentinel-2 (10m)"
+        p_sensor.filter.list = [
+            "Auto (Sentinel-2 >=2016, Landsat <2016)",
+            "Sentinel-2 (10m)",
+            "Landsat 8/9 (30m)",
+            "Sentinel-1 SAR (10m)"
+        ]
+        p_sensor.value = "Auto (Sentinel-2 >=2016, Landsat <2016)"
 
         p_buffer = arcpy.Parameter(
             displayName="Corridor Buffer Distance (km)",
@@ -1125,10 +1188,67 @@ class RiverBodyExtractor(object):
         )
         p_cores.value = -1
 
+        p_dem = arcpy.Parameter(
+            displayName="Digital Elevation Model (DEM) Raster",
+            name="dem_path",
+            datatype=["DEFile", "GPRasterLayer"],
+            parameterType="Optional",
+            direction="Input",
+            category="Topographic Constraints"
+        )
+
+        p_use_barrier = arcpy.Parameter(
+            displayName="Enforce 3D Topographic Barrier",
+            name="use_dem_barrier",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Topographic Constraints"
+        )
+        p_use_barrier.value = True
+
+        p_relief = arcpy.Parameter(
+            displayName="Barrier Relative Relief Threshold (m)",
+            name="barrier_relief_m",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Topographic Constraints"
+        )
+        p_relief.value = 30.0
+
+        p_infill = arcpy.Parameter(
+            displayName="Enable Landsat Cloud/Void Infill (for Sentinel-2 >=2016)",
+            name="enable_landsat_infill",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Satellite Data Source"
+        )
+        p_infill.value = True
+
+        p_water_index = arcpy.Parameter(
+            displayName="Water Index Extraction Method",
+            name="water_index_method",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="Extraction Thresholds"
+        )
+        p_water_index.filter.list = [
+            "Ensemble Consensus (MNDWI + AWEI + NDWI)",
+            "MNDWI (Green - SWIR1) / (Green + SWIR1)",
+            "AWEIsh (Shadow-Penetrating Multi-Band)",
+            "AWEInsh (Non-Shadow Multi-Band)",
+            "NDWI (Green - NIR) / (Green + NIR)"
+        ]
+        p_water_index.value = "Ensemble Consensus (MNDWI + AWEI + NDWI)"
+
         return [
             p_guide, p_imagery, p_start_year, p_end_year, p_sensor,
             p_buffer, p_trim, p_offset, p_min_area, p_out_gdb,
-            p_out_lb, p_out_rb, p_save_monthly, p_cores
+            p_out_lb, p_out_rb, p_save_monthly, p_cores,
+            p_dem, p_use_barrier, p_relief, p_infill, p_water_index
         ]
 
     def isLicensed(self):
@@ -1138,9 +1258,23 @@ class RiverBodyExtractor(object):
         return
 
     def updateMessages(self, parameters):
+        if parameters[0].value:
+            try:
+                desc = arcpy.Describe(parameters[0].value)
+                if desc.spatialReference and desc.spatialReference.type != "Projected":
+                    parameters[0].setErrorMessage(
+                        "Input River Guide Polyline must be in a Projected Coordinate System (metric units). "
+                        "Geographic coordinates (degrees) cause inaccurate corridor buffering."
+                    )
+            except Exception:
+                pass
+
         if parameters[2].value and parameters[3].value:
             if parameters[2].value > parameters[3].value:
                 parameters[2].setErrorMessage("Start Year must be less than or equal to End Year.")
+
+        if parameters[5].value is not None and parameters[5].value <= 0:
+            parameters[5].setErrorMessage("Corridor Buffer Distance must be greater than 0 km.")
         return
 
     def execute(self, parameters, messages):
@@ -1158,6 +1292,11 @@ class RiverBodyExtractor(object):
         out_rb = parameters[11].valueAsText or "Annual_Right_Banks"
         save_monthly = bool(parameters[12].value) if parameters[12].value is not None else True
         parallel_cores = int(parameters[13].value) if len(parameters) > 13 and parameters[13].value is not None else -1
+        dem_path = parameters[14].valueAsText if len(parameters) > 14 and parameters[14].value is not None else None
+        use_dem_barrier = bool(parameters[15].value) if len(parameters) > 15 and parameters[15].value is not None else True
+        barrier_relief_m = float(parameters[16].value) if len(parameters) > 16 and parameters[16].value is not None else 30.0
+        enable_infill = bool(parameters[17].value) if len(parameters) > 17 and parameters[17].value is not None else True
+        water_index_method = parameters[18].valueAsText if len(parameters) > 18 and parameters[18].valueAsText else "Ensemble Consensus (MNDWI + AWEI + NDWI)"
 
         import sys
         scripts_dir = os.path.join(os.path.dirname(__file__), "scripts")
@@ -1180,7 +1319,12 @@ class RiverBodyExtractor(object):
             out_left_bank=out_lb,
             out_right_bank=out_rb,
             save_monthly=save_monthly,
-            n_jobs=parallel_cores
+            n_jobs=parallel_cores,
+            dem_path=dem_path,
+            use_dem_barrier=use_dem_barrier,
+            barrier_relief_m=barrier_relief_m,
+            enable_landsat_infill=enable_infill,
+            water_index_method=water_index_method
         )
 
 # =============================================================================

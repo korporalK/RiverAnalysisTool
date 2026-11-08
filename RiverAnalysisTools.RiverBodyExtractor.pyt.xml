@@ -1,16 +1,16 @@
-﻿<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="utf-8"?>
 <metadata xml:lang="en">
-  <Esri>
-    <CreaDate>20260904</CreaDate>
-    <CreaTime>18000000</CreaTime>
-    <ArcGISFormat>1.0</ArcGISFormat>
-    <SyncOnce>TRUE</SyncOnce>
-    <ArcGISProfile>ItemDescription</ArcGISProfile>
-    <ModDate>20260904</ModDate>
-    <ModTime>193000</ModTime>
-  </Esri>
-  <tool name="RiverBodyExtractor" displayname="0. Automated River Body and Bankline Extractor">
-    <summary>
+	<Esri>
+		<CreaDate>20260904</CreaDate>
+		<CreaTime>18000000</CreaTime>
+		<ArcGISFormat>1.0</ArcGISFormat>
+		<SyncOnce>TRUE</SyncOnce>
+		<ArcGISProfile>ItemDescription</ArcGISProfile>
+		<ModDate>20260904</ModDate>
+		<ModTime>193000</ModTime>
+	</Esri>
+	<tool name="RiverBodyExtractor" displayname="0. Automated River Body and Bankline Extractor">
+		<summary>
       &lt;div&gt;
         &lt;p&gt;&lt;b&gt;0. Automated River Body &amp;amp; Bankline Extractor&lt;/b&gt; extracts clean, robust annual outer banklines (Left Bank and Right Bank) from multispectral (Sentinel-2, Landsat 8/9) and microwave (Sentinel-1 SAR) imagery.&lt;/p&gt;
         &lt;p&gt;&lt;b&gt;Key Pipeline Features:&lt;/b&gt;
@@ -24,63 +24,90 @@
         &lt;/p&gt;
       &lt;/div&gt;
     </summary>
-    <parameters>
-      <param name="in_guide_polyline" displayname="Input River Guide Polyline" type="Required" direction="Input" datatype="GPFeatureLayer">
-        <dialogReference>&lt;div&gt;&lt;p&gt;Polyline feature class representing the approximate course and flow direction (upstream to downstream) of the river reach.&lt;/p&gt;&lt;/div&gt;</dialogReference>
-        <commandReference>Polyline feature class representing the river guide course.</commandReference>
-      </param>
-      <param name="imagery_source" displayname="Input Imagery Source (Folder or Raster)" type="Required" direction="Input" datatype="DEFolder">
-        <dialogReference>&lt;div&gt;&lt;p&gt;Directory containing structured satellite imagery (organized as &amp;lt;Year&amp;gt;/&amp;lt;Month&amp;gt;) or a single mosaic raster dataset.&lt;/p&gt;&lt;/div&gt;</dialogReference>
-        <commandReference>Input imagery folder or raster path.</commandReference>
-      </param>
-      <param name="start_year" displayname="Start Year" type="Required" direction="Input" datatype="GPLong">
-        <dialogReference>&lt;div&gt;&lt;p&gt;The starting calendar year for annual bankline extraction (e.g., 2020).&lt;/p&gt;&lt;/div&gt;</dialogReference>
-        <commandReference>Starting calendar year.</commandReference>
-      </param>
-      <param name="end_year" displayname="End Year" type="Required" direction="Input" datatype="GPLong">
-        <dialogReference>&lt;div&gt;&lt;p&gt;The ending calendar year for annual bankline extraction (e.g., 2023).&lt;/p&gt;&lt;/div&gt;</dialogReference>
-        <commandReference>Ending calendar year.</commandReference>
-      </param>
-      <param name="sensor_type" displayname="Sensor Type" type="Required" direction="Input" datatype="GPString">
-        <dialogReference>&lt;div&gt;&lt;p&gt;Satellite sensor family: Sentinel-2 (10m), Landsat 8/9 (30m), Sentinel-1 SAR (10m), or Auto-Detect.&lt;/p&gt;&lt;/div&gt;</dialogReference>
-        <commandReference>Target satellite sensor family.</commandReference>
-      </param>
-      <param name="buffer_km" displayname="Corridor Buffer Distance (km)" type="Required" direction="Input" datatype="GPDouble">
-        <dialogReference>&lt;div&gt;&lt;p&gt;Lateral buffer distance on either side of the guide polyline (default: 10.0 km). Limits raster computation to the active river valley.&lt;/p&gt;&lt;/div&gt;</dialogReference>
-        <commandReference>Corridor buffer distance in kilometers.</commandReference>
-      </param>
-      <param name="trim_km" displayname="Start/End Trim Distance (km)" type="Required" direction="Input" datatype="GPDouble">
-        <dialogReference>&lt;div&gt;&lt;p&gt;Distance trimmed from the upstream head and downstream mouth (default: 1.0 km) to eliminate artificial straight-edge tile/buffer boundaries.&lt;/p&gt;&lt;/div&gt;</dialogReference>
-        <commandReference>Trimming distance in kilometers from reach extremities.</commandReference>
-      </param>
-      <param name="water_offset" displayname="Water Index Sensitivity Offset" type="Optional" direction="Input" datatype="GPDouble">
-        <dialogReference>&lt;div&gt;&lt;p&gt;Offset applied to the dynamically calculated Otsu MNDWI threshold (default: 0.0, range -0.2 to +0.2). Positive values produce stricter water boundaries; negative values capture shallower flood pulses.&lt;/p&gt;&lt;/div&gt;</dialogReference>
-        <commandReference>Manual sensitivity offset for MNDWI thresholding.</commandReference>
-      </param>
-      <param name="min_area_ha" displayname="Minimum Water Body Area (Hectares)" type="Optional" direction="Input" datatype="GPDouble">
-        <dialogReference>&lt;div&gt;&lt;p&gt;Minimum area threshold (default: 2.0 hectares) used in morphological sieving to purge small noise ponds.&lt;/p&gt;&lt;/div&gt;</dialogReference>
-        <commandReference>Minimum water body area threshold in hectares.</commandReference>
-      </param>
-      <param name="out_gdb" displayname="Output Geodatabase" type="Optional" direction="Input" datatype="DEWorkspace">
-        <dialogReference>&lt;div&gt;&lt;p&gt;Destination File Geodatabase for extracted feature classes (defaults to the project Geodatabase).&lt;/p&gt;&lt;/div&gt;</dialogReference>
-        <commandReference>Destination File Geodatabase.</commandReference>
-      </param>
-      <param name="out_left_bank" displayname="Output Annual Left Bank Name" type="Required" direction="Input" datatype="GPString">
-        <dialogReference>&lt;div&gt;&lt;p&gt;Name of the output feature class containing annual Left Banks (default: Annual_Left_Banks).&lt;/p&gt;&lt;/div&gt;</dialogReference>
-        <commandReference>Output Left Bank feature class name.</commandReference>
-      </param>
-      <param name="out_right_bank" displayname="Output Annual Right Bank Name" type="Required" direction="Input" datatype="GPString">
-        <dialogReference>&lt;div&gt;&lt;p&gt;Name of the output feature class containing annual Right Banks (default: Annual_Right_Banks).&lt;/p&gt;&lt;/div&gt;</dialogReference>
-        <commandReference>Output Right Bank feature class name.</commandReference>
-      </param>
-      <param name="save_monthly" displayname="Save Monthly Streamlines and Dry Segments" type="Optional" direction="Input" datatype="GPBoolean">
-        <dialogReference>&lt;div&gt;&lt;p&gt;If checked, also exports individual monthly streamlines and the linear-stationing dry segments inventory.&lt;/p&gt;&lt;/div&gt;</dialogReference>
-        <commandReference>Boolean toggle to save monthly streamlines and dry segments.</commandReference>
-      </param>
-      <param name="parallel_cores" displayname="Parallel Processing (CPU Cores)" type="Optional" direction="Input" datatype="GPLong">
-        <dialogReference>&lt;div&gt;&lt;p&gt;Number of CPU cores to allocate for parallel monthly raster processing and band downloads (default: -1 for all available cores). Utilizing multicore parallel processing speeds up annual extraction cycles by up to 12x.&lt;/p&gt;&lt;/div&gt;</dialogReference>
-        <commandReference>Number of parallel CPU cores to allocate (-1 for all cores).</commandReference>
-      </param>
-    </parameters>
-  </tool>
+		<parameters>
+			<param name="in_guide_polyline" displayname="Input River Guide Polyline" type="Required" direction="Input" datatype="GPFeatureLayer">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Polyline feature class representing the approximate course and flow direction (upstream to downstream) of the river reach.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Polyline feature class representing the river guide course.</commandReference>
+			</param>
+			<param name="imagery_source" displayname="Input Imagery Source (Folder or Raster)" type="Required" direction="Input" datatype="DEFolder">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Directory containing structured satellite imagery (organized as &amp;lt;Year&amp;gt;/&amp;lt;Month&amp;gt;) or a single mosaic raster dataset.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Input imagery folder or raster path.</commandReference>
+			</param>
+			<param name="start_year" displayname="Start Year" type="Required" direction="Input" datatype="GPLong">
+				<dialogReference>&lt;div&gt;&lt;p&gt;The starting calendar year for annual bankline extraction (e.g., 2020).&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Starting calendar year.</commandReference>
+			</param>
+			<param name="end_year" displayname="End Year" type="Required" direction="Input" datatype="GPLong">
+				<dialogReference>&lt;div&gt;&lt;p&gt;The ending calendar year for annual bankline extraction (e.g., 2023).&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Ending calendar year.</commandReference>
+			</param>
+			<param name="sensor_type" displayname="Sensor Type" type="Required" direction="Input" datatype="GPString">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Satellite sensor family: Sentinel-2 (10m), Landsat 8/9 (30m), Sentinel-1 SAR (10m), or Auto-Detect.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Target satellite sensor family.</commandReference>
+			</param>
+			<param name="buffer_km" displayname="Corridor Buffer Distance (km)" type="Required" direction="Input" datatype="GPDouble">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Lateral buffer distance on either side of the guide polyline (default: 10.0 km). Limits raster computation to the active river valley.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Corridor buffer distance in kilometers.</commandReference>
+			</param>
+			<param name="trim_km" displayname="Start/End Trim Distance (km)" type="Required" direction="Input" datatype="GPDouble">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Distance trimmed from the upstream head and downstream mouth (default: 1.0 km) to eliminate artificial straight-edge tile/buffer boundaries.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Trimming distance in kilometers from reach extremities.</commandReference>
+			</param>
+			<param name="water_offset" displayname="Water Index Sensitivity Offset" type="Optional" direction="Input" datatype="GPDouble">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Offset applied to the dynamically calculated Otsu MNDWI threshold (default: 0.0, range -0.2 to +0.2). Positive values produce stricter water boundaries; negative values capture shallower flood pulses.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Manual sensitivity offset for MNDWI thresholding.</commandReference>
+			</param>
+			<param name="min_area_ha" displayname="Minimum Water Body Area (Hectares)" type="Optional" direction="Input" datatype="GPDouble">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Minimum area threshold (default: 2.0 hectares) used in morphological sieving to purge small noise ponds.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Minimum water body area threshold in hectares.</commandReference>
+			</param>
+			<param name="out_gdb" displayname="Output Geodatabase" type="Optional" direction="Input" datatype="DEWorkspace">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Destination File Geodatabase for extracted feature classes (defaults to the project Geodatabase).&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Destination File Geodatabase.</commandReference>
+			</param>
+			<param name="out_left_bank" displayname="Output Annual Left Bank Name" type="Required" direction="Input" datatype="GPString">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Name of the output feature class containing annual Left Banks (default: Annual_Left_Banks).&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Output Left Bank feature class name.</commandReference>
+			</param>
+			<param name="out_right_bank" displayname="Output Annual Right Bank Name" type="Required" direction="Input" datatype="GPString">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Name of the output feature class containing annual Right Banks (default: Annual_Right_Banks).&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Output Right Bank feature class name.</commandReference>
+			</param>
+			<param name="save_monthly" displayname="Save Monthly Streamlines and Dry Segments" type="Optional" direction="Input" datatype="GPBoolean">
+				<dialogReference>&lt;div&gt;&lt;p&gt;If checked, also exports individual monthly streamlines and the linear-stationing dry segments inventory.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Boolean toggle to save monthly streamlines and dry segments.</commandReference>
+			</param>
+			<param name="parallel_cores" displayname="Parallel Processing (CPU Cores)" type="Optional" direction="Input" datatype="GPLong">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Number of CPU cores to allocate for parallel monthly raster processing and band downloads (default: -1 for all available cores). Utilizing multicore parallel processing speeds up annual extraction cycles by up to 12x.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Number of parallel CPU cores to allocate (-1 for all cores).</commandReference>
+			</param>
+			<param name="dem_path" displayname="Digital Elevation Model (DEM) Raster" type="Optional" direction="Input" datatype="DEFile">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Optional path to a local Digital Elevation Model (DEM) raster (e.g. Copernicus GLO-30, SRTM, or ALOS AW3D30). If omitted and topographic barrier enforcement is active, the engine automatically accesses global Copernicus 30m cloud DEM data.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Optional Digital Elevation Model (DEM) raster path.</commandReference>
+			</param>
+			<param name="use_dem_barrier" displayname="Enforce 3D Topographic Barrier" type="Optional" direction="Input" datatype="GPBoolean">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Enforces a 3D physical topographic barrier derived from DEM relative relief along the valley floor. Prevents planar raster dilations, closing algorithms, or streamlines from jumping across bedrock ridges or terrace valley walls.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Enforce 3D DEM valley barrier boundary.</commandReference>
+			</param>
+			<param name="barrier_relief_m" displayname="Barrier Relative Relief Threshold (m)" type="Optional" direction="Input" datatype="GPDouble">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Relative elevation difference in meters above the active river talweg (default: 30.0 m) that constitutes a hard topographic wall.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Relative elevation threshold in meters defining valley walls.</commandReference>
+			</param>
+			<param name="enable_landsat_infill" displayname="Enable Landsat Cloud/Void Infill (for Sentinel-2 &gt;=2016)" type="Optional" direction="Input" datatype="GPBoolean">
+				<dialogReference>&lt;div&gt;&lt;p&gt;For epochs &gt;= 2016, keeps Sentinel-2 (10m) as the primary sensor while automatically infilling localized cloud, shadow, or sensor void pixels from secondary Landsat (30m) acquisitions. Native 30m index calculation is performed prior to snap-registered resampling to preserve radiometric integrity.&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Enable Landsat infill for cloudy Sentinel-2 pixels.</commandReference>
+			</param>
+			<param name="water_index_method" displayname="Water Index Extraction Method" type="Optional" direction="Input" datatype="GPString">
+				<dialogReference>&lt;div&gt;&lt;p&gt;Multi-water index algorithm for water body extraction. Options include:
+&lt;ul&gt;
+  &lt;li&gt;&lt;b&gt;Ensemble Consensus (MNDWI + AWEI + NDWI):&lt;/b&gt; Multi-index voting consensus with orthogonal NDVI vegetation veto (&amp;gt;0.18) and SWIR absorption ceiling.&lt;/li&gt;
+  &lt;li&gt;&lt;b&gt;MNDWI:&lt;/b&gt; Modified Normalized Difference Water Index (Xu, 2006).&lt;/li&gt;
+  &lt;li&gt;&lt;b&gt;AWEIsh:&lt;/b&gt; Automated Water Extraction Index with shadow elimination (Feyisa et al., 2014).&lt;/li&gt;
+  &lt;li&gt;&lt;b&gt;AWEInsh:&lt;/b&gt; Automated Water Extraction Index for non-shadow terrain (Feyisa et al., 2014).&lt;/li&gt;
+  &lt;li&gt;&lt;b&gt;NDWI:&lt;/b&gt; Normalized Difference Water Index (McFeeters, 1996).&lt;/li&gt;
+&lt;/ul&gt;&lt;/p&gt;&lt;/div&gt;</dialogReference>
+				<commandReference>Water extraction index method (Ensemble Consensus, MNDWI, AWEIsh, AWEInsh, NDWI).</commandReference>
+			</param>
+		</parameters>
+	</tool>
 </metadata>
