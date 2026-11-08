@@ -427,7 +427,9 @@ def compute_binary_water_mask_raster(
         try:
             desc_cached = arcpy.Describe(out_mask_path)
             if getattr(desc_cached, "bandCount", 0) >= 1 and getattr(desc_cached, "width", 0) > 0 and getattr(desc_cached, "height", 0) > 0:
-                return out_mask_path
+                arr_check = arcpy.RasterToNumPyArray(out_mask_path)
+                if np.any(arr_check == 1):
+                    return out_mask_path
         except Exception:
             pass
 
@@ -448,6 +450,39 @@ def compute_binary_water_mask_raster(
         return None
 
     n_bands = arr.shape[0]
+
+    # Check for GEE River Input Export v2 signature:
+    # 10 bands: 0:MNDWI, 1:NDVI, 2:BSI, 3:water, 4:veg, 5:bare, 6:built, 7:dw_bare, 8:dw_label, 9:n_obs
+    if n_bands >= 10:
+        b_water = arr[3]
+        u_w = np.unique(b_water)
+        if set(u_w).issubset({0, 1}):
+            log_msg(f"Detected GEE River Input Export v2 raster ({n_bands} bands). Extracting cloud-derived water mask directly...")
+            water_mask = b_water.astype(np.uint8)
+            if preserve_nodata:
+                b_nobs = arr[9]
+                no_obs = (b_nobs == 0)
+                water_mask[no_obs] = 255
+
+            dx = (r.extent.XMax - r.extent.XMin) / water_mask.shape[1]
+            dy = (r.extent.YMax - r.extent.YMin) / water_mask.shape[0]
+            lower_left = arcpy.Point(r.extent.XMin, r.extent.YMin)
+            os.makedirs(os.path.dirname(out_mask_path), exist_ok=True)
+            temp_raster = arcpy.NumPyArrayToRaster(water_mask, lower_left, dx, dy)
+            arcpy.management.DefineProjection(temp_raster, r.spatialReference)
+            if preserve_nodata:
+                try:
+                    arcpy.management.SetRasterProperties(temp_raster, nodata="1 255")
+                except Exception:
+                    pass
+            if arcpy.Exists(out_mask_path):
+                try:
+                    arcpy.management.Delete(out_mask_path)
+                except Exception:
+                    pass
+            temp_raster.save(out_mask_path)
+            return out_mask_path
+
     b_blue, b_green, b_red, b_nir, b_swir, b_swir2, b_scl = None, None, None, None, None, None, None
 
     if n_bands >= 8:
@@ -4542,8 +4577,8 @@ def run_river_body_extractor(
     water_offset: float = 0.0,
     min_area_ha: float = 2.0,
     out_gdb: Optional[str] = None,
-    out_left_bank: str = "Annual_Left_Banks_Phase2",
-    out_right_bank: str = "Annual_Right_Banks_Phase2",
+    out_left_bank: str = "Annual_Left_Banks",
+    out_right_bank: str = "Annual_Right_Banks",
     save_monthly: bool = True,
     n_jobs: int = -1,
     dem_path: Optional[str] = None,
@@ -4722,7 +4757,7 @@ def run_river_body_extractor(
 
             for rf in raster_files:
                 rf_base = os.path.basename(rf).lower()
-                is_s2 = any(k in rf_base for k in ["s2", "sentinel2", "sentinel-2", "msi"])
+                is_s2 = any(k in rf_base for k in ["s2", "sentinel2", "sentinel-2", "msi", "gee", "_masks"])
                 is_ls = any(k in rf_base for k in ["lc08", "lc09", "le07", "lt05", "landsat", "ls8", "ls9"])
 
                 if is_s2 and not is_ls:
@@ -4906,41 +4941,22 @@ def run_river_body_extractor(
                 )
 
                 if polys:
-                    # Phase 5: Fluvial Scored Channel Classification (Phase 2 Integration)
-                    # Principle: DEFAULT TO KEEP. Keeps MAIN_RIVER and UNCERTAIN features; prunes confirmed ARTIFICIAL canals.
-                    try:
-                        from FluvialChannelClassifier import FluvialClassifierConfig, classify_water_features
-                        water_tuples = [(i + 1, p) for i, p in enumerate(polys)]
-                        cfg = FluvialClassifierConfig(
-                            score_keep_threshold=0.55,
-                            belt_closing_radius_m=600.0,
-                            max_bifurcation_gap_m=1200.0
-                        )
-                        cls_results = classify_water_features(
-                            water_polygons=water_tuples,
-                            guide_line=guide_geom,
-                            config=cfg
-                        )
-                        polys_t2 = [r["geom"] for r in cls_results if r["class"] in ["MAIN_RIVER", "UNCERTAIN"]]
-                        log_msg(f"Fluvial Channel Classifier: Retained {len(polys_t2)} features (Pruned {len(polys) - len(polys_t2)} confirmed artificial)")
-                    except Exception as e:
-                        log_msg(f"Fluvial Channel Classifier fallback to span filter due to: {e}", level="WARN")
-                        polys_t2 = tier2_reach_span_filter(polys, guide_geom, corridor_width_m=8000.0, min_reach_span_ratio=0.05, min_reach_span_m=500.0)
-                        
+                    # Phase 5: 5-Tier River Cleaning Engine
+                    polys_t2 = tier2_reach_span_filter(polys, guide_geom, corridor_width_m=4000.0, min_reach_span_ratio=0.10, min_reach_span_m=1000.0)
                     if not polys_t2:
                         polys_t2 = sorted(polys, key=lambda p: p.area, reverse=True)[:1]
-                    solid_polys = [tier3_eradicate_holes(p, max_island_area_m2=5_000_000.0) for p in polys_t2]
+                    solid_polys = [tier3_eradicate_holes(p, max_island_area_m2=1_000_000.0) for p in polys_t2]
                     channel_poly, gap_connectors, connector_records = bridge_channel_gaps(
                         channel_polygons=solid_polys,
                         guide_line=guide_geom,
                         bridge_width_m=70.0,
                         welding_buffer_m=15.0,
                         max_bridge_gap_m=max_bridge_gap_m,
-                        max_island_area_m2=5_000_000.0,
-                        max_braid_gap_m=2500.0,
-                        min_braid_area_m2=200_000.0,
-                        min_braid_char_width_m=50.0,
-                        max_braid_dist_from_guide_m=12000.0,
+                        max_island_area_m2=1_000_000.0,
+                        max_braid_gap_m=1500.0,
+                        min_braid_area_m2=500_000.0,
+                        min_braid_char_width_m=75.0,
+                        max_braid_dist_from_guide_m=2000.0,
                         return_records=True,
                         mountain_barrier=mountain_barrier,
                         is_mountain_gorge=is_mountain_gorge
@@ -4949,8 +4965,8 @@ def run_river_body_extractor(
                         poly=channel_poly,
                         guide_line=guide_geom,
                         closing_radius_m="adaptive",
-                        max_corridor_width_m=15000.0,
-                        simplify_tol=10.0,
+                        max_corridor_width_m=6500.0,
+                        simplify_tol=15.0,
                         mountain_barrier=mountain_barrier
                     )
                     if not clean_poly.is_valid:
