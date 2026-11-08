@@ -65,10 +65,12 @@ print(f"Exported corrected CSV: {out_csv} ({len(df)} stations, {min_km:.2f} km t
 
 # Summary by dynamic reach
 reaches = [
-    ("Zamania - Buxar Meander Transition", 1238, 1350),
-    ("Buxar - Patna West Braided Plain", 1350, 1530),
-    ("Patna - Raghopur - Mokama Braidplain", 1530, 1610),
-    ("Munger - Bhagalpur Anabranching Reach", 1610, 1726)
+    ("Upper Ganga (Bijnor - Narora)", 145, 365),
+    ("Middle Ganga (Narora - Farrukhabad)", 365, 560),
+    ("Middle Ganga (Farrukhabad - Kanpur)", 560, 720),
+    ("Middle Ganga (Kanpur - Prayagraj)", 720, 980),
+    ("Varanasi Reach (Prayagraj - Varanasi)", 980, 1190),
+    ("Zamania - Buxar Reach", 1190, 1373)
 ]
 
 print("\n" + "="*95)

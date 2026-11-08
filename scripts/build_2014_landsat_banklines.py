@@ -142,17 +142,38 @@ def build_2014_banklines():
         active_belt = active_belt.buffer(0)
     log_msg(f"Active Belt Area: {active_belt.area / 1e6:.2f} km^2.")
     
-    # 6. Split into continuous Jordan Banklines
-    log_msg("Splitting left and right exterior banklines...")
-    lb_raw, rb_raw = split_banks_from_polygon(active_belt, guide_3857, corridor_width=15000.0)
+    # 6. Split into continuous Jordan Banklines across all significant reaches
+    log_msg("Splitting left and right exterior banklines across all significant reaches...")
+    if isinstance(active_belt, MultiPolygon):
+        parts = [p for p in active_belt.geoms if p.area >= 10e6]
+    else:
+        parts = [active_belt]
+        
+    lb_parts = []
+    rb_parts = []
     
-    # Smooth banklines
-    lb_final = smooth_bankline_two_step(lb_raw, cell_size=30.0, prune_hairpins=True, prune_confluence_loops=True)
-    rb_final = smooth_bankline_two_step(rb_raw, cell_size=30.0, prune_hairpins=True, prune_confluence_loops=True)
-    lb_final, rb_final = enforce_non_crossing_banks(lb_final, rb_final, lb_raw, rb_raw)
-    
-    log_msg(f"2014 Continuous Left Bank:  {lb_final.length / 1000.0:.2f} km")
-    log_msg(f"2014 Continuous Right Bank: {rb_final.length / 1000.0:.2f} km")
+    for p_idx, part in enumerate(parts):
+        part_buf = part.buffer(1000)
+        sub_c = guide_3857.intersection(part_buf)
+        if sub_c.is_empty or sub_c.length < 5000:
+            continue
+        if sub_c.geom_type == "MultiLineString":
+            sub_c = max(sub_c.geoms, key=lambda g: g.length)
+            
+        lb_raw, rb_raw = split_banks_from_polygon(part, sub_c, corridor_width=15000.0)
+        lb_final = smooth_bankline_two_step(lb_raw, cell_size=30.0, prune_hairpins=True, prune_confluence_loops=True)
+        rb_final = smooth_bankline_two_step(rb_raw, cell_size=30.0, prune_hairpins=True, prune_confluence_loops=True)
+        lb_final, rb_final = enforce_non_crossing_banks(lb_final, rb_final, lb_raw, rb_raw)
+        
+        if lb_final.length >= 1000.0 and rb_final.length >= 1000.0:
+            lb_parts.append(lb_final)
+            rb_parts.append(rb_final)
+            log_msg(f"  Reach Part {p_idx} (area {part.area/1e6:.1f} km2): LB = {lb_final.length/1000.0:.1f} km, RB = {rb_final.length/1000.0:.1f} km")
+            
+    total_lb_km = sum(l.length for l in lb_parts) / 1000.0
+    total_rb_km = sum(r.length for r in rb_parts) / 1000.0
+    log_msg(f"2014 Total Continuous Left Bank:  {total_lb_km:.2f} km across {len(lb_parts)} reaches")
+    log_msg(f"2014 Total Continuous Right Bank: {total_rb_km:.2f} km across {len(rb_parts)} reaches")
     
     # 7. Write to Ganga.gdb
     schema_fields = [
@@ -174,7 +195,7 @@ def build_2014_banklines():
     fc_rb = ensure_feature_class(gdb, "Ganga_2014_Right_Bank_Corridor", "POLYLINE", sr_3857, schema_fields)
     fc_belt = ensure_feature_class(gdb, "Ganga_2014_Active_Channel_Belt_Corridor", "POLYGON", sr_3857, [("Year", "SHORT"), ("Area_sqkm", "DOUBLE"), ("Status", "TEXT")])
     
-    for fc, geom, side in [(fc_lb, lb_final, "Left"), (fc_rb, rb_final, "Right")]:
+    for fc, geom_list, side in [(fc_lb, lb_parts, "Left"), (fc_rb, rb_parts, "Right")]:
         try:
             arcpy.management.TruncateTable(fc)
         except Exception:
@@ -183,23 +204,24 @@ def build_2014_banklines():
                 
         insert_fields = ["SHAPE@", "Year", "Date", "DSAS_date", "DSAS_uncy", "Sensor", "Sensor_Mix", "Status", "Is_Estimated", "Is_Synthetic", "N_Valid", "Quality_Flag", "Length_km"]
         with arcpy.da.InsertCursor(fc, insert_fields) as cur:
-            cur.insertRow([
-                arcpy.FromWKB(geom.wkb, sr_3857),
-                2014,
-                "2014-10-25",
-                "10/25/2014",
-                30.0,
-                "Landsat 8 OLI",
-                "Landsat 8 (30m)",
-                "Full_Corridor_Provisional",
-                0,
-                0,
-                14,
-                "Landsat_Collection2_L2",
-                round(geom.length / 1000.0, 3)
-            ])
-        log_msg(f"Exported -> {os.path.basename(fc)} ({geom.length/1000.0:.2f} km)")
-        
+            for geom in geom_list:
+                cur.insertRow([
+                    arcpy.FromWKB(geom.wkb, sr_3857),
+                    2014,
+                    "2014-10-25",
+                    "10/25/2014",
+                    30.0,
+                    "Landsat 8 OLI",
+                    "Landsat 8 (30m)",
+                    "Full_Corridor_Provisional",
+                    0,
+                    0,
+                    14,
+                    "Landsat_Collection2_L2",
+                    round(geom.length / 1000.0, 3)
+                ])
+        log_msg(f"Exported -> {os.path.basename(fc)} ({len(geom_list)} segments)")
+    
     try:
         arcpy.management.TruncateTable(fc_belt)
     except Exception:
