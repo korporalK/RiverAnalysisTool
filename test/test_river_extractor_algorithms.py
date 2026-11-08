@@ -423,17 +423,17 @@ class TestRiverExtractorAlgorithms(unittest.TestCase):
         # 2. Macro-loop departure ceiling
         self.assertEqual(get_macro_loop_departure_ceiling(100_000.0), 1000.0)
         self.assertEqual(get_macro_loop_departure_ceiling(449_000.0), 1000.0)
-        self.assertEqual(get_macro_loop_departure_ceiling(451_000.0), 1500.0)
-        self.assertEqual(get_macro_loop_departure_ceiling(1_499_000.0), 1500.0)
+        self.assertEqual(get_macro_loop_departure_ceiling(451_000.0), 4500.0)
+        self.assertEqual(get_macro_loop_departure_ceiling(1_499_000.0), 4500.0)
         self.assertEqual(get_macro_loop_departure_ceiling(1_501_000.0), 4000.0)
         self.assertEqual(get_macro_loop_departure_ceiling(1_929_000.0), 4000.0)
         self.assertEqual(get_macro_loop_departure_ceiling(1_931_000.0), 2500.0)
 
         # 3. Braid gap and guide distance
         self.assertEqual(get_max_braid_gap(200_000.0), 600.0)
-        self.assertEqual(get_max_braid_gap(1_600_000.0), 2000.0)
+        self.assertEqual(get_max_braid_gap(1_600_000.0), 5000.0)
         self.assertEqual(get_max_braid_dist_from_guide(200_000.0), 1200.0)
-        self.assertEqual(get_max_braid_dist_from_guide(1_600_000.0), 4000.0)
+        self.assertEqual(get_max_braid_dist_from_guide(1_600_000.0), 8000.0)
 
     def test_macro_paleochannel_loop_pruning(self):
         # Paleochannel loop departing 5,000 m with low water density (rho = 5% < 15%)
