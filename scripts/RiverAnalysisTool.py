@@ -45,7 +45,7 @@ def parallel_offset(gdf, distance, n_jobs=-1, quad_segs=8, join_style="round", m
 
 def parse_date_field(date_val):
     if isinstance(date_val, (datetime.datetime, datetime.date)): return date_val
-    formats_to_try = ['%d/%m/%Y', '%Y/%m/%d', '%m/%d/%Y', '%Y-%m-%d', '%Y']
+    formats_to_try = ['%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y', '%Y/%m/%d', '%m/%d/%Y', '%Y']
     for fmt in formats_to_try:
         try: return datetime.datetime.strptime(str(date_val).split(' ')[0], fmt)
         except (ValueError, TypeError): continue

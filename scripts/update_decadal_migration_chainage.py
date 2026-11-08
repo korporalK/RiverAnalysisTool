@@ -65,6 +65,7 @@ print(f"Exported corrected CSV: {out_csv} ({len(df)} stations, {min_km:.2f} km t
 
 # Summary by dynamic reach
 reaches = [
+    ("Piedmont Reach (Haridwar - Bijnor)", 50, 145),
     ("Upper Ganga (Bijnor - Narora)", 145, 365),
     ("Middle Ganga (Narora - Farrukhabad)", 365, 560),
     ("Middle Ganga (Farrukhabad - Kanpur)", 560, 720),

@@ -184,11 +184,18 @@ FULL-CORRIDOR DECADAL MIGRATION ANALYSIS (2014–2022)
 ### Decadal Migration Rates by Reach
 | Reach Name | Stations | Left Bank EPR (m/yr) | Right Bank EPR (m/yr) | 2014 Width (m) | 2022 Width (m) | $\Delta W$ (m) | P95 Width (m) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Upper Ganga (Bijnor – Narora)** | 278 | Median: $+2.26$ | Median: $+9.13$ | $683.9$ | $451.9$ | $-231.9$ | $1,014.6$ |
-| **Middle Ganga (Narora – Farrukhabad)** | 87 | Median: $-6.08$ | Median: $+196.89$ | $570.7$ | $649.3$ | $+78.6$ | $2,105.7$ |
-| **Middle Ganga (Kanpur – Prayagraj)** | 204 | Median: $-22.28$ | Median: $-1.41$ | $403.5$ | $919.8$ | $+516.4$ | $1,937.4$ |
-| **Varanasi Reach (Prayagraj – Varanasi)** | 208 | Median: $-3.45$ | Median: $-2.41$ | $796.4$ | $1,044.4$ | $+247.9$ | $2,518.0$ |
-| **Zamania – Buxar Reach** | 320 | Median: $-1.51$ | Median: $-2.92$ | $772.7$ | $1,173.6$ | $+400.9$ | $2,477.2$ |
+| **Piedmont Reach (Haridwar – Bijnor)** | 179 | Median: $+7.17$ | Median: $+4.84$ | $1,027.9$ | $416.0$ | $-611.9$ | $955.3$ |
+| **Upper Ganga (Bijnor – Narora)** | 281 | Median: $+3.68$ | Median: $+17.51$ | $685.1$ | $442.8$ | $-242.3$ | $996.4$ |
+| **Middle Ganga (Narora – Farrukhabad)** | 87 | Median: $-5.91$ | Median: $+203.36$ | $578.4$ | $651.3$ | $+72.9$ | $2,000.8$ |
+| **Middle Ganga (Kanpur – Prayagraj)** | 206 | Median: $-21.36$ | Median: $-1.50$ | $402.6$ | $909.6$ | $+507.0$ | $1,952.6$ |
+| **Varanasi Reach (Prayagraj – Varanasi)** | 219 | Median: $-2.39$ | Median: $-3.13$ | $761.9$ | $1,021.6$ | $+259.7$ | $2,366.5$ |
+| **Zamania – Buxar Reach** | 318 | Median: $-1.31$ | Median: $-2.05$ | $786.9$ | $1,179.6$ | $+392.8$ | $2,424.8$ |
+
+* **Station 80.0 km Decadal Migration Rate**:
+  * Station $80.27\text{ km}$: 2014 Width = $462.4\text{ m}$, 2022 Width = $467.4\text{ m}$ ($\Delta W = +5.0\text{ m}$).
+  * Left Bank EPR = $+27.14\text{ m/yr}$ (Net displacement: $+217.2\text{ m}$ eastward).
+  * Right Bank EPR = $-27.77\text{ m/yr}$ (Net displacement: $-222.2\text{ m}$ eastward).
+  * *Geomorphic Interpretation:* Pure parallel eastward meander translation; channel width remained completely stable ($\Delta W = +5.0\text{ m}$), preserving hydraulic cross-section while migrating eastward across the gravel braidplain.
 
 * **Master Table:** [`outputs/tables/ganga_full_corridor_decadal_migration_rates_2014_2022.csv`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/outputs/tables/ganga_full_corridor_decadal_migration_rates_2014_2022.csv)
 * **4-Panel Longitudinal Profile:** [`outputs/figures/ganga_full_corridor_decadal_migration_profile.png`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/outputs/figures/ganga_full_corridor_decadal_migration_profile.png)

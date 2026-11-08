@@ -51,12 +51,12 @@ def run_decadal_analysis():
     
     # Merge 2014 and 2022 Left Banks
     arcpy.management.Merge(
-        inputs=[os.path.join(gdb, "Ganga_2014_Left_Bank_Corridor"), os.path.join(gdb, "Ganga_2022_Left_Bank_Stage3")],
+        inputs=[os.path.join(gdb, "Ganga_2014_Left_Bank_Corridor"), os.path.join(gdb, "Ganga_2022_Left_Bank_FullCorridor")],
         output=lb_multi
     )
     # Merge 2014 and 2022 Right Banks
     arcpy.management.Merge(
-        inputs=[os.path.join(gdb, "Ganga_2014_Right_Bank_Corridor"), os.path.join(gdb, "Ganga_2022_Right_Bank_Stage3")],
+        inputs=[os.path.join(gdb, "Ganga_2014_Right_Bank_Corridor"), os.path.join(gdb, "Ganga_2022_Right_Bank_FullCorridor")],
         output=rb_multi
     )
     print("MultiTemporal left and right bankline layers ready.")
