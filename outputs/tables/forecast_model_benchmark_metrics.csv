@@ -1,0 +1,7 @@
+Model,Train_Time_s,Epochs,Centerline_RMSE_m,Centerline_MAE_m,Centerline_R2,Width_RMSE_m,Width_MAE_m,Width_R2,Bankline_Mean_Error_m,Hausdorff_Distance_m
+Persistence (Velocity Extrapolation),0.001,1,432.92,265.09,0.5577,626.69,373.68,0.1001,255.13,1274.71
+Ridge Regression,0.019,1,359.77,229.41,0.6946,145.89,105.51,0.9512,219.9,1235.28
+Random Forest,0.286,1,447.61,271.32,0.5272,354.37,202.19,0.7123,265.97,1352.38
+Gradient Boosting (HistGBR),0.193,250,402.47,254.1,0.6177,299.31,189.23,0.7947,238.03,1273.89
+Kinematic Kalman Filter (KF),0.003,1,432.92,265.09,0.5577,626.69,373.68,0.1001,255.13,1274.71
+Multi-Layer Perceptron (MLP),0.377,21,432.71,264.92,0.5581,329.09,228.31,0.7519,263.46,1298.82
