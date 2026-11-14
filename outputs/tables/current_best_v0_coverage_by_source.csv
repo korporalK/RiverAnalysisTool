@@ -1,11 +1,11 @@
 Bank,Priority_Rank,Source,Segment_Count,Centerline_Span_Ground_km,Pct_of_1770_8_km,Polyline_Length_UTM_km,Review_Status,Is_Synthetic,Extent_and_Fact_Note
-Left,1,Upstream_v1_8,1,117.32,6.63,136.94,unreviewed,0,Ganga_2022_*_Bank_Upstream_v1_8 (Devprayag to Bijnor); Water-First + Copernicus DEM Gorge-Locked
+Left,1,Upstream_v1_8,1,114.33,6.37,136.11,unreviewed,0,Ganga_2022_*_Bank_Upstream_v1_8 (Devprayag to Bijnor); Water-First + Copernicus DEM Gorge-Locked (0.00 m splice at J1)
 Left,2,Stage4_v1_8,0,0.00,0.00,0.00,n/a (layer does not exist),n/a,Does NOT exist as a feature class in any GDB on disk (0.00 km); v1.8 only spliced Case 1 in memory for plotting
-Left,3,Stage3,5,1346.12,76.02,1547.06,user-checked (17.41 km) / unreviewed (1328.71 km),0,Ganga_2022_*_Bank_Stage3 (OID 1); streamlined main-stem after dimensionless + hairpin pruning
-Left,4,Oct15_fill,2,305.91,17.28,402.12,legacy fill,1,"Annual_*_Banks_Backup_Original (OID 2, Year 2022) in Bijnor & Munger-Farakka coverage gaps"
-Left,5,NONE,2,1.45,0.08,0.00,unreviewed,0,No layer coverage (null geometry; no invented chord)
-Right,1,Upstream_v1_8,1,117.36,6.63,135.69,unreviewed,0,Ganga_2022_*_Bank_Upstream_v1_8 (Devprayag to Bijnor); Water-First + Copernicus DEM Gorge-Locked
+Left,3,Stage3,5,1364.84,76.05,1544.20,user-checked (17.40 km) / unreviewed (1347.44 km),0,Ganga_2022_*_Bank_Stage3 (OID 1); streamlined main-stem after dimensionless + hairpin pruning (0.00 m splices at J2 & J3)
+Left,4,Oct15_fill,2,314.05,17.50,407.54,legacy fill,1,"Cleaned Annual_*_Banks_Backup_Original (OID 2, Year 2022) in Bijnor & Munger-Farakka gaps (0.00 m intersection splices)"
+Left,5,NONE,2,1.44,0.08,0.00,unreviewed,0,No layer coverage outside extracted corridor ends (null geometry; no invented chord)
+Right,1,Upstream_v1_8,1,114.69,6.39,135.12,unreviewed,0,Ganga_2022_*_Bank_Upstream_v1_8 (Devprayag to Bijnor); Water-First + Copernicus DEM Gorge-Locked (0.00 m splice at J1)
 Right,2,Stage4_v1_8,0,0.00,0.00,0.00,n/a (layer does not exist),n/a,Does NOT exist as a feature class in any GDB on disk (0.00 km); v1.8 only spliced Case 1 in memory for plotting
-Right,3,Stage3,7,1346.10,76.02,1501.45,user-checked (32.21 km) / unreviewed (1313.89 km),0,Ganga_2022_*_Bank_Stage3 (OID 1); streamlined main-stem after dimensionless + hairpin pruning
-Right,4,Oct15_fill,2,306.34,17.30,373.57,legacy fill,1,"Annual_*_Banks_Backup_Original (OID 2, Year 2022) in Bijnor & Munger-Farakka coverage gaps"
-Right,5,NONE,1,1.00,0.06,0.00,unreviewed,0,No layer coverage (null geometry; no invented chord)
+Right,3,Stage3,7,1364.36,76.02,1498.04,user-checked (32.21 km) / unreviewed (1332.15 km),0,Ganga_2022_*_Bank_Stage3 (OID 1); streamlined main-stem after dimensionless + hairpin pruning (0.00 m splices at J2 & J3)
+Right,4,Oct15_fill,2,314.63,17.53,373.54,legacy fill,1,"Cleaned Annual_*_Banks_Backup_Original (OID 2, Year 2022) in Bijnor & Munger-Farakka gaps (0.00 m intersection splices)"
+Right,5,NONE,1,0.98,0.05,0.00,unreviewed,0,No layer coverage outside extracted corridor ends (null geometry; no invented chord)
