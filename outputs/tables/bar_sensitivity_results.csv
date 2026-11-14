@@ -1,0 +1,23 @@
+reach,parameter,value_m,fixed_param,bar_area_km2,purged_pct
+Haridwar Piedmont (S2),delta_z,1.5,d=100m,28.78,58.4
+Haridwar Piedmont (S2),delta_z,2.5,d=100m,30.01,56.6
+Haridwar Piedmont (S2),delta_z,3.5,d=100m,30.56,55.8
+Haridwar Piedmont (S2),delta_z,4.5,d=100m,30.88,55.3
+Haridwar Piedmont (S2),delta_z,6.0,d=100m,31.13,55.0
+Haridwar Piedmont (S2),delta_z,8.0,d=100m,31.32,54.7
+Haridwar Piedmont (S2),distance_d,30.0,delta_z=3.5m,8.46,87.8
+Haridwar Piedmont (S2),distance_d,60.0,delta_z=3.5m,19.21,72.2
+Haridwar Piedmont (S2),distance_d,100.0,delta_z=3.5m,30.56,55.8
+Haridwar Piedmont (S2),distance_d,150.0,delta_z=3.5m,39.31,43.1
+Haridwar Piedmont (S2),distance_d,250.0,delta_z=3.5m,47.72,31.0
+Patna Braided Plain (S2),delta_z,1.5,d=100m,169.01,31.2
+Patna Braided Plain (S2),delta_z,2.5,d=100m,175.51,28.6
+Patna Braided Plain (S2),delta_z,3.5,d=100m,177.51,27.8
+Patna Braided Plain (S2),delta_z,4.5,d=100m,178.28,27.5
+Patna Braided Plain (S2),delta_z,6.0,d=100m,178.76,27.3
+Patna Braided Plain (S2),delta_z,8.0,d=100m,179.08,27.1
+Patna Braided Plain (S2),distance_d,30.0,delta_z=3.5m,99.84,59.4
+Patna Braided Plain (S2),distance_d,60.0,delta_z=3.5m,148.21,39.7
+Patna Braided Plain (S2),distance_d,100.0,delta_z=3.5m,177.51,27.8
+Patna Braided Plain (S2),distance_d,150.0,delta_z=3.5m,196.23,20.2
+Patna Braided Plain (S2),distance_d,250.0,delta_z=3.5m,214.12,12.9

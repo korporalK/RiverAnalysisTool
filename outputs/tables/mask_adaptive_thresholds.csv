@@ -1,0 +1,4 @@
+reach,sensor,t_water_mndwi,t_bare_swir1,t_veg,raw_bare_px,purged_px,pct_purged,retained_bars_px,water_px,active_channel_px
+Haridwar Piedmont Braidplain,Sentinel-2 L2A,-0.083,0.199,SCL Class 4,517639,309793,59.8,207846,102160,310006
+Patna Braided Plain,Sentinel-2 L2A,-0.098,0.2,SCL Class 4,2013570,608087,30.2,1405483,1429613,2835096
+Varanasi Alluvial Meander,Landsat 8 Level-2 (SR),-0.098,-0.0,0.349,128891,97057,75.3,31834,50310,82144

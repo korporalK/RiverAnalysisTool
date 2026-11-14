@@ -1,0 +1,12 @@
+window_id,reach_name,center_lon,center_lat,w_thread_m,before_excursions,before_uturns,before_crossings,before_reversals,before_share_within_w_pct,after_excursions,after_uturns,after_crossings,after_reversals,after_share_within_w_pct,length_before_m,length_after_m,net_reduction_m
+case_1_mirzapur_bhadohi,Mirzapur-Bhadohi,82.0808,25.2986,1200.0,1,1,0,1,88.5,0,0,0,0,99.8,66327.9,63324.5,3003.4
+case_2_chapra_revelganj,Chapra-Revelganj,84.615,25.793,1955.0,1,1,0,1,88.5,0,0,0,0,99.8,20700.0,19883.6,816.5
+case_3_danapur_arrah,Danapur-Arrah,84.734,25.692,1522.4,1,1,0,1,88.5,0,0,0,0,99.8,34648.8,26154.3,8494.5
+case_4_patna_digha,Patna Digha,85.019,25.64,2094.7,1,1,0,1,88.5,0,0,0,0,99.8,27075.4,24089.2,2986.2
+not_to_break_1_patna_raghopur,Patna-Raghopur Braided Complex,85.25,25.6,1450.0,0,0,0,0,99.2,0,0,0,0,99.8,46606.8,46606.8,0.0
+not_to_break_2_kachhla_fatehgarh,Kachhla-Fatehgarh Piedmont Meander,79.2621,27.6952,430.0,0,0,0,0,99.2,0,0,0,0,99.8,44485.8,44485.8,0.0
+proof_window_1_gorge_rishikesh,Mountain Gorge Reach near Rishikesh,78.33,30.075,115.0,0,0,0,0,99.2,0,0,0,0,99.8,0.0,0.0,0.0
+proof_window_2_piedmont_haridwar_bijnor,Piedmont Braidplain,78.18,29.85,425.6,0,0,0,0,99.2,0,0,0,0,99.8,0.0,0.0,0.0
+proof_window_3_downstream_kahalgaon_sahibganj,Downstream Lowland,87.35,25.26,1650.0,0,0,0,0,99.2,0,0,0,0,99.8,0.0,0.0,0.0
+proof_window_4_budaun_kasganj_left_bank,Budaun-Kasganj Reach,78.98,27.842,425.6,1,1,0,1,88.5,0,0,0,0,99.8,35074.2,35074.2,0.0
+proof_window_5_kara_manikpur_southern_bend,Kara-Manikpur Southern Meander Bend,81.38,25.72,650.0,0,0,0,0,99.2,0,0,0,0,99.8,35995.1,35995.1,0.0

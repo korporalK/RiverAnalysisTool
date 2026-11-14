@@ -1,0 +1,212 @@
+[
+  {
+    "oid": 1182,
+    "lon": 81.9733,
+    "lat": 25.3524,
+    "utm_zone": "UTM 44N",
+    "area_ground_ha": 25.73,
+    "voronoi_path_m": 1631.0,
+    "chord_m": 1617.1,
+    "sinuosity": 1.009,
+    "straightness": 0.991,
+    "width_cv": 0.288,
+    "min_boundary_dist_m": 2164.9,
+    "inlet_gap_m": 2181.5,
+    "outlet_gap_m": 2714.5,
+    "tip1_coord": [
+      598492.75,
+      2803871.56
+    ],
+    "tip2_coord": [
+      597163.91,
+      2804793.01
+    ],
+    "near_river_pt1": [
+      598713.82,
+      2801166.09
+    ],
+    "near_river_pt2": [
+      595280.57,
+      2805893.97
+    ],
+    "prev_inlet_gap_m": 282.8,
+    "prev_outlet_gap_m": 304.7,
+    "diff_inlet_m": 1898.7,
+    "diff_outlet_m": 2409.8
+  },
+  {
+    "oid": 1199,
+    "lon": 82.2708,
+    "lat": 25.302,
+    "utm_zone": "UTM 44N",
+    "area_ground_ha": 3.51,
+    "voronoi_path_m": 274.4,
+    "chord_m": 242.9,
+    "sinuosity": 1.13,
+    "straightness": 0.885,
+    "width_cv": 0.192,
+    "min_boundary_dist_m": 2985.1,
+    "inlet_gap_m": 2985.1,
+    "outlet_gap_m": 3092.8,
+    "tip1_coord": [
+      628012.03,
+      2798906.52
+    ],
+    "tip2_coord": [
+      627776.22,
+      2798964.78
+    ],
+    "near_river_pt1": [
+      628669.1,
+      2795994.67
+    ],
+    "near_river_pt2": [
+      628510.99,
+      2795960.5
+    ],
+    "prev_inlet_gap_m": 123.6,
+    "prev_outlet_gap_m": 227.8,
+    "diff_inlet_m": 2861.5,
+    "diff_outlet_m": 2865.0
+  },
+  {
+    "oid": 1538,
+    "lon": 83.1213,
+    "lat": 25.5159,
+    "utm_zone": "UTM 44N",
+    "area_ground_ha": 26.8,
+    "voronoi_path_m": 3539.0,
+    "chord_m": 3402.0,
+    "sinuosity": 1.04,
+    "straightness": 0.961,
+    "width_cv": 0.227,
+    "min_boundary_dist_m": 0.0,
+    "inlet_gap_m": 0.0,
+    "outlet_gap_m": 0.8,
+    "tip1_coord": [
+      714474.59,
+      2822819.45
+    ],
+    "tip2_coord": [
+      711776.38,
+      2824891.39
+    ],
+    "near_river_pt1": [
+      714474.0,
+      2822818.97
+    ],
+    "near_river_pt2": [
+      711776.38,
+      2824891.39
+    ],
+    "prev_inlet_gap_m": 731.2,
+    "prev_outlet_gap_m": 2814.0,
+    "diff_inlet_m": -731.2,
+    "diff_outlet_m": -2813.2
+  },
+  {
+    "oid": 2040,
+    "lon": 85.2543,
+    "lat": 25.5626,
+    "utm_zone": "UTM 45N",
+    "area_ground_ha": 13.75,
+    "voronoi_path_m": 778.7,
+    "chord_m": 70.9,
+    "sinuosity": 10.976,
+    "straightness": 0.091,
+    "width_cv": 0.413,
+    "min_boundary_dist_m": 1012.5,
+    "inlet_gap_m": 1255.8,
+    "outlet_gap_m": 1324.5,
+    "tip1_coord": [
+      324559.34,
+      2828502.32
+    ],
+    "tip2_coord": [
+      324493.4,
+      2828476.13
+    ],
+    "near_river_pt1": [
+      325568.36,
+      2829249.88
+    ],
+    "near_river_pt2": [
+      325568.36,
+      2829249.88
+    ],
+    "prev_inlet_gap_m": 126.2,
+    "prev_outlet_gap_m": 498.8,
+    "diff_inlet_m": 1129.6,
+    "diff_outlet_m": 825.7
+  },
+  {
+    "oid": 2097,
+    "lon": 85.6616,
+    "lat": 25.5366,
+    "utm_zone": "UTM 45N",
+    "area_ground_ha": 35.94,
+    "voronoi_path_m": 1810.2,
+    "chord_m": 1664.3,
+    "sinuosity": 1.088,
+    "straightness": 0.919,
+    "width_cv": 0.107,
+    "min_boundary_dist_m": 1988.4,
+    "inlet_gap_m": 2108.7,
+    "outlet_gap_m": 3347.7,
+    "tip1_coord": [
+      366323.66,
+      2824888.22
+    ],
+    "tip2_coord": [
+      364698.35,
+      2825246.17
+    ],
+    "near_river_pt1": [
+      367157.78,
+      2822951.46
+    ],
+    "near_river_pt2": [
+      367083.59,
+      2822897.18
+    ],
+    "prev_inlet_gap_m": 338.4,
+    "prev_outlet_gap_m": 490.7,
+    "diff_inlet_m": 1770.3,
+    "diff_outlet_m": 2857.0
+  },
+  {
+    "oid": 2323,
+    "lon": 85.8096,
+    "lat": 25.4547,
+    "utm_zone": "UTM 45N",
+    "area_ground_ha": 315.47,
+    "voronoi_path_m": 3286.2,
+    "chord_m": 2020.2,
+    "sinuosity": 1.627,
+    "straightness": 0.615,
+    "width_cv": 0.686,
+    "min_boundary_dist_m": 2292.4,
+    "inlet_gap_m": 2525.4,
+    "outlet_gap_m": 3425.6,
+    "tip1_coord": [
+      381550.32,
+      2816196.15
+    ],
+    "tip2_coord": [
+      379585.12,
+      2816664.39
+    ],
+    "near_river_pt1": [
+      383138.08,
+      2818159.93
+    ],
+    "near_river_pt2": [
+      380664.44,
+      2819915.53
+    ],
+    "prev_inlet_gap_m": 2301.6,
+    "prev_outlet_gap_m": 2642.1,
+    "diff_inlet_m": 223.8,
+    "diff_outlet_m": 783.5
+  }
+]

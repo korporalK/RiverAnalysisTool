@@ -1,0 +1,12 @@
+parameter,value,fixed,area_km2,purged_pct
+sigma_z,1.0,slope<=3deg,24.14,53.7
+sigma_z,1.5,slope<=3deg,25.49,51.1
+sigma_z,2.0,slope<=3deg,26.46,49.3
+sigma_z,2.5,slope<=3deg,27.07,48.1
+sigma_z,3.0,slope<=3deg,27.52,47.2
+sigma_z,4.0,slope<=3deg,28.11,46.1
+slope_deg,1.0,sigma_z=2.0m,15.72,69.9
+slope_deg,2.0,sigma_z=2.0m,23.42,55.1
+slope_deg,3.0,sigma_z=2.0m,26.46,49.3
+slope_deg,5.0,sigma_z=2.0m,28.47,45.4
+slope_deg,10.0,sigma_z=2.0m,29.22,44.0

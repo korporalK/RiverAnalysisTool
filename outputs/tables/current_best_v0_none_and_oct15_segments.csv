@@ -1,0 +1,8 @@
+Bank,Seg_ID,Source,Station_from_km,Station_to_km,Span_ground_km,Pct_of_1770_8_km,Line_Length_UTM_km,Review,Is_Synthetic,Start_Lon,Start_Lat,End_Lon,End_Lat,Notes
+Left,1,NONE,0.00,0.16,0.16,0.01,0.00,unreviewed,0,78.596799,30.145263,78.597755,30.143831,Headwater tip at Devprayag before Upstream_v1_8 start (Oct 15 starts at ~48.2 km)
+Left,3,Oct15_fill,113.19,193.67,80.48,4.54,79.63,legacy fill,1,78.188580,29.721552,78.092272,29.156529,Bijnor coverage gap filled by Oct 15 legacy backup (no Sentinel-2 2022 mask export; no stitching chords)
+Left,9,Oct15_fill,1539.79,1770.36,230.56,13.02,362.11,legacy fill,1,86.587002,25.338518,88.035969,24.651669,Downstream Munger-Farakka gap filled by Oct 15 legacy backup (no Sentinel-2 2022 mask export; no stitching chords)
+Left,10,NONE,1770.36,1770.80,0.44,0.03,0.00,unreviewed,0,88.035969,24.651669,88.044772,24.651629,Downstream terminal tip at Farakka beyond Oct 15 left-bank termination
+Right,1,NONE,0.00,0.44,0.44,0.02,0.00,unreviewed,0,78.596799,30.145263,78.596464,30.141410,Headwater tip at Devprayag before Upstream_v1_8 start (Oct 15 starts at ~48.2 km)
+Right,3,Oct15_fill,117.39,194.33,76.94,4.34,88.60,legacy fill,1,78.165736,29.694260,78.076720,29.150939,Bijnor coverage gap filled by Oct 15 legacy backup (no Sentinel-2 2022 mask export; no stitching chords)
+Right,11,Oct15_fill,1540.43,1770.80,230.37,13.01,327.01,legacy fill,1,86.578388,25.326472,88.053782,24.651329,Downstream Munger-Farakka gap filled by Oct 15 legacy backup (no Sentinel-2 2022 mask export; no stitching chords)

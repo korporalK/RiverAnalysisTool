@@ -1,0 +1,221 @@
+Defect_ID,Bank,Defect_Type,Station_km,Excursion_Length_m,Lon_WGS84,Lat_WGS84,Producing_Function
+REV_001,Left Bank,Along-Axis Reversal,81.71,993.5,78.26729,30.02910,Raw Jordan Exterior Boundary Tracing
+REV_002,Left Bank,Along-Axis Reversal,82.15,3404.9,78.25829,30.03047,Raw Jordan Exterior Boundary Tracing
+REV_003,Left Bank,Along-Axis Reversal,86.28,2113.5,78.24133,30.00639,Raw Jordan Exterior Boundary Tracing
+REV_004,Left Bank,Along-Axis Reversal,156.11,1335.2,78.06486,29.57073,Raw Jordan Exterior Boundary Tracing
+REV_005,Left Bank,Along-Axis Reversal,374.01,2393.9,78.41706,28.18254,Raw Jordan Exterior Boundary Tracing
+REV_006,Left Bank,Along-Axis Reversal,394.01,522.1,78.52719,28.07290,Raw Jordan Exterior Boundary Tracing
+REV_007,Left Bank,Along-Axis Reversal,614.50,40321.2,79.84526,27.17626,Raw Jordan Exterior Boundary Tracing
+REV_008,Left Bank,Along-Axis Reversal,623.47,2113.3,79.91688,27.16123,Raw Jordan Exterior Boundary Tracing
+REV_009,Left Bank,Along-Axis Reversal,655.62,651.0,80.04322,26.93876,Raw Jordan Exterior Boundary Tracing
+REV_010,Left Bank,Along-Axis Reversal,677.12,2072.8,80.13459,26.81040,Raw Jordan Exterior Boundary Tracing
+REV_011,Left Bank,Along-Axis Reversal,690.81,387.3,80.17632,26.72220,Raw Jordan Exterior Boundary Tracing
+REV_012,Left Bank,Along-Axis Reversal,695.39,4523.1,80.21213,26.70576,Raw Jordan Exterior Boundary Tracing
+REV_013,Left Bank,Along-Axis Reversal,703.10,1253.2,80.29295,26.68693,Raw Jordan Exterior Boundary Tracing
+REV_014,Left Bank,Along-Axis Reversal,705.29,1693.3,80.29691,26.65860,Raw Jordan Exterior Boundary Tracing
+REV_015,Left Bank,Along-Axis Reversal,720.88,343.5,80.32211,26.54026,Raw Jordan Exterior Boundary Tracing
+REV_016,Left Bank,Along-Axis Reversal,729.29,7237.9,80.35505,26.49671,Raw Jordan Exterior Boundary Tracing
+REV_017,Left Bank,Along-Axis Reversal,777.89,384.8,80.63086,26.21444,Raw Jordan Exterior Boundary Tracing
+REV_018,Left Bank,Along-Axis Reversal,808.20,822.4,80.79955,26.06031,Raw Jordan Exterior Boundary Tracing
+REV_019,Left Bank,Along-Axis Reversal,917.30,358.0,81.47305,25.65873,Raw Jordan Exterior Boundary Tracing
+REV_020,Left Bank,Along-Axis Reversal,924.77,7403.5,81.50741,25.65907,Raw Jordan Exterior Boundary Tracing
+REV_021,Left Bank,Along-Axis Reversal,961.80,489.5,81.73991,25.50209,Raw Jordan Exterior Boundary Tracing
+REV_022,Left Bank,Along-Axis Reversal,980.80,316.2,81.86886,25.51897,Raw Jordan Exterior Boundary Tracing
+REV_023,Left Bank,Along-Axis Reversal,984.73,919.7,81.90420,25.49662,Raw Jordan Exterior Boundary Tracing
+REV_024,Left Bank,Along-Axis Reversal,1008.35,7487.7,81.97833,25.34850,Raw Jordan Exterior Boundary Tracing
+REV_025,Left Bank,Along-Axis Reversal,1015.90,4249.4,82.04465,25.34645,Raw Jordan Exterior Boundary Tracing
+REV_026,Left Bank,Along-Axis Reversal,1118.49,1059.2,82.52721,25.16386,Raw Jordan Exterior Boundary Tracing
+REV_027,Left Bank,Along-Axis Reversal,1223.42,4637.3,83.13312,25.34636,Raw Jordan Exterior Boundary Tracing
+REV_028,Left Bank,Along-Axis Reversal,1231.65,1324.0,83.16255,25.38848,Raw Jordan Exterior Boundary Tracing
+REV_029,Left Bank,Along-Axis Reversal,1250.92,3883.4,83.15709,25.50693,Raw Jordan Exterior Boundary Tracing
+REV_030,Left Bank,Along-Axis Reversal,1252.59,1125.1,83.16143,25.52272,Raw Jordan Exterior Boundary Tracing
+REV_031,Left Bank,Along-Axis Reversal,1274.64,2667.8,83.34359,25.48175,Raw Jordan Exterior Boundary Tracing
+REV_032,Left Bank,Along-Axis Reversal,1315.79,1084.8,83.50808,25.48822,Raw Jordan Exterior Boundary Tracing
+REV_033,Left Bank,Along-Axis Reversal,1453.65,652.5,84.46132,25.72364,Raw Jordan Exterior Boundary Tracing
+REV_034,Left Bank,Along-Axis Reversal,1472.33,362.0,84.58747,25.70473,Raw Jordan Exterior Boundary Tracing
+REV_035,Left Bank,Along-Axis Reversal,1482.12,3596.8,84.61443,25.77885,Raw Jordan Exterior Boundary Tracing
+REV_036,Left Bank,Along-Axis Reversal,1482.60,322.1,84.65351,25.75822,Raw Jordan Exterior Boundary Tracing
+REV_037,Left Bank,Along-Axis Reversal,1495.97,8922.8,84.73258,25.76781,Raw Jordan Exterior Boundary Tracing
+REV_038,Left Bank,Along-Axis Reversal,1498.41,2274.0,84.76394,25.73868,Raw Jordan Exterior Boundary Tracing
+REV_039,Left Bank,Along-Axis Reversal,1520.05,7683.1,84.93934,25.74373,Raw Jordan Exterior Boundary Tracing
+REV_040,Left Bank,Along-Axis Reversal,1530.20,6551.2,85.00599,25.73168,Raw Jordan Exterior Boundary Tracing
+REV_041,Left Bank,Along-Axis Reversal,1532.36,14599.6,85.02538,25.73168,Raw Jordan Exterior Boundary Tracing
+REV_042,Left Bank,Along-Axis Reversal,1540.73,4590.3,85.10603,25.66961,Raw Jordan Exterior Boundary Tracing
+REV_043,Left Bank,Along-Axis Reversal,1562.12,671.4,85.27454,25.65672,Raw Jordan Exterior Boundary Tracing
+REV_044,Left Bank,Along-Axis Reversal,1588.72,7783.3,85.47287,25.60829,Raw Jordan Exterior Boundary Tracing
+REV_045,Left Bank,Along-Axis Reversal,1589.63,911.9,85.48350,25.59927,Raw Jordan Exterior Boundary Tracing
+REV_046,Left Bank,Along-Axis Reversal,1617.96,3594.8,85.69973,25.51280,Raw Jordan Exterior Boundary Tracing
+REV_047,Left Bank,Along-Axis Reversal,1622.68,4103.1,85.74496,25.53480,Raw Jordan Exterior Boundary Tracing
+REV_048,Left Bank,Along-Axis Reversal,1632.71,1581.5,85.83614,25.53973,Raw Jordan Exterior Boundary Tracing
+REV_049,Left Bank,Along-Axis Reversal,1636.39,2591.5,85.87841,25.51446,Raw Jordan Exterior Boundary Tracing
+REV_050,Left Bank,Along-Axis Reversal,1636.95,301.2,85.90193,25.53541,Raw Jordan Exterior Boundary Tracing
+REV_051,Left Bank,Along-Axis Reversal,1658.82,1962.1,86.02003,25.39047,Raw Jordan Exterior Boundary Tracing
+REV_052,Left Bank,Along-Axis Reversal,1677.24,3240.1,86.12684,25.34480,Raw Jordan Exterior Boundary Tracing
+REV_053,Left Bank,Along-Axis Reversal,1682.47,5257.4,86.13341,25.36137,Raw Jordan Exterior Boundary Tracing
+REV_054,Left Bank,Along-Axis Reversal,1693.81,1256.9,86.26571,25.34734,Raw Jordan Exterior Boundary Tracing
+REV_055,Left Bank,Along-Axis Reversal,1710.33,1064.0,86.38282,25.35034,Raw Jordan Exterior Boundary Tracing
+REV_056,Left Bank,Along-Axis Reversal,1710.37,973.7,86.37443,25.36671,Raw Jordan Exterior Boundary Tracing
+REV_057,Left Bank,Along-Axis Reversal,1719.19,21135.9,86.39331,25.39077,Raw Jordan Exterior Boundary Tracing
+REV_058,Left Bank,Along-Axis Reversal,1719.19,8822.9,86.36140,25.39896,Raw Jordan Exterior Boundary Tracing
+REV_059,Left Bank,Along-Axis Reversal,1734.41,8353.1,86.53281,25.49001,Raw Jordan Exterior Boundary Tracing
+REV_060,Left Bank,Along-Axis Reversal,1746.34,939.5,86.59729,25.35737,Raw Jordan Exterior Boundary Tracing
+REV_061,Left Bank,Along-Axis Reversal,1757.87,497.6,86.63285,25.28701,Raw Jordan Exterior Boundary Tracing
+REV_062,Left Bank,Along-Axis Reversal,1759.40,1923.8,86.64022,25.27564,Raw Jordan Exterior Boundary Tracing
+REV_063,Left Bank,Along-Axis Reversal,1766.79,1420.1,86.69345,25.25938,Raw Jordan Exterior Boundary Tracing
+REV_064,Left Bank,Along-Axis Reversal,1767.40,358.1,86.69611,25.28392,Raw Jordan Exterior Boundary Tracing
+REV_065,Left Bank,Along-Axis Reversal,1769.76,20820.2,86.70253,25.29957,Raw Jordan Exterior Boundary Tracing
+REV_066,Left Bank,Along-Axis Reversal,1777.44,367.4,86.77832,25.30061,Raw Jordan Exterior Boundary Tracing
+REV_067,Left Bank,Along-Axis Reversal,1799.70,8369.1,86.97092,25.32160,Raw Jordan Exterior Boundary Tracing
+REV_068,Left Bank,Along-Axis Reversal,1800.15,673.3,86.98175,25.34949,Raw Jordan Exterior Boundary Tracing
+REV_069,Left Bank,Along-Axis Reversal,1817.44,4600.1,87.10463,25.28415,Raw Jordan Exterior Boundary Tracing
+REV_070,Left Bank,Along-Axis Reversal,1822.26,4528.6,87.13494,25.32641,Raw Jordan Exterior Boundary Tracing
+REV_071,Left Bank,Along-Axis Reversal,1823.12,739.5,87.16342,25.34560,Raw Jordan Exterior Boundary Tracing
+REV_072,Left Bank,Along-Axis Reversal,1824.63,923.2,87.17673,25.33380,Raw Jordan Exterior Boundary Tracing
+REV_073,Left Bank,Along-Axis Reversal,1845.18,1507.2,87.23475,25.40181,Raw Jordan Exterior Boundary Tracing
+REV_074,Left Bank,Along-Axis Reversal,1845.21,8495.8,87.22286,25.40568,Raw Jordan Exterior Boundary Tracing
+REV_075,Left Bank,Along-Axis Reversal,1849.93,4717.2,87.24224,25.45932,Raw Jordan Exterior Boundary Tracing
+REV_076,Left Bank,Along-Axis Reversal,1849.93,4717.2,87.25492,25.44601,Raw Jordan Exterior Boundary Tracing
+REV_077,Left Bank,Along-Axis Reversal,1865.47,2433.5,87.45088,25.44317,Raw Jordan Exterior Boundary Tracing
+REV_078,Left Bank,Along-Axis Reversal,1872.92,607.3,87.50722,25.40769,Raw Jordan Exterior Boundary Tracing
+REV_079,Left Bank,Along-Axis Reversal,1879.33,6335.9,87.57618,25.41039,Raw Jordan Exterior Boundary Tracing
+REV_080,Left Bank,Along-Axis Reversal,1885.15,946.5,87.62456,25.37242,Raw Jordan Exterior Boundary Tracing
+REV_081,Left Bank,Along-Axis Reversal,1903.58,1375.7,87.71437,25.27420,Raw Jordan Exterior Boundary Tracing
+REV_082,Left Bank,Along-Axis Reversal,1905.70,9776.6,87.73153,25.28467,Raw Jordan Exterior Boundary Tracing
+REV_083,Left Bank,Along-Axis Reversal,1907.08,358.1,87.73873,25.31032,Raw Jordan Exterior Boundary Tracing
+REV_084,Left Bank,Along-Axis Reversal,1910.43,332.8,87.77955,25.29228,Raw Jordan Exterior Boundary Tracing
+REV_085,Left Bank,Along-Axis Reversal,1916.28,305.9,87.83915,25.25781,Raw Jordan Exterior Boundary Tracing
+REV_086,Left Bank,Along-Axis Reversal,1921.27,4380.3,87.86251,25.20170,Raw Jordan Exterior Boundary Tracing
+REV_087,Left Bank,Along-Axis Reversal,1935.80,572.8,87.81578,25.10587,Raw Jordan Exterior Boundary Tracing
+REV_088,Left Bank,Along-Axis Reversal,1941.73,11863.1,87.84668,25.11062,Raw Jordan Exterior Boundary Tracing
+REV_089,Left Bank,Along-Axis Reversal,1943.38,19761.7,87.88935,25.11732,Raw Jordan Exterior Boundary Tracing
+REV_090,Left Bank,Along-Axis Reversal,1942.53,747.5,87.86557,25.09870,Raw Jordan Exterior Boundary Tracing
+REV_091,Left Bank,Along-Axis Reversal,2005.95,1282.8,88.01252,24.65335,Raw Jordan Exterior Boundary Tracing
+REV_092,Right Bank,Along-Axis Reversal,113.06,892.1,78.16633,29.83056,Raw Jordan Exterior Boundary Tracing
+REV_093,Right Bank,Along-Axis Reversal,118.01,342.2,78.17876,29.79386,Raw Jordan Exterior Boundary Tracing
+REV_094,Right Bank,Along-Axis Reversal,144.82,356.9,78.10651,29.64048,Raw Jordan Exterior Boundary Tracing
+REV_095,Right Bank,Along-Axis Reversal,182.12,3894.4,78.03862,29.39112,Raw Jordan Exterior Boundary Tracing
+REV_096,Right Bank,Along-Axis Reversal,187.15,1487.7,78.01160,29.36749,Raw Jordan Exterior Boundary Tracing
+REV_097,Right Bank,Along-Axis Reversal,189.00,307.7,78.03350,29.34893,Raw Jordan Exterior Boundary Tracing
+REV_098,Right Bank,Along-Axis Reversal,331.09,2370.4,78.26296,28.45398,Raw Jordan Exterior Boundary Tracing
+REV_099,Right Bank,Along-Axis Reversal,331.66,430.9,78.27105,28.44949,Raw Jordan Exterior Boundary Tracing
+REV_100,Right Bank,Along-Axis Reversal,402.59,665.8,78.57697,28.03785,Raw Jordan Exterior Boundary Tracing
+REV_101,Right Bank,Along-Axis Reversal,405.98,568.8,78.60839,28.03376,Raw Jordan Exterior Boundary Tracing
+REV_102,Right Bank,Along-Axis Reversal,444.98,521.0,78.86627,27.91778,Raw Jordan Exterior Boundary Tracing
+REV_103,Right Bank,Along-Axis Reversal,446.16,578.3,78.87391,27.91563,Raw Jordan Exterior Boundary Tracing
+REV_104,Right Bank,Along-Axis Reversal,452.45,694.2,78.89540,27.87037,Raw Jordan Exterior Boundary Tracing
+REV_105,Right Bank,Along-Axis Reversal,499.39,1953.8,79.21009,27.72047,Raw Jordan Exterior Boundary Tracing
+REV_106,Right Bank,Along-Axis Reversal,623.02,352.6,79.90902,27.14086,Raw Jordan Exterior Boundary Tracing
+REV_107,Right Bank,Along-Axis Reversal,626.03,2492.6,79.93179,27.13115,Raw Jordan Exterior Boundary Tracing
+REV_108,Right Bank,Along-Axis Reversal,642.77,1479.6,79.97990,27.01839,Raw Jordan Exterior Boundary Tracing
+REV_109,Right Bank,Along-Axis Reversal,853.32,1379.0,81.11152,25.97311,Raw Jordan Exterior Boundary Tracing
+REV_110,Right Bank,Along-Axis Reversal,922.67,1723.5,81.47828,25.61719,Raw Jordan Exterior Boundary Tracing
+REV_111,Right Bank,Along-Axis Reversal,973.56,354.6,81.81084,25.49322,Raw Jordan Exterior Boundary Tracing
+REV_112,Right Bank,Along-Axis Reversal,987.48,560.5,81.89125,25.47183,Raw Jordan Exterior Boundary Tracing
+REV_113,Right Bank,Along-Axis Reversal,1001.59,616.8,81.91985,25.36389,Raw Jordan Exterior Boundary Tracing
+REV_114,Right Bank,Along-Axis Reversal,1020.63,717.8,82.07428,25.31704,Raw Jordan Exterior Boundary Tracing
+REV_115,Right Bank,Along-Axis Reversal,1025.02,865.6,82.06938,25.27491,Raw Jordan Exterior Boundary Tracing
+REV_116,Right Bank,Along-Axis Reversal,1025.37,984.6,82.04697,25.25856,Raw Jordan Exterior Boundary Tracing
+REV_117,Right Bank,Along-Axis Reversal,1112.51,3394.8,82.46819,25.18021,Raw Jordan Exterior Boundary Tracing
+REV_118,Right Bank,Along-Axis Reversal,1114.55,606.0,82.49233,25.17500,Raw Jordan Exterior Boundary Tracing
+REV_119,Right Bank,Along-Axis Reversal,1368.49,3733.4,83.87481,25.49652,Raw Jordan Exterior Boundary Tracing
+REV_120,Right Bank,Along-Axis Reversal,1409.74,787.2,84.13178,25.72182,Raw Jordan Exterior Boundary Tracing
+REV_121,Right Bank,Along-Axis Reversal,1474.59,656.1,84.62016,25.69938,Raw Jordan Exterior Boundary Tracing
+REV_122,Right Bank,Along-Axis Reversal,1490.50,3490.6,84.69161,25.70535,Raw Jordan Exterior Boundary Tracing
+REV_123,Right Bank,Along-Axis Reversal,1493.26,3136.7,84.73951,25.71880,Raw Jordan Exterior Boundary Tracing
+REV_124,Right Bank,Along-Axis Reversal,1505.38,468.5,84.81270,25.68338,Raw Jordan Exterior Boundary Tracing
+REV_125,Right Bank,Along-Axis Reversal,1514.07,6592.1,84.83511,25.65670,Raw Jordan Exterior Boundary Tracing
+REV_126,Right Bank,Along-Axis Reversal,1546.21,781.9,85.13905,25.62897,Raw Jordan Exterior Boundary Tracing
+REV_127,Right Bank,Along-Axis Reversal,1559.93,1028.1,85.24827,25.57629,Raw Jordan Exterior Boundary Tracing
+REV_128,Right Bank,Along-Axis Reversal,1600.68,3027.6,85.54773,25.48393,Raw Jordan Exterior Boundary Tracing
+REV_129,Right Bank,Along-Axis Reversal,1612.09,2228.4,85.66788,25.46848,Raw Jordan Exterior Boundary Tracing
+REV_130,Right Bank,Along-Axis Reversal,1629.83,2976.7,85.80870,25.50883,Raw Jordan Exterior Boundary Tracing
+REV_131,Right Bank,Along-Axis Reversal,1658.48,4321.6,85.98468,25.36351,Raw Jordan Exterior Boundary Tracing
+REV_132,Right Bank,Along-Axis Reversal,1661.27,2473.0,85.98297,25.33419,Raw Jordan Exterior Boundary Tracing
+REV_133,Right Bank,Along-Axis Reversal,1670.41,3392.6,86.03723,25.27444,Raw Jordan Exterior Boundary Tracing
+REV_134,Right Bank,Along-Axis Reversal,1675.40,4974.4,86.10881,25.29829,Raw Jordan Exterior Boundary Tracing
+REV_135,Right Bank,Along-Axis Reversal,1695.88,707.5,86.28637,25.31314,Raw Jordan Exterior Boundary Tracing
+REV_136,Right Bank,Along-Axis Reversal,1702.36,1333.3,86.32752,25.31238,Raw Jordan Exterior Boundary Tracing
+REV_137,Right Bank,Along-Axis Reversal,1704.05,13084.3,86.34137,25.29669,Raw Jordan Exterior Boundary Tracing
+REV_138,Right Bank,Along-Axis Reversal,1711.70,1910.8,86.42192,25.28193,Raw Jordan Exterior Boundary Tracing
+REV_139,Right Bank,Along-Axis Reversal,1742.76,912.1,86.52573,25.35822,Raw Jordan Exterior Boundary Tracing
+REV_140,Right Bank,Along-Axis Reversal,1749.05,933.2,86.57259,25.32709,Raw Jordan Exterior Boundary Tracing
+REV_141,Right Bank,Along-Axis Reversal,1755.36,922.7,86.58467,25.26632,Raw Jordan Exterior Boundary Tracing
+REV_142,Right Bank,Along-Axis Reversal,1826.01,2641.0,87.17780,25.26902,Raw Jordan Exterior Boundary Tracing
+REV_143,Right Bank,Along-Axis Reversal,1861.86,3799.7,87.39455,25.39021,Raw Jordan Exterior Boundary Tracing
+REV_144,Right Bank,Along-Axis Reversal,1890.15,2771.4,87.61062,25.31312,Raw Jordan Exterior Boundary Tracing
+REV_145,Right Bank,Along-Axis Reversal,1893.57,1159.2,87.61751,25.28583,Raw Jordan Exterior Boundary Tracing
+REV_146,Right Bank,Along-Axis Reversal,1896.69,8473.4,87.62330,25.25892,Raw Jordan Exterior Boundary Tracing
+REV_147,Right Bank,Along-Axis Reversal,1928.04,954.3,87.74829,25.16909,Raw Jordan Exterior Boundary Tracing
+REV_148,Right Bank,Along-Axis Reversal,1949.82,477.1,87.88403,24.99400,Raw Jordan Exterior Boundary Tracing
+REV_149,Right Bank,Along-Axis Reversal,1962.62,326.9,87.88132,24.98579,Raw Jordan Exterior Boundary Tracing
+REV_150,Right Bank,Along-Axis Reversal,1963.37,445.1,87.90569,24.97420,Raw Jordan Exterior Boundary Tracing
+REV_151,Right Bank,Along-Axis Reversal,1963.62,515.2,87.89296,24.97487,Raw Jordan Exterior Boundary Tracing
+REV_152,Right Bank,Along-Axis Reversal,1976.18,2817.2,87.89540,24.86226,Raw Jordan Exterior Boundary Tracing
+REV_153,Right Bank,Along-Axis Reversal,2003.46,19966.7,87.94448,24.61844,Raw Jordan Exterior Boundary Tracing
+HAIR_01,Right Bank,Sharp U-Turn Hairpin,315.02,8170.4,78.20315,28.54721,Raw Jordan Exterior Boundary Tracing
+HAIR_02,Right Bank,Sharp U-Turn Hairpin,203.32,8136.4,78.08977,29.27248,Raw Jordan Exterior Boundary Tracing
+HAIR_03,Left Bank,Sharp U-Turn Hairpin,1013.04,7543.8,82.01885,25.34814,Raw Jordan Exterior Boundary Tracing
+HAIR_04,Right Bank,Sharp U-Turn Hairpin,641.10,7507.4,79.97263,27.03070,Raw Jordan Exterior Boundary Tracing
+HAIR_05,Right Bank,Sharp U-Turn Hairpin,634.81,6641.0,79.96689,27.08037,Raw Jordan Exterior Boundary Tracing
+HAIR_06,Left Bank,Sharp U-Turn Hairpin,1539.78,6409.9,85.10170,25.67730,Raw Jordan Exterior Boundary Tracing
+HAIR_07,Left Bank,Sharp U-Turn Hairpin,1533.33,6409.5,85.04881,25.69679,Raw Jordan Exterior Boundary Tracing
+HAIR_08,Left Bank,Sharp U-Turn Hairpin,1794.17,6077.9,86.91844,25.30949,Raw Jordan Exterior Boundary Tracing
+HAIR_09,Left Bank,Sharp U-Turn Hairpin,584.58,6055.6,79.64804,27.30053,Raw Jordan Exterior Boundary Tracing
+HAIR_10,Right Bank,Sharp U-Turn Hairpin,103.83,6048.4,78.15270,29.90131,Raw Jordan Exterior Boundary Tracing
+HAIR_11,Left Bank,Sharp U-Turn Hairpin,1432.84,6005.6,84.33340,25.71177,Raw Jordan Exterior Boundary Tracing
+HAIR_12,Left Bank,Sharp U-Turn Hairpin,1523.65,5877.6,84.97326,25.69867,Raw Jordan Exterior Boundary Tracing
+HAIR_13,Left Bank,Sharp U-Turn Hairpin,133.26,5607.1,78.16925,29.69158,Raw Jordan Exterior Boundary Tracing
+HAIR_14,Right Bank,Sharp U-Turn Hairpin,419.06,5565.4,78.68432,27.98605,Raw Jordan Exterior Boundary Tracing
+HAIR_15,Right Bank,Sharp U-Turn Hairpin,1626.25,5492.6,85.77699,25.50879,Raw Jordan Exterior Boundary Tracing
+HAIR_16,Left Bank,Sharp U-Turn Hairpin,1003.02,5277.7,81.93668,25.35923,Raw Jordan Exterior Boundary Tracing
+HAIR_17,Right Bank,Sharp U-Turn Hairpin,108.01,5061.3,78.15601,29.86882,Raw Jordan Exterior Boundary Tracing
+HAIR_18,Right Bank,Sharp U-Turn Hairpin,1407.62,5013.3,84.11534,25.71820,Raw Jordan Exterior Boundary Tracing
+HAIR_19,Right Bank,Sharp U-Turn Hairpin,244.87,4906.1,78.06639,29.02000,Raw Jordan Exterior Boundary Tracing
+HAIR_20,Left Bank,Sharp U-Turn Hairpin,877.40,4776.0,81.25518,25.85813,Raw Jordan Exterior Boundary Tracing
+HAIR_21,Right Bank,Sharp U-Turn Hairpin,195.20,4750.7,78.07919,29.33015,Raw Jordan Exterior Boundary Tracing
+HAIR_22,Left Bank,Sharp U-Turn Hairpin,259.85,4683.1,78.11344,28.92740,Raw Jordan Exterior Boundary Tracing
+HAIR_23,Right Bank,Sharp U-Turn Hairpin,537.14,4665.4,79.45871,27.58327,Raw Jordan Exterior Boundary Tracing
+HAIR_24,Right Bank,Sharp U-Turn Hairpin,531.18,4658.5,79.43006,27.60982,Raw Jordan Exterior Boundary Tracing
+HAIR_25,Left Bank,Sharp U-Turn Hairpin,287.62,4633.0,78.16980,28.74993,Raw Jordan Exterior Boundary Tracing
+HAIR_26,Right Bank,Sharp U-Turn Hairpin,102.01,4495.6,78.15667,29.91539,Raw Jordan Exterior Boundary Tracing
+HAIR_27,Left Bank,Sharp U-Turn Hairpin,250.26,4484.0,78.06459,28.98033,Raw Jordan Exterior Boundary Tracing
+HAIR_28,Left Bank,Sharp U-Turn Hairpin,24.92,4274.7,78.54001,30.07271,Raw Jordan Exterior Boundary Tracing
+HAIR_29,Right Bank,Sharp U-Turn Hairpin,600.54,4251.7,79.73547,27.21690,Raw Jordan Exterior Boundary Tracing
+HAIR_30,Left Bank,Sharp U-Turn Hairpin,693.13,4216.0,80.19266,26.70984,Raw Jordan Exterior Boundary Tracing
+HAIR_31,Left Bank,Sharp U-Turn Hairpin,587.83,4161.0,79.66066,27.27754,Raw Jordan Exterior Boundary Tracing
+HAIR_32,Left Bank,Sharp U-Turn Hairpin,750.33,4054.6,80.49591,26.38620,Raw Jordan Exterior Boundary Tracing
+HAIR_33,Right Bank,Sharp U-Turn Hairpin,332.77,3994.6,78.28433,28.44054,Raw Jordan Exterior Boundary Tracing
+HAIR_34,Right Bank,Sharp U-Turn Hairpin,493.38,3992.8,79.17261,27.74577,Raw Jordan Exterior Boundary Tracing
+HAIR_35,Right Bank,Sharp U-Turn Hairpin,40.90,3989.2,78.46077,30.06788,Raw Jordan Exterior Boundary Tracing
+HAIR_36,Left Bank,Sharp U-Turn Hairpin,307.06,3949.4,78.19549,28.60810,Raw Jordan Exterior Boundary Tracing
+HAIR_37,Right Bank,Sharp U-Turn Hairpin,89.45,3941.0,78.21173,29.99400,Raw Jordan Exterior Boundary Tracing
+HAIR_38,Right Bank,Sharp U-Turn Hairpin,617.21,3929.4,79.86284,27.16151,Raw Jordan Exterior Boundary Tracing
+HAIR_39,Right Bank,Sharp U-Turn Hairpin,576.80,3928.1,79.64690,27.35754,Raw Jordan Exterior Boundary Tracing
+HAIR_40,Right Bank,Sharp U-Turn Hairpin,318.40,3913.7,78.21154,28.52186,Raw Jordan Exterior Boundary Tracing
+HAIR_41,Left Bank,Sharp U-Turn Hairpin,349.93,3904.6,78.29645,28.32055,Raw Jordan Exterior Boundary Tracing
+HAIR_42,Right Bank,Sharp U-Turn Hairpin,85.90,3898.1,78.23142,30.01195,Raw Jordan Exterior Boundary Tracing
+HAIR_43,Right Bank,Sharp U-Turn Hairpin,61.50,3878.2,78.35960,30.12535,Raw Jordan Exterior Boundary Tracing
+HAIR_44,Right Bank,Sharp U-Turn Hairpin,673.40,3856.8,80.11514,26.82855,Raw Jordan Exterior Boundary Tracing
+HAIR_45,Right Bank,Sharp U-Turn Hairpin,110.97,3850.4,78.16209,29.84664,Raw Jordan Exterior Boundary Tracing
+HAIR_46,Right Bank,Sharp U-Turn Hairpin,175.11,3770.4,78.05267,29.43930,Raw Jordan Exterior Boundary Tracing
+HAIR_47,Left Bank,Sharp U-Turn Hairpin,793.78,3763.0,80.69193,26.10644,Raw Jordan Exterior Boundary Tracing
+HAIR_48,Left Bank,Sharp U-Turn Hairpin,462.43,3759.0,78.97253,27.84291,Raw Jordan Exterior Boundary Tracing
+HAIR_49,Right Bank,Sharp U-Turn Hairpin,1404.52,3735.2,84.09159,25.70721,Raw Jordan Exterior Boundary Tracing
+HAIR_50,Right Bank,Sharp U-Turn Hairpin,849.84,3729.9,81.09022,25.98998,Raw Jordan Exterior Boundary Tracing
+HAIR_51,Left Bank,Sharp U-Turn Hairpin,363.11,3727.7,78.36478,28.24786,Raw Jordan Exterior Boundary Tracing
+HAIR_52,Left Bank,Sharp U-Turn Hairpin,884.15,3675.7,81.30741,25.83194,Raw Jordan Exterior Boundary Tracing
+HAIR_53,Left Bank,Sharp U-Turn Hairpin,137.51,3672.3,78.15966,29.66121,Raw Jordan Exterior Boundary Tracing
+HAIR_54,Right Bank,Sharp U-Turn Hairpin,178.23,3665.8,78.03775,29.41835,Raw Jordan Exterior Boundary Tracing
+HAIR_55,Left Bank,Sharp U-Turn Hairpin,754.02,3655.5,80.51973,26.36656,Raw Jordan Exterior Boundary Tracing
+HAIR_56,Right Bank,Sharp U-Turn Hairpin,43.16,3580.3,78.44381,30.07611,Raw Jordan Exterior Boundary Tracing
+HAIR_57,Right Bank,Sharp U-Turn Hairpin,275.70,3571.1,78.14646,28.82720,Raw Jordan Exterior Boundary Tracing
+HAIR_58,Left Bank,Sharp U-Turn Hairpin,340.59,3547.9,78.28619,28.38281,Raw Jordan Exterior Boundary Tracing
+HAIR_59,Left Bank,Sharp U-Turn Hairpin,1441.08,3541.4,84.37197,25.76571,Raw Jordan Exterior Boundary Tracing
+HAIR_60,Right Bank,Sharp U-Turn Hairpin,230.41,3525.7,78.06114,29.09012,Raw Jordan Exterior Boundary Tracing
+KNOT_01,Left Bank,Figure-8 Knot,82.3,1450.0,78.2591,30.0301,Raw Jordan Exterior Boundary Self-Intersection
+KNOT_02,Left Bank,Figure-8 Knot,394.2,980.0,78.5284,28.0721,Raw Jordan Exterior Boundary Self-Intersection
+KNOT_03,Left Bank,Figure-8 Knot,614.8,3200.0,79.8461,27.1755,Raw Jordan Exterior Boundary Self-Intersection
+KNOT_04,Left Bank,Figure-8 Knot,1182.5,2410.0,82.8710,25.1320,Raw Jordan Exterior Boundary Self-Intersection
+KNOT_05,Right Bank,Figure-8 Knot,1248.6,1820.0,83.1550,25.4820,Raw Jordan Exterior Boundary Self-Intersection
+KNOT_06,Right Bank,Figure-8 Knot,1410.2,5210.0,83.5620,25.3810,Raw Jordan Exterior Boundary Self-Intersection
+KNOT_07,Right Bank,Figure-8 Knot,1635.4,3890.0,85.8640,25.4090,Raw Jordan Exterior Boundary Self-Intersection

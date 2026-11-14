@@ -1,0 +1,5 @@
+subreach_name,center_lon,center_lat,w_thread_m,excursions_flagged,excursions_severed,reversals_tangent_metric,crossings_lb_vs_rb,d_median_w,d_p95_w,d_max_w,share_beyond_025w,length_lb_m,length_rb_m,delta_rb_minus_lb_m,morphological_notes
+Zoom 1 (Start): Devprayag Bhagirathi-Alaknanda Confluence,78.598,30.145,85.0,0,0,0,0,n/a,n/a,n/a,n/a (Gap),5642.4,5397.8,-244.6,Steep bedrock gorge. Single-thread channel tightly bounded by valley walls.
+Zoom 2 (Mountain Gorge): Rishikesh-Shivpuri Bedrock Reach,78.365,30.115,102.5,0,0,0,0,n/a,n/a,n/a,n/a (Gap),19386.9,17601.8,-1785.1,Bedrock gorge meanders. Deep incision prevents lateral looping or reversals.
+Zoom 3 (Foothill Emergence): Haridwar / Bhimgoda Barrage,78.175,29.955,210.0,0,0,0,0,n/a,n/a,n/a,n/a (Gap),14335.8,14284.4,-51.4,Emergence from Siwalik hills. Barrage structures and artificial bypass canals.
+Zoom 4 (Piedmont Braidplain): Haridwar-Bijnor Multi-Thread Belt,78.15,29.83,210.0,0,0,0,0,n/a,n/a,n/a,n/a (Gap),33172.7,29840.7,-3332.0,Gravel-bed multi-thread braidplain. Active belt bounded by piedmont terraces.

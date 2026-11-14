@@ -1,0 +1,869 @@
+{
+  "class_summary": {
+    "ARTIFICIAL": {
+      "total_count": 1529,
+      "total_ground_km2": 41.726031189049266,
+      "total_3857_km2": 51.62674983286247,
+      "subtypes": {
+        "CANAL": {
+          "count": 3,
+          "ground_km2": 0.8414605428197264,
+          "domain": 0
+        },
+        "ISOLATED_COMPACT_WATER": {
+          "count": 1526,
+          "ground_km2": 40.884570646229534,
+          "domain": 0
+        }
+      }
+    },
+    "MAIN_RIVER": {
+      "total_count": 899,
+      "total_ground_km2": 1683.7373298854277,
+      "total_3857_km2": 2084.0737327247666,
+      "subtypes": {
+        "CONNECTED_ANABRANCH": {
+          "count": 548,
+          "ground_km2": 44.75869139247898,
+          "domain": 1
+        },
+        "PRIMARY_MAINSTEM": {
+          "count": 351,
+          "ground_km2": 1638.978638492949,
+          "domain": 1
+        }
+      }
+    },
+    "UNCERTAIN": {
+      "total_count": 2029,
+      "total_ground_km2": 253.36281025452635,
+      "total_3857_km2": 313.3343162025312,
+      "subtypes": {
+        "BELT_INTERIOR_ISOLATED": {
+          "count": 55,
+          "ground_km2": 1.313097303592969,
+          "domain": 0
+        },
+        "OFF_CHANNEL_WATERBODY": {
+          "count": 1974,
+          "ground_km2": 252.04971295093335,
+          "domain": 0
+        }
+      }
+    }
+  },
+  "domain_summary": {
+    "domain_0": {
+      "count": 3558,
+      "ground_km2": 295.0888414435756
+    },
+    "domain_1": {
+      "count": 899,
+      "ground_km2": 1683.7373298854277
+    }
+  },
+  "contingency_2x2_area_majority": {
+    "REMOVED_Dom0": {
+      "count": 2616,
+      "ground_km2": 191.88974678306312
+    },
+    "REMOVED_Dom1": {
+      "count": 104,
+      "ground_km2": 5.599764885389108
+    },
+    "RETAINED_Dom0": {
+      "count": 942,
+      "ground_km2": 103.19909466051247
+    },
+    "RETAINED_Dom1": {
+      "count": 795,
+      "ground_km2": 1678.1375650000386
+    }
+  },
+  "cross_tab_prev_280_vs_current": {
+    "PrevDom0_CurrDom0": {
+      "count": 2336,
+      "ground_km2": 250.15680375652727
+    },
+    "PrevDom0_CurrDom1": {
+      "count": 15,
+      "ground_km2": 3.8955053809407056
+    },
+    "PrevDom1_CurrDom0": {
+      "count": 1222,
+      "ground_km2": 44.93203768704833
+    },
+    "PrevDom1_CurrDom1": {
+      "count": 884,
+      "ground_km2": 1679.8418245044872
+    }
+  },
+  "target_features": [
+    {
+      "oid": 1182,
+      "cluster_oids": [
+        1182
+      ],
+      "lon": 81.97330096227975,
+      "lat": 25.352409284130825,
+      "utm_zone": "UTM 44N",
+      "ground_area_ha": 25.727238081391075,
+      "path_len_m": 1630.682886940554,
+      "chord_len_m": 1584.254605394012,
+      "sinuosity": 1.029306073271597,
+      "straightness": 0.9715283198723882,
+      "mean_width_m": 157.76971897742712,
+      "aspect": 6.355952148822656,
+      "tip1_utm": [
+        597163.9116986117,
+        2804793.0146722915
+      ],
+      "tip2_utm": [
+        598489.3646591317,
+        2803925.237567177
+      ],
+      "near_river_pt1_utm": [
+        595186.2169805344,
+        2806383.0763483713
+      ],
+      "near_river_pt2_utm": [
+        598713.8225670869,
+        2801166.0918922042
+      ],
+      "gap_tip1_m": 2537.6312836282655,
+      "gap_tip2_m": 2768.2605022224134,
+      "min_boundary_dist_m": 2525.8868923252994,
+      "triangle_inequality_holds": true,
+      "final_class": "UNCERTAIN",
+      "final_subtype": "OFF_CHANNEL_WATERBODY",
+      "final_domain": 0,
+      "rule_path": "Off-Channel Floodplain Wetland (outside belt, disconnected from mainstem)"
+    },
+    {
+      "oid": 1199,
+      "cluster_oids": [
+        1199,
+        1249
+      ],
+      "lon": 82.27075606951456,
+      "lat": 25.302044867262424,
+      "utm_zone": "UTM 44N",
+      "ground_area_ha": 4.097654166350373,
+      "path_len_m": 300.5551255817894,
+      "chord_len_m": 276.71071520569654,
+      "sinuosity": 1.0861708964120447,
+      "straightness": 0.9206654342362758,
+      "mean_width_m": 136.3361931831466,
+      "aspect": 1.659087614655678,
+      "tip1_utm": [
+        627784.1602795572,
+        2799025.8866745494
+      ],
+      "tip2_utm": [
+        628056.8011354601,
+        2798978.602601098
+      ],
+      "near_river_pt1_utm": [
+        628510.9850710235,
+        2795960.49700246
+      ],
+      "near_river_pt2_utm": [
+        628669.1011807102,
+        2795994.672593584
+      ],
+      "gap_tip1_m": 3150.3790437409434,
+      "gap_tip2_m": 3046.1040092479184,
+      "min_boundary_dist_m": 2973.945180439277,
+      "triangle_inequality_holds": true,
+      "final_class": "ARTIFICIAL",
+      "final_subtype": "ISOLATED_COMPACT_WATER",
+      "final_domain": 0,
+      "rule_path": "Isolated Compact Waterbody (outside belt, dist>=1.2km, aspect<3.5, area<=15ha)"
+    },
+    {
+      "oid": 1538,
+      "cluster_oids": [
+        1217,
+        1538
+      ],
+      "lon": 83.12115734014252,
+      "lat": 25.5160165885501,
+      "utm_zone": "UTM 44N",
+      "ground_area_ha": 27.425248453329992,
+      "path_len_m": 3420.5569887105107,
+      "chord_len_m": 3374.125885987233,
+      "sinuosity": 1.0137609278053634,
+      "straightness": 0.986425864887934,
+      "mean_width_m": 80.17772703055833,
+      "aspect": 13.272592608240787,
+      "tip1_utm": [
+        711814.1005649864,
+        2824943.4944334757
+      ],
+      "tip2_utm": [
+        714377.4050601987,
+        2822749.3669168274
+      ],
+      "near_river_pt1_utm": [
+        715222.3964396444,
+        2822837.47461112
+      ],
+      "near_river_pt2_utm": [
+        715204.646466308,
+        2822778.3940101187
+      ],
+      "gap_tip1_m": 4006.4698003812136,
+      "gap_tip2_m": 827.7505156305451,
+      "min_boundary_dist_m": 728.9676327834916,
+      "triangle_inequality_holds": true,
+      "final_class": "UNCERTAIN",
+      "final_subtype": "OFF_CHANNEL_WATERBODY",
+      "final_domain": 0,
+      "rule_path": "Off-Channel Floodplain Wetland (outside belt, disconnected from mainstem)"
+    },
+    {
+      "oid": 2040,
+      "cluster_oids": [
+        2040
+      ],
+      "lon": 85.25427215064272,
+      "lat": 25.5626263585991,
+      "utm_zone": "UTM 45N",
+      "ground_area_ha": 13.748073424592516,
+      "path_len_m": 468.0853666084019,
+      "chord_len_m": 437.566722324895,
+      "sinuosity": 1.069746264344222,
+      "straightness": 0.9348011143680152,
+      "mean_width_m": 293.70867806030117,
+      "aspect": 1.0294949573614989,
+      "tip1_utm": [
+        324679.7527938279,
+        2828626.0962461047
+      ],
+      "tip2_utm": [
+        324564.6790133231,
+        2828203.9319871645
+      ],
+      "near_river_pt1_utm": [
+        325568.35978563747,
+        2829249.882024635
+      ],
+      "near_river_pt2_utm": [
+        325773.77367603837,
+        2828905.5506238565
+      ],
+      "gap_tip1_m": 1085.6938258043206,
+      "gap_tip2_m": 1397.919387790305,
+      "min_boundary_dist_m": 1012.4717638393498,
+      "triangle_inequality_holds": true,
+      "final_class": "UNCERTAIN",
+      "final_subtype": "OFF_CHANNEL_WATERBODY",
+      "final_domain": 0,
+      "rule_path": "Off-Channel Floodplain Wetland (outside belt, disconnected from mainstem)"
+    },
+    {
+      "oid": 2097,
+      "cluster_oids": [
+        2097
+      ],
+      "lon": 85.6615907357749,
+      "lat": 25.536576537499247,
+      "utm_zone": "UTM 45N",
+      "ground_area_ha": 35.93751341203883,
+      "path_len_m": 1767.9762781679276,
+      "chord_len_m": 1746.6937143846774,
+      "sinuosity": 1.0121844852408757,
+      "straightness": 0.9879621892861004,
+      "mean_width_m": 203.26920590404765,
+      "aspect": 5.782833102982089,
+      "tip1_utm": [
+        364672.35743968654,
+        2825237.615444178
+      ],
+      "tip2_utm": [
+        366371.9343221884,
+        2824834.6547111827
+      ],
+      "near_river_pt1_utm": [
+        364768.3592543242,
+        2819992.3528728844
+      ],
+      "near_river_pt2_utm": [
+        369064.2776867122,
+        2820938.8865027283
+      ],
+      "gap_tip1_m": 5246.141037965907,
+      "gap_tip2_m": 4735.580505756318,
+      "min_boundary_dist_m": 4710.294009372852,
+      "triangle_inequality_holds": true,
+      "final_class": "UNCERTAIN",
+      "final_subtype": "OFF_CHANNEL_WATERBODY",
+      "final_domain": 0,
+      "rule_path": "Off-Channel Floodplain Wetland (outside belt, disconnected from mainstem)"
+    },
+    {
+      "oid": 2323,
+      "cluster_oids": [
+        2323
+      ],
+      "lon": 85.80962805781613,
+      "lat": 25.45469966111081,
+      "utm_zone": "UTM 45N",
+      "ground_area_ha": 315.47127181619675,
+      "path_len_m": 2198.25513115978,
+      "chord_len_m": 1998.8009097761908,
+      "sinuosity": 1.099786937462382,
+      "straightness": 0.9092670279457695,
+      "mean_width_m": 1435.0985349446537,
+      "aspect": 1.17031934907194,
+      "tip1_utm": [
+        379423.0879849274,
+        2816122.549813055
+      ],
+      "tip2_utm": [
+        381346.65017785295,
+        2815579.3062517773
+      ],
+      "near_river_pt1_utm": [
+        382202.9018192501,
+        2818950.11542662
+      ],
+      "near_river_pt2_utm": [
+        383470.263329007,
+        2817879.568378814
+      ],
+      "gap_tip1_m": 3965.1598016356347,
+      "gap_tip2_m": 3130.6450882899376,
+      "min_boundary_dist_m": 2292.400965727307,
+      "triangle_inequality_holds": true,
+      "final_class": "UNCERTAIN",
+      "final_subtype": "OFF_CHANNEL_WATERBODY",
+      "final_domain": 0,
+      "rule_path": "Off-Channel Floodplain Wetland (outside belt, disconnected from mainstem)"
+    }
+  ],
+  "belt_interior_top30": [
+    {
+      "dedup_id": 2320,
+      "source_oids": [
+        2320
+      ],
+      "lon": 85.96225331290192,
+      "lat": 25.450322612998423,
+      "area_ha": 11.812401635528227,
+      "min_dist_river_m": 325.07338009853686,
+      "aspect": 4.149300752158614,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 1885,
+      "source_oids": [
+        1885
+      ],
+      "lon": 85.15614328051296,
+      "lat": 25.65958054315856,
+      "area_ha": 9.619930009653126,
+      "min_dist_river_m": 324.9440240813817,
+      "aspect": 1.0431000467130898,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 2350,
+      "source_oids": [
+        2350,
+        3370
+      ],
+      "lon": 85.97525969036275,
+      "lat": 25.428792041431358,
+      "area_ha": 9.201007126709554,
+      "min_dist_river_m": 363.6611868324424,
+      "aspect": 3.2865725280077296,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 5132,
+      "source_oids": [
+        5132
+      ],
+      "lon": 87.95140925765905,
+      "lat": 24.766363560599636,
+      "area_ha": 5.595431667032289,
+      "min_dist_river_m": 395.47091332208646,
+      "aspect": 5.737229315569805,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 1925,
+      "source_oids": [
+        1925
+      ],
+      "lon": 85.19494877094016,
+      "lat": 25.642577716401856,
+      "area_ha": 5.120574352460363,
+      "min_dist_river_m": 341.4148617508574,
+      "aspect": 1.6699416127373554,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 1424,
+      "source_oids": [
+        1424
+      ],
+      "lon": 84.2174048982879,
+      "lat": 25.706802081736953,
+      "area_ha": 4.289715302011546,
+      "min_dist_river_m": 1532.930990571931,
+      "aspect": 2.387164727241605,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 1412,
+      "source_oids": [
+        1412,
+        1729
+      ],
+      "lon": 84.45602957972001,
+      "lat": 25.71335847955096,
+      "area_ha": 3.7997463961212734,
+      "min_dist_river_m": 324.4304657170165,
+      "aspect": 2.4348992451388827,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 1309,
+      "source_oids": [
+        1309
+      ],
+      "lon": 82.88881172722195,
+      "lat": 25.162925813621754,
+      "area_ha": 3.7422866929553127,
+      "min_dist_river_m": 367.881978259817,
+      "aspect": 4.344166385707677,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 1489,
+      "source_oids": [
+        1489
+      ],
+      "lon": 84.02227780308904,
+      "lat": 25.619771029053567,
+      "area_ha": 3.438466613381717,
+      "min_dist_river_m": 1128.1737457270715,
+      "aspect": 2.6191398618075716,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 3732,
+      "source_oids": [
+        3732,
+        4658
+      ],
+      "lon": 87.57046619316654,
+      "lat": 25.36643979768665,
+      "area_ha": 3.4273053311975725,
+      "min_dist_river_m": 683.7697976809196,
+      "aspect": 2.8569876911893797,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 4015,
+      "source_oids": [
+        4015
+      ],
+      "lon": 86.30783424179951,
+      "lat": 25.327349295761802,
+      "area_ha": 3.1243502743583718,
+      "min_dist_river_m": 355.18968524376436,
+      "aspect": 1.6631072828698288,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 2302,
+      "source_oids": [
+        2302
+      ],
+      "lon": 85.87043313935673,
+      "lat": 25.463015426467713,
+      "area_ha": 3.0511656526734416,
+      "min_dist_river_m": 480.46850255165026,
+      "aspect": 5.667863485007486,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 4235,
+      "source_oids": [
+        4235
+      ],
+      "lon": 86.85007578359331,
+      "lat": 25.291360248441723,
+      "area_ha": 3.0199934790319243,
+      "min_dist_river_m": 389.3069267429799,
+      "aspect": 6.515152486151576,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 4176,
+      "source_oids": [
+        4176
+      ],
+      "lon": 86.58983224570865,
+      "lat": 25.304027383103616,
+      "area_ha": 2.9434156117100514,
+      "min_dist_river_m": 369.44664437535897,
+      "aspect": 1.355186836013699,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 3382,
+      "source_oids": [
+        3382
+      ],
+      "lon": 87.36750650140847,
+      "lat": 25.425693039803,
+      "area_ha": 2.855612481959736,
+      "min_dist_river_m": 567.3258933781611,
+      "aspect": 3.633262773690885,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 1413,
+      "source_oids": [
+        1413
+      ],
+      "lon": 84.17389220283832,
+      "lat": 25.714253845544594,
+      "area_ha": 2.5866793591997927,
+      "min_dist_river_m": 2519.042117204338,
+      "aspect": 5.90782196220731,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 3708,
+      "source_oids": [
+        3708,
+        4652
+      ],
+      "lon": 87.56843631887376,
+      "lat": 25.370381218392488,
+      "area_ha": 2.2642423915049465,
+      "min_dist_river_m": 772.0147459164123,
+      "aspect": 2.1464552690019754,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 1099,
+      "source_oids": [
+        1099
+      ],
+      "lon": 81.61869747050301,
+      "lat": 25.59201086187725,
+      "area_ha": 2.147764001443113,
+      "min_dist_river_m": 387.59925683613875,
+      "aspect": 4.071832118866774,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 2491,
+      "source_oids": [
+        2491,
+        4056
+      ],
+      "lon": 86.09408243172632,
+      "lat": 25.32287920397773,
+      "area_ha": 2.100949994943873,
+      "min_dist_river_m": 314.13997924136424,
+      "aspect": 6.879202676244876,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 1490,
+      "source_oids": [
+        1490
+      ],
+      "lon": 84.01913720195782,
+      "lat": 25.619043329136517,
+      "area_ha": 1.9838200490932631,
+      "min_dist_river_m": 1294.776406421889,
+      "aspect": 2.6950287755157927,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 5128,
+      "source_oids": [
+        5128
+      ],
+      "lon": 87.91247155713728,
+      "lat": 24.78379713569919,
+      "area_ha": 1.9086156418391815,
+      "min_dist_river_m": 357.10395299556063,
+      "aspect": 2.2792668052176785,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 1239,
+      "source_oids": [
+        1239
+      ],
+      "lon": 83.14389788025979,
+      "lat": 25.334490014081954,
+      "area_ha": 1.875108002820793,
+      "min_dist_river_m": 461.3605939291375,
+      "aspect": 4.434535547020179,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 3687,
+      "source_oids": [
+        3687,
+        4643
+      ],
+      "lon": 87.56300670239648,
+      "lat": 25.37448740526136,
+      "area_ha": 1.8717926925854622,
+      "min_dist_river_m": 607.7204783705254,
+      "aspect": 4.2992561014669315,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 743,
+      "source_oids": [
+        743
+      ],
+      "lon": 80.28896609954046,
+      "lat": 26.647012341861007,
+      "area_ha": 1.8620063923448193,
+      "min_dist_river_m": 388.91814768604945,
+      "aspect": 1.564242685669775,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 1416,
+      "source_oids": [
+        1416,
+        1733
+      ],
+      "lon": 84.45335625454244,
+      "lat": 25.71191334876473,
+      "area_ha": 1.7989778782598074,
+      "min_dist_river_m": 329.6472933879074,
+      "aspect": 1.6023879135953263,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 1388,
+      "source_oids": [
+        1388
+      ],
+      "lon": 84.13121004150338,
+      "lat": 25.73016588554163,
+      "area_ha": 1.7253445829592797,
+      "min_dist_river_m": 732.635968743375,
+      "aspect": 4.255298097779513,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 2356,
+      "source_oids": [
+        2356,
+        3388
+      ],
+      "lon": 85.97927332252189,
+      "lat": 25.42536950038949,
+      "area_ha": 1.7109791830285606,
+      "min_dist_river_m": 347.3031385117329,
+      "aspect": 2.8013898367646535,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 1396,
+      "source_oids": [
+        1396
+      ],
+      "lon": 84.16181519697544,
+      "lat": 25.7240166022994,
+      "area_ha": 1.7074954901304635,
+      "min_dist_river_m": 1174.6421845435782,
+      "aspect": 3.9410152821770215,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 3469,
+      "source_oids": [
+        3469
+      ],
+      "lon": 87.42506178636528,
+      "lat": 25.411102017772112,
+      "area_ha": 1.6577423246375376,
+      "min_dist_river_m": 557.0030382790093,
+      "aspect": 3.6107228229233534,
+      "class": "UNCERTAIN",
+      "domain": 0
+    },
+    {
+      "dedup_id": 3314,
+      "source_oids": [
+        3314,
+        4509
+      ],
+      "lon": 87.37871038319331,
+      "lat": 25.437963649569507,
+      "area_ha": 1.5971766921873256,
+      "min_dist_river_m": 740.462627137012,
+      "aspect": 3.5735193345499443,
+      "class": "UNCERTAIN",
+      "domain": 0
+    }
+  ],
+  "t_conn_x_r_sensitivity_matrix": [
+    {
+      "closing_radius_m": 960,
+      "t_conn_m": 300,
+      "envelope_area_3857_km2": 2665.6499048378532,
+      "domain_0_count": 3987,
+      "domain_0_ground_km2": 337.88688251517533,
+      "domain_1_count": 470,
+      "domain_1_ground_km2": 1640.939288813829
+    },
+    {
+      "closing_radius_m": 960,
+      "t_conn_m": 500,
+      "envelope_area_3857_km2": 2665.6499048378532,
+      "domain_0_count": 3939,
+      "domain_0_ground_km2": 337.05488158058535,
+      "domain_1_count": 518,
+      "domain_1_ground_km2": 1641.7712897484182
+    },
+    {
+      "closing_radius_m": 960,
+      "t_conn_m": 800,
+      "envelope_area_3857_km2": 2665.6499048378532,
+      "domain_0_count": 3895,
+      "domain_0_ground_km2": 336.2456514300022,
+      "domain_1_count": 562,
+      "domain_1_ground_km2": 1642.5805198990013
+    },
+    {
+      "closing_radius_m": 960,
+      "t_conn_m": 1200,
+      "envelope_area_3857_km2": 2665.6499048378532,
+      "domain_0_count": 3821,
+      "domain_0_ground_km2": 332.96713835591595,
+      "domain_1_count": 636,
+      "domain_1_ground_km2": 1645.859032973087
+    },
+    {
+      "closing_radius_m": 1200,
+      "t_conn_m": 300,
+      "envelope_area_3857_km2": 2873.8511099212765,
+      "domain_0_count": 3961,
+      "domain_0_ground_km2": 337.4152678633677,
+      "domain_1_count": 496,
+      "domain_1_ground_km2": 1641.4109034656367
+    },
+    {
+      "closing_radius_m": 1200,
+      "t_conn_m": 500,
+      "envelope_area_3857_km2": 2873.8511099212765,
+      "domain_0_count": 3904,
+      "domain_0_ground_km2": 336.4055346218141,
+      "domain_1_count": 553,
+      "domain_1_ground_km2": 1642.4206367071893
+    },
+    {
+      "closing_radius_m": 1200,
+      "t_conn_m": 800,
+      "envelope_area_3857_km2": 2873.8511099212765,
+      "domain_0_count": 3853,
+      "domain_0_ground_km2": 335.4942467488971,
+      "domain_1_count": 604,
+      "domain_1_ground_km2": 1643.3319245801065
+    },
+    {
+      "closing_radius_m": 1200,
+      "t_conn_m": 1200,
+      "envelope_area_3857_km2": 2873.8511099212765,
+      "domain_0_count": 3773,
+      "domain_0_ground_km2": 332.0554288009591,
+      "domain_1_count": 684,
+      "domain_1_ground_km2": 1646.770742528044
+    },
+    {
+      "closing_radius_m": 1440,
+      "t_conn_m": 300,
+      "envelope_area_3857_km2": 3037.896275853061,
+      "domain_0_count": 3952,
+      "domain_0_ground_km2": 337.27079288225195,
+      "domain_1_count": 505,
+      "domain_1_ground_km2": 1641.5553784467525
+    },
+    {
+      "closing_radius_m": 1440,
+      "t_conn_m": 500,
+      "envelope_area_3857_km2": 3037.896275853061,
+      "domain_0_count": 3888,
+      "domain_0_ground_km2": 336.14689314499554,
+      "domain_1_count": 569,
+      "domain_1_ground_km2": 1642.6792781840077
+    },
+    {
+      "closing_radius_m": 1440,
+      "t_conn_m": 800,
+      "envelope_area_3857_km2": 3037.896275853061,
+      "domain_0_count": 3831,
+      "domain_0_ground_km2": 335.14397248775066,
+      "domain_1_count": 626,
+      "domain_1_ground_km2": 1643.6821988412526
+    },
+    {
+      "closing_radius_m": 1440,
+      "t_conn_m": 1200,
+      "envelope_area_3857_km2": 3037.896275853061,
+      "domain_0_count": 3740,
+      "domain_0_ground_km2": 331.2463405626711,
+      "domain_1_count": 717,
+      "domain_1_ground_km2": 1647.579830766332
+    }
+  ],
+  "cluster_size_distribution": {
+    "1": 3772,
+    "2": 661,
+    "3": 21,
+    "4": 3
+  },
+  "bar_width_percentiles": {
+    "count": 260,
+    "p50_m": 449.7272688120275,
+    "p75_m": 895.2028707296245,
+    "p90_m": 1755.5615656762602,
+    "p95_m": 2105.381371340813
+  }
+}

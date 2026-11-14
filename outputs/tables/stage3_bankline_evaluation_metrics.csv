@@ -1,0 +1,9 @@
+Metric,Value,Target,Status
+Left_Bank_Simple,True,True,PASS
+Right_Bank_Simple,True,True,PASS
+Bank_Intersections,0,0,PASS
+LB_Reversals_300m,12,0,FAIL
+RB_Reversals_300m,10,0,FAIL
+LB_Ground_Length_km,1557.01,1880-2180,FLAG
+RB_Ground_Length_km,1521.88,1850-2120,FLAG
+Active_Belt_Area_km2,2102.86,2500-3500,PASS

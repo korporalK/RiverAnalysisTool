@@ -1,0 +1,22 @@
+Bank,Seg_ID,Source,Station_from_km,Station_to_km,Span_ground_km,Pct_of_1770_8_km,Line_Length_UTM_km,Review,Is_Synthetic,Start_Lon,Start_Lat,End_Lon,End_Lat,Notes
+Left,1,NONE,0.00,1.01,1.01,0.06,0.00,unreviewed,0,78.596799,30.145263,78.596610,30.136387,Headwater tip at Devprayag before Upstream_v1_8 start (Oct 15 starts at ~48.2 km)
+Left,2,Upstream_v1_8,1.01,118.33,117.32,6.63,136.94,unreviewed,0,78.596610,30.136387,78.166516,29.683884,Phase 2a Upstream_v1_8 (Devprayag to Bijnor); Water-First + Copernicus DEM Gorge-Locked rebuild
+Left,3,Oct15_fill,118.33,193.67,75.35,4.26,74.49,legacy fill,1,78.160866,29.684711,78.092272,29.156529,Bijnor coverage gap filled by Oct 15 legacy backup (no Sentinel-2 2022 mask export; no stitching chords)
+Left,4,Stage3,193.67,401.94,208.26,11.76,213.20,unreviewed,0,78.083191,29.151797,78.931260,27.862826,Stage3 active-belt boundary (unreviewed outside inspected windows)
+Left,5,Stage3,401.94,408.72,6.78,0.38,11.04,user-checked,0,78.931260,27.862826,78.998308,27.805835,User-checked Win 4 (Budaun-Kasganj LB): inner chute cut in Stage3 (remediated)
+Left,6,Stage3,408.72,1299.98,891.26,50.33,1006.64,unreviewed,0,78.998308,27.805835,84.610994,25.726462,Stage3 active-belt boundary (unreviewed outside inspected windows)
+Left,7,Stage3,1299.98,1310.60,10.62,0.60,14.94,user-checked,0,84.610994,25.726462,84.713109,25.743021,User-checked Case 2 (Chapra-Revelganj LB): remediated (Ghaghara off-channel loop severed)
+Left,8,Stage3,1310.60,1539.79,229.19,12.94,301.24,unreviewed,0,84.713109,25.743021,86.586455,25.339616,Stage3 active-belt boundary (unreviewed outside inspected windows)
+Left,9,Oct15_fill,1539.79,1770.36,230.56,13.02,327.63,legacy fill,1,86.587002,25.338518,88.035969,24.651669,Downstream Munger-Farakka gap filled by Oct 15 legacy backup (no Sentinel-2 2022 mask export; no stitching chords)
+Left,10,NONE,1770.36,1770.80,0.44,0.03,0.00,unreviewed,0,88.035969,24.651669,88.044772,24.651629,Downstream terminal tip at Farakka beyond Oct 15 left-bank termination
+Right,1,NONE,0.00,1.00,1.00,0.06,0.00,unreviewed,0,78.596799,30.145263,78.595834,30.136476,Headwater tip at Devprayag before Upstream_v1_8 start (Oct 15 starts at ~48.2 km)
+Right,2,Upstream_v1_8,1.00,118.36,117.36,6.63,135.69,unreviewed,0,78.595834,30.136476,78.156779,29.685629,Phase 2a Upstream_v1_8 (Devprayag to Bijnor); Water-First + Copernicus DEM Gorge-Locked rebuild
+Right,3,Oct15_fill,118.36,194.33,75.97,4.29,75.92,legacy fill,1,78.155329,29.684891,78.076720,29.150939,Bijnor coverage gap filled by Oct 15 legacy backup (no Sentinel-2 2022 mask export; no stitching chords)
+Right,4,Stage3,194.33,897.58,703.25,39.71,771.47,unreviewed,0,78.075843,29.152658,82.073752,25.331575,Stage3 active-belt boundary (unreviewed outside inspected windows)
+Right,5,Stage3,897.58,909.45,11.87,0.67,14.42,user-checked,0,82.073752,25.331575,82.142666,25.295226,User-checked Case 1 (Mirzapur-Sirsa RB): remediated (off-channel excursion severed)
+Right,6,Stage3,909.45,1308.05,398.60,22.51,438.52,unreviewed,0,82.142666,25.295226,84.669675,25.734629,Stage3 active-belt boundary (unreviewed outside inspected windows)
+Right,7,Stage3,1308.05,1319.90,11.85,0.67,10.76,user-checked,0,84.669675,25.734629,84.763270,25.718655,User-checked Case 3 (Danapur-Arrah RB): remediated (Sone intrusion severed)
+Right,8,Stage3,1319.90,1340.18,20.28,1.15,22.47,unreviewed,0,84.763270,25.718655,84.955786,25.659072,Stage3 active-belt boundary (unreviewed outside inspected windows)
+Right,9,Stage3,1340.18,1348.67,8.49,0.48,15.71,user-checked,0,84.955786,25.659072,85.043580,25.639794,User-checked Case 4 (Patna Digha RB): remediated (urban drainage hook severed)
+Right,10,Stage3,1348.67,1540.43,191.76,10.83,228.10,unreviewed,0,85.043580,25.639794,86.580201,25.330229,Stage3 active-belt boundary (unreviewed outside inspected windows)
+Right,11,Oct15_fill,1540.43,1770.80,230.37,13.01,297.65,legacy fill,1,86.579143,25.324087,88.053782,24.651329,Downstream Munger-Farakka gap filled by Oct 15 legacy backup (no Sentinel-2 2022 mask export; no stitching chords)

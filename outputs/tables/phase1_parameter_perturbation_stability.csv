@@ -1,0 +1,15 @@
+id,feature_name,base_decision,omega_orig,omega_margin_to_0_25,omega_margin_to_0_175,eta_orig,eta_margin_to_0_15,perturb_flips_out_of_81,stability_pct
+defect_1_budaun_kasganj_ditch,Budaun-Kasganj Left Bank Arrow Ditch (Section 3.1 & Phase 0),SEVERED,0.1727,0.0773,0.0023,0.1181,0.0319,0,100.0%
+defect_1b_budaun_macro_meander,Budaun Macro-Meander Bend (Detector Slice near Narora),PRESERVED,0.5799,-0.3299,-0.4049,0.7423,-0.5923,0,100.0%
+defect_2_kannauj_tributary_hook,Kannauj Left Bank Tributary Hook (Phase 0 Defect),SEVERED,0.0654,0.1846,0.1096,0.0851,0.0649,0,100.0%
+defect_2b_kannauj_meander_loop,Kannauj Main-stem Meander Loop (Earlier Plan Loop),PRESERVED,0.9793,-0.7293,-0.8043,0.7896,-0.6396,0,100.0%
+defect_3_kanpur_north,Kanpur North Reach (80.35°E),PRESERVED,0.3606,-0.1106,-0.1856,0.1907,-0.0407,0,100.0%
+defect_4_case_1_sirsa_right_bank,Case 1: Mirzapur South-West / Sirsa Right Bank Excursion,SEVERED,0.1273,0.1227,0.0477,0.0256,0.1244,0,100.0%
+defect_4b_mirzapur_left_bank,Mirzapur-Bhadohi Agricultural Loop Reach (Left Bank),PRESERVED,0.2242,0.0258,-0.0492,0.2737,-0.1237,0,100.0%
+defect_5_case_2_chapra_ghaghara,Case 2: Chapra-Revelganj Ghaghara Confluence Loop,SEVERED,0.2274,0.0226,-0.0524,0.0617,0.0883,9,88.9%
+defect_6_case_3_danapur_sone,Case 3: Danapur-Arrah Sone Confluence Intrusion,SEVERED,0.1024,0.1476,0.0726,0.0471,0.1029,0,100.0%
+defect_7_case_4_patna_digha,Case 4: Patna Digha Urban Drainage Hook,SEVERED,0.0271,0.2229,0.1479,0.077,0.073,0,100.0%
+defect_8_munger_north,Munger North Reach (Burhi Gandak Backwater),PRESERVED,0.9274,-0.6774,-0.7524,0.1992,-0.0492,0,100.0%
+control_1_patna_raghopur,Negative Control 1: Patna-Raghopur Braided Island Loop,PRESERVED,0.8092,-0.5592,-0.6342,0.704,-0.554,0,100.0%
+control_2_kachhla_fatehgarh,Negative Control 2: Kachhla-Fatehgarh Meander Loop,PRESERVED,0.7465,-0.4965,-0.5715,0.4223,-0.2723,0,100.0%
+conflict_reach_b_outer_arc,Conflict Test: Reach B Meander Loop (Outer Arc),PRESERVED,0.9632,-0.7132,-0.7882,0.0572,0.0928,0,100.0%

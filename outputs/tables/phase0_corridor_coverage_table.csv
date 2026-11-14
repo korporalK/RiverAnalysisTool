@@ -1,0 +1,7 @@
+Bank,Segment_Type,Start_Station_Ground_km,End_Station_Ground_km,Length_Ground_km,Start_Lon,Start_Lat,End_Lon,End_Lat,Status
+Left Bank,Uncovered (Upstream Mountains Gap),0.0,193.67,193.67,78.5968,30.14526,78.08319,29.1518,GAP (No Stage 3 Bankline)
+Left Bank,Covered (Stage 3 Active Bankline),193.67,1539.79,1346.12,78.08319,29.1518,86.58646,25.33962,COVERED
+Left Bank,Uncovered (Downstream Delta Gap),1539.79,1770.8,231.01,86.58646,25.33962,88.04477,24.65163,GAP (No Stage 3 Bankline)
+Right Bank,Uncovered (Upstream Mountains Gap),0.0,194.33,194.33,78.5968,30.14526,78.07584,29.15266,GAP (No Stage 3 Bankline)
+Right Bank,Covered (Stage 3 Active Bankline),194.33,1540.39,1346.06,78.07584,29.15266,86.5802,25.33023,COVERED
+Right Bank,Uncovered (Downstream Delta Gap),1540.39,1770.8,230.41,86.5802,25.33023,88.04477,24.65163,GAP (No Stage 3 Bankline)

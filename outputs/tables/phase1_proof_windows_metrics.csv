@@ -1,0 +1,5 @@
+window_id,reach_name,center_lon,center_lat,reach_type,mean_thread_width_w_m,excursions_flagged,u_turns,crossings,reversals,share_within_1_w
+proof_window_1_gorge_rishikesh,PROOF WINDOW 1: Himalayan Gorge near Rishikesh (Bedrock Canyon),78.32,30.09,Bedrock Gorge,114.9,0,0,0,0,89.8
+proof_window_2_piedmont_haridwar_bijnor,PROOF WINDOW 2: Piedmont Haridwar-Bijnor (Gravel Piedmont),78.14,29.5,Gravel Piedmont,558.7,0,0,0,0,87.2
+proof_window_3_downstream_kahalgaon_sahibganj,PROOF WINDOW 3: Downstream Kahalgaon-Sahibganj (Wide Delta Corridor),87.43,25.27,Wide Delta Corridor,3500.8,0,0,0,0,99.3
+proof_window_4_budaun_kasganj_left_bank,PROOF WINDOW 4: Budaun-Kasganj Left Bank (Alluvial Sandbed Defect),79.0,27.85,Alluvial Sandbed,690.5,0,0,0,0,88.0
