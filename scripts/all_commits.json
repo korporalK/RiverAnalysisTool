@@ -1,0 +1,799 @@
+[
+  {
+    "hash": "52d259e",
+    "date": "2026-11-01",
+    "author": "Aadil Hamid Ganie",
+    "subject": "Integrate FluvialChannelClassifier into RiverBodyExtractor on Phase 2 branch",
+    "files": [
+      "scripts/FluvialChannelClassifier.py",
+      "scripts/RiverBodyExtractor.py",
+      "scripts/classify_20_chords_substrate.py",
+      "scripts/export_features_for_user_labeling.py",
+      "scripts/rebuild_banklines_and_sensitivity.py",
+      "scripts/reconcile_ablation_to_diagnostic.py"
+    ]
+  },
+  {
+    "hash": "4ae5175",
+    "date": "2026-11-01",
+    "author": "Aadil Hamid Ganie",
+    "subject": "feat(classification): implement scored fluvial channel classifier and validation suite",
+    "files": [
+      ".agents/teamwork/BRIEFING.md",
+      ".agents/teamwork/interviewer/prompt_draft.md",
+      "scripts/FluvialChannelClassifier.py",
+      "scripts/analyze_key_oids_evidence.py",
+      "scripts/audit_2022_removed_water.py",
+      "scripts/compute_counterfactual_ablation.py",
+      "scripts/generate_phase2_overlay_plots.py",
+      "scripts/inspect_bridge_chords_and_fields.py",
+      "scripts/inspect_false_positives.py",
+      "scripts/recompute_persistence_other_dates.py",
+      "scripts/run_phase2_classification_validation.py",
+      "scripts/run_sensitivity_analysis.py",
+      "scripts/run_true_marginal_ablation.py",
+      "scripts/sample_and_evaluate_stratified.py",
+      "scripts/stratified_validation_sample_results.csv",
+      "scripts/validate_reaches_and_independent_dates.py"
+    ]
+  },
+  {
+    "hash": "8a42ee4",
+    "date": "2026-11-01",
+    "author": "Aadil Hamid Ganie",
+    "subject": "docs(fluvial): update architecture specifications and consolidate scratch assets into /scratch",
+    "files": [
+      "README.md",
+      "documentation/FLUVIAL_EXTRACTION_WORKFLOW_AND_HEURISTICS.md",
+      "documentation/UNIFIED_FLUVIAL_ARCHITECTURE.md",
+      "scratch/scratch_audit_screenshot3.png",
+      "scratch/scratch_audit_screenshot4.png",
+      "scratch/scratch_bottom.png",
+      "scratch/scratch_compare_reach_1000.png",
+      "scratch/scratch_diag1.png",
+      "scratch/scratch_diag2_haridwar.png",
+      "scratch/scratch_diag_clean_haridwar.png",
+      "scratch/scratch_diag_haridwar_s4_s5.png",
+      "scratch/scratch_diag_master.png",
+      "scratch/scratch_exact_screenshot_match.png",
+      "scratch/scratch_exterior_parts.png",
+      "scratch/scratch_haridwar_fixed.png",
+      "scratch/scratch_haridwar_zoom.png",
+      "scratch/scratch_left.png",
+      "scratch/scratch_reach_overview.png",
+      "scratch/scratch_remedy_reach_1000.png",
+      "scratch/scratch_remedy_reordered_comparison.png",
+      "scratch/scratch_screenshot_after_fix.png",
+      "scratch/scratch_spike.png",
+      "scratch/scratch_spike_zoom.png",
+      "scratch/scratch_spot1.png",
+      "scratch/scratch_spot1_alt.png",
+      "scratch/scratch_spot1_fixed.png",
+      "scratch/scratch_spot2.png",
+      "scratch/scratch_spot2_fixed.png",
+      "scratch/scratch_user_screenshot_diagnosis.png",
+      "scratch_audit_screenshot3.png",
+      "scratch_audit_screenshot4.png",
+      "scratch_bottom.png",
+      "scratch_compare_reach_1000.png",
+      "scratch_diag1.png",
+      "scratch_diag2_haridwar.png",
+      "scratch_diag_clean_haridwar.png",
+      "scratch_diag_haridwar_s4_s5.png",
+      "scratch_diag_master.png",
+      "scratch_exact_screenshot_match.png",
+      "scratch_exterior_parts.png",
+      "scratch_haridwar_fixed.png",
+      "scratch_haridwar_zoom.png",
+      "scratch_left.png",
+      "scratch_reach_overview.png",
+      "scratch_remedy_reach_1000.png",
+      "scratch_remedy_reordered_comparison.png",
+      "scratch_screenshot_after_fix.png",
+      "scratch_spike.png",
+      "scratch_spike_zoom.png",
+      "scratch_spot1.png",
+      "scratch_spot1_alt.png",
+      "scratch_spot1_fixed.png",
+      "scratch_spot2.png",
+      "scratch_spot2_fixed.png",
+      "scratch_user_screenshot_diagnosis.png"
+    ]
+  },
+  {
+    "hash": "41bf493",
+    "date": "2026-11-01",
+    "author": "Aadil Hamid Ganie",
+    "subject": "fix(fluvial): eliminate braidplain bank pinching, canal U-loops, and distributary slicing errors",
+    "files": [
+      "scratch_compare_reach_1000.png",
+      "scratch_exact_screenshot_match.png",
+      "scratch_exterior_parts.png",
+      "scratch_remedy_reach_1000.png",
+      "scratch_remedy_reordered_comparison.png",
+      "scratch_screenshot_after_fix.png",
+      "scratch_user_screenshot_diagnosis.png",
+      "scripts/RiverBodyExtractor.py",
+      "scripts/check_mirzapur_spots.py",
+      "scripts/check_patna_reach_lookup.py",
+      "scripts/check_patna_s4_vs_s5.py",
+      "scripts/check_patna_zamania.py",
+      "scripts/check_station_anomaly.py",
+      "scripts/cluster_all_u_loops.py",
+      "scripts/compare_step8_step9.py",
+      "scripts/debug_patna_s3_polys.py",
+      "scripts/diagnose_patna_lb.py",
+      "scripts/diagnose_user_screenshot.py",
+      "scripts/export_intermediate_layers.py",
+      "scripts/find_exact_zamania_mouth.py",
+      "scripts/find_screenshot5_u_loop.py",
+      "scripts/find_south_channel_layer.py",
+      "scripts/find_u_loop_exact_fc.py",
+      "scripts/find_user_features.py",
+      "scripts/find_zamania_loop_bounds.py",
+      "scripts/generate_before_after_plots.py",
+      "scripts/inspect_all_5_spots.py",
+      "scripts/inspect_all_test_lb_rows.py",
+      "scripts/inspect_mirzapur_coords.py",
+      "scripts/inspect_patna_s4_s5_s6.py",
+      "scripts/inspect_patna_s5_coords.py",
+      "scripts/inspect_patna_steps.py",
+      "scripts/inspect_patna_west_north.py",
+      "scripts/inspect_poly0_holes.py",
+      "scripts/inspect_poly0_patna.py",
+      "scripts/inspect_reach_1000.py",
+      "scripts/inspect_screenshot5_popup_vertex.py",
+      "scripts/inspect_spots_detail.py",
+      "scripts/inspect_three_spots.py",
+      "scripts/inspect_user_two_issues.py",
+      "scripts/inspect_zamania_loop_coords.py",
+      "scripts/inspect_zamania_y_levels.py",
+      "scripts/locate_screenshot_spots.py",
+      "scripts/map_zamania_station.py",
+      "scripts/match_exact_views.py",
+      "scripts/measure_spots_summary.py",
+      "scripts/patna_polys_dist.py",
+      "scripts/patna_step_cross_sections.py",
+      "scripts/pinpoint_screenshot5_mouth.py",
+      "scripts/plot_all_rb_u_loops.py",
+      "scripts/plot_exact_user_spots.py",
+      "scripts/plot_patna_step5_analysis.py",
+      "scripts/plot_reordered_comparison.py",
+      "scripts/plot_screenshot4_exact.py",
+      "scripts/plot_screenshot5_exact.py",
+      "scripts/plot_screenshot_zoom_comparison.py",
+      "scripts/plot_three_spots.py",
+      "scripts/plot_zamania_indices.py",
+      "scripts/print_before_9890.py",
+      "scripts/print_lb_screenshot5.py",
+      "scripts/print_pts_screenshot5.py",
+      "scripts/print_screenshot5_c_rb.py",
+      "scripts/print_sub_coords.py",
+      "scripts/print_u_loop_descent.py",
+      "scripts/render_after_fix.py",
+      "scripts/render_screenshot_match.py",
+      "scripts/render_snapping_fix.py",
+      "scripts/scan_all_rb_u_loops.py",
+      "scripts/scan_all_u_loops.py",
+      "scripts/scan_patna_reaches.py",
+      "scripts/test_bridge_remedy.py",
+      "scripts/test_dimless_pruner.py",
+      "scripts/test_patna_bridging.py",
+      "scripts/test_patna_new_banks.py",
+      "scripts/test_patna_slice.py",
+      "scripts/test_proper_snapping.py",
+      "scripts/test_refined_pruner.py",
+      "scripts/test_refined_snapping.py",
+      "scripts/test_remedy_reach_1000.py",
+      "scripts/test_reorder_bridging.py",
+      "scripts/test_snapper_hypothesis.py",
+      "scripts/test_why_u_loop_kept.py",
+      "scripts/test_zamania_prune.py",
+      "scripts/trace_lb_patna.py",
+      "scripts/trace_rb_patna.py",
+      "scripts/track_mokama_steps.py",
+      "scripts/validate_updated_database.py",
+      "scripts/verify_all_fixes.py",
+      "scripts/verify_patna_new_coords.py",
+      "scripts/verify_screenshot_1.py"
+    ]
+  },
+  {
+    "hash": "27f24ef",
+    "date": "2026-10-29",
+    "author": "Aadil Hamid Ganie",
+    "subject": "fix(fluvial): eliminate bankline knots, retrograde U-turns, and braid slicing errors",
+    "files": [
+      ".gitignore",
+      "scratch_audit_screenshot3.png",
+      "scratch_audit_screenshot4.png",
+      "scratch_bottom.png",
+      "scratch_diag1.png",
+      "scratch_diag2_haridwar.png",
+      "scratch_diag_clean_haridwar.png",
+      "scratch_diag_haridwar_s4_s5.png",
+      "scratch_diag_master.png",
+      "scratch_haridwar_fixed.png",
+      "scratch_haridwar_zoom.png",
+      "scratch_left.png",
+      "scratch_reach_overview.png",
+      "scratch_spike.png",
+      "scratch_spike_zoom.png",
+      "scratch_spot1.png",
+      "scratch_spot1_alt.png",
+      "scratch_spot1_fixed.png",
+      "scratch_spot2.png",
+      "scratch_spot2_fixed.png",
+      "scripts/RiverBodyExtractor.py",
+      "scripts/analyze_baseline_asymmetry.py",
+      "scripts/audit_envelope.py",
+      "scripts/baseline_bankline_validation.csv",
+      "scripts/check_bank_lengths.py",
+      "scripts/check_intermediate_banks.py",
+      "scripts/compare_pillar3_approaches.py",
+      "scripts/compare_prompts.py",
+      "scripts/export_intermediate_layers.py",
+      "scripts/list_intermediate_lines.py",
+      "scripts/print_all_81_reaches.py",
+      "scripts/prompt3_bankline_validation.csv",
+      "scripts/prompt4_bankline_validation.csv",
+      "scripts/satellite_downloader.py",
+      "scripts/scan_spikes.py",
+      "scripts/scan_water_deviations.py",
+      "scripts/scanner_config.json",
+      "scripts/search_transcript.py",
+      "scripts/topological_fix_bankline_validation.csv",
+      "scripts/validate_banklines.py",
+      "scripts/verify_braid_aware_slice.py",
+      "scripts/verify_step5_closing.py",
+      "scripts/water_deviations_Step1_Raw_Water_Polygons_100m_20261029_233100.csv",
+      "scripts/water_deviations_Step2_Reach_Span_Filtered_100m_20261029_232527.csv"
+    ]
+  },
+  {
+    "hash": "92f6b53",
+    "date": "2026-10-19",
+    "author": "Aadil Hamid Ganie",
+    "subject": "fix(fluvial): eliminate bankline bowties and recover multi-hop Buxar braidplain",
+    "files": [
+      "documentation/FLUVIAL_EXTRACTION_WORKFLOW_AND_HEURISTICS.md",
+      "scripts/RiverBodyExtractor.py",
+      "scripts/export_intermediate_layers.py",
+      "test/test_river_extractor_algorithms.py"
+    ]
+  },
+  {
+    "hash": "feea4cf",
+    "date": "2026-10-15",
+    "author": "Aadil Hamid Ganie",
+    "subject": "fix(corridor): replace pairwise adjacent check with interval union sweep in bridge_channel_gaps",
+    "files": [
+      "scripts/RiverBodyExtractor.py",
+      "scripts/export_intermediate_layers.py"
+    ]
+  },
+  {
+    "hash": "c9620e6",
+    "date": "2026-10-15",
+    "author": "Aadil Hamid Ganie",
+    "subject": "fix(pipeline): resolve Step 9 unpruned fallback regression and enforce geomorphic braidplain bounds",
+    "files": [
+      "scripts/RiverBodyExtractor.py",
+      "scripts/export_intermediate_layers.py"
+    ]
+  },
+  {
+    "hash": "a86af32",
+    "date": "2026-10-15",
+    "author": "Aadil Hamid Ganie",
+    "subject": "fix(pipeline): resolve bankline backtracking, enforce mountain canyon meanders, and preserve Haridwar braids",
+    "files": [
+      "scripts/RiverBodyExtractor.py",
+      "scripts/export_intermediate_layers.py"
+    ]
+  },
+  {
+    "hash": "d4d0be9",
+    "date": "2026-10-15",
+    "author": "Aadil Hamid Ganie",
+    "subject": "fix(extractor): eliminate dry meander bridging, prevent reach dropping, and enforce non-crossing bankline invariant",
+    "files": [
+      "scripts/RiverBodyExtractor.py",
+      "scripts/export_intermediate_layers.py",
+      "test/test_river_extractor_algorithms.py"
+    ]
+  },
+  {
+    "hash": "b60a94d",
+    "date": "2026-10-15",
+    "author": "Aadil Hamid Ganie",
+    "subject": "fix(extractor): prevent macro pruner from cutting active river meanders and crossing channels",
+    "files": [
+      "scripts/RiverBodyExtractor.py",
+      "scripts/export_intermediate_layers.py",
+      "test/test_river_extractor_algorithms.py"
+    ]
+  },
+  {
+    "hash": "e36a975",
+    "date": "2026-10-15",
+    "author": "Aadil Hamid Ganie",
+    "subject": "feat(extractor): reach-adaptive off-channel waterbody exclusion and oxbow loop pruning",
+    "files": [
+      "scripts/RiverBodyExtractor.py",
+      "scripts/export_intermediate_layers.py",
+      "test/test_river_extractor_algorithms.py"
+    ]
+  },
+  {
+    "hash": "87731f5",
+    "date": "2026-10-15",
+    "author": "Aadil Hamid Ganie",
+    "subject": "fix(extractor): eradicate cloudy and off-channel agricultural pixels in Step 1 water masks across 2022 corridor",
+    "files": [
+      "scripts/export_intermediate_layers.py",
+      "scripts/recompute_clean_water_masks.py"
+    ]
+  },
+  {
+    "hash": "ba201ef",
+    "date": "2026-10-09",
+    "author": "Aadil Hamid Ganie",
+    "subject": "fix(extractor): eliminate paleochannel excursions and straightened bankline pinching",
+    "files": [
+      "RiverAnalysisTools.pyt",
+      "RiverAnalysisTools.pyt.xml",
+      "scripts/RiverAnalysisTool.py",
+      "scripts/RiverBodyExtractor.py",
+      "scripts/export_intermediate_layers.py",
+      "test/test_river_extractor_algorithms.py",
+      "test/test_transect_direction.py"
+    ]
+  },
+  {
+    "hash": "c3faf03",
+    "date": "2026-10-09",
+    "author": "Aadil Hamid Ganie",
+    "subject": "fix(extractor): excise DEM mountain shadows, enforce canal gatekeeper, and bound confluence loop pruner",
+    "files": [
+      "scripts/RiverBodyExtractor.py",
+      "scripts/export_intermediate_layers.py"
+    ]
+  },
+  {
+    "hash": "a110f09",
+    "date": "2026-10-05",
+    "author": "Aadil Hamid Ganie",
+    "subject": "feat(extractor): implement temporal persistence voting, dynamic DSAS uncertainty, Tool 1 WLR, and cross-resolution fusion",
+    "files": [
+      "RiverAnalysisTools.pyt",
+      "RiverAnalysisTools.pyt.xml",
+      "River_Migration.itemindex",
+      "scripts/BanklineMorphometrics.py",
+      "scripts/RiverBodyExtractor.py",
+      "scripts/download_ganga_2014_corridor.py",
+      "scripts/download_ganga_2022_landsat.py",
+      "scripts/export_intermediate_layers.py",
+      "scripts/export_landsat_provenance.py",
+      "scripts/extract_ganga_2014_landsat.py",
+      "scripts/fuse_ganga_2022_reach.py",
+      "scripts/generate_verification_maps.py",
+      "scripts/merge_ganga_annual_banks.py",
+      "scripts/satellite_downloader.py",
+      "scripts/verify_ganga_patna_reach.py",
+      "test/test_cross_resolution_fusion.py",
+      "test/test_river_extractor_algorithms.py"
+    ]
+  },
+  {
+    "hash": "f774de3",
+    "date": "2026-09-24",
+    "author": "Aadil Hamid Ganie",
+    "subject": "Added Landsat Token With Sentinel token",
+    "files": [
+      "RiverAnalysisTools.RiverBodyExtractor.pyt.xml"
+    ]
+  },
+  {
+    "hash": "fcaeec0",
+    "date": "2026-09-24",
+    "author": "Aadil Hamid Ganie",
+    "subject": "From MNDWI to multiple Water Masks",
+    "files": [
+      "RiverAnalysisTools.pyt",
+      "RiverAnalysisTools.pyt.xml",
+      "scripts/RiverBodyExtractor.py",
+      "scripts/satellite_downloader.py",
+      "test/test_cross_resolution_fusion.py",
+      "test/test_multi_water_indices.py"
+    ]
+  },
+  {
+    "hash": "f1d74ae",
+    "date": "2026-09-24",
+    "author": "Aadil Hamid Ganie",
+    "subject": "Removing",
+    "files": [
+      "scripts/RiverBodyExtractor.py",
+      "summary_statistics/Summary_Stats_Forecast_Projections.csv",
+      "test/test_end_to_end_extractor.py"
+    ]
+  },
+  {
+    "hash": "ff6aac3",
+    "date": "2026-09-24",
+    "author": "Aadil Hamid Ganie",
+    "subject": "feat(fluvial-pipeline): transition to authentic geospatial data and dynamic multi-epoch forecasting",
+    "files": [
+      "RiverAnalysisTools.BanklineMorphometricsCalculator.pyt.xml",
+      "RiverAnalysisTools.ChannelDynamicsCalculator.pyt.xml",
+      "RiverAnalysisTools.CustomPeriodChangeCalculator.pyt.xml",
+      "RiverAnalysisTools.RiverBankChangeAnalysis.pyt.xml",
+      "RiverAnalysisTools.RiverBodyExtractor.pyt.xml",
+      "RiverAnalysisTools.RiverMigrationForecaster.pyt.xml",
+      "RiverAnalysisTools.RiverSummaryStatistics.pyt.xml",
+      "RiverAnalysisTools.pyt",
+      "RiverAnalysisTools.pyt.xml",
+      "River_Migration.itemindex",
+      "documentation/UNIFIED_FLUVIAL_ARCHITECTURE.md",
+      "documentation/plan/river-extraction-audit-and-improvement-plan.md",
+      "scripts/RiverBodyExtractor.py",
+      "scripts/RiverMigrationForecaster.py",
+      "summary_statistics/Master_Executive_Summary_Statistics.csv",
+      "summary_statistics/Summary_Stats_Forecast_Projections.csv",
+      "summary_statistics/Summary_Stats_Historical_Rates_and_Widths.csv",
+      "summary_statistics/Summary_Stats_Morphometrics_Kinematics.csv",
+      "summary_statistics/Summary_Stats_Regimes_and_Hazards.csv",
+      "test/test_end_to_end_extractor.py"
+    ]
+  },
+  {
+    "hash": "4ce1796",
+    "date": "2026-09-14",
+    "author": "Aadil Hamid Ganie",
+    "subject": "hidden lines from plan doc",
+    "files": [
+      "documentation/plan/river-extraction-audit-and-improvement-plan.md"
+    ]
+  },
+  {
+    "hash": "89c2e66",
+    "date": "2026-09-14",
+    "author": "Aadil Hamid Ganie",
+    "subject": "chore(git): untrack geojson dataset, sanitize credentials template, and expand gitignore",
+    "files": [
+      ".gitignore",
+      "Ganga_Centerline_WGS84.geojson",
+      "documentation/plan/river-extraction-audit-and-improvement-plan.md",
+      "scripts/api_credentials.json.example"
+    ]
+  },
+  {
+    "hash": "9b39f84",
+    "date": "2026-09-14",
+    "author": "Aadil Hamid Ganie",
+    "subject": "fix(pruning): enforce Hydraulic Geometry Gatekeeper in Step 4 and Root-Snapping Invariant in Step 8",
+    "files": [
+      "scripts/RiverBodyExtractor.py"
+    ]
+  },
+  {
+    "hash": "042347d",
+    "date": "2026-09-14",
+    "author": "Aadil Hamid Ganie",
+    "subject": "feat(geomorphology): implement Four Universal Fluvial Pillars for bedrock meander preservation and canal exclusion",
+    "files": [
+      "documentation/benchmarks/benchmark_model_comparison.csv.xml",
+      "documentation/convert_user_guide.py",
+      "scripts/ModelInsightPlotter.py",
+      "scripts/RiverBodyExtractor.py",
+      "scripts/RiverSummaryStatistics.py",
+      "scripts/TopographicConstraint.py",
+      "scripts/build_documentation.py",
+      "scripts/export_intermediate_layers.py",
+      "scripts/extract_ganga_2022.py",
+      "scripts/generate_verification_maps.py",
+      "scripts/update_toolbox_metadata.py",
+      "test/run_advanced_experimental_suite.py"
+    ]
+  },
+  {
+    "hash": "8e5ff5a",
+    "date": "2026-09-13",
+    "author": "Aadil Hamid Ganie",
+    "subject": "fix(pruning): eradicate straight-line artifacts via 1D sequential arc stitching and 2.5km mouth ceiling",
+    "files": [
+      "scripts/RiverBodyExtractor.py",
+      "scripts/export_intermediate_layers.py",
+      "scripts/extract_ganga_2022.py"
+    ]
+  },
+  {
+    "hash": "22a6046",
+    "date": "2026-09-13",
+    "author": "Aadil Hamid Ganie",
+    "subject": "feat(pruning): implement scale-invariant canal and tributary pruning with morphological closing invariant",
+    "files": [
+      "scripts/RiverBodyExtractor.py",
+      "scripts/TopographicConstraint.py",
+      "scripts/export_intermediate_layers.py",
+      "scripts/extract_ganga_2022.py"
+    ]
+  },
+  {
+    "hash": "8b6b27d",
+    "date": "2026-09-13",
+    "author": "Aadil Hamid Ganie",
+    "subject": "Added 2nd Author",
+    "files": [
+      "README.md"
+    ]
+  },
+  {
+    "hash": "5b242f1",
+    "date": "2026-09-13",
+    "author": "Aadil Hamid Ganie",
+    "subject": "feat: integrate DEM topographic constraints, terrain-aware smoothing, and automated satellite pipeline",
+    "files": [
+      "Ganga_Centerline_WGS84.geojson",
+      "LICENSE",
+      "README.md",
+      "RiverAnalysisTools.BanklineMorphometricsCalculator.pyt.xml",
+      "RiverAnalysisTools.ChannelDynamicsCalculator.pyt.xml",
+      "RiverAnalysisTools.CustomPeriodChangeCalculator.pyt.xml",
+      "RiverAnalysisTools.RiverBankChangeAnalysis.pyt.xml",
+      "RiverAnalysisTools.RiverBodyExtractor.pyt.xml",
+      "RiverAnalysisTools.RiverMigrationForecaster.pyt.xml",
+      "RiverAnalysisTools.RiverSummaryStatistics.pyt.xml",
+      "RiverAnalysisTools.atbx",
+      "RiverAnalysisTools.pyt",
+      "RiverAnalysisTools.pyt.xml",
+      "documentation/River Analysis Toolset_ Creator Guide v1.pdf",
+      "documentation/RiverAnalysisTools_CreatorGuide_v1.md",
+      "documentation/RiverAnalysisTools_UserGuide_v1.md",
+      "documentation/RiverAnalysisTools_UserGuide_v2.docx",
+      "documentation/RiverAnalysisTools_UserGuide_v2.md",
+      "documentation/RiverAnalysisTools_UserGuide_v2.pdf",
+      "documentation/RiverAnalysisToolset_UserGuide_v1.pdf",
+      "documentation/benchmarks/benchmark_model_comparison.csv",
+      "documentation/benchmarks/benchmark_model_comparison.csv.xml",
+      "documentation/benchmarks/data_scaling_curves.csv",
+      "documentation/convert_user_guide.py",
+      "documentation/developer/River Analysis Toolset_ Creator Guide v1.pdf",
+      "documentation/developer/RiverAnalysisTools_CreatorGuide_v1.md",
+      "documentation/developer/River_Migration_Forecasting_Specification.md",
+      "documentation/figures/01_model_training_loss_curves.png",
+      "documentation/figures/02_model_comparative_benchmark.png",
+      "documentation/figures/03_observed_vs_predicted_regression.png",
+      "documentation/figures/04_multi_horizon_error_scaling_profile.png",
+      "documentation/figures/05_xai_feature_importance_ranking.png",
+      "documentation/figures/06_hickin_nanson_fluid_dynamics_discovery.png",
+      "documentation/figures/07_spatial_reach_error_distribution.png",
+      "documentation/figures/08_spatial_context_reach_ablation.png",
+      "documentation/latex/UserGuide.tex",
+      "documentation/latex/references.bib",
+      "documentation/legacy/RiverAnalysisTools_UserGuide_v1.docx",
+      "documentation/legacy/RiverAnalysisTools_UserGuide_v1.md",
+      "documentation/legacy/RiverAnalysisToolset_UserGuide_v1.pdf",
+      "documentation/legacy/latex/UserGuide.pdf",
+      "documentation/legacy/latex/UserGuide.tex",
+      "documentation/legacy/latex/references.bib",
+      "environment.yml",
+      "requirements.txt",
+      "sample_data/README.md",
+      "sample_data/left_bank.cpg",
+      "sample_data/left_bank.dbf",
+      "sample_data/left_bank.prj",
+      "sample_data/left_bank.sbn",
+      "sample_data/left_bank.sbx",
+      "sample_data/left_bank.shp",
+      "sample_data/left_bank.shp.xml",
+      "sample_data/left_bank.shx",
+      "sample_data/right_bank.cpg",
+      "sample_data/right_bank.dbf",
+      "sample_data/right_bank.prj",
+      "sample_data/right_bank.sbn",
+      "sample_data/right_bank.sbx",
+      "sample_data/right_bank.shp",
+      "sample_data/right_bank.shp.xml",
+      "sample_data/right_bank.shx",
+      "scripts/BanklineMorphometrics.py",
+      "scripts/ChannelDynamicsCalculator.py",
+      "scripts/CustomPeriodChangeCalculator.py",
+      "scripts/DEMManager.py",
+      "scripts/ModelInsightPlotter.py",
+      "scripts/RiverAnalysisTool.py",
+      "scripts/RiverBodyExtractor.py",
+      "scripts/RiverMigrationForecaster.py",
+      "scripts/RiverSummaryStatistics.py",
+      "scripts/TopographicConstraint.py",
+      "scripts/api_credentials.json.example",
+      "scripts/build_documentation.py",
+      "scripts/export_intermediate_layers.py",
+      "scripts/extract_ganga_2022.py",
+      "scripts/package_release.py",
+      "scripts/satellite_downloader.py",
+      "scripts/setup_environment.py",
+      "scripts/update_toolbox_metadata.py",
+      "test/run_advanced_experimental_suite.py",
+      "test/test_channel_dynamics_multi.py",
+      "test/test_end_to_end_extractor.py",
+      "test/test_exact_logic.py",
+      "test/test_forecaster.py",
+      "test/test_multi_period.py",
+      "test/test_river_extractor_algorithms.py",
+      "test/test_satellite_downloader.py",
+      "test/test_summary_and_insights.py",
+      "test/test_toolbox_metadata.py",
+      "test/test_transect_direction.py",
+      "test/test_transect_infill.py"
+    ]
+  },
+  {
+    "hash": "299ce4f",
+    "date": "2026-09-13",
+    "author": "Aadil Hamid Ganie",
+    "subject": "build: configure comprehensive geospatial, remote sensing, and geodatabase gitignore",
+    "files": [
+      ".gitignore"
+    ]
+  },
+  {
+    "hash": "e6408d3",
+    "date": "2026-05-03",
+    "author": "raihanahmadkhan",
+    "subject": "updated code",
+    "files": [
+      "RiverAnalysisTools.atbx"
+    ]
+  },
+  {
+    "hash": "baa0912",
+    "date": "2026-05-03",
+    "author": "raihanahmadkhan",
+    "subject": "Fix data truncation and field preservation in River Analysis Tool. Resolved 50km+ coverage issues via Clean Spatial Reference fix and stabilized field-mapping logic for complex geoprocessing chains.",
+    "files": [
+      "scripts/RiverAnalysisTool.py"
+    ]
+  },
+  {
+    "hash": "e4398d5",
+    "date": "2026-05-03",
+    "author": "raihanahmadkhan",
+    "subject": "renamed",
+    "files": [
+      "documentation/River Analysis Toolset_ User Guide v1.pdf",
+      "documentation/RiverAnalysisToolset_UserGuide_v1.pdf"
+    ]
+  },
+  {
+    "hash": "da33070",
+    "date": "2026-05-03",
+    "author": "raihanahmadkhan",
+    "subject": "docs: expand geomorphic interpretation guide with detailed scenarios",
+    "files": [
+      "documentation/latex/UserGuide.tex"
+    ]
+  },
+  {
+    "hash": "004539c",
+    "date": "2026-05-03",
+    "author": "raihanahmadkhan",
+    "subject": "docs: professionalize user guide and enhance script safety checks",
+    "files": [
+      ".gitignore",
+      "documentation/latex/UserGuide.tex",
+      "scripts/ChannelDynamicsCalculator.py",
+      "scripts/CustomPeriodChangeCalculator.py",
+      "scripts/RiverAnalysisTool.py"
+    ]
+  },
+  {
+    "hash": "5c61b9e",
+    "date": "2026-05-03",
+    "author": "raihanahmadkhan",
+    "subject": "Add .gitignore rules for LaTeX and remove build artifacts",
+    "files": [
+      "documentation/latex/UserGuide.aux",
+      "documentation/latex/UserGuide.bbl",
+      "documentation/latex/UserGuide.blg",
+      "documentation/latex/UserGuide.fdb_latexmk",
+      "documentation/latex/UserGuide.fls",
+      "documentation/latex/UserGuide.log",
+      "documentation/latex/UserGuide.out",
+      "documentation/latex/UserGuide.pdf",
+      "documentation/latex/UserGuide.synctex.gz",
+      "documentation/latex/UserGuide.toc"
+    ]
+  },
+  {
+    "hash": "b61848d",
+    "date": "2026-05-03",
+    "author": "raihanahmadkhan",
+    "subject": "Overhaul TikZ flowcharts, standardize list formatting, and enhance geomorphic formula presentation",
+    "files": [
+      "documentation/RiverAnalysisTools_UserGuide_v1.md",
+      "documentation/latex/UserGuide.aux",
+      "documentation/latex/UserGuide.bbl",
+      "documentation/latex/UserGuide.blg",
+      "documentation/latex/UserGuide.fdb_latexmk",
+      "documentation/latex/UserGuide.fls",
+      "documentation/latex/UserGuide.log",
+      "documentation/latex/UserGuide.out",
+      "documentation/latex/UserGuide.pdf",
+      "documentation/latex/UserGuide.synctex.gz",
+      "documentation/latex/UserGuide.tex",
+      "documentation/latex/UserGuide.toc",
+      "documentation/latex/references.bib"
+    ]
+  },
+  {
+    "hash": "de2d482",
+    "date": "2026-05-03",
+    "author": "raihanahmadkhan",
+    "subject": "docs: overhaul User Guide and implement one-click environment setup",
+    "files": [
+      "documentation/RiverAnalysisTools_UserGuide_v1.md",
+      "scripts/setup_env.bat",
+      "scripts/setup_environment.py"
+    ]
+  },
+  {
+    "hash": "136b5f3",
+    "date": "2026-05-03",
+    "author": "raihanahmadkhan",
+    "subject": "renamed",
+    "files": [
+      "RiverAnalysisTools.atbx"
+    ]
+  },
+  {
+    "hash": "6d9dfe3",
+    "date": "2026-05-03",
+    "author": "raihanahmadkhan",
+    "subject": "Finalize RiverAnalysisTools Documentation v1: Professional audit, structural reorganization, and technical expansion. Included Mermaid diagrams for pipeline and algorithmic logic.",
+    "files": [
+      "documentation/River Analysis Toolset_ Creator Guide v1.md",
+      "documentation/River Analysis Toolset_ User Guide v1.md",
+      "documentation/RiverAnalysisTools_CreatorGuide_v1.md",
+      "documentation/RiverAnalysisTools_UserGuide_v1.md"
+    ]
+  },
+  {
+    "hash": "170d1e1",
+    "date": "2026-05-03",
+    "author": "raihanahmadkhan",
+    "subject": "user guide",
+    "files": [
+      "documentation/River Analysis Toolset_ User Guide v1.md",
+      "test/test_baseline_segments.py",
+      "test/test_offset_integrity.py"
+    ]
+  },
+  {
+    "hash": "03c7b74",
+    "date": "2026-05-02",
+    "author": "raihanahmadkhan",
+    "subject": "Fix data loss and truncation in River Bank Change Analysis tool. Resolved partial transect generation by switching to a scratch shapefile and implemented global selection clearing to prevent map-level selections from truncating analysis.",
+    "files": [
+      "scripts/RiverAnalysisTool.py"
+    ]
+  },
+  {
+    "hash": "3e94d7a",
+    "date": "2026-05-02",
+    "author": "raihanahmadkhan",
+    "subject": "Fix transect direction in River Bank Change Analysis tool and add unit test",
+    "files": [
+      "scripts/RiverAnalysisTool.py",
+      "test/test_transect_direction.py"
+    ]
+  },
+  {
+    "hash": "92ac32e",
+    "date": "2026-05-02",
+    "author": "raihanahmadkhan",
+    "subject": "Fix channel dynamics logic, refactor for testability, and add comprehensive test suite",
+    "files": []
+  }
+]
