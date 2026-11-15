@@ -1,0 +1,15 @@
+Layer,Stage,UTM_Length_km,Remaining_Tentacles_Count,Max_Lateral_Offset_CL_km,Max_Segment_Length_m,Segments_Over_1000m,All_Segments_Simple
+Upstream_v1_8_Left,BEFORE,129.1,0,7.636,6352.8,5,True
+Upstream_v1_8_Left,AFTER,136.94,0,1.698,162.2,0,True
+Upstream_v1_8_Right,BEFORE,196.75,0,23.386,4146.3,6,True
+Upstream_v1_8_Right,AFTER,135.69,0,1.536,168.6,0,True
+Stage3_Left,BEFORE,1581.81,3,5.843,2021.7,11,True
+Stage3_Left,AFTER,1547.02,0,5.867,1529.3,5,True
+Stage3_Right,BEFORE,1546.35,6,5.85,1910.8,7,True
+Stage3_Right,AFTER,1501.4,0,5.865,1936.5,4,True
+CurrentBest_L_v0,BEFORE,2152.65,11,7.636,6352.8,33,True
+CurrentBest_L_v0,AFTER,2087.87,0,5.981,2389.2,22,True
+CurrentBest_R_v0,BEFORE,2158.71,14,23.386,5155.3,38,True
+CurrentBest_R_v0,AFTER,2004.45,0,5.865,5155.3,29,True
+FullCorridor_Joined_L,AFTER,2087.87,0,5.981,2389.2,22,True
+FullCorridor_Joined_R,AFTER,2004.45,0,5.865,5155.3,29,True

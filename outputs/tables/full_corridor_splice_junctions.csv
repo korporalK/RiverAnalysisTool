@@ -1,0 +1,7 @@
+Bank,Junction_ID,Transition,Lon,Lat,Station_ground_km,Upstream_Trim_m,Downstream_Offset_m,Tangent_Cosine,Post_Splice_Gap_m
+Left,L_J1,Upstream_v1_8 -> Oct15_fill(Bijnor),78.168823,29.690510,117.545,896.34,22886.59,0.9971,0.000000
+Left,L_J2,Oct15_fill(Bijnor) -> Stage3,78.078407,29.149236,194.163,43407.28,625.30,0.9791,0.000000
+Left,L_J3,Stage3 -> Oct15_fill(Munger-Farakka),86.576519,25.356142,1537.580,2842.67,137221.47,0.9583,0.000000
+Right,R_J1,Upstream_v1_8 -> Oct15_fill(Bijnor),78.159808,29.689152,117.904,601.86,19296.77,0.9999,0.000000
+Right,R_J2,Oct15_fill(Bijnor) -> Stage3,78.054336,29.136050,197.248,31443.21,3496.72,0.9784,0.000000
+Right,R_J3,Stage3 -> Oct15_fill(Munger-Farakka),86.577392,25.329409,1540.345,356.28,53333.82,0.5026,0.000000

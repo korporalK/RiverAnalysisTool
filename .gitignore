@@ -45,6 +45,7 @@
 # Raw Satellite Downloader & Cache Directories
 DEM_Cache/
 dem_cache/
+tile_cache/
 DEM/
 dem/
 raw_satellite/
