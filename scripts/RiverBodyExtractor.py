@@ -105,8 +105,8 @@ def set_validation_mode(enabled: bool):
 @dataclass(frozen=True)
 class ReachDefinition:
     """
-    Unified canonical geomorphic reach definition for the Ganga River corridor.
-    Eliminates duplicated and drifting stationing breakpoints (450 / 1380-1500 / 1930 km).
+    Unified canonical geomorphic reach definition for a river corridor.
+    Supports both the frozen Ganga REACH_TABLE and declarative RiverConfig overrides.
     """
     name: str
     station_start_m: float
@@ -120,10 +120,13 @@ class ReachDefinition:
     closing_lateral_m: float
     bridge_width_m: float
     step2_max_prox_m: float
+    confinement_type: str = "alluvial"
+    max_island_area_m2: float = 1_000_000.0
+    is_mountain_gorge: bool = False
 
 
-# Canonical Unified Reaches Table
-REACH_TABLE: List[ReachDefinition] = [
+# Canonical Unified Ganga Default Reaches Table (frozen benchmark parity)
+DEFAULT_GANGA_REACH_TABLE: List[ReachDefinition] = [
     ReachDefinition(
         name="Upper Ganga (Rishikesh - Narora)",
         station_start_m=0.0,
@@ -136,7 +139,10 @@ REACH_TABLE: List[ReachDefinition] = [
         closing_longitudinal_m=120.0,
         closing_lateral_m=35.0,
         bridge_width_m=300.0,
-        step2_max_prox_m=250.0
+        step2_max_prox_m=250.0,
+        confinement_type="semi_confined",
+        max_island_area_m2=1_000_000.0,
+        is_mountain_gorge=False,
     ),
     ReachDefinition(
         name="Middle Ganga (Narora - Buxar)",
@@ -150,7 +156,10 @@ REACH_TABLE: List[ReachDefinition] = [
         closing_longitudinal_m=180.0,
         closing_lateral_m=40.0,
         bridge_width_m=600.0,
-        step2_max_prox_m=400.0
+        step2_max_prox_m=400.0,
+        confinement_type="alluvial",
+        max_island_area_m2=1_500_000.0,
+        is_mountain_gorge=False,
     ),
     ReachDefinition(
         name="Bihar / Patna Mega-Braidplain",
@@ -164,7 +173,10 @@ REACH_TABLE: List[ReachDefinition] = [
         closing_longitudinal_m=250.0,
         closing_lateral_m=50.0,
         bridge_width_m=800.0,
-        step2_max_prox_m=800.0
+        step2_max_prox_m=800.0,
+        confinement_type="braided",
+        max_island_area_m2=2_000_000.0,
+        is_mountain_gorge=False,
     ),
     ReachDefinition(
         name="Munger–Sultanganj Geomorphic Narrows",
@@ -178,7 +190,10 @@ REACH_TABLE: List[ReachDefinition] = [
         closing_longitudinal_m=250.0,
         closing_lateral_m=50.0,
         bridge_width_m=800.0,
-        step2_max_prox_m=800.0
+        step2_max_prox_m=800.0,
+        confinement_type="semi_confined",
+        max_island_area_m2=1_000_000.0,
+        is_mountain_gorge=False,
     ),
     ReachDefinition(
         name="Kahalgaon/Sahibganj Mega-Braidplain",
@@ -192,7 +207,10 @@ REACH_TABLE: List[ReachDefinition] = [
         closing_longitudinal_m=250.0,
         closing_lateral_m=50.0,
         bridge_width_m=800.0,
-        step2_max_prox_m=800.0
+        step2_max_prox_m=800.0,
+        confinement_type="braided",
+        max_island_area_m2=2_000_000.0,
+        is_mountain_gorge=False,
     ),
     ReachDefinition(
         name="Delta / Farakka",
@@ -206,17 +224,130 @@ REACH_TABLE: List[ReachDefinition] = [
         closing_longitudinal_m=150.0,
         closing_lateral_m=40.0,
         bridge_width_m=600.0,
-        step2_max_prox_m=400.0
-    )
+        step2_max_prox_m=400.0,
+        confinement_type="alluvial",
+        max_island_area_m2=1_500_000.0,
+        is_mountain_gorge=False,
+    ),
 ]
 
+REACH_TABLE: List[ReachDefinition] = list(DEFAULT_GANGA_REACH_TABLE)
+_ACTIVE_RIVER_CONFIG: Optional[Any] = None
 
-def get_reach_config(station_m: float) -> ReachDefinition:
-    """Finds the canonical ReachDefinition for a given station in meters along the guide line."""
-    for r in REACH_TABLE:
+
+def _cfg_field(obj: Any, key: str, default: Any = None) -> Any:
+    if obj is None:
+        return default
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
+
+
+def _river_config_to_reach_table(config: Any) -> List[ReachDefinition]:
+    """Converts a RiverConfig dataclass (or config dict) into a sorted list of ReachDefinitions."""
+    regimes = _cfg_field(config, "geomorphic_regimes", None)
+    if not regimes:
+        raise ValueError("RiverConfig must define at least one geomorphic regime.")
+    table: List[ReachDefinition] = []
+    for reg in regimes:
+        s0_km = _cfg_field(reg, "station_start_km", None)
+        s1_km = _cfg_field(reg, "station_end_km", None)
+        s0_m = float(s0_km) * 1000.0 if s0_km is not None else float(_cfg_field(reg, "station_start_m", 0.0))
+        s1_m = float(s1_km) * 1000.0 if s1_km is not None else float(_cfg_field(reg, "station_end_m", float("inf")))
+        table.append(
+            ReachDefinition(
+                name=str(_cfg_field(reg, "name", "Reach")),
+                station_start_m=s0_m,
+                station_end_m=s1_m,
+                corridor_half_width_m=float(_cfg_field(reg, "corridor_half_width_m")),
+                max_braid_proximity_m=float(_cfg_field(reg, "max_braid_proximity_m")),
+                max_braid_gap_m=float(_cfg_field(reg, "max_braid_gap_m")),
+                max_braid_dist_from_guide_m=float(_cfg_field(reg, "max_braid_dist_from_guide_m")),
+                macro_loop_departure_ceiling_m=float(_cfg_field(reg, "macro_loop_departure_ceiling_m")),
+                closing_longitudinal_m=float(_cfg_field(reg, "closing_longitudinal_m")),
+                closing_lateral_m=float(_cfg_field(reg, "closing_lateral_m")),
+                bridge_width_m=float(_cfg_field(reg, "bridge_width_m")),
+                step2_max_prox_m=float(_cfg_field(reg, "step2_max_prox_m")),
+                confinement_type=str(_cfg_field(reg, "confinement_type", "alluvial")),
+                max_island_area_m2=float(_cfg_field(reg, "max_island_area_m2", 1_000_000.0)),
+                is_mountain_gorge=bool(_cfg_field(reg, "is_mountain_gorge", False)),
+            )
+        )
+    table.sort(key=lambda r: r.station_start_m)
+    return table
+
+
+def set_active_river_config(config: Optional[Any]) -> Optional[Any]:
+    """
+    Sets (or resets when None) the module-active RiverConfig, updating REACH_TABLE in place
+    while retaining identical default Ganga values when config is None.
+    """
+    global _ACTIVE_RIVER_CONFIG
+    if config is None:
+        _ACTIVE_RIVER_CONFIG = None
+        REACH_TABLE[:] = DEFAULT_GANGA_REACH_TABLE
+    else:
+        _ACTIVE_RIVER_CONFIG = config
+        REACH_TABLE[:] = _river_config_to_reach_table(config)
+    return _ACTIVE_RIVER_CONFIG
+
+
+def get_active_river_config() -> Optional[Any]:
+    """Returns the currently active RiverConfig, or None if using default Ganga REACH_TABLE."""
+    return _ACTIVE_RIVER_CONFIG
+
+
+def get_reach_config_for_river(station_m: float, config: Optional[Any] = None) -> ReachDefinition:
+    """
+    Returns the ReachDefinition for `station_m` (meters) from the provided `config`,
+    or from the active RiverConfig / default Ganga REACH_TABLE when `config is None`.
+    """
+    table = _river_config_to_reach_table(config) if config is not None else REACH_TABLE
+    if not table:
+        table = DEFAULT_GANGA_REACH_TABLE
+    if station_m < table[0].station_start_m:
+        return table[0]
+    for r in table:
         if r.station_start_m <= station_m < r.station_end_m:
             return r
-    return REACH_TABLE[-1]
+    return table[-1]
+
+
+def get_reach_config(station_m: float, config: Optional[Any] = None) -> ReachDefinition:
+    """Finds the canonical ReachDefinition for a given station in meters along the guide line."""
+    return get_reach_config_for_river(station_m, config=config)
+
+
+def compute_sensor_scaled_params(
+    cell_size_m: float,
+    min_neck_width_m: float = 40.0,
+) -> Dict[str, Any]:
+    """
+    Computes sensor-resolution-scaled morphological and simplification parameters
+    per Section 3.7 (Sentinel-2 10 m vs Landsat 30 m):
+      - kernel_radius = max(1, floor(min_neck_width_m / (2 * cell_size_m) + 0.5))
+      - welding_buffer_m = 1.5 * cell_size_m
+      - dp_tol_alluvial_m = 0.8 * cell_size_m
+      - dp_tol_gorge_m = min(0.4 * cell_size_m, 4.0)
+      - splitting_interval_m = max(50.0, 2.0 * cell_size_m)
+    """
+    cs = float(cell_size_m)
+    if not math.isfinite(cs) or cs <= 0.0:
+        raise ValueError(f"cell_size_m must be positive, got {cell_size_m}")
+    nw = float(min_neck_width_m)
+    if not math.isfinite(nw) or nw <= 0.0:
+        raise ValueError(f"min_neck_width_m must be positive, got {min_neck_width_m}")
+
+    kernel_radius = max(1, int(math.floor((nw / (2.0 * cs)) + 0.5)))
+    return {
+        "cell_size_m": cs,
+        "min_neck_width_m": nw,
+        "kernel_radius": kernel_radius,
+        "welding_buffer_m": 1.5 * cs,
+        "dp_tol_alluvial_m": 0.8 * cs,
+        "dp_tol_gorge_m": min(0.4 * cs, 4.0),
+        "splitting_interval_m": max(50.0, 2.0 * cs),
+    }
 
 
 # =============================================================================
@@ -427,7 +558,9 @@ def compute_binary_water_mask_raster(
         try:
             desc_cached = arcpy.Describe(out_mask_path)
             if getattr(desc_cached, "bandCount", 0) >= 1 and getattr(desc_cached, "width", 0) > 0 and getattr(desc_cached, "height", 0) > 0:
-                return out_mask_path
+                arr_check = arcpy.RasterToNumPyArray(out_mask_path)
+                if np.any(arr_check == 1):
+                    return out_mask_path
         except Exception:
             pass
 
@@ -448,6 +581,39 @@ def compute_binary_water_mask_raster(
         return None
 
     n_bands = arr.shape[0]
+
+    # Check for GEE River Input Export v2 signature:
+    # 10 bands: 0:MNDWI, 1:NDVI, 2:BSI, 3:water, 4:veg, 5:bare, 6:built, 7:dw_bare, 8:dw_label, 9:n_obs
+    if n_bands >= 10:
+        b_water = arr[3]
+        u_w = np.unique(b_water)
+        if set(u_w).issubset({0, 1}):
+            log_msg(f"Detected GEE River Input Export v2 raster ({n_bands} bands). Extracting cloud-derived water mask directly...")
+            water_mask = b_water.astype(np.uint8)
+            if preserve_nodata:
+                b_nobs = arr[9]
+                no_obs = (b_nobs == 0)
+                water_mask[no_obs] = 255
+
+            dx = (r.extent.XMax - r.extent.XMin) / water_mask.shape[1]
+            dy = (r.extent.YMax - r.extent.YMin) / water_mask.shape[0]
+            lower_left = arcpy.Point(r.extent.XMin, r.extent.YMin)
+            os.makedirs(os.path.dirname(out_mask_path), exist_ok=True)
+            temp_raster = arcpy.NumPyArrayToRaster(water_mask, lower_left, dx, dy)
+            arcpy.management.DefineProjection(temp_raster, r.spatialReference)
+            if preserve_nodata:
+                try:
+                    arcpy.management.SetRasterProperties(temp_raster, nodata="1 255")
+                except Exception:
+                    pass
+            if arcpy.Exists(out_mask_path):
+                try:
+                    arcpy.management.Delete(out_mask_path)
+                except Exception:
+                    pass
+            temp_raster.save(out_mask_path)
+            return out_mask_path
+
     b_blue, b_green, b_red, b_nir, b_swir, b_swir2, b_scl = None, None, None, None, None, None, None
 
     if n_bands >= 8:
@@ -1054,7 +1220,7 @@ def tier1_bottleneck_pruning(
     If min_neck_width_m is provided, kernel_radius is derived from (min_neck_width_m / cell_size_m) / 2.
     """
     if min_neck_width_m is not None and cell_size_m > 0:
-        kernel_radius = max(1, int(round((min_neck_width_m / cell_size_m) / 2.0)))
+        kernel_radius = compute_sensor_scaled_params(cell_size_m, min_neck_width_m)["kernel_radius"]
 
     y, x = np.ogrid[-kernel_radius:kernel_radius+1, -kernel_radius:kernel_radius+1]
     struct_elem = (x*x + y*y <= kernel_radius*kernel_radius).astype(bool)
@@ -1502,8 +1668,14 @@ def bridge_channel_gaps(
 
             cand_s = float(guide_line.project(cand.centroid))
             curr_max_dist = max_braid_dist_from_guide_m(cand_s) if callable(max_braid_dist_from_guide_m) else float(max_braid_dist_from_guide_m)
-            curr_min_area = 30_000.0 if cand_s <= 300_000.0 else min_braid_area_m2
-            curr_min_width = 25.0 if cand_s <= 300_000.0 else min_braid_char_width_m
+            reach_cand = get_reach_config_for_river(cand_s)
+            active_river_meta = _cfg_field(_ACTIVE_RIVER_CONFIG, "river", None)
+            active_river_id = _cfg_field(active_river_meta, "id", None)
+            use_upper_narrow = (active_river_id is None or str(active_river_id).lower() == "ganga") and cand_s <= 300_000.0
+            if active_river_id is not None and str(active_river_id).lower() != "ganga":
+                use_upper_narrow = reach_cand.confinement_type in ("confined", "semi_confined")
+            curr_min_area = 30_000.0 if use_upper_narrow else min_braid_area_m2
+            curr_min_width = 25.0 if use_upper_narrow else min_braid_char_width_m
 
             if ((cand.area >= curr_min_area and cand_width >= curr_min_width) or cand.area >= 1_000_000.0) and guide_line.distance(cand) <= curr_max_dist:
                 candidates_pool.append(cand)
@@ -1726,38 +1898,39 @@ def tier5_trim_end_caps(
     return trimmed if not trimmed.is_empty else line
 
 
-def get_corridor_half_width(station_m: float) -> float:
-    """Computes geomorphically adaptive corridor half-width ceiling W_corridor(s) from REACH_TABLE."""
-    return get_reach_config(station_m).corridor_half_width_m
+def get_corridor_half_width(station_m: float, config: Optional[Any] = None) -> float:
+    """Computes geomorphically adaptive corridor half-width ceiling W_corridor(s) from active config or REACH_TABLE."""
+    return get_reach_config_for_river(station_m, config=config).corridor_half_width_m
 
 
-def get_max_braid_proximity(station_m: float) -> float:
-    """Computes geomorphically adaptive braid proximity threshold D_braid_max(s) from REACH_TABLE."""
-    return get_reach_config(station_m).max_braid_proximity_m
+def get_max_braid_proximity(station_m: float, config: Optional[Any] = None) -> float:
+    """Computes geomorphically adaptive braid proximity threshold D_braid_max(s) from active config or REACH_TABLE."""
+    return get_reach_config_for_river(station_m, config=config).max_braid_proximity_m
 
 
-def get_max_braid_gap(station_m: float) -> float:
-    """Computes reach-adaptive maximum gap for lateral braiding from REACH_TABLE."""
-    return get_reach_config(station_m).max_braid_gap_m
+def get_max_braid_gap(station_m: float, config: Optional[Any] = None) -> float:
+    """Computes reach-adaptive maximum gap for lateral braiding from active config or REACH_TABLE."""
+    return get_reach_config_for_river(station_m, config=config).max_braid_gap_m
 
 
-def get_max_braid_dist_from_guide(station_m: float) -> float:
-    """Computes reach-adaptive maximum lateral distance from guide polyline from REACH_TABLE."""
-    return get_reach_config(station_m).max_braid_dist_from_guide_m
+def get_max_braid_dist_from_guide(station_m: float, config: Optional[Any] = None) -> float:
+    """Computes reach-adaptive maximum lateral distance from guide polyline from active config or REACH_TABLE."""
+    return get_reach_config_for_river(station_m, config=config).max_braid_dist_from_guide_m
 
 
-def get_macro_loop_departure_ceiling(station_m: float) -> float:
-    """Computes reach-adaptive departure trigger threshold for macro-loops from REACH_TABLE."""
-    return get_reach_config(station_m).macro_loop_departure_ceiling_m
+def get_macro_loop_departure_ceiling(station_m: float, config: Optional[Any] = None) -> float:
+    """Computes reach-adaptive departure trigger threshold for macro-loops from active config or REACH_TABLE."""
+    return get_reach_config_for_river(station_m, config=config).macro_loop_departure_ceiling_m
 
 
 def build_adaptive_corridor_polygon(
     guide_line: LineString,
-    width_func: Optional[Callable[[float], float]] = None
+    width_func: Optional[Callable[[float], float]] = None,
+    config: Optional[Any] = None,
 ) -> Polygon:
     """
     Builds continuous geomorphically adaptive corridor envelope W_corridor(s)
-    using unified canonical intervals from REACH_TABLE.
+    using unified canonical intervals from active config or REACH_TABLE.
     """
     if isinstance(guide_line, MultiLineString):
         coords = []
@@ -1766,13 +1939,15 @@ def build_adaptive_corridor_polygon(
         guide_line = LineString(coords)
 
     if width_func is None:
-        width_func = get_corridor_half_width
+        width_func = (lambda s: get_corridor_half_width(s, config=config)) if config is not None else get_corridor_half_width
 
+    table = _river_config_to_reach_table(config) if config is not None else REACH_TABLE
     total_len = guide_line.length
     parts = []
-    for r in REACH_TABLE:
+    for idx, r in enumerate(table):
         s0 = min(total_len, r.station_start_m)
-        s1 = min(total_len, r.station_end_m)
+        r_end = max(r.station_end_m, total_len) if idx == len(table) - 1 else r.station_end_m
+        s1 = min(total_len, r_end)
         if s1 > s0:
             mid_s = 0.5 * (s0 + s1)
             half_w = width_func(mid_s) if width_func else r.corridor_half_width_m
@@ -2090,9 +2265,10 @@ def close_channel_belt_envelope(
 
     if is_adaptive:
         brackets = []
-        for r in REACH_TABLE:
+        for idx, r in enumerate(REACH_TABLE):
             s0 = r.station_start_m
-            s1 = min(guide_line.length + 50000.0, r.station_end_m)
+            r_end = max(r.station_end_m, guide_line.length) if idx == len(REACH_TABLE) - 1 else r.station_end_m
+            s1 = min(guide_line.length + 50000.0, r_end)
             if s0 < guide_line.length:
                 brackets.append((s0, s1, r.closing_longitudinal_m, r.closing_lateral_m))
         reach_fills = []
@@ -2541,99 +2717,157 @@ def derive_banklines_transverse_cross_sections(
 
 def prune_hairpin_loops(
     line: LineString,
-    max_neck_width: float = 250.0,
-    min_loop_length: float = 400.0,
-    max_loop_length: float = 5000.0,
-    opposite_bank: Optional[LineString] = None
+    max_neck_width: float = 650.0,
+    min_loop_length: float = 350.0,
+    max_loop_length: float = 25000.0,
+    opposite_bank: Optional[LineString] = None,
+    guide_line: Optional[LineString] = None,
+    max_passes: int = 4
 ) -> LineString:
     """
     Detects and prunes dead-end cul-de-sac chutes and hairpin loops where the bankline
-    travels into a narrow blind bay, rounds the tip, and retraces itself.
-    Bridges across the mouth of the chute, ensuring a clean, continuous downstream bankline
-    while protecting major active river channels and island braids (loop_length <= max_loop_length).
-    Prevents shortcuts from ever intersecting the opposite bankline.
+    travels into a narrow blind bay/canal, rounds the tip, and retraces itself.
+    Uses iterative multi-pass refinement selecting the tightest throat pinch (i*, j*)
+    while protecting active channels, opposite bank, and the main-stem centerline.
     """
     if line is None or line.is_empty:
         return line
 
-    simp = line.simplify(10.0, preserve_topology=True)
-    coords = list(simp.coords)
-    n = len(coords)
-    if n < 4:
-        return line
+    if isinstance(guide_line, MultiLineString):
+        g_coords = [c for g in guide_line.geoms for c in g.coords]
+        guide_line = LineString(g_coords)
 
-    dists = [0.0]
-    for i in range(1, n):
-        dists.append(dists[-1] + math.hypot(coords[i][0] - coords[i-1][0], coords[i][1] - coords[i-1][1]))
+    curr_line = line
+    total_pruned = 0
 
-    segments = [LineString([coords[i], coords[i+1]]) for i in range(n-1)]
-    try:
-        tree = STRtree(segments)
-    except Exception:
-        return line
+    for _pass in range(max_passes):
+        coords = list(curr_line.coords)
+        n = len(coords)
+        if n < 6:
+            break
 
-    i = 0
-    cleaned_coords = []
-    pruned_count = 0
-    while i < n:
-        cleaned_coords.append(coords[i])
-        if i >= n - 2:
-            i += 1
-            continue
+        dists = [0.0] * n
+        for idx_k in range(1, n):
+            dists[idx_k] = dists[idx_k - 1] + math.hypot(
+                coords[idx_k][0] - coords[idx_k - 1][0],
+                coords[idx_k][1] - coords[idx_k - 1][1]
+            )
 
-        seg_i = segments[i]
-        minx, miny, maxx, maxy = seg_i.bounds
-        query_box = box(minx - max_neck_width, miny - max_neck_width, maxx + max_neck_width, maxy + max_neck_width)
-        candidate_indices = tree.query(query_box)
+        segments = [LineString([coords[idx_k], coords[idx_k + 1]]) for idx_k in range(n - 1)]
+        try:
+            tree = STRtree(segments)
+        except Exception:
+            break
 
-        best_j = -1
-        max_loop = 0
-        for j in candidate_indices:
-            if j > i + 3:
-                loop_len = dists[j] - dists[i]
-                if min_loop_length <= loop_len <= max_loop_length:
-                    if seg_i.distance(segments[j]) <= max_neck_width:
-                        shortcut = LineString([coords[i], coords[j]])
-                        s_box = box(*shortcut.bounds)
-                        crosses_other = False
-                        for k in tree.query(s_box):
-                            if k < i - 1 or k > j + 1:
-                                if shortcut.crosses(segments[k]):
-                                    crosses_other = True
-                                    break
-                        if not crosses_other:
-                            if opposite_bank is not None and (shortcut.crosses(opposite_bank) or shortcut.intersects(opposite_bank)):
-                                continue
-                            if loop_len > max_loop:
-                                max_loop = loop_len
-                                best_j = j
-        if best_j != -1:
-            pruned_count += 1
-            i = best_j
-        else:
-            i += 1
-
-    res = LineString(cleaned_coords)
-    # Sanitize any acute pinch crossings created by boundary corner turns
-    coords_res = list(res.coords)
-    n_res = len(coords_res)
-    cleaned_res = []
-    k = 0
-    while k < n_res:
-        cleaned_res.append(coords_res[k])
-        if k + 3 < n_res:
-            s1 = LineString([coords_res[k], coords_res[k+1]])
-            s2 = LineString([coords_res[k+2], coords_res[k+3]])
-            if s1.crosses(s2):
-                cleaned_res.append(coords_res[k+3])
-                k += 4
+        i = 0
+        cleaned_coords = []
+        pruned_this_pass = 0
+        while i < n:
+            cleaned_coords.append(coords[i])
+            if i >= n - 4:
+                i += 1
                 continue
-        k += 1
-    res = LineString(cleaned_res)
-    res = untangle_bankline_self_intersections(res)
-    if pruned_count > 0:
-        log_msg(f"Hairpin pruning: eliminated {pruned_count} dead-end loops | length: {line.length/1000.0:.2f} km -> {res.length/1000.0:.2f} km")
-    return res
+
+            pi_x, pi_y = coords[i]
+            query_box = box(
+                pi_x - max_neck_width, pi_y - max_neck_width,
+                pi_x + max_neck_width, pi_y + max_neck_width
+            )
+            candidate_indices = tree.query(query_box)
+
+            best_cut = None  # (xi_ratio, -loop_len, i_star, j_star, neck_star)
+            for j_raw in candidate_indices:
+                j = int(j_raw)
+                if j <= i + 3:
+                    continue
+                loop_len = dists[j] - dists[i]
+                if not (min_loop_length <= loop_len <= max_loop_length):
+                    continue
+                neck_ij = math.hypot(coords[j][0] - pi_x, coords[j][1] - pi_y)
+                if neck_ij > max_neck_width:
+                    continue
+                xi_limit = 0.18 if loop_len >= 600.0 else 0.30
+                if (neck_ij / loop_len) > xi_limit:
+                    continue
+
+                # Refine throat locally to minimize neck across the mouth while retaining >=75% excursion
+                best_pair = (neck_ij, i, j, loop_len)
+                for ii in range(max(i, 0), min(n - 3, i + 8)):
+                    for jj in range(max(ii + 3, j - 8), min(n, j + 8)):
+                        l_sub = dists[jj] - dists[ii]
+                        if l_sub < 0.75 * loop_len or l_sub < min_loop_length:
+                            continue
+                        n_sub = math.hypot(coords[jj][0] - coords[ii][0], coords[jj][1] - coords[ii][1])
+                        if n_sub < best_pair[0]:
+                            best_pair = (n_sub, ii, jj, l_sub)
+
+                neck_star, ii_star, jj_star, l_star = best_pair
+                xi_star = neck_star / l_star
+                if neck_star > max_neck_width or xi_star > xi_limit:
+                    continue
+
+                shortcut = LineString([coords[ii_star], coords[jj_star]])
+                if guide_line is not None and shortcut.intersects(guide_line):
+                    continue
+                if opposite_bank is not None and (
+                    shortcut.crosses(opposite_bank)
+                    or shortcut.intersects(opposite_bank)
+                    or opposite_bank.distance(shortcut) < 80.0
+                ):
+                    continue
+
+                s_box = box(*shortcut.bounds)
+                crosses_other = False
+                for k_raw in tree.query(s_box):
+                    k = int(k_raw)
+                    if k < ii_star - 1 or k > jj_star + 1:
+                        if shortcut.crosses(segments[k]):
+                            crosses_other = True
+                            break
+                if crosses_other:
+                    continue
+
+                cand_key = (xi_star, -l_star, ii_star, jj_star, neck_star)
+                if best_cut is None or cand_key < best_cut:
+                    best_cut = cand_key
+
+            if best_cut is not None:
+                _, _, ii_star, jj_star, _ = best_cut
+                if ii_star > i:
+                    cleaned_coords.append(coords[ii_star])
+                pruned_this_pass += 1
+                total_pruned += 1
+                i = jj_star
+            else:
+                i += 1
+
+        if len(cleaned_coords) < 2:
+            break
+        res = LineString(cleaned_coords)
+
+        # Sanitize any acute pinch crossings created by boundary corner turns
+        coords_res = list(res.coords)
+        n_res = len(coords_res)
+        cleaned_res = []
+        k = 0
+        while k < n_res:
+            cleaned_res.append(coords_res[k])
+            if k + 3 < n_res:
+                s1 = LineString([coords_res[k], coords_res[k + 1]])
+                s2 = LineString([coords_res[k + 2], coords_res[k + 3]])
+                if s1.crosses(s2):
+                    cleaned_res.append(coords_res[k + 3])
+                    k += 4
+                    continue
+            k += 1
+        res = LineString(cleaned_res)
+        curr_line = untangle_bankline_self_intersections(res)
+        if pruned_this_pass == 0:
+            break
+
+    if total_pruned > 0:
+        log_msg(f"Hairpin pruning: eliminated {total_pruned} dead-end loops | length: {line.length/1000.0:.2f} km -> {curr_line.length/1000.0:.2f} km")
+    return curr_line
 
 
 def untangle_bankline_self_intersections(line: LineString) -> LineString:
@@ -3053,12 +3287,12 @@ def prune_dimensionless_confluence_loops(
     regime: Optional[str] = None,
     xi_threshold: float = 0.18,
     eta_threshold: float = 0.18,
-    min_loop_length_m: float = 1500.0,
+    min_loop_length_m: float = 500.0,
     max_loop_length_m: float = 65000.0,
-    max_mouth_width_m: float = 1200.0,
+    max_mouth_width_m: float = 950.0,
     chunk_size_m: float = 50000.0,
     overlap_m: float = 5000.0,
-    step_val: int = 8,
+    step_val: int = 1,
     step1_water: Optional[Any] = None
 ) -> Tuple[LineString, List[Dict[str, Any]]]:
     """
@@ -3068,17 +3302,15 @@ def prune_dimensionless_confluence_loops(
     and distributary branches that hijack banklines away from the main river corridor.
     
     Governing Dimensionless Ratios:
-      1. Mouth-to-Path Ratio:       xi = ||P_j - P_i|| / L_arc < 0.18
-      2. Downstream Progress Ratio: eta = |s_guide(P_j) - s_guide(P_i)| / L_arc < 0.18
+      1. Mouth-to-Path Ratio:       xi = ||P_j - P_i|| / L_arc <= xi_threshold
+      2. Downstream Progress Ratio: eta = |s_guide(P_j) - s_guide(P_i)| / L_arc <= eta_threshold
       
     Guarantees:
-      - 100% Dimensionless & Scale-Free: Zero hardcoded meter mouth thresholds.
-      - Physical Mouth Ceiling (max_mouth_width_m = 500m): Prevents cutting large river bends.
-      - Confined Bedrock Gorge Meanders strictly preserved (xi >= 0.53, eta >= 0.81).
-      - Alluvial Sandbars & Braidplain Islands strictly preserved (xi >= 0.86, eta >= 0.85).
-      - Active Mainstem River Channels strictly preserved via Water Density Invariant (rho >= 15%).
-      - Opposite Bankline Inviolability: Shortcut chords never intersect or cross opposite bank.
-      - Linear Chunked Station Projection: Sub-15-second execution along 2,500 km corridors.
+      - Exact vertex-level scanning (default step_val = 1) with Minimum-Pinch Mouth Refinement
+        so narrow side-channel/canal junctions are always severed cleanly at the mouth.
+      - Tightest-pinch-first selection (xi ascending) prevents wide chords from shadowing
+        narrow mouths.
+      - Main-Stem Protection: shortcut chords never cross guide_line or opposite_bank.
       - 1D Deterministic Sequential Stitching: Guarantees zero out-of-order segment jumps.
     """
     if bankline is None or bankline.is_empty:
@@ -3086,7 +3318,6 @@ def prune_dimensionless_confluence_loops(
     if is_mountain_gorge or regime == "Confined_Bedrock_Gorge":
         return bankline, []
 
-    # Water Spatial Index for active river channel preservation
     water_tree = None
     water_geoms = []
     if step1_water is not None:
@@ -3112,6 +3343,19 @@ def prune_dimensionless_confluence_loops(
         for g in bankline.geoms:
             bank_coords.extend(list(g.coords))
         bankline = LineString(bank_coords)
+
+    guide_coords = list(guide_line.coords)
+    guide_segs = [LineString([guide_coords[k], guide_coords[k + 1]]) for k in range(len(guide_coords) - 1)]
+    guide_tree = STRtree(guide_segs) if guide_segs else None
+    opp_segs = []
+    opp_tree = None
+    if opposite_bank is not None and not opposite_bank.is_empty:
+        opp_parts = list(opposite_bank.geoms) if isinstance(opposite_bank, MultiLineString) else [opposite_bank]
+        for op in opp_parts:
+            oc = list(op.coords)
+            opp_segs.extend([LineString([oc[k], oc[k + 1]]) for k in range(len(oc) - 1)])
+        if opp_segs:
+            opp_tree = STRtree(opp_segs)
 
     total_guide_len = guide_line.length
     curr_s = 0.0
@@ -3140,7 +3384,7 @@ def prune_dimensionless_confluence_loops(
         sub_bank = substring(bankline, b_s1, b_s2)
         coords = list(sub_bank.coords)
         n = len(coords)
-        if n < 10:
+        if n < 8:
             continue
 
         cum_lens = np.zeros(n)
@@ -3148,100 +3392,120 @@ def prune_dimensionless_confluence_loops(
             cum_lens[k] = cum_lens[k-1] + math.hypot(coords[k][0]-coords[k-1][0], coords[k][1]-coords[k-1][1])
 
         st_sub = np.array([sub_guide.project(Point(c)) + s_start for c in coords])
+        pt_tree = STRtree([Point(c) for c in coords])
+        seen_pinches = set()
 
-        min_idx_gap = max(10, int(min_loop_length_m / (step_val * 10.0)))
-        for i in range(0, n, step_val):
-            ci = np.array(coords[i])
-            for j in range(i + min_idx_gap, n, step_val):
-                path_len = cum_lens[j] - cum_lens[i]
-                if path_len < min_loop_length_m:
+        for i in range(0, n - 4, max(1, step_val)):
+            ci = coords[i]
+            q_box = box(ci[0] - max_mouth_width_m, ci[1] - max_mouth_width_m,
+                        ci[0] + max_mouth_width_m, ci[1] + max_mouth_width_m)
+            cand_js = pt_tree.query(q_box)
+            for j_raw in cand_js:
+                j = int(j_raw)
+                if j <= i + 3:
                     continue
-                if path_len > max_loop_length_m:
-                    break
+                path_len = float(cum_lens[j] - cum_lens[i])
+                if path_len < min_loop_length_m or path_len > max_loop_length_m:
+                    continue
 
-                cj = np.array(coords[j])
-                chord_dist = math.hypot(cj[0]-ci[0], cj[1]-ci[1])
+                cj = coords[j]
+                chord_dist = math.hypot(cj[0] - ci[0], cj[1] - ci[1])
                 if chord_dist > max_mouth_width_m:
                     continue
 
-                delta_guide = abs(st_sub[j] - st_sub[i])
-
+                delta_guide = abs(float(st_sub[j] - st_sub[i]))
                 xi = chord_dist / path_len
                 eta = delta_guide / path_len
+                if xi > xi_threshold or eta > eta_threshold:
+                    continue
 
-                if xi < xi_threshold and eta < eta_threshold:
-                    glob_s_i = b_s1 + cum_lens[i]
-                    glob_s_j = b_s1 + cum_lens[j]
-                    if (guide_line.length >= 500_000.0 and glob_s_i < 80000.0) or is_mountain_gorge:
+                # Minimum-Pinch Mouth Refinement around (i, j) within the local throat
+                best_pinch = (chord_dist, i, j, path_len, delta_guide, xi, eta)
+                for ii in range(max(0, i - 10), min(n - 4, i + 11)):
+                    cii = coords[ii]
+                    for jj in range(max(ii + 4, j - 10), min(n, j + 11)):
+                        l_sub = float(cum_lens[jj] - cum_lens[ii])
+                        if l_sub < 0.75 * path_len or l_sub < min_loop_length_m:
+                            continue
+                        c_sub = math.hypot(coords[jj][0] - cii[0], coords[jj][1] - cii[1])
+                        if c_sub < best_pinch[0]:
+                            dg_sub = abs(float(st_sub[jj] - st_sub[ii]))
+                            xi_sub = c_sub / l_sub
+                            eta_sub = dg_sub / l_sub
+                            if c_sub <= max_mouth_width_m and xi_sub <= xi_threshold and eta_sub <= eta_threshold:
+                                best_pinch = (c_sub, ii, jj, l_sub, dg_sub, xi_sub, eta_sub)
+
+                chord_dist, i_p, j_p, path_len, delta_guide, xi, eta = best_pinch
+                if (i_p, j_p) in seen_pinches:
+                    continue
+                seen_pinches.add((i_p, j_p))
+
+                glob_s_i = b_s1 + float(cum_lens[i_p])
+                glob_s_j = b_s1 + float(cum_lens[j_p])
+                shortcut = LineString([coords[i_p], coords[j_p]])
+
+                # Main-Stem Protection: shortcut chord must never cross the river centerline
+                if guide_tree is not None and len(guide_tree.query(shortcut, predicate='intersects')) > 0:
+                    continue
+
+                # Mutual clearance invariant: must not cross opposite bank and maintain >= 80m clearance
+                if opp_tree is not None:
+                    opp_cands = opp_tree.query(shortcut, predicate='dwithin', distance=80.0)
+                    if len(opp_cands) > 0 and any(shortcut.distance(opp_segs[int(k)]) < 80.0 for k in opp_cands):
                         continue
-                    shortcut = LineString([coords[i], coords[j]])
-                    # Mutual clearance invariant: must not cross and must maintain >= 150m clearance from opposite bank
-                    if opposite_bank is not None:
-                        if shortcut.crosses(opposite_bank) or shortcut.intersects(opposite_bank) or opposite_bank.distance(shortcut) < 150.0:
-                            continue
 
-                    # Pillar 1: Topographic 3D Barrier Law (Bedrock Mountain Meander Preservation)
-                    # Overland flow cannot tunnel through solid rock ridges. Reject shortcuts that penetrate rock.
-                    if mountain_barrier is not None and not mountain_barrier.is_empty:
-                        barr_inter = shortcut.intersection(mountain_barrier).length
-                        if barr_inter > 20.0:
-                            continue
-
-                    # Pillar 3: Mainstem Energy Axis Invariant (Mainstem Inversion Guard)
-                    # A legitimate off-stem branch departs from the river (chord on river, loop away).
-                    # If chord is far from guide (> 600m) and loop reaches closer to guide than the chord,
-                    # this cut would sever the main river in favor of an outer canal!
+                # Outward Excursion Guard: ensures cut severs an outward-protruding off-channel tentacle
+                if guide_tree is not None:
+                    g_idx = int(guide_tree.nearest(shortcut))
+                    chord_dist_to_guide = guide_segs[g_idx].distance(shortcut)
+                    loop_sample = coords[i_p:j_p + 1:max(1, (j_p - i_p) // 15)]
+                    mean_loop_dist = float(np.mean([guide_segs[int(guide_tree.nearest(Point(c)))].distance(Point(c)) for c in loop_sample])) if loop_sample else chord_dist_to_guide
+                else:
                     chord_dist_to_guide = guide_line.distance(shortcut)
-                    loop_pts = [Point(c) for c in coords[i:j+1:max(1, (j-i)//15)]]
-                    loop_min_dist_to_guide = min(guide_line.distance(p) for p in loop_pts) if loop_pts else 0.0
-                    if chord_dist_to_guide > 600.0 and loop_min_dist_to_guide < (chord_dist_to_guide - 150.0):
+                    loop_sample = coords[i_p:j_p + 1:max(1, (j_p - i_p) // 15)]
+                    mean_loop_dist = float(np.mean([guide_line.distance(Point(c)) for c in loop_sample])) if loop_sample else chord_dist_to_guide
+                if not (xi <= 0.12 and chord_dist <= 650.0):
+                    if mean_loop_dist <= (chord_dist_to_guide - 100.0):
                         continue
 
-                    # Pillar 4: Active Channel & Water Density Invariant
-                    # An active river meander carrying mainstem discharge contains high active water density (rho >= 35%).
-                    # Off-channel irrigation canals (e.g. Farakka Feeder, Narora, Lower Ganga, Chilla) and
-                    # dry floodplain depressions contain low water density (rho < 20%) and must be cleanly severed!
-                    if water_tree is not None:
-                        loop_sub = LineString(coords[i:j+1])
-                        try:
-                            l_poly = Polygon(list(loop_sub.coords) + [coords[i]])
-                            if not l_poly.is_valid:
-                                l_poly = l_poly.buffer(0)
-                            if l_poly.area > 0:
-                                c_matches = water_tree.query(l_poly)
-                                m_inters = [l_poly.intersection(water_geoms[int(m_idx)] if water_geoms else water_tree.geometries[int(m_idx)]) for m_idx in c_matches]
-                                w_area = unary_union([g for g in m_inters if not g.is_empty and g.area > 0]).area
-                                rho_loop = w_area / l_poly.area
-                                # Active Channel & Braidplain Protection (Pillar 4 Invariant):
-                                # Legitimate river meander bends carrying mainstem discharge progress downstream (eta >= 0.15 or xi >= 0.18).
-                                # Perpendicular/dead-end tributary ditches, canals, and lateral intrusions have eta < 0.15 and xi < 0.18.
-                                is_longitudinal_channel = (eta >= 0.15 or xi >= 0.18)
-                                is_massive_meander = (w_area >= 3_000_000.0 and eta >= 0.08)  # e.g. Sirsa meander bend carrying 6.29 km2 water
-                                if (is_longitudinal_channel and (w_area >= 500_000.0 or (rho_loop >= 0.15 and w_area >= 200_000.0))) or is_massive_meander or (rho_loop >= 0.30 and avg_width >= 250.0 and is_longitudinal_channel):
-                                    continue  # Active river channel / braid carrying discharge (e.g. Sirsa, Prayagraj); STRICTLY PROTECTED
-                        except Exception as loop_err:
-                            st_mid = 0.5 * (glob_s_i + glob_s_j)
-                            log_msg(f"Error checking loop water density at station {st_mid/1000.0:.2f}km: {loop_err}", level="WARNING")
-                            if VALIDATION_MODE:
-                                raise
+                if mountain_barrier is not None and not mountain_barrier.is_empty:
+                    if shortcut.intersection(mountain_barrier).length > 20.0:
+                        continue
 
-                    identified_cuts.append((glob_s_i, glob_s_j, path_len, chord_dist, delta_guide, xi, eta, coords[i], coords[j]))
+                if water_tree is not None:
+                    loop_sub = LineString(coords[i_p:j_p + 1])
+                    try:
+                        l_poly = Polygon(list(loop_sub.coords) + [coords[i_p]])
+                        if not l_poly.is_valid:
+                            l_poly = l_poly.buffer(0)
+                        if l_poly.area > 0:
+                            c_matches = water_tree.query(l_poly)
+                            m_inters = [l_poly.intersection(water_geoms[int(m_idx)] if water_geoms else water_tree.geometries[int(m_idx)]) for m_idx in c_matches]
+                            w_area = unary_union([g for g in m_inters if not g.is_empty and g.area > 0]).area
+                            rho_loop = w_area / l_poly.area
+                            is_longitudinal_channel = (eta >= 0.15 or xi >= 0.18)
+                            is_massive_meander = (w_area >= 3_000_000.0 and eta >= 0.08)
+                            if (is_longitudinal_channel and (w_area >= 500_000.0 or (rho_loop >= 0.15 and w_area >= 200_000.0))) or is_massive_meander:
+                                continue
+                    except Exception as loop_err:
+                        st_mid = 0.5 * (glob_s_i + glob_s_j)
+                        log_msg(f"Error checking loop water density at station {st_mid/1000.0:.2f}km: {loop_err}", level="WARNING")
+                        if VALIDATION_MODE:
+                            raise
+
+                identified_cuts.append((glob_s_i, glob_s_j, path_len, chord_dist, delta_guide, xi, eta, coords[i_p], coords[j_p]))
 
     if not identified_cuts:
         return bankline, []
 
-    # Sort candidates by path length descending to select maximal non-overlapping loops
-    identified_cuts.sort(key=lambda x: x[2], reverse=True)
+    # Tightest mouth pinch first (xi ascending), tie-breaking by larger path_len across the same throat
+    identified_cuts.sort(key=lambda x: (round(x[5], 4), -x[2]))
     selected_cuts = []
     for cut in identified_cuts:
         s_i, s_j = cut[0], cut[1]
-        overlap = False
-        for sel in selected_cuts:
-            if not (s_j <= sel[0] or s_i >= sel[1]):
-                overlap = True
-                break
-        if not overlap:
-            selected_cuts.append(cut)
+        if any(not (s_j <= sel[0] or s_i >= sel[1]) for sel in selected_cuts):
+            continue
+        selected_cuts.append(cut)
 
     selected_cuts.sort(key=lambda x: x[0])
     log_msg(f"Dimensionless Pruner: Identified {len(selected_cuts)} off-stem canal/tributary loops to prune:")
@@ -3253,60 +3517,6 @@ def prune_dimensionless_confluence_loops(
     for idx, cut in enumerate(selected_cuts, 1):
         s_i, s_j, path_len, chord_dist, delta_guide, xi, eta, pt_i, pt_j = cut
         log_msg(f"  [{idx:02d}] Bank {s_i/1000.0:.2f}km -> {s_j/1000.0:.2f}km | Loop={path_len/1000.0:.2f}km, Mouth={chord_dist:.0f}m, DeltaGuide={delta_guide:.0f}m (xi={xi:.3f}, eta={eta:.3f})")
-
-        # Bounded Root-Snapping (max 1500m) with strict mouth width ceiling & clearance enforcement
-        d_i_guide = guide_line.distance(Point(pt_i))
-        d_j_guide = guide_line.distance(Point(pt_j))
-        if d_i_guide > 600.0 or d_j_guide > 600.0:
-            step_trace = 50.0
-            best_root_i = s_i
-            min_dist_i = d_i_guide
-            curr_s = s_i
-            max_trace = 1500.0  # Locally bounded trace (prevents runaway multi-kilometer hops)
-            while curr_s > max(curr_pos, s_i - max_trace):
-                curr_s -= step_trace
-                pt_samp = bankline.interpolate(curr_s)
-                d_samp = guide_line.distance(pt_samp)
-                if d_samp < min_dist_i:
-                    min_dist_i = d_samp
-                    best_root_i = curr_s
-                elif d_samp > min_dist_i + 200.0:
-                    break
-
-            best_root_j = s_j
-            min_dist_j = d_j_guide
-            curr_s = s_j
-            while curr_s < min(bankline.length, s_j + max_trace):
-                curr_s += step_trace
-                pt_samp = bankline.interpolate(curr_s)
-                d_samp = guide_line.distance(pt_samp)
-                if d_samp < min_dist_j:
-                    min_dist_j = d_samp
-                    best_root_j = curr_s
-                elif d_samp > min_dist_j + 200.0:
-                    break
-
-            if (min_dist_i < d_i_guide - 100.0) or (min_dist_j < d_j_guide - 100.0):
-                new_pt_i = (bankline.interpolate(best_root_i).x, bankline.interpolate(best_root_i).y)
-                new_pt_j = (bankline.interpolate(best_root_j).x, bankline.interpolate(best_root_j).y)
-                new_chord_dist = math.hypot(new_pt_j[0] - new_pt_i[0], new_pt_j[1] - new_pt_i[1])
-                test_chord = LineString([Point(new_pt_i), Point(new_pt_j)])
-                opp_clear = opposite_bank.distance(test_chord) if opposite_bank is not None else float("inf")
-                
-                # STRICT PHYSICAL INVARIANTS:
-                # 1. Mouth width cannot exceed max_mouth_width_m (prevents creating synthetic multi-kilometer chords)
-                # 2. Cannot cross opposite bank
-                # 3. Must maintain at least 150m clearance from opposite bank (prevents overlapping banklines)
-                if (new_chord_dist <= max_mouth_width_m and 
-                    (opposite_bank is None or not (test_chord.crosses(opposite_bank) or test_chord.intersects(opposite_bank))) and
-                    opp_clear >= 150.0):
-                    log_msg(f"  Root-Snapping Invariant: Snapped cut from [{s_i/1000.0:.2f}km -> {s_j/1000.0:.2f}km] (dist {d_i_guide:.0f}m, {d_j_guide:.0f}m) to true roots [{best_root_i/1000.0:.2f}km -> {best_root_j/1000.0:.2f}km] (dist {min_dist_i:.0f}m, {min_dist_j:.0f}m, mouth {new_chord_dist:.0f}m)")
-                    s_i = best_root_i
-                    s_j = best_root_j
-                    pt_i = new_pt_i
-                    pt_j = new_pt_j
-                    path_len = s_j - s_i
-                    chord_dist = new_chord_dist
 
         if s_i > curr_pos:
             sub = substring(bankline, curr_pos, s_i)
@@ -3813,34 +4023,45 @@ def prune_macro_paleochannel_loops(
     guide_line: LineString,
     opposite_bank: Optional[LineString] = None,
     step1_water: Optional[Any] = None,
-    max_departure_m: float = 4000.0,
-    min_water_density: float = 0.15,
+    max_departure_m: Optional[Union[float, Callable, str]] = 4000.0,
+    min_water_density: Optional[float] = 0.15,
     clearance_m: float = 150.0,
-    bank_side: Optional[str] = None
+    bank_side: Optional[str] = None,
+    config: Optional[Any] = None,
+    macro_loop_departure_ceiling_m: Optional[Union[float, Callable]] = None,
 ) -> Tuple[LineString, List[Dict[str, Any]]]:
     """
     Macro-Paleochannel Pruner with Curvilinear Corridor Resection (Levels 4 & 5).
     
     Eliminates wayward macro-paleochannel departures across the river corridor
-    while 100% strictly preserving legitimate mega-braidplains (e.g. Patna / Raghopur Diara,
-    Kahalgaon, Sahibganj) via the Water Density Discrimination Invariant:
+    while preserving legitimate mega-braidplains and active braided corridors
+    via the Water Density Discrimination Invariant:
     
-      rho_water = (Step 1 Water Area inside Loop) / (Total Enclosed Area) < 15%
+      rho_water = (Step 1 Water Area inside Loop) / (Total Enclosed Area) < min_water_density
     
-    - Active Mega-Braidplains (rho >= 15%):
-        * Patna / Raghopur Diara (rho = 32.8% >= 15%): STRICTLY PROTECTED.
-        * Kahalgaon / Sahibganj (rho >= 34.6% >= 15%): STRICTLY PROTECTED.
-    - Dormant Paleochannel Loops (rho < 15%):
-        * Munger–Khagaria Loop (rho = 7.8% < 15%): PRUNED.
-        * Farrukhabad, Buxar, Mokama, Sultanganj (rho < 15%): PRUNED.
-    
-    Curvilinear Corridor Resection:
-    Replaces severed macro-loops by tracing along the primary river corridor using
-    smoothed centerline curvature between entrance and exit, preventing artificial
-    straight chords and guaranteeing safe non-crossing clearance (>= 150m) from opposite bank.
+    Protected Active Channel Invariant:
+    Loops with rho_water >= min_water_density and peak_d <= w_ceiling_mid + 500.0
+    (respecting active RiverConfig regime corridor bounds and non-braidplain safety
+    bounds without any hardcoded W <= 4,500 m veto) are strictly protected.
     """
     if bankline is None or bankline.is_empty or guide_line is None or guide_line.is_empty:
         return bankline, []
+
+    active_cfg = config if config is not None else _ACTIVE_RIVER_CONFIG
+    river_meta = _cfg_field(active_cfg, "river", None)
+    river_id = _cfg_field(river_meta, "id", None)
+    is_ganga_default = (river_id is None or str(river_id).lower() == "ganga")
+
+    if min_water_density is None:
+        sf = _cfg_field(active_cfg, "spatial_filters", None)
+        min_water_density = float(_cfg_field(sf, "water_density_threshold", 0.15))
+
+    if macro_loop_departure_ceiling_m is not None:
+        departure_thresh = macro_loop_departure_ceiling_m
+    elif max_departure_m is None or max_departure_m == "adaptive":
+        departure_thresh = lambda s: get_macro_loop_departure_ceiling(s, config=active_cfg)
+    else:
+        departure_thresh = max_departure_m
 
     # Flatten any MultiLineStrings
     if isinstance(bankline, MultiLineString):
@@ -3903,13 +4124,14 @@ def prune_macro_paleochannel_loops(
     max_d_run = 0.0
     for i in range(n):
         s_b, d, s_g, pt_c = departures[i]
-        if guide_line.length >= 500_000.0 and s_g <= 80000.0:
+        reach_g = get_reach_config_for_river(s_g, config=active_cfg)
+        if (is_ganga_default and guide_line.length >= 500_000.0 and s_g <= 80000.0) or reach_g.is_mountain_gorge:
             if in_run:
                 in_run = False
                 macro_runs.append((run_start_idx, i - 1, max_d_run))
                 max_d_run = 0.0
             continue
-        curr_thresh = max_departure_m(s_g) if callable(max_departure_m) else float(max_departure_m)
+        curr_thresh = departure_thresh(s_g) if callable(departure_thresh) else float(departure_thresh)
         if d > curr_thresh:
             if not in_run:
                 in_run = True
@@ -3950,7 +4172,7 @@ def prune_macro_paleochannel_loops(
         min_d_entry = departures[i_entry][1]
         best_i_entry = i_entry
         s_g_entry_curr = departures[i_entry][2]
-        curr_thresh_entry = max_departure_m(s_g_entry_curr) if callable(max_departure_m) else float(max_departure_m)
+        curr_thresh_entry = departure_thresh(s_g_entry_curr) if callable(departure_thresh) else float(departure_thresh)
         target_entry_d = min(2200.0, max(350.0, 0.7 * curr_thresh_entry))
 
         while i_entry > 0:
@@ -3971,7 +4193,7 @@ def prune_macro_paleochannel_loops(
         min_d_exit = departures[i_exit][1]
         best_i_exit = i_exit
         s_g_exit_curr = departures[i_exit][2]
-        curr_thresh_exit = max_departure_m(s_g_exit_curr) if callable(max_departure_m) else float(max_departure_m)
+        curr_thresh_exit = departure_thresh(s_g_exit_curr) if callable(departure_thresh) else float(departure_thresh)
         target_exit_d = min(2200.0, max(350.0, 0.7 * curr_thresh_exit))
 
         while i_exit < n - 1:
@@ -4130,25 +4352,34 @@ def prune_macro_paleochannel_loops(
         rho_water = min(1.0, water_inside / total_enclosed_area) if total_enclosed_area > 0 else 0.0
 
         # Protected Active Channel & Braidplain Invariant:
-        # A loop is classified and protected as an Active Mega-Braidplain (e.g. Patna / Raghopur Diara,
-        # Kahalgaon / Sahibganj) if it carries significant active water (rho >= 15%) AND is located
-        # within a geomorphically recognized mega-braidplain corridor (W_corridor > 4,500m).
-        # In geomorphically constrained single-thread or narrows reaches (W_corridor <= 4,500m),
-        # macro-departures beyond normal corridor bounds are off-channel loops and MUST BE PRUNED.
+        # A loop with significant active water (rho_water >= min_water_density) is protected
+        # when its peak lateral departure stays within the reach's corridor ceiling
+        # (W_corridor + 500 m) and respects non-braidplain safety bounds (without any
+        # hardcoded W_corridor <= 4,500 m veto).
+        sg_mid = 0.5 * (sg_min + sg_max)
+        reach_mid = get_reach_config_for_river(sg_mid, config=active_cfg)
+        w_ceiling_mid = float(reach_mid.corridor_half_width_m)
         is_braidplain_regime = True
-        w_ceiling_mid = 8500.0
-        if guide_line.length > 100_000.0:
-            sg_mid = 0.5 * (sg_min + sg_max)
-            w_ceiling_mid = get_corridor_half_width(sg_mid)
-            if w_ceiling_mid <= 4500.0 or peak_d > (w_ceiling_mid + 500.0):
-                is_braidplain_regime = False
+        if guide_line.length > 100_000.0 or active_cfg is not None:
+            if reach_mid.is_mountain_gorge or reach_mid.confinement_type == "confined":
+                dep_cap = float(reach_mid.macro_loop_departure_ceiling_m)
+                if macro_loop_departure_ceiling_m is not None and not callable(macro_loop_departure_ceiling_m):
+                    dep_cap = float(macro_loop_departure_ceiling_m)
+                is_braidplain_regime = (peak_d <= (min(w_ceiling_mid, dep_cap) + 500.0))
+            elif macro_loop_departure_ceiling_m is not None and reach_mid.confinement_type != "braided":
+                dep_cap = float(macro_loop_departure_ceiling_m(sg_mid) if callable(macro_loop_departure_ceiling_m) else macro_loop_departure_ceiling_m)
+                is_braidplain_regime = (peak_d <= (min(w_ceiling_mid, dep_cap) + 500.0))
+            else:
+                is_braidplain_regime = (peak_d <= (w_ceiling_mid + 500.0))
+        else:
+            w_ceiling_mid = 8500.0
 
         if rho_water >= min_water_density and is_braidplain_regime:
-            log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: Water density rho={rho_water*100:.1f}% >= {min_water_density*100:.0f}% (Active Mega-Braidplain, e.g. Patna/Raghopur/Kahalgaon). STRICTLY PROTECTED.")
+            log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: Water density rho={rho_water*100:.1f}% >= {min_water_density*100:.0f}% (Active Channel/Braidplain within W_ceiling={w_ceiling_mid:.0f}m). STRICTLY PROTECTED.")
             continue
 
         # Prune Macro Paleochannel Loop:
-        reason_msg = f"rho={rho_water*100:.1f}% < {min_water_density*100:.0f}%" if rho_water < min_water_density else f"Non-braidplain corridor W_ceiling={w_ceiling_mid:.0f}m (Peak={peak_d:.0f}m, rho={rho_water*100:.1f}%)"
+        reason_msg = f"rho={rho_water*100:.1f}% < {min_water_density*100:.0f}%" if rho_water < min_water_density else f"Exceeds corridor ceiling W_ceiling={w_ceiling_mid:.0f}m (Peak={peak_d:.0f}m, rho={rho_water*100:.1f}%)"
         # Mutual Non-Crossing Invariant:
         # A resection curve must NEVER cross or intersect the opposite bank!
         if opposite_bank is not None:
@@ -4259,14 +4490,16 @@ def smooth_bankline_two_step(
             opposite_bank=opposite_bank
         )
 
+    scaled_params = compute_sensor_scaled_params(cell_size)
+
     # In mountain canyons, use conservative Douglas-Peucker without corner-cutting Chaikin
     if is_mountain_gorge or regime == "Confined_Bedrock_Gorge":
         # Conservative simplification removes 1-pixel raster staircasing without displacing cliff turns
-        simplified = line.simplify(min(cell_size * 0.4, 4.0), preserve_topology=True)
+        simplified = line.simplify(scaled_params["dp_tol_gorge_m"], preserve_topology=True)
         return simplified
 
     # In alluvial plains, use pixel simplification + gentle Chaikin smoothing
-    simplified = line.simplify(cell_size * 0.8, preserve_topology=True)
+    simplified = line.simplify(scaled_params["dp_tol_alluvial_m"], preserve_topology=True)
     coords = list(simplified.coords)
     if len(coords) < 3:
         return simplified
@@ -4722,7 +4955,7 @@ def run_river_body_extractor(
 
             for rf in raster_files:
                 rf_base = os.path.basename(rf).lower()
-                is_s2 = any(k in rf_base for k in ["s2", "sentinel2", "sentinel-2", "msi"])
+                is_s2 = any(k in rf_base for k in ["s2", "sentinel2", "sentinel-2", "msi", "gee", "_masks"])
                 is_ls = any(k in rf_base for k in ["lc08", "lc09", "le07", "lt05", "landsat", "ls8", "ls9"])
 
                 if is_s2 and not is_ls:
@@ -4898,10 +5131,11 @@ def run_river_body_extractor(
                 except Exception as e:
                     log_msg(f"Could not initialize coordinate transformer from raster to guide CRS: {e}", "WARNING")
 
+                sensor_params = compute_sensor_scaled_params(cell_size)
                 polys = vectorize_water_mask_single_pass(
                     mosaicked_raster_path=mosaicked,
                     min_area_m2=min_area_ha * 10000.0,
-                    kernel_radius=max(1, int(20.0 / cell_size)),
+                    kernel_radius=sensor_params["kernel_radius"],
                     to_metric_transform=to_metric
                 )
 
@@ -4915,7 +5149,7 @@ def run_river_body_extractor(
                         channel_polygons=solid_polys,
                         guide_line=guide_geom,
                         bridge_width_m=70.0,
-                        welding_buffer_m=15.0,
+                        welding_buffer_m=sensor_params["welding_buffer_m"],
                         max_bridge_gap_m=max_bridge_gap_m,
                         max_island_area_m2=1_000_000.0,
                         max_braid_gap_m=1500.0,
