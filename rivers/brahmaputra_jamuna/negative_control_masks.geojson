@@ -1,0 +1,20 @@
+{
+  "type": "FeatureCollection",
+  "name": "brahmaputra_jamuna_negative_control_masks",
+  "crs": {
+    "type": "name",
+    "properties": {
+      "name": "urn:ogc:def:crs:OGC:1.3:CRS84"
+    }
+  },
+  "metadata": {
+    "river_id": "brahmaputra_jamuna",
+    "target_feature": "Majuli Island Subaerial Terrace Core",
+    "target_regime": "Central Assam Mega-Braidplain (Majuli - Tezpur)",
+    "station_range_km": [160.0, 320.0],
+    "reference_window_wgs84_bbox": [94.00, 26.80, 94.50, 27.20],
+    "status": "ready_for_phase7_delineation",
+    "description": "Static negative control exclusion mask container for the Brahmaputra-Jamuna River. In Phase 7, the subaerial core of Majuli Island (>350 km2) is delineated here from winter Sentinel-2/DEM data so interior agricultural wetlands and drainage channels are hard-zeroed prior to Stage 1 & 2 water extraction."
+  },
+  "features": []
+}

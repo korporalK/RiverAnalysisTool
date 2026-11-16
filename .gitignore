@@ -178,3 +178,18 @@ documentation/legacy/latex/*.bbl
 # 8. Local Development & One-Off Diagnostic Tools
 # ------------------------------------------------------------------------------
 dev_tools/
+
+# ------------------------------------------------------------------------------
+# 9. Multi-River Configuration, Raw Data & Isolated Outputs
+# ------------------------------------------------------------------------------
+# Raw multi-spectral data and raster caches remain untracked
+/data/
+data/
+outputs/**/*.gdb/
+outputs/**/*.gdb
+
+# Track declarative river configurations, oriented centerlines, and control masks
+!rivers/
+!rivers/**/
+!rivers/**/*.yaml
+!rivers/**/*.geojson
