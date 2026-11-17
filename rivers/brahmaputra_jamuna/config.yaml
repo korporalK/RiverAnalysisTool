@@ -13,7 +13,7 @@ datum:
   centerline_geojson: "rivers/brahmaputra_jamuna/centerline/brahmaputra_centerline_wgs84.geojson"
   stations_500m_geojson: "rivers/brahmaputra_jamuna/centerline/brahmaputra_stations_500m.geojson"
   dem_mosaic_vrt: "DEM_Cache/brahmaputra_dem_mosaic.vrt"
-  reference_ground_length_km: 918.45
+  reference_ground_length_km: 938.72
   coordinate_systems:
     base_geographic_epsg: 4326
     planar_work_epsg: 3857
@@ -86,7 +86,7 @@ geomorphic_regimes:
 
   - name: "Bangladesh Jamuna Mega-Braidplain (Kurigram - Aricha/Padma)"
     station_start_km: 640.0
-    station_end_km: 920.0
+    station_end_km: 960.0
     confinement_type: "braided"
     corridor_half_width_m: 20000.0 # Active braid belt width 12 to 18 km
     max_braid_proximity_m: 4500.0

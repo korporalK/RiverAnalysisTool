@@ -198,6 +198,7 @@ def render_gee_javascript(
     sensor: Optional[str] = None,
     drive_folder: Optional[str] = None,
     seed_radius_m: Optional[int] = None,
+    export_terrain: bool = True,
 ) -> str:
     """
     Renders a complete, browser-ready Google Earth Engine JavaScript export script
@@ -271,6 +272,7 @@ var railMNDWI = [{rail_mndwi[0]}, {rail_mndwi[1]}];
 var railNDVI  = [{rail_ndvi[0]}, {rail_ndvi[1]}];
 var seedRadiusM = {eff_seed_radius};
 var includeRawBands = false;
+var exportTerrain = {'true' if export_terrain else 'false'};
 
 // ---- 2. HELPERS ----
 function maskS2(img) {{
@@ -431,7 +433,7 @@ function buildTerrain(r) {{
 reaches.forEach(function(r) {{
   print(r.label + ' export CRS (precomputed)', r.crs);
   years.forEach(function(y) {{ buildYear(r, y); }});
-  buildTerrain(r);
+  if (exportTerrain) {{ buildTerrain(r); }}
 }});
 Map.centerObject(reaches[0].aoi, 8);
 """
@@ -448,6 +450,7 @@ def generate_gee_script(
     out_path: Optional[str] = None,
     repo_root: Optional[str] = None,
     use_proof_windows: bool = False,
+    export_terrain: bool = True,
 ) -> str:
     """
     Loads `RiverConfig`, generates continuous corridor tiles (or proof windows if requested),
@@ -478,6 +481,7 @@ def generate_gee_script(
         years=years,
         sensor=sensor,
         drive_folder=drive_folder,
+        export_terrain=export_terrain,
     )
 
     if out_path is None:
@@ -520,6 +524,11 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Export verification_proof_windows instead of centerline corridor tiles",
     )
+    parser.add_argument(
+        "--skip-terrain",
+        action="store_true",
+        help="Set exportTerrain=false in generated JS when local Copernicus DEM VRT already covers 100%% of tiles",
+    )
     return parser.parse_args(argv)
 
 
@@ -535,6 +544,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         drive_folder=args.drive_folder,
         out_path=args.out,
         use_proof_windows=args.use_proof_windows,
+        export_terrain=not args.skip_terrain,
     )
     print(f"Generated parameterized GEE script: {out}")
     return 0
