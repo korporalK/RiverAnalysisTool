@@ -811,7 +811,11 @@ def run_river_year_extraction(
                                 s_k = (s_a - d_bwd * k / n_st) % ring_len
                                 q = ring.interpolate(s_k)
                                 out_pts.append((float(q.x), float(q.y)))
-                        i = j
+                        if j == i:
+                            out_pts.append((float(coords[i][0]), float(coords[i][1])))
+                            i += 1
+                        else:
+                            i = j
                     else:
                         out_pts.append((float(coords[i][0]), float(coords[i][1])))
                         i += 1

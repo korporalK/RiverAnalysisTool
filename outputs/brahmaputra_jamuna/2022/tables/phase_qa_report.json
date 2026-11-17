@@ -16,7 +16,7 @@
     "is_simple": true
   },
   "qa_right": {
-    "utm_len_km": 1176.37,
+    "utm_len_km": 1176.39,
     "n_tentacles": 0,
     "tentacles_detail": [],
     "max_dist_to_cl_km": 19.085,
@@ -26,7 +26,7 @@
   },
   "min_clearance_m": 456.36,
   "cross_bank_intersections": 0,
-  "neg_control_violations": 1,
+  "neg_control_violations": 0,
   "joined_summary": [
     {
       "Bank": "Left",
@@ -52,7 +52,7 @@
       "Station_from_km": 0.003337460682505584,
       "Station_to_km": 928.9399247946104,
       "Span_ground_km": 928.936587333928,
-      "Length_UTM_km": 1176.37,
+      "Length_UTM_km": 1176.39,
       "N_Splice_Junctions": 6,
       "Max_Transition_Gap_m": 4.656612873077393e-10,
       "Is_Simple": 1,

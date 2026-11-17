@@ -16,7 +16,7 @@
     "is_simple": true
   },
   "qa_right": {
-    "utm_len_km": 1159.0,
+    "utm_len_km": 1159.01,
     "n_tentacles": 0,
     "tentacles_detail": [],
     "max_dist_to_cl_km": 19.682,
@@ -52,7 +52,7 @@
       "Station_from_km": 0.0036122828769520857,
       "Station_to_km": 938.72,
       "Span_ground_km": 938.7163877171231,
-      "Length_UTM_km": 1159.0,
+      "Length_UTM_km": 1159.01,
       "N_Splice_Junctions": 6,
       "Max_Transition_Gap_m": 4.656612873077393e-10,
       "Is_Simple": 1,
