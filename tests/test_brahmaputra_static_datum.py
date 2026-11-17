@@ -13,7 +13,7 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
-from generate_gee_script import generate_corridor_tiles, load_centerline_coords_wgs84
+from generate_gee_script import generate_corridor_tiles
 from generate_river_static_datum import BRAHMAPUTRA_SPEC, validate_centerline_qa
 from utils_config import load_river_config
 from utils_crs import enforce_upstream_to_downstream
@@ -37,12 +37,10 @@ def _open_vrt_bounds(vrt_path: str):
 def test_ganga_2020_dem_vrt_and_gee_script():
     """Verify local Copernicus GLO-30 VRT covers all 17 Ganga 2020 tiles and Option A JS skips terrain."""
     cfg = load_river_config(os.path.join(REPO_ROOT, "rivers", "ganga", "config.yaml"))
-    coords = load_centerline_coords_wgs84(cfg.datum.centerline_geojson)
     tiles = generate_corridor_tiles(
-        coords_wgs84=coords,
+        cfg=cfg,
         tile_length_km=120.0,
         overlap_km=10.0,
-        buffer_km=10.0,
     )
     assert len(tiles) == 17
 
@@ -51,7 +49,7 @@ def test_ganga_2020_dem_vrt_and_gee_script():
     vmin_lon, vmin_lat, vmax_lon, vmax_lat, _, _ = _open_vrt_bounds(vrt_2020)
 
     for tile in tiles:
-        tmin_lon, tmin_lat, tmax_lon, tmax_lat = tile["bbox_wgs84"]
+        tmin_lon, tmin_lat, tmax_lon, tmax_lat = tile["bbox"]
         assert vmin_lon <= tmin_lon and tmax_lon <= vmax_lon, f"{tile['label']} X outside VRT bounds"
         assert vmin_lat <= tmin_lat and tmax_lat <= vmax_lat, f"{tile['label']} Y outside VRT bounds"
 
@@ -100,8 +98,8 @@ def test_brahmaputra_centerline_qa_and_majuli_exclusion():
     coords = [(float(c[0]), float(c[1])) for c in centerline.coords]
     oriented = enforce_upstream_to_downstream(
         coords,
-        expected_flow_vec=BRAHMAPUTRA_SPEC.expected_flow_vector,
-        dem_path=dem_vrt,
+        dem_vrt_path=dem_vrt,
+        expected_flow_vector=BRAHMAPUTRA_SPEC.expected_flow_vector,
     )
     assert oriented[0] == coords[0] and oriented[-1] == coords[-1]
 
@@ -131,12 +129,10 @@ def test_brahmaputra_stations_and_dem_vrts():
     assert abs(cfg.datum.reference_ground_length_km - measured_km) <= 1.0
 
     # Verify all Brahmaputra DEM VRTs open and span every tile
-    coords = load_centerline_coords_wgs84(cfg.datum.centerline_geojson)
     tiles = generate_corridor_tiles(
-        coords_wgs84=coords,
+        cfg=cfg,
         tile_length_km=150.0,
         overlap_km=15.0,
-        buffer_km=15.0,
     )
     assert len(tiles) == 7
 
@@ -149,7 +145,7 @@ def test_brahmaputra_stations_and_dem_vrts():
         assert os.path.exists(vrt_abs), f"Missing VRT: {vrt_abs}"
         vmin_lon, vmin_lat, vmax_lon, vmax_lat, _, _ = _open_vrt_bounds(vrt_abs)
         for tile in tiles:
-            tmin_lon, tmin_lat, tmax_lon, tmax_lat = tile["bbox_wgs84"]
+            tmin_lon, tmin_lat, tmax_lon, tmax_lat = tile["bbox"]
             assert vmin_lon <= tmin_lon and tmax_lon <= vmax_lon
             assert vmin_lat <= tmin_lat and tmax_lat <= vmax_lat
 
