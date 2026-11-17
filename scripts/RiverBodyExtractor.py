@@ -43,7 +43,7 @@ except ImportError:
 try:
     import arcpy
     ARCPY_AVAILABLE = True
-except ImportError:
+except (ImportError, RuntimeError):
     ARCPY_AVAILABLE = False
 
 try:
