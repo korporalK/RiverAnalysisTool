@@ -421,13 +421,24 @@ def _load_gdb_polygons_wgs84(
             if ogr_g is None:
                 continue
             g = shp_wkb.loads(bytes(ogr_g.ExportToWkb()))
-            if b_box_3857 is not None and not g.intersects(b_box_3857):
-                continue
+            if b_box_3857 is not None:
+                if not g.intersects(b_box_3857):
+                    continue
+                g = g.intersection(b_box_3857)
+                if g.is_empty:
+                    continue
+            g = g.simplify(15.0, preserve_topology=True)
             g_wgs = shp_transform(TF_3857_TO_4326, g)
             if isinstance(g_wgs, Polygon):
                 out.append(g_wgs)
             elif isinstance(g_wgs, MultiPolygon):
                 out.extend(list(g_wgs.geoms))
+            elif hasattr(g_wgs, "geoms"):
+                for sub in g_wgs.geoms:
+                    if isinstance(sub, Polygon):
+                        out.append(sub)
+                    elif isinstance(sub, MultiPolygon):
+                        out.extend(list(sub.geoms))
         return out
     finally:
         ds = None

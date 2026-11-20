@@ -1,0 +1,3 @@
+Track,Tiles,Step1_Raw_Water_km2,Step2_Active_Water_km2,Step5_Envelope_km2,LB_UTM_km,RB_UTM_km,LB_Max_Seg_m,RB_Max_Seg_m,LB_WaterEdge_P50_m,LB_WaterEdge_P90_m,LB_Pct_Within_50m,RB_WaterEdge_P50_m,RB_WaterEdge_P90_m,RB_Pct_Within_50m,Min_Clearance_m,Tentacles_Total,Is_Simple_Both,Cross_Bank_Intersections,Majuli_Violations
+NoGEE_Copernicus_USGS,22,3522.68,3036.06,9486.98,1180.19,1204.89,1786.1,839.4,13.24,165.94,76.75,12.9,166.68,76.72,346.23,0,True,0,0
+GEE_Corrected_9Step,7,3558.2,2982.02,9432.26,1197.77,1208.55,1626.7,797.6,13.48,210.09,74.36,13.39,170.97,76.12,513.15,0,True,0,0
