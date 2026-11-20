@@ -78,7 +78,16 @@ def _split_gdb_layer(path: str, workspace: Optional[str] = None) -> Tuple[str, s
 
 def _open_gdb(gdb_path: str, update: bool = False):
     mode = gdal.OF_VECTOR | (gdal.OF_UPDATE if update else gdal.OF_READONLY)
-    ds = gdal.OpenEx(gdb_path, mode)
+    try:
+        ds = gdal.OpenEx(gdb_path, mode, allowed_drivers=["OpenFileGDB"])
+    except RuntimeError:
+        ds = None
+    if ds is None and not update and os.path.isdir(gdb_path):
+        # Newly created empty OpenFileGDBs (0 layers) reject OF_READONLY in GDAL 3.12
+        try:
+            ds = gdal.OpenEx(gdb_path, gdal.OF_VECTOR | gdal.OF_UPDATE, allowed_drivers=["OpenFileGDB"])
+        except RuntimeError:
+            ds = None
     if ds is None:
         raise RuntimeError(f"Failed to open FileGDB '{gdb_path}' (update={update})")
     return ds

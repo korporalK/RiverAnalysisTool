@@ -101,7 +101,7 @@ def load_centerline_3857(cfg: RiverConfig) -> Tuple[LineString, LineString]:
 
 def load_negative_control_polygons(cfg: RiverConfig) -> List[Dict[str, Any]]:
     """Loads negative-control exclusion polygons (`exclude_water: true`) in WGS84 and EPSG:3857."""
-    rel_path = getattr(cfg.datum, "negative_control_masks_geojson", None)
+    rel_path = getattr(cfg.spatial_filters, "negative_control_masks_geojson", None)
     if not rel_path:
         return []
     full_path = cfg.resolve_path(rel_path)
@@ -183,9 +183,15 @@ def _vectorize_tile_water_mask(
         proj_wkt = ds.GetProjection()
         srs = osr.SpatialReference()
         srs.ImportFromWkt(proj_wkt)
-        srs.AutoIdentifyEPSG()
-        epsg_code = srs.GetAuthorityCode(None)
-        src_crs = f"EPSG:{epsg_code}" if epsg_code else proj_wkt
+        try:
+            srs.AutoIdentifyEPSG()
+            epsg_code = srs.GetAuthorityCode(None)
+        except Exception:
+            epsg_code = None
+        if epsg_code:
+            src_crs = f"EPSG:{epsg_code}"
+        else:
+            src_crs = pyproj.CRS.from_wkt(proj_wkt)
         res_m = float(abs(gt[1])) if abs(gt[1]) > 0.1 else 10.0
         rows, cols = water.shape
         xmin = gt[0]
@@ -341,7 +347,7 @@ def _extract_single_tile_banklines(
     max_island_m2 = max(r.max_island_area_m2 for r in overlapping_regimes)
     bridge_w_m = max(70.0, min(r.bridge_width_m for r in overlapping_regimes) * 0.25)
     regime_name = overlapping_regimes[0].confinement_type
-    min_clearance_m = float(cfg.qa_gates.min_channel_clearance_m)
+    min_clearance_m = float(cfg.spatial_filters.min_channel_clearance_m)
 
     kernel_radius = 1 if is_gorge_tile else 2
     min_area_m2 = 8_000.0 if is_gorge_tile else 20_000.0
@@ -476,8 +482,8 @@ def _extract_single_tile_banklines(
         regime=regime_name,
         max_mouth_width_m=max_mouth,
     )
-    lb_pruned, _ = rbe.prune_hairpin_loops(lb_pruned, guide_line=sub_guide)
-    rb_pruned, _ = rbe.prune_hairpin_loops(rb_pruned, guide_line=sub_guide)
+    lb_pruned = rbe.prune_hairpin_loops(lb_pruned, guide_line=sub_guide)
+    rb_pruned = rbe.prune_hairpin_loops(rb_pruned, guide_line=sub_guide)
 
     # Two-step smoothing + topological enforcement
     lb_clean = rbe.smooth_bankline_two_step(
@@ -618,7 +624,7 @@ def run_river_year_extraction(
     jl = join_mod.load_single_line(j_fc_l)
     jr = join_mod.load_single_line(j_fc_r)
 
-    min_req_clear = float(cfg.qa_gates.min_channel_clearance_m)
+    min_req_clear = float(cfg.spatial_filters.min_channel_clearance_m)
     actual_clear = float(jl.distance(jr))
     if actual_clear < min_req_clear:
         log_msg(
