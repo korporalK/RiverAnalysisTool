@@ -1201,17 +1201,21 @@ def run_full_9step_corridor(
     )
 
     # Snap smoothed banklines cleanly onto actual outer wet boundary of Step 2 active water pixels!
+    # On mega-braided rivers (half-width >= 15 km), allow a wider outward search (2500 m) so any
+    # macro-resection chord (e.g. Dhubri Bend confluence cut) snaps back onto the true outer shoreline.
     lb_final, _ = rbe.prune_dry_tentacle_spikes(lb_final, s2_polys, opposite_bank=rb_final)
     rb_final, _ = rbe.prune_dry_tentacle_spikes(rb_final, s2_polys, opposite_bank=lb_final)
     pre_snap_lb = lb_final
     pre_snap_rb = rb_final
+    max_hw_snap = max(float(r.corridor_half_width_m) for r in cfg.geomorphic_regimes)
+    snap_search_m = 2500.0 if max_hw_snap >= 15000.0 else 120.0
     lb_final, lb_snap_stats = rbe.snap_bankline_to_outer_wet_boundary(
         lb_final, s2_polys, active_guide, opposite_bank=pre_snap_rb,
-        bank_side="left", tolerance_m=20.0, max_search_dist_m=120.0, densify_step_m=40.0,
+        bank_side="left", tolerance_m=20.0, max_search_dist_m=snap_search_m, densify_step_m=40.0,
     )
     rb_final, rb_snap_stats = rbe.snap_bankline_to_outer_wet_boundary(
         rb_final, s2_polys, active_guide, opposite_bank=pre_snap_lb,
-        bank_side="right", tolerance_m=20.0, max_search_dist_m=120.0, densify_step_m=40.0,
+        bank_side="right", tolerance_m=20.0, max_search_dist_m=snap_search_m, densify_step_m=40.0,
     )
     log_msg(f"  Water-pixel snapping stats: LB={lb_snap_stats} | RB={rb_snap_stats}")
 
@@ -1241,24 +1245,30 @@ def run_full_9step_corridor(
     _, qa_l = join_mod.count_utm_tentacles(lb_final, active_guide, utm_transformer=utm_3857)
     _, qa_r = join_mod.count_utm_tentacles(rb_final, active_guide, utm_transformer=utm_3857)
 
-    # Excise any tiny residual UTM tentacles ONLY if chord mouth < 3000 m (never create long chords!)
+    # Excise any tiny residual UTM tentacles ONLY if chord mouth < 3500 m (never create long chords!)
     for side in ("L", "R"):
         cur_line = lb_final if side == "L" else rb_final
-        qa_cur = qa_l if side == "L" else qa_r
-        if qa_cur["n_tentacles"] > 0:
+        for _tp in range(3):
+            _, qa_cur = join_mod.count_utm_tentacles(cur_line, active_guide, utm_transformer=utm_3857)
+            if qa_cur["n_tentacles"] == 0:
+                break
             coords = list(cur_line.coords)
             spans = sorted([(int(t[2]), int(t[3])) for t in qa_cur["tentacles_detail"]], reverse=True)
+            changed_t = False
             for i0, i1 in spans:
                 if 0 <= i0 < i1 < len(coords) - 1:
-                    if Point(coords[i0]).distance(Point(coords[i1])) < 3000.0:
+                    if Point(coords[i0]).distance(Point(coords[i1])) < 3500.0:
                         coords = coords[: i0 + 1] + coords[i1:]
+                        changed_t = True
+            if not changed_t:
+                break
             cur_line = rbe.untangle_bankline_self_intersections(LineString(join_mod.dedup_coords(coords)))
             if neg_controls:
                 cur_line = _route_outside_neg_controls(cur_line, neg_controls)
-            if side == "L":
-                lb_final = cur_line
-            else:
-                rb_final = cur_line
+        if side == "L":
+            lb_final = cur_line
+        else:
+            rb_final = cur_line
 
     lb_final, rb_final = rbe.enforce_non_crossing_banks(
         lb_final, rb_final, lb_pruned, rb_pruned, guide_line=active_guide, min_clearance_m=min_req_clear
