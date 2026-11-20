@@ -1,0 +1,8 @@
+tile_idx,label,n_raw_polys,n_kept_polys,lb_len_km,rb_len_km,lb_simple,rb_simple,cross_intersects,min_clearance_m
+1,tile_01_stn0000_0150,-1,-1,259.57,208.92,True,True,True,0.0
+2,tile_02_stn0135_0285,-1,-1,245.46,268.69,True,True,False,910.39
+3,tile_03_stn0270_0420,-1,-1,258.84,278.13,True,True,False,241.16
+4,tile_04_stn0405_0555,-1,-1,169.5,132.0,True,True,False,758.4
+5,tile_05_stn0540_0690,-1,-1,192.59,262.54,False,False,False,1778.64
+6,tile_06_stn0675_0825,-1,-1,253.24,250.16,True,True,False,896.4
+7,tile_07_stn0810_0939,-1,-1,227.85,250.12,True,True,False,1006.96

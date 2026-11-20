@@ -1,0 +1,20 @@
+{
+  "river_id": "brahmaputra_jamuna",
+  "year1": 2022,
+  "year2": 2024,
+  "n_stations_total": 1878,
+  "n_transects_valid": 1832,
+  "coverage_pct": 97.55,
+  "mean_epr_left_m_yr": 178.08,
+  "median_epr_left_m_yr": 33.27,
+  "p95_abs_epr_left_m_yr": 2123.6,
+  "mean_epr_right_m_yr": 125.97,
+  "median_epr_right_m_yr": 23.66,
+  "p95_abs_epr_right_m_yr": 2518.09,
+  "mean_width_2022_m": 7467.1,
+  "mean_width_2024_m": 8075.2,
+  "mean_delta_width_m": 608.1,
+  "median_delta_width_m": 184.2,
+  "csv_path": "C:\\Attic\\Projects\\Spatial\\RiverAnalysisTool\\outputs\\brahmaputra_jamuna\\migration_2022_2024\\migration_transects_500m.csv",
+  "geojson_path": "C:\\Attic\\Projects\\Spatial\\RiverAnalysisTool\\outputs\\brahmaputra_jamuna\\migration_2022_2024\\migration_transects_500m.geojson"
+}

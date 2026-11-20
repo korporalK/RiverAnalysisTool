@@ -1,0 +1,64 @@
+{
+  "river_id": "brahmaputra_jamuna",
+  "year": 2022,
+  "out_gdb": "C:\\Attic\\Projects\\Spatial\\RiverAnalysisTool\\outputs\\brahmaputra_jamuna\\2022\\Brahmaputra_Jamuna_2022_Banklines.gdb",
+  "out_tables_dir": "C:\\Attic\\Projects\\Spatial\\RiverAnalysisTool\\outputs\\brahmaputra_jamuna\\2022\\tables",
+  "joined_fc_left": "C:\\Attic\\Projects\\Spatial\\RiverAnalysisTool\\outputs\\brahmaputra_jamuna\\2022\\Brahmaputra_Jamuna_2022_Banklines.gdb\\Brahmaputra_2022_Banklines_FullCorridor_Joined_L",
+  "joined_fc_right": "C:\\Attic\\Projects\\Spatial\\RiverAnalysisTool\\outputs\\brahmaputra_jamuna\\2022\\Brahmaputra_Jamuna_2022_Banklines.gdb\\Brahmaputra_2022_Banklines_FullCorridor_Joined_R",
+  "n_tiles": 7,
+  "qa_left": {
+    "utm_len_km": 1168.44,
+    "n_tentacles": 0,
+    "tentacles_detail": [],
+    "max_dist_to_cl_km": 19.665,
+    "max_seg_len_m": 1514.9,
+    "n_seg_gt_1000m": 5,
+    "is_simple": true
+  },
+  "qa_right": {
+    "utm_len_km": 1176.37,
+    "n_tentacles": 0,
+    "tentacles_detail": [],
+    "max_dist_to_cl_km": 19.085,
+    "max_seg_len_m": 1787.5,
+    "n_seg_gt_1000m": 5,
+    "is_simple": true
+  },
+  "min_clearance_m": 456.36,
+  "cross_bank_intersections": 0,
+  "neg_control_violations": 1,
+  "joined_summary": [
+    {
+      "Bank": "Left",
+      "River_ID": "brahmaputra_jamuna",
+      "Year": 2022,
+      "Source_Chain": "Brahmaputra_2022_Tile01_L -> Brahmaputra_2022_Tile02_L -> Brahmaputra_2022_Tile03_L -> Brahmaputra_2022_Tile04_L -> Brahmaputra_2022_Tile05_L -> Brahmaputra_2022_Tile06_L -> Brahmaputra_2022_Tile07_L",
+      "Station_from_km": 9.61060128709544,
+      "Station_to_km": 938.72,
+      "Span_ground_km": 929.1093987129046,
+      "Length_UTM_km": 1168.44,
+      "N_Splice_Junctions": 6,
+      "Max_Transition_Gap_m": 4.656612873077393e-10,
+      "Is_Simple": 1,
+      "N_Tentacles": 0,
+      "Cross_Bank_Intersections": 0,
+      "Notes": "Continuous 0.00 m intersection-spliced full corridor bankline; 6 junctions; max_seg=1514.9 m"
+    },
+    {
+      "Bank": "Right",
+      "River_ID": "brahmaputra_jamuna",
+      "Year": 2022,
+      "Source_Chain": "Brahmaputra_2022_Tile01_R -> Brahmaputra_2022_Tile02_R -> Brahmaputra_2022_Tile03_R -> Brahmaputra_2022_Tile04_R -> Brahmaputra_2022_Tile05_R -> Brahmaputra_2022_Tile06_R -> Brahmaputra_2022_Tile07_R",
+      "Station_from_km": 0.003337460682505584,
+      "Station_to_km": 928.9399247946104,
+      "Span_ground_km": 928.936587333928,
+      "Length_UTM_km": 1176.37,
+      "N_Splice_Junctions": 6,
+      "Max_Transition_Gap_m": 4.656612873077393e-10,
+      "Is_Simple": 1,
+      "N_Tentacles": 0,
+      "Cross_Bank_Intersections": 0,
+      "Notes": "Continuous 0.00 m intersection-spliced full corridor bankline; 6 junctions; max_seg=1787.5 m"
+    }
+  ]
+}

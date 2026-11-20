@@ -1,0 +1,3 @@
+Bank,Priority_Rank,Source,Segment_Count,Centerline_Span_Ground_km,Pct_of_Corridor_km,Polyline_Length_UTM_km,Review_Status,Is_Synthetic,Extent_and_Fact_Note
+Left,1,Stage3,7,929.11,98.98,1169.41,user-checked (0.00 km) / unreviewed (929.11 km),0,Continuous N-tile splice source 'Stage3'
+Right,1,Stage3,7,928.94,98.96,1176.91,user-checked (0.00 km) / unreviewed (928.94 km),0,Continuous N-tile splice source 'Stage3'

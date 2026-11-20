@@ -458,6 +458,28 @@ def _extract_single_tile_banklines(
         clean_poly = clean_poly.difference(excl_union)
     if not clean_poly.is_valid:
         clean_poly = clean_poly.buffer(0)
+    # If DEM barrier or exclusion mask split clean_poly into multiple pieces along the reach,
+    # reconnect them along sub_guide before taking a single polygon so tile overlap is never truncated.
+    if isinstance(clean_poly, (MultiPolygon, GeometryCollection)):
+        poly_parts = [
+            g for g in clean_poly.geoms if isinstance(g, Polygon) and not g.is_empty and g.area >= 5000.0
+        ]
+        if len(poly_parts) > 1:
+            rebridged, _ = rbe.bridge_channel_gaps(
+                channel_polygons=poly_parts,
+                guide_line=sub_guide,
+                bridge_width_m=max(40.0, bridge_w_m * 0.5),
+                welding_buffer_m=15.0,
+                max_bridge_gap_m=max(15000.0, max_braid_gap_m * 2.0),
+                max_island_area_m2=max_island_m2,
+                min_braid_char_width_m=75.0,
+                max_braid_dist_from_guide_m=max_braid_dist_m,
+            )
+            if neg_controls:
+                rebridged = rebridged.difference(excl_union)
+            if not rebridged.is_valid:
+                rebridged = rebridged.buffer(0)
+            clean_poly = rebridged
     clean_poly = _ensure_single_polygon(clean_poly)
 
     # Derive Left / Right banklines via transverse cross-sections
@@ -729,24 +751,13 @@ def run_river_year_extraction(
         _, qa_l = join_mod.count_utm_tentacles(jl, guide_3857, utm_transformer=utm_3857)
         _, qa_r = join_mod.count_utm_tentacles(jr, guide_3857, utm_transformer=utm_3857)
         n_cross_now = 1 if jl.intersects(jr) else 0
-        for fc_upd, geom_upd, qa_upd in [(j_fc_l, jl, qa_l), (j_fc_r, jr, qa_r)]:
-            pts = [arcpy.Point(float(x), float(y)) for x, y in geom_upd.coords]
-            with arcpy.da.UpdateCursor(
-                fc_upd, ["SHAPE@", "Length_UTM_km", "Is_Simple", "N_Tentacles", "Cross_Bank_Intersections"]
-            ) as cur:
-                for row in cur:
-                    row[0] = arcpy.Polyline(arcpy.Array(pts), SR_WM)
-                    row[1] = qa_upd["utm_len_km"]
-                    row[2] = 1 if qa_upd["is_simple"] else 0
-                    row[3] = qa_upd["n_tentacles"]
-                    row[4] = n_cross_now
-                    cur.updateRow(row)
-        # Update full_corridor_joined_summary.csv to match final polished geometries
         for row_s, qa_upd in zip(join_res["joined_summary"], [qa_l, qa_r]):
             row_s["Length_UTM_km"] = qa_upd["utm_len_km"]
             row_s["Is_Simple"] = 1 if qa_upd["is_simple"] else 0
             row_s["N_Tentacles"] = qa_upd["n_tentacles"]
             row_s["Cross_Bank_Intersections"] = n_cross_now
+        for fc_upd, geom_upd, row_s in zip([j_fc_l, j_fc_r], [jl, jr], join_res["joined_summary"]):
+            join_mod.write_joined_fc(out_gdb, os.path.basename(fc_upd), row_s, geom_upd)
         with open(os.path.join(out_tables_dir, "full_corridor_joined_summary.csv"), "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=list(join_res["joined_summary"][0].keys()))
             w.writeheader()
@@ -755,6 +766,84 @@ def run_river_year_extraction(
         join_res["qa_right"] = qa_r
 
     neg_ctrl_violations = 0
+    if neg_controls:
+        def _repel_from_neg_controls(line: LineString) -> Tuple[LineString, bool]:
+            changed = False
+            for nc in neg_controls:
+                g_core = nc["geom_3857"]
+                g_pad = g_core.buffer(25.0)
+                if not line.intersects(g_pad):
+                    continue
+                ring = g_pad.exterior
+                ring_len = ring.length
+                coords = list(line.coords)
+                # Walk along line; whenever a contiguous run enters g_pad, route along the shorter arc of ring
+                out_pts: List[Tuple[float, float]] = []
+                i = 0
+                n = len(coords)
+                while i < n:
+                    pt = Point(coords[i])
+                    seg_hits = (i > 0 and LineString([coords[i - 1], coords[i]]).intersects(g_pad))
+                    if g_pad.contains(pt) or g_pad.intersects(pt) or seg_hits:
+                        changed = True
+                        # Find last outside point before entering
+                        p_entry = Point(out_pts[-1]) if out_pts else pt
+                        # Advance until strictly outside g_pad
+                        j = i
+                        while j < n and (g_pad.contains(Point(coords[j])) or g_pad.intersects(Point(coords[j]))):
+                            j += 1
+                        p_exit = Point(coords[j]) if j < n else Point(coords[-1])
+                        s_a = ring.project(p_entry)
+                        s_b = ring.project(p_exit)
+                        # Choose shorter arc around ring
+                        d_fwd = (s_b - s_a) % ring_len
+                        d_bwd = (s_a - s_b) % ring_len
+                        step_m = 40.0
+                        if d_fwd <= d_bwd:
+                            n_st = max(2, int(math.ceil(d_fwd / step_m)))
+                            for k in range(n_st + 1):
+                                s_k = (s_a + d_fwd * k / n_st) % ring_len
+                                q = ring.interpolate(s_k)
+                                out_pts.append((float(q.x), float(q.y)))
+                        else:
+                            n_st = max(2, int(math.ceil(d_bwd / step_m)))
+                            for k in range(n_st + 1):
+                                s_k = (s_a - d_bwd * k / n_st) % ring_len
+                                q = ring.interpolate(s_k)
+                                out_pts.append((float(q.x), float(q.y)))
+                        i = j
+                    else:
+                        out_pts.append((float(coords[i][0]), float(coords[i][1])))
+                        i += 1
+                out_pts = join_mod.dedup_coords(out_pts)
+                line = LineString(out_pts)
+                if not line.is_simple:
+                    line = rbe.untangle_bankline_self_intersections(line)
+                    line = LineString(join_mod.dedup_coords(list(line.coords)))
+            return line, changed
+
+        jl, ch_l = _repel_from_neg_controls(jl)
+        jr, ch_r = _repel_from_neg_controls(jr)
+        if ch_l or ch_r:
+            needs_update = True
+            _, qa_l = join_mod.count_utm_tentacles(jl, guide_3857, utm_transformer=utm_3857)
+            _, qa_r = join_mod.count_utm_tentacles(jr, guide_3857, utm_transformer=utm_3857)
+            n_cross_now = 1 if jl.intersects(jr) else 0
+            actual_clear = float(jl.distance(jr))
+            for row_s, qa_upd in zip(join_res["joined_summary"], [qa_l, qa_r]):
+                row_s["Length_UTM_km"] = qa_upd["utm_len_km"]
+                row_s["Is_Simple"] = 1 if qa_upd["is_simple"] else 0
+                row_s["N_Tentacles"] = qa_upd["n_tentacles"]
+                row_s["Cross_Bank_Intersections"] = n_cross_now
+            for fc_upd, geom_upd, row_s in zip([j_fc_l, j_fc_r], [jl, jr], join_res["joined_summary"]):
+                join_mod.write_joined_fc(out_gdb, os.path.basename(fc_upd), row_s, geom_upd)
+            with open(os.path.join(out_tables_dir, "full_corridor_joined_summary.csv"), "w", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, fieldnames=list(join_res["joined_summary"][0].keys()))
+                w.writeheader()
+                w.writerows(join_res["joined_summary"])
+            join_res["qa_left"] = qa_l
+            join_res["qa_right"] = qa_r
+
     for nc in neg_controls:
         if jl.intersects(nc["geom_3857"]) or jr.intersects(nc["geom_3857"]):
             neg_ctrl_violations += 1
