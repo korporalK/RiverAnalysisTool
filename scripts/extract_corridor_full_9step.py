@@ -1329,20 +1329,9 @@ def run_full_9step_corridor(
         lb_final, rb_final, lb_pruned, rb_pruned, guide_line=active_guide, min_clearance_m=min_req_clear
     )
 
-    # Push any vertices that landed strictly inside the active solid bankfull channel
-    # (e.g., wide bend macro-resection chords) outward to the true outer shoreline BEFORE wet-boundary snapping.
-    lb_final, n_push_l = _push_interior_water_vertices_to_outer_shore(
-        lb_final, active_guide, s2_polys, "left", excl_union=excl_union
-    )
-    rb_final, n_push_r = _push_interior_water_vertices_to_outer_shore(
-        rb_final, active_guide, s2_polys, "right", excl_union=excl_union
-    )
-    if n_push_l or n_push_r:
-        log_msg(f"  Outward water-shoreline push: LB={n_push_l} interior-water verts pushed, RB={n_push_r} pushed")
-
-    # Snap smoothed banklines cleanly onto actual outer wet boundary of Step 2 active water pixels!
-    # On mega-braided rivers (half-width >= 15 km), allow a wider outward search (2500 m) so any
-    # macro-resection chord (e.g. Dhubri Bend confluence cut) snaps back onto the true outer shoreline.
+    # Local wet-boundary snapping onto outer boundary of Step 2 active water pixels.
+    # (Macro-paleochannel resection now respects regime corridor half-widths & active-water
+    # non-cutting invariant directly in RiverBodyExtractor.prune_macro_paleochannel_loops.)
     lb_final, _ = rbe.prune_dry_tentacle_spikes(lb_final, s2_polys, opposite_bank=rb_final)
     rb_final, _ = rbe.prune_dry_tentacle_spikes(rb_final, s2_polys, opposite_bank=lb_final)
     pre_snap_lb = lb_final

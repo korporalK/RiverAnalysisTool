@@ -402,6 +402,7 @@ def _load_gdb_polygons_wgs84(
     from shapely import wkb as shp_wkb
     from shapely.geometry import box as shp_box
 
+    gdal.SetConfigOption("OGR_ORGANIZE_POLYGONS", "ONLY_CCW")
     ds = ogr.Open(gdb_path, 0)
     if ds is None:
         return []

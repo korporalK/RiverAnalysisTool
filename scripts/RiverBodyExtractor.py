@@ -4173,7 +4173,10 @@ def prune_macro_paleochannel_loops(
         best_i_entry = i_entry
         s_g_entry_curr = departures[i_entry][2]
         curr_thresh_entry = departure_thresh(s_g_entry_curr) if callable(departure_thresh) else float(departure_thresh)
-        target_entry_d = min(2200.0, max(350.0, 0.7 * curr_thresh_entry))
+        if is_ganga_default:
+            target_entry_d = min(2200.0, max(350.0, 0.7 * curr_thresh_entry))
+        else:
+            target_entry_d = max(350.0, 0.75 * curr_thresh_entry)
 
         while i_entry > 0:
             i_entry -= 1
@@ -4194,7 +4197,10 @@ def prune_macro_paleochannel_loops(
         best_i_exit = i_exit
         s_g_exit_curr = departures[i_exit][2]
         curr_thresh_exit = departure_thresh(s_g_exit_curr) if callable(departure_thresh) else float(departure_thresh)
-        target_exit_d = min(2200.0, max(350.0, 0.7 * curr_thresh_exit))
+        if is_ganga_default:
+            target_exit_d = min(2200.0, max(350.0, 0.7 * curr_thresh_exit))
+        else:
+            target_exit_d = max(350.0, 0.75 * curr_thresh_exit)
 
         while i_exit < n - 1:
             i_exit += 1
@@ -4263,8 +4269,14 @@ def prune_macro_paleochannel_loops(
             side = 'left' if cross >= 0 else 'right'
 
         # Build Curvilinear Corridor Resection Curve
-        w_entry = min(1800.0, max(300.0, guide_line.distance(pt_entry)))
-        w_exit = min(1800.0, max(300.0, guide_line.distance(pt_exit)))
+        sg_mid_pre = 0.5 * (sg_min + sg_max)
+        if is_ganga_default:
+            w_cap_resect = 1800.0
+        else:
+            reach_pre = get_reach_config_for_river(sg_mid_pre, config=active_cfg)
+            w_cap_resect = max(1800.0, 0.85 * float(reach_pre.corridor_half_width_m))
+        w_entry = min(w_cap_resect, max(300.0, guide_line.distance(pt_entry)))
+        w_exit = min(w_cap_resect, max(300.0, guide_line.distance(pt_exit)))
 
         step_s = 25.0
         n_steps = max(2, int(span_guide / step_s))
@@ -4385,6 +4397,22 @@ def prune_macro_paleochannel_loops(
         if opposite_bank is not None:
             if resect_curve.intersects(opposite_bank) or resect_curve.crosses(opposite_bank):
                 log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: Resection curve would cross or intersect opposite bank. Resection REJECTED to maintain topological invariant LB ∩ RB = ∅.")
+                continue
+
+        # Active-Channel Non-Cutting Invariant (generalized multi-river mode):
+        # A paleochannel resection must cut across a dry neck/floodplain, NEVER slice
+        # straight across active river water in a wide mega-braidplain.
+        if (not is_ganga_default) and water_tree is not None and resect_curve.length > 0:
+            wet_cut_len = 0.0
+            for m_idx in water_tree.query(resect_curve):
+                m_poly = water_geoms[int(m_idx)] if water_geoms else water_tree.geometries[int(m_idx)]
+                if resect_curve.intersects(m_poly):
+                    wet_cut_len += float(resect_curve.intersection(m_poly).length)
+            if wet_cut_len > max(1500.0, 0.25 * resect_curve.length):
+                log_msg(
+                    f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: Resection curve slices through "
+                    f"{wet_cut_len:.0f}m ({100.0*wet_cut_len/resect_curve.length:.1f}%) of active water. Resection REJECTED to preserve true shoreline."
+                )
                 continue
 
         # Splice clean bankline
