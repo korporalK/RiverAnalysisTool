@@ -504,6 +504,95 @@ def _clip_bankline_to_guide_span(
     return line
 
 
+def _push_interior_water_vertices_to_outer_shore(
+    bankline: LineString,
+    guide: LineString,
+    water_polys: Sequence[Polygon],
+    bank_side: str,
+    max_push_m: float = 6000.0,
+) -> Tuple[LineString, int]:
+    """
+    If a macro-resection chord placed vertices inside active Step2 river water
+    (e.g., across a wide 90-deg braidplain bend such as Dhubri Bend), casts a
+    transverse outward ray from each interior-water vertex to the outermost edge
+    of the containing Step2 water polygon so the bankline never slices through water.
+    """
+    if not water_polys or bankline.length <= 0:
+        return bankline, 0
+    tree = STRtree(water_polys)
+    # Densify long chord segments (> 250 m) first so long resection chords are resolved
+    raw_c = list(bankline.coords)
+    dense_c: List[Tuple[float, float]] = [raw_c[0]]
+    for k in range(len(raw_c) - 1):
+        p0, p1 = raw_c[k], raw_c[k + 1]
+        seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+        if seg_len > 250.0:
+            n_sub = int(math.ceil(seg_len / 150.0))
+            for j in range(1, n_sub):
+                t = j / n_sub
+                dense_c.append((p0[0] + t * (p1[0] - p0[0]), p0[1] + t * (p1[1] - p0[1])))
+        dense_c.append(p1)
+
+    sign = 1.0 if bank_side.lower().startswith("l") else -1.0
+    out_c: List[Tuple[float, float]] = []
+    n_pushed = 0
+    g_len = guide.length
+
+    for x, y in dense_c:
+        pt = Point(x, y)
+        hit_poly = None
+        for idx in tree.query(pt):
+            pg = water_polys[int(idx)]
+            if pg.contains(pt):
+                hit_poly = pg
+                break
+        if hit_poly is None:
+            out_c.append((x, y))
+            continue
+
+        # Compute local outward normal from guide centerline
+        s = float(guide.project(pt))
+        s0 = max(0.0, s - 200.0)
+        s1 = min(g_len, s + 200.0)
+        p_a = guide.interpolate(s0)
+        p_b = guide.interpolate(s1)
+        dx, dy = p_b.x - p_a.x, p_b.y - p_a.y
+        norm = math.hypot(dx, dy)
+        if norm < 1e-6:
+            out_c.append((x, y))
+            continue
+        # Left normal = (-dy/norm, dx/norm); Right normal = (dy/norm, -dx/norm)
+        nx, ny = sign * (-dy / norm), sign * (dx / norm)
+        ray = LineString([(x, y), (x + nx * max_push_m, y + ny * max_push_m)])
+        inter = ray.intersection(hit_poly.exterior)
+        if inter.is_empty:
+            out_c.append((x, y))
+            continue
+        cand_pts: List[Point] = []
+        if isinstance(inter, Point):
+            cand_pts.append(inter)
+        elif hasattr(inter, "geoms"):
+            for g in inter.geoms:
+                if isinstance(g, Point):
+                    cand_pts.append(g)
+                elif isinstance(g, LineString):
+                    cand_pts.append(Point(g.coords[-1]))
+        if cand_pts:
+            # Pick outermost shore intersection along outward ray
+            best = max(cand_pts, key=lambda q: (q.x - x) * nx + (q.y - y) * ny)
+            out_c.append((float(best.x), float(best.y)))
+            n_pushed += 1
+        else:
+            out_c.append((x, y))
+
+    if n_pushed == 0:
+        return bankline, 0
+    res = LineString(join_mod.dedup_coords(out_c))
+    if not res.is_simple:
+        res = rbe.untangle_bankline_self_intersections(res)
+    return res, n_pushed
+
+
 def _route_outside_neg_controls(
     line: LineString,
     neg_controls: Sequence[Dict[str, Any]],
@@ -1199,6 +1288,13 @@ def run_full_9step_corridor(
     lb_final, rb_final = rbe.enforce_non_crossing_banks(
         lb_final, rb_final, lb_pruned, rb_pruned, guide_line=active_guide, min_clearance_m=min_req_clear
     )
+
+    # Push any vertices that landed strictly inside active Step2 water (e.g. wide bend resection chords)
+    # outward to the outer shoreline of the containing Step2 water polygon BEFORE local wet-boundary snapping.
+    lb_final, n_push_l = _push_interior_water_vertices_to_outer_shore(lb_final, active_guide, s2_polys, "left")
+    rb_final, n_push_r = _push_interior_water_vertices_to_outer_shore(rb_final, active_guide, s2_polys, "right")
+    if n_push_l or n_push_r:
+        log_msg(f"  Outward water-shoreline push: LB={n_push_l} interior-water verts pushed, RB={n_push_r} pushed")
 
     # Snap smoothed banklines cleanly onto actual outer wet boundary of Step 2 active water pixels!
     # On mega-braided rivers (half-width >= 15 km), allow a wider outward search (2500 m) so any
