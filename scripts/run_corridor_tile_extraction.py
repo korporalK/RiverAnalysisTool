@@ -345,9 +345,13 @@ def _extract_single_tile_banklines(
 
     s0_ground_m = float(tile_info["station_start_km"]) * 1000.0
     s1_ground_m = float(tile_info["station_end_km"]) * 1000.0
-    s0_wm_m = max(0.0, s0_ground_m / scale_ground)
-    s1_wm_m = min(guide_3857.length, s1_ground_m / scale_ground)
-    sub_guide = _ensure_single_linestring(substring(guide_3857, s0_wm_m, s1_wm_m))
+    corridor_pts_wgs = tile_info.get("corridor_coords_wgs84")
+    if corridor_pts_wgs and len(corridor_pts_wgs) >= 2:
+        sub_guide = LineString([TF_4326_TO_3857(float(c[0]), float(c[1])) for c in corridor_pts_wgs])
+    else:
+        s0_wm_m = max(0.0, s0_ground_m / scale_ground)
+        s1_wm_m = min(guide_3857.length, s1_ground_m / scale_ground)
+        sub_guide = _ensure_single_linestring(substring(guide_3857, s0_wm_m, s1_wm_m))
 
     # Determine dominant geomorphic regime parameters across this tile
     overlapping_regimes = [
@@ -561,6 +565,7 @@ def run_river_year_extraction(
     year: int,
     tile_length_km: float,
     overlap_km: float,
+    force: bool = False,
 ) -> Dict[str, Any]:
     """Extracts all N corridor tiles for `(cfg, year)` and splices full-corridor banklines."""
     rbe.set_active_river_config(cfg)
@@ -598,7 +603,7 @@ def run_river_year_extraction(
         fc_r_name = f"{join_title}_{year}_Tile{idx:02d}_R"
         fc_l_path = os.path.join(out_gdb, fc_l_name)
         fc_r_path = os.path.join(out_gdb, fc_r_name)
-        if arcpy.Exists(fc_l_path) and arcpy.Exists(fc_r_path):
+        if (not force) and arcpy.Exists(fc_l_path) and arcpy.Exists(fc_r_path):
             lb_line = join_mod.load_single_line(fc_l_path)
             rb_line = join_mod.load_single_line(fc_r_path)
             st = {
@@ -657,15 +662,57 @@ def run_river_year_extraction(
     ]
     join_res = join_mod.main(join_argv)
 
-    # Post-splice negative-control & minimum clearance QA verification
+    # Post-splice topological QA polish: eliminate any residual junction/confluence tentacles,
+    # enforce river-specific min clearance, and re-verify count_utm_tentacles == 0
     j_fc_l = os.path.join(out_gdb, f"{join_title}_{year}_Banklines_FullCorridor_Joined_L")
     j_fc_r = os.path.join(out_gdb, f"{join_title}_{year}_Banklines_FullCorridor_Joined_R")
     jl = join_mod.load_single_line(j_fc_l)
     jr = join_mod.load_single_line(j_fc_r)
 
+    utm_3857 = DynamicUTMTransformer("EPSG:3857")
+    _, qa_l = join_mod.count_utm_tentacles(jl, guide_3857, utm_transformer=utm_3857)
+    _, qa_r = join_mod.count_utm_tentacles(jr, guide_3857, utm_transformer=utm_3857)
+
+    def _prune_remaining_tentacles(line: LineString, opp: LineString, lbl: str) -> LineString:
+        cur = line
+        for _pass in range(3):
+            _, qa_chk = join_mod.count_utm_tentacles(cur, guide_3857, utm_transformer=utm_3857)
+            if qa_chk["n_tentacles"] == 0 and cur.is_simple:
+                break
+            cur, _ = rbe.prune_dimensionless_confluence_loops(
+                bankline=cur,
+                guide_line=guide_3857,
+                opposite_bank=opp,
+                max_mouth_width_m=4500.0,
+            )
+            cur = rbe.prune_hairpin_loops(cur, guide_line=guide_3857)
+            if not cur.is_simple:
+                cur = rbe.untangle_bankline_self_intersections(cur)
+            # Directly excise any remaining UTM-detected tentacle vertex spans [i0..i1]
+            _, qa_chk2 = join_mod.count_utm_tentacles(cur, guide_3857, utm_transformer=utm_3857)
+            if qa_chk2["n_tentacles"] > 0:
+                coords = list(cur.coords)
+                spans = sorted([(int(t[2]), int(t[3])) for t in qa_chk2["tentacles_detail"]], reverse=True)
+                for i0, i1 in spans:
+                    if 0 <= i0 < i1 < len(coords) - 1:
+                        coords = coords[: i0 + 1] + coords[i1:]
+                if len(coords) >= 2:
+                    cur = LineString(coords)
+                if not cur.is_simple:
+                    cur = rbe.untangle_bankline_self_intersections(cur)
+        return cur
+
+    needs_update = False
+    if qa_l["n_tentacles"] > 0 or not jl.is_simple:
+        jl = _prune_remaining_tentacles(jl, jr, "Left")
+        needs_update = True
+    if qa_r["n_tentacles"] > 0 or not jr.is_simple:
+        jr = _prune_remaining_tentacles(jr, jl, "Right")
+        needs_update = True
+
     min_req_clear = float(cfg.spatial_filters.min_channel_clearance_m)
     actual_clear = float(jl.distance(jr))
-    if actual_clear < min_req_clear:
+    if actual_clear < min_req_clear or jl.intersects(jr):
         log_msg(
             f"Enforcing river-specific min clearance ({actual_clear:.2f} m < {min_req_clear:.1f} m)...",
             "WARNING",
@@ -675,13 +722,37 @@ def run_river_year_extraction(
             jl = rbe.untangle_bankline_self_intersections(jl)
         if not jr.is_simple:
             jr = rbe.untangle_bankline_self_intersections(jr)
-        for fc_upd, geom_upd in [(j_fc_l, jl), (j_fc_r, jr)]:
+        actual_clear = float(jl.distance(jr))
+        needs_update = True
+
+    if needs_update:
+        _, qa_l = join_mod.count_utm_tentacles(jl, guide_3857, utm_transformer=utm_3857)
+        _, qa_r = join_mod.count_utm_tentacles(jr, guide_3857, utm_transformer=utm_3857)
+        n_cross_now = 1 if jl.intersects(jr) else 0
+        for fc_upd, geom_upd, qa_upd in [(j_fc_l, jl, qa_l), (j_fc_r, jr, qa_r)]:
             pts = [arcpy.Point(float(x), float(y)) for x, y in geom_upd.coords]
-            with arcpy.da.UpdateCursor(fc_upd, ["SHAPE@"]) as cur:
+            with arcpy.da.UpdateCursor(
+                fc_upd, ["SHAPE@", "Length_UTM_km", "Is_Simple", "N_Tentacles", "Cross_Bank_Intersections"]
+            ) as cur:
                 for row in cur:
                     row[0] = arcpy.Polyline(arcpy.Array(pts), SR_WM)
+                    row[1] = qa_upd["utm_len_km"]
+                    row[2] = 1 if qa_upd["is_simple"] else 0
+                    row[3] = qa_upd["n_tentacles"]
+                    row[4] = n_cross_now
                     cur.updateRow(row)
-        actual_clear = float(jl.distance(jr))
+        # Update full_corridor_joined_summary.csv to match final polished geometries
+        for row_s, qa_upd in zip(join_res["joined_summary"], [qa_l, qa_r]):
+            row_s["Length_UTM_km"] = qa_upd["utm_len_km"]
+            row_s["Is_Simple"] = 1 if qa_upd["is_simple"] else 0
+            row_s["N_Tentacles"] = qa_upd["n_tentacles"]
+            row_s["Cross_Bank_Intersections"] = n_cross_now
+        with open(os.path.join(out_tables_dir, "full_corridor_joined_summary.csv"), "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=list(join_res["joined_summary"][0].keys()))
+            w.writeheader()
+            w.writerows(join_res["joined_summary"])
+        join_res["qa_left"] = qa_l
+        join_res["qa_right"] = qa_r
 
     neg_ctrl_violations = 0
     for nc in neg_controls:
@@ -844,23 +915,30 @@ def compute_multi_year_migration_kinematics(
         nr = (ty, -tx)
 
         origin = Point(ox, oy)
-        transect_l = LineString([(ox, oy), (ox + nl[0] * half_len_m, oy + nl[1] * half_len_m)])
-        transect_r = LineString([(ox, oy), (ox + nr[0] * half_len_m, oy + nr[1] * half_len_m)])
+        # Full two-sided orthogonal transect spanning [-half_len_m, +half_len_m] along nl
+        transect_full = LineString(
+            [
+                (ox - nl[0] * half_len_m, oy - nl[1] * half_len_m),
+                (ox + nl[0] * half_len_m, oy + nl[1] * half_len_m),
+            ]
+        )
 
-        d_l1 = _signed_transect_offset(transect_l, origin, nl, z["l1"])
-        d_l2 = _signed_transect_offset(transect_l, origin, nl, z["l2"])
-        d_r1 = _signed_transect_offset(transect_r, origin, nr, z["r1"])
-        d_r2 = _signed_transect_offset(transect_r, origin, nr, z["r2"])
+        d_l1 = _signed_transect_offset(transect_full, origin, nl, z["l1"])
+        d_l2 = _signed_transect_offset(transect_full, origin, nl, z["l2"])
+        d_r1 = _signed_transect_offset(transect_full, origin, nr, z["r1"])
+        d_r2 = _signed_transect_offset(transect_full, origin, nr, z["r2"])
 
         if None in (d_l1, d_l2, d_r1, d_r2):
+            continue
+        w1 = float(d_l1 + d_r1)
+        w2 = float(d_l2 + d_r2)
+        if w1 <= 0.0 or w2 <= 0.0:
             continue
 
         nsm_l = float(d_l2 - d_l1)
         nsm_r = float(d_r2 - d_r1)
         epr_l = nsm_l / dt_years
         epr_r = nsm_r / dt_years
-        w1 = float(d_l1 + d_r1)
-        w2 = float(d_l2 + d_r2)
         dw = w2 - w1
 
         rows.append(
@@ -1094,6 +1172,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         help="Optional existing reference year (e.g. 2022 for Ganga) to compute migration against",
     )
     p.add_argument("--artifact-dir", type=str, default=None, help="Optional artifact directory for figure copy")
+    p.add_argument("--force", action="store_true", help="Re-extract tiles even if TileXX_L/_R already exist in GDB")
     return p.parse_args(argv)
 
 
@@ -1109,6 +1188,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             year=yr,
             tile_length_km=args.tile_length_km,
             overlap_km=args.overlap_km,
+            force=args.force,
         )
 
     # Determine migration epoch pair

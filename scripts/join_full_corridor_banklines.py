@@ -518,6 +518,31 @@ def _find_n_tile_junction(
             })
 
     if not snap_cands:
+        # Tier-3 fallback: find closest forward-aligned pair in the overlap zone
+        # (handles subtle Otsu/braidplain width shifts between adjacent multi-year tiles)
+        fallback_cands = []
+        for sa in s_samples:
+            p_a = a.interpolate(sa)
+            sb = float(b.project(p_a))
+            p_b = b.interpolate(sb)
+            dist = float(p_a.distance(p_b))
+            ta = unit_tangent_at(a, sa)
+            tb = unit_tangent_at(b, sb)
+            cos_ang = ta[0] * tb[0] + ta[1] * tb[1]
+            if cos_ang >= 0.50:
+                fallback_cands.append({
+                    "pt_a": p_a,
+                    "pt_b": p_b,
+                    "sa": sa,
+                    "sb": sb,
+                    "rem_a": float(a.length - sa),
+                    "cos": cos_ang,
+                    "pre_snap_gap_m": dist,
+                    "ll": TF_3857_TO_4326(p_a.x, p_a.y),
+                })
+        if fallback_cands:
+            fallback_cands.sort(key=lambda c: (c["pre_snap_gap_m"], -c["cos"]))
+            return fallback_cands[0]
         raise RuntimeError(
             f"No valid N-tile splice junction found within {max_snap_dist_m:.1f} m "
             f"and cos>={min_cos:.2f} (min_dist={min_observed_dist:.2f} m, max_cos={max_observed_cos:.3f})"
