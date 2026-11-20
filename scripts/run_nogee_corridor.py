@@ -259,6 +259,8 @@ def run_nogee_tile_generation(
     max_dates: int = 5,
     max_workers: int = 8,
     keep_npz_cache: bool = False,
+    tile_start: int = 1,
+    tile_end: Optional[int] = None,
 ) -> str:
     """Generates canonical 10-band No-GEE Sentinel-2 + Landsat + DEM masks for all corridor tiles."""
     tiles = generate_corridor_tiles(cfg, tile_length_km=tile_length_km, overlap_km=overlap_km)
@@ -293,6 +295,8 @@ def run_nogee_tile_generation(
     log_msg("=" * 84)
 
     for idx, tinfo in enumerate(tiles, start=1):
+        if idx < tile_start or (tile_end is not None and idx > tile_end):
+            continue
         label = tinfo["label"]
         expected_tif = os.path.join(tiles_out_dir, f"{label}_{year}_nogee_masks.tif")
         expected_csv = os.path.join(tiles_out_dir, f"{label}_{year}_nogee_config.csv")
@@ -575,6 +579,9 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--max-dates", type=int, default=5)
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--skip-ingest", action="store_true")
+    p.add_argument("--ingest-only", action="store_true")
+    p.add_argument("--tile-start", type=int, default=1)
+    p.add_argument("--tile-end", type=int, default=None)
     p.add_argument("--compare-gee-gdb", type=str, default=None)
     p.add_argument("--artifact-dir", type=str, default=None)
     return p.parse_args(argv)
@@ -594,7 +601,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             overlap_km=args.overlap_km,
             max_dates=args.max_dates,
             max_workers=args.workers,
+            tile_start=args.tile_start,
+            tile_end=args.tile_end,
         )
+    if args.ingest_only:
+        return 0
 
     out_gdb = os.path.join(REPO_ROOT, "outputs", cfg.river.id, str(args.year), f"{river_title}_{args.year}_NoGEE.gdb")
     out_tables_dir = os.path.join(REPO_ROOT, "outputs", cfg.river.id, str(args.year), "tables")

@@ -467,6 +467,43 @@ def _compute_water_edge_alignment(
     }
 
 
+def _clip_bankline_to_guide_span(
+    line: LineString,
+    guide: LineString,
+    start_margin_m: float = 500.0,
+    end_margin_m: float = 1500.0,
+) -> LineString:
+    """
+    Clips off terminal wrap-around portions of a Jordan-split bankline that extend
+    upstream of `start_margin_m` or downstream past `guide.length - end_margin_m`
+    (prevents LB and RB from sharing the polygon's downstream confluence edge).
+    """
+    coords = list(line.coords)
+    if len(coords) < 4:
+        return line
+    s_vals = [float(guide.project(Point(c))) for c in coords]
+    # Orient upstream -> downstream first
+    if s_vals[0] > s_vals[-1]:
+        coords = coords[::-1]
+        s_vals = s_vals[::-1]
+    s_min_target = float(start_margin_m)
+    s_max_target = max(s_min_target + 1000.0, float(guide.length) - float(end_margin_m))
+    # Find last index <= s_min_target before entering main corridor, and first index >= s_max_target
+    i_start = 0
+    for idx, sv in enumerate(s_vals):
+        if sv >= s_min_target:
+            i_start = idx
+            break
+    i_end = len(coords) - 1
+    for idx in range(i_start + 1, len(coords)):
+        if s_vals[idx] >= s_max_target:
+            i_end = idx
+            break
+    if i_end - i_start >= 2:
+        return LineString(coords[i_start : i_end + 1])
+    return line
+
+
 def _route_outside_neg_controls(
     line: LineString,
     neg_controls: Sequence[Dict[str, Any]],
@@ -995,12 +1032,11 @@ def run_full_9step_corridor(
         # ------------------------------------------------------------------
     # STEP 7 & 8: Confluence, Macro-Paleochannel, Hairpin, Streamline & Spike Pruning
     # ------------------------------------------------------------------
-    # Trim 1.5 km terminal end-caps (plus any cross-channel return cap) so Left & Right
-    # never touch at the upstream/downstream confluence endpoints (e.g. Goalondo Ghat).
-    trim_m = 1500.0
-    lb_trim = rbe.tier5_trim_end_caps(lb_raw, trim_m)
-    rb_trim = rbe.tier5_trim_end_caps(rb_raw, trim_m)
-    c_trim = rbe.tier5_trim_end_caps(c_raw, trim_m)
+    # Trim terminal wrap-around past upstream/downstream guide endpoints (prevents LB & RB
+    # from sharing the downstream Padma/confluence boundary edge at Goalondo Ghat).
+    lb_trim = _clip_bankline_to_guide_span(lb_raw, active_guide, start_margin_m=500.0, end_margin_m=2000.0)
+    rb_trim = _clip_bankline_to_guide_span(rb_raw, active_guide, start_margin_m=500.0, end_margin_m=2000.0)
+    c_trim = _clip_bankline_to_guide_span(c_raw, active_guide, start_margin_m=500.0, end_margin_m=2000.0)
     lb_trim, _ = join_mod.trim_terminal_cross_channel_cap(lb_trim, active_guide)
     rb_trim, _ = join_mod.trim_terminal_cross_channel_cap(rb_trim, active_guide)
 
