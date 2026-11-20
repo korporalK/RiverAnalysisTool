@@ -87,11 +87,13 @@ def _infill_voids_planetary_computer_landsat(
     start_date: str,
     end_date: str,
     max_cloud_pct: float = 40.0,
-    max_scenes: int = 4,
+    max_scenes: int = 2,
+    min_missing_pct: float = 2.0,
 ) -> int:
     """
     Automatic USGS Landsat 8/9 C2 L2 COG void-infill via Planetary Computer STAC
-    for any residual `n_obs == 0` pixels left after Sentinel-2 compositing.
+    for any residual `n_obs == 0` pixels left after Sentinel-2 compositing when
+    missing_pct >= `min_missing_pct` (default 2.0%).
     Updates `stage2` arrays (`composite_bands`, `indices`, `n_obs`, `stats`) in place.
     """
     n_obs = stage2["n_obs"]
@@ -100,7 +102,7 @@ def _infill_voids_planetary_computer_landsat(
     if n_voids == 0:
         return 0
     missing_pct = 100.0 * n_voids / max(1, n_obs.size)
-    if missing_pct < 0.1:
+    if missing_pct < float(min_missing_pct):
         return 0
 
     try:

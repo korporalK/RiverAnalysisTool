@@ -522,6 +522,19 @@ def _route_outside_neg_controls(
     return line
 
 
+def _load_polygons_from_gdb(gdb_path: str, fc_name: str) -> List[Polygon]:
+    fc_path = os.path.join(gdb_path, fc_name)
+    if not arcpy.Exists(fc_path):
+        return []
+    out: List[Polygon] = []
+    with arcpy.da.SearchCursor(fc_path, ["SHAPE@WKB"]) as cur:
+        for (raw_wkb,) in cur:
+            if not raw_wkb:
+                continue
+            out.extend(_iter_polygons(shp_wkb.loads(bytes(raw_wkb))))
+    return out
+
+
 def run_full_9step_corridor(
     cfg: RiverConfig,
     year: int,
@@ -531,6 +544,7 @@ def run_full_9step_corridor(
     out_tables_dir: str,
     min_area_m2: float = 15_000.0,
     kernel_radius: int = 2,
+    resume_from_step6: bool = False,
 ) -> Dict[str, Any]:
     """
     Executes the complete approved 9-step Polygon-First Whole-Corridor pipeline
@@ -570,400 +584,425 @@ def run_full_9step_corridor(
     log_msg("=" * 84)
 
     # ------------------------------------------------------------------
-    # STEP 1: Vectorize all tiles, export Tile Footprints + Step 1 Raw Water
+    # STEPS 1..6 (or resume directly from already-written GDB layers!)
     # ------------------------------------------------------------------
-    tile_fp_rows: List[Tuple[Polygon, Dict[str, Any]]] = []
-    all_raw_polys: List[Polygon] = []
-    cell_size_m = 10.0
-
-    for idx, tif in enumerate(tifs, start=1):
-        bname = os.path.basename(tif)
-        meta = _load_tile_config_meta(tif)
-        t_polys, fp_3857, res_m = _vectorize_tile_mask_to_3857(
-            tif_path=tif,
-            neg_controls=neg_controls,
-            kernel_radius=kernel_radius,
-            min_area_m2=min_area_m2,
-        )
-        cell_size_m = res_m
-        all_raw_polys.extend(t_polys)
-        tile_fp_rows.append(
-            (
-                fp_3857,
-                {
-                    "Tile_Idx": idx,
-                    "Tile_Name": bname,
-                    "Source": source_tag,
-                    "Year": int(year),
-                    "N_Scenes": int(float(meta.get("n_scenes", 0) or 0)),
-                    "MNDWI_Raw": float(meta.get("mndwi_threshold_raw", 0.0) or 0.0),
-                    "MNDWI_Used": float(meta.get("mndwi_threshold_used", 0.0) or 0.0),
-                    "NDVI_Used": float(meta.get("ndvi_threshold_used", 0.0) or 0.0),
-                    "Missing_Pct": float(meta.get("missing_pct", 0.0) or 0.0),
-                    "Raw_Water_Polys": len(t_polys),
-                },
-            )
-        )
+    if resume_from_step6 and arcpy.Exists(os.path.join(out_gdb, "Step6_Raw_Left_Bank")):
+        log_msg("Resuming from Step 6 using cached Step1..Step6 layers in GDB...")
+        step1_polys = _load_polygons_from_gdb(out_gdb, "Step1_Raw_Water_Polygons")
+        s2_polys = _load_polygons_from_gdb(out_gdb, "Step2_Reach_Span_Filtered")
+        s4_polys = _load_polygons_from_gdb(out_gdb, "Step4_Unified_Corridor_Envelope")
+        s5_polys = _load_polygons_from_gdb(out_gdb, "Step5_Pruned_Channel_Envelope")
+        b_polys = _load_polygons_from_gdb(out_gdb, "Step4b_Topographic_Barrier")
+        solid_main = _ensure_single_polygon(unary_union(s4_polys), guide=active_guide)
+        clean_poly = _ensure_single_polygon(unary_union(s5_polys), guide=active_guide)
+        mountain_barrier = unary_union(b_polys) if b_polys else None
+        is_mountain_gorge = False
+        regime_name = "Alluvial_Plain"
+        cell_size_m = 10.0
+        lb_raw = join_mod.load_single_line(os.path.join(out_gdb, "Step6_Raw_Left_Bank"))
+        rb_raw = join_mod.load_single_line(os.path.join(out_gdb, "Step6_Raw_Right_Bank"))
+        c_raw = join_mod.load_single_line(os.path.join(out_gdb, "Step6_Raw_Centerline"))
         log_msg(
-            f"  Tile {idx:02d}/{len(tifs):02d} ({bname}): {len(t_polys)} raw water polys | "
-            f"MNDWI={tile_fp_rows[-1][1]['MNDWI_Used']:.4f} | scenes={tile_fp_rows[-1][1]['N_Scenes']}"
+            f"Loaded Step1={len(step1_polys)}, Step2={len(s2_polys)}, Step6 LB={lb_raw.length/1000:.1f}km, RB={rb_raw.length/1000:.1f}km"
         )
+    else:
+        # STEP 1: Vectorize all tiles, export Tile Footprints + Step 1 Raw Water
+        tile_fp_rows: List[Tuple[Polygon, Dict[str, Any]]] = []
+        all_raw_polys: List[Polygon] = []
+        cell_size_m = 10.0
 
-    _write_polygons_fc(
-        out_gdb,
-        "Tile_Footprints_and_Otsu_Stats",
-        tile_fp_rows,
-        [
-            ("Tile_Idx", "LONG"),
-            ("Tile_Name", "TEXT"),
-            ("Source", "TEXT"),
-            ("Year", "LONG"),
-            ("N_Scenes", "LONG"),
-            ("MNDWI_Raw", "DOUBLE"),
-            ("MNDWI_Used", "DOUBLE"),
-            ("NDVI_Used", "DOUBLE"),
-            ("Missing_Pct", "DOUBLE"),
-            ("Raw_Water_Polys", "LONG"),
-        ],
-    )
-
-    log_msg(f"Dissolving {len(all_raw_polys)} raw tile water polygons across tile overlaps...")
-    step1_polys = _dissolve_overlapping_polygons(all_raw_polys)
-    if excl_union is not None:
-        cleaned_s1: List[Polygon] = []
-        for p in step1_polys:
-            if p.intersects(excl_union):
-                d = p.difference(excl_union)
-                cleaned_s1.extend([g for g in _iter_polygons(d) if g.area >= min_area_m2])
-            else:
-                cleaned_s1.append(p)
-        step1_polys = cleaned_s1
-
-    log_msg(
-        f"Step 1 Raw Water Polygons: {len(step1_polys)} seamless polygons, "
-        f"Total Area = {sum(p.area for p in step1_polys) / 1e6:.2f} km^2"
-    )
-    _write_polygons_fc(
-        out_gdb,
-        "Step1_Raw_Water_Polygons",
-        [
-            (p, {"Source": source_tag, "Year": int(year), "Area_km2": round(p.area / 1e6, 4), "Description": "Seamless Tier-1 vectorized water pixels"})
-            for p in step1_polys
-        ],
-        [("Source", "TEXT"), ("Year", "LONG"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
-    )
-
-    # ------------------------------------------------------------------
-    # STEP 2 & DIFF 1: Adaptive Corridor + Reach-Span Filter
-    # ------------------------------------------------------------------
-    adaptive_corridor_poly = rbe.build_adaptive_corridor_polygon(active_guide, config=cfg)
-    if excl_union is not None:
-        adaptive_corridor_poly = adaptive_corridor_poly.difference(excl_union)
-    prep_corr = prep(adaptive_corridor_poly)
-
-    s2_polys: List[Polygon] = []
-    s2_rows: List[Tuple[Polygon, Dict[str, Any]]] = []
-    d1_rows: List[Tuple[Polygon, Dict[str, Any]]] = []
-
-    for p in step1_polys:
-        if not prep_corr.intersects(p):
-            d1_rows.append(
-                (p, {"Source": source_tag, "Area_km2": round(p.area / 1e6, 4), "Reason": "Outside adaptive geomorphic corridor"})
+        for idx, tif in enumerate(tifs, start=1):
+            bname = os.path.basename(tif)
+            meta = _load_tile_config_meta(tif)
+            t_polys, fp_3857, res_m = _vectorize_tile_mask_to_3857(
+                tif_path=tif,
+                neg_controls=neg_controls,
+                kernel_radius=kernel_radius,
+                min_area_m2=min_area_m2,
             )
-            continue
-        p_clip = p.intersection(adaptive_corridor_poly) if not prep_corr.contains(p) else p
-        for part in _iter_polygons(p_clip):
-            if part.area < min_area_m2:
-                continue
-            coords = list(part.exterior.coords)
-            step_c = max(1, len(coords) // 40)
-            st_vals = [float(active_guide.project(Point(c))) for c in coords[::step_c]]
-            span_m = (max(st_vals) - min(st_vals)) if st_vals else 0.0
-            if span_m >= 300.0 or part.area >= 250_000.0:
-                s2_polys.append(part)
-                s2_rows.append(
-                    (
-                        part,
-                        {
-                            "Source": source_tag,
-                            "Area_km2": round(part.area / 1e6, 4),
-                            "Span_m": round(span_m, 1),
-                            "Description": "Active river channel water polygon (holes preserved)",
-                        },
-                    )
+            cell_size_m = res_m
+            all_raw_polys.extend(t_polys)
+            tile_fp_rows.append(
+                (
+                    fp_3857,
+                    {
+                        "Tile_Idx": idx,
+                        "Tile_Name": bname,
+                        "Source": source_tag,
+                        "Year": int(year),
+                        "N_Scenes": int(float(meta.get("n_scenes", 0) or 0)),
+                        "MNDWI_Raw": float(meta.get("mndwi_threshold_raw", 0.0) or 0.0),
+                        "MNDWI_Used": float(meta.get("mndwi_threshold_used", 0.0) or 0.0),
+                        "NDVI_Used": float(meta.get("ndvi_threshold_used", 0.0) or 0.0),
+                        "Missing_Pct": float(meta.get("missing_pct", 0.0) or 0.0),
+                        "Raw_Water_Polys": len(t_polys),
+                    },
                 )
-            else:
-                d1_rows.append(
-                    (part, {"Source": source_tag, "Area_km2": round(part.area / 1e6, 4), "Reason": f"Off-channel pond/oxbow (span={span_m:.0f}m < 300m)"})
-                )
-
-    if not s2_polys:
-        raise RuntimeError(f"Step 2 produced 0 active channel polygons for {cfg.river.id} {year} ({source_tag})")
-
-    log_msg(
-        f"Step 2 Active Water: {len(s2_polys)} polygons ({sum(p.area for p in s2_polys)/1e6:.2f} km^2) | "
-        f"Diff 1 Discarded Ponds: {len(d1_rows)} polygons"
-    )
-    _write_polygons_fc(
-        out_gdb,
-        "Step2_Reach_Span_Filtered",
-        s2_rows,
-        [("Source", "TEXT"), ("Area_km2", "DOUBLE"), ("Span_m", "DOUBLE"), ("Description", "TEXT")],
-    )
-    _write_polygons_fc(
-        out_gdb,
-        "Diff1_Discarded_OffChannel_Ponds",
-        d1_rows,
-        [("Source", "TEXT"), ("Area_km2", "DOUBLE"), ("Reason", "TEXT")],
-    )
-
-    # ------------------------------------------------------------------
-    # STEP 3 & DIFF 2: Interior Island & Sandbar Hole Eradication
-    # ------------------------------------------------------------------
-    s3_polys: List[Polygon] = []
-    s3_rows: List[Tuple[Polygon, Dict[str, Any]]] = []
-    d2_rows: List[Tuple[Polygon, Dict[str, Any]]] = []
-
-    for p in s2_polys:
-        stn_wm = float(active_guide.project(p.centroid))
-        reg = cfg.get_regime_at_station(stn_wm * scale_ground)
-        p_solid = rbe.tier3_eradicate_holes(p, max_island_area_m2=float(reg.max_island_area_m2))
-        s3_polys.append(p_solid)
-        s3_rows.append(
-            (p_solid, {"Source": source_tag, "Area_km2": round(p_solid.area / 1e6, 4), "Description": "Solid bankfull channel polygon"})
-        )
-        for ring in p.interiors:
-            h_poly = Polygon(ring)
-            if h_poly.is_valid and 5_000.0 <= h_poly.area <= float(reg.max_island_area_m2):
-                d2_rows.append(
-                    (h_poly, {"Source": source_tag, "Area_km2": round(h_poly.area / 1e6, 4), "Description": "Filled mid-channel island/sandbar"})
-                )
-
-    log_msg(
-        f"Step 3 Solid Bankfull: {len(s3_polys)} polygons ({sum(p.area for p in s3_polys)/1e6:.2f} km^2) | "
-        f"Diff 2 Filled Sandbars: {len(d2_rows)}"
-    )
-    _write_polygons_fc(
-        out_gdb,
-        "Step3_Solid_Bankfull_Polygons",
-        s3_rows,
-        [("Source", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
-    )
-    _write_polygons_fc(
-        out_gdb,
-        "Diff2_Filled_Islands_and_Sandbars",
-        d2_rows,
-        [("Source", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
-    )
-
-    # ------------------------------------------------------------------
-    # STEP 4b: Topographic Barrier (Copernicus GLO-30 DEM 30 m)
-    # ------------------------------------------------------------------
-    mountain_barrier = None
-    is_mountain_gorge = False
-    regime_name = "Alluvial_Plain"
-    if dem_vrt_path and os.path.exists(dem_vrt_path):
-        try:
-            regime_info = detect_valley_confinement(active_guide, dem_vrt_path, proj_crs="EPSG:3857")
-            regime_name = str(regime_info.get("regime", "Alluvial_Plain"))
-            is_mountain_gorge = bool(regime_info.get("is_mountain_gorge", False))
-            raw_barrier = build_topographic_barrier_polygon(
-                guide_line=active_guide,
-                dem_path=dem_vrt_path,
-                proj_crs="EPSG:3857",
-                barrier_relief_m=30.0,
             )
-            if raw_barrier is not None and not raw_barrier.is_empty:
-                # Carve out satellite-observed active water (+30 m buffer) so bedrock gorges
-                # like Guwahati Narrows are NEVER pinched in half by 30 m DEM discretization!
-                s2_water_mask = unary_union(s2_polys).buffer(30.0)
-                mountain_barrier = raw_barrier.difference(s2_water_mask)
-                if not mountain_barrier.is_valid:
-                    mountain_barrier = mountain_barrier.buffer(0)
-                b_parts = _iter_polygons(mountain_barrier)
-                log_msg(
-                    f"Step 4b Topographic Barrier: {len(b_parts)} parts, "
-                    f"Area = {sum(bp.area for bp in b_parts)/1e6:.2f} km^2 (carved around active water)"
-                )
-                _write_polygons_fc(
-                    out_gdb,
-                    "Step4b_Topographic_Barrier",
-                    [
-                        (bp, {"Name": f"Topographic_Barrier_{i}", "Area_km2": round(bp.area / 1e6, 4), "Description": "DEM hard valley barrier (Delta Z >= 30m, water-carved)"})
-                        for i, bp in enumerate(b_parts, start=1)
-                    ],
-                    [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
-                )
-        except Exception as exc:
-            log_msg(f"DEM barrier warning: {exc}", "WARNING")
-
-    # ------------------------------------------------------------------
-    # STEP 4 & DIFF 3: Whole-Corridor Fusion & Localized Gap Bridging
-    # ------------------------------------------------------------------
-    s2_water_tree = STRtree(s2_polys)
-
-    # Braid-aware distributary mouth slicing ONLY on non-braided reaches
-    clean_s3_polys: List[Polygon] = []
-    for g in s3_polys:
-        stn_g_m = float(active_guide.project(g.centroid)) * scale_ground
-        reg = cfg.get_regime_at_station(stn_g_m)
-        is_braid = (reg.confinement_type == "braided") or (reg.corridor_half_width_m >= 8000.0)
-        if g.area >= 500_000.0 and not is_braid:
-            g_sl = rbe.slice_distributary_mouths(
-                g,
-                active_guide,
-                primary_water=s2_water_tree,
-                max_mouth_width_m=280.0,
-                min_divergence_angle_deg=30.0,
-                reconvergence_lookahead_km=15.0,
-                min_branch_water_area_sqkm=1.0,
-                preserve_holes=True,
+            log_msg(
+                f"  Tile {idx:02d}/{len(tifs):02d} ({bname}): {len(t_polys)} raw water polys | "
+                f"MNDWI={tile_fp_rows[-1][1]['MNDWI_Used']:.4f} | scenes={tile_fp_rows[-1][1]['N_Scenes']}"
             )
-            clean_s3_polys.extend(_iter_polygons(g_sl))
-        else:
-            clean_s3_polys.append(g)
 
-    def _bridge_w_fn(stn_wm: float) -> float:
-        return float(cfg.get_regime_at_station(stn_wm * scale_ground).bridge_width_m) * 0.25
-
-    def _braid_gap_fn(stn_wm: float) -> float:
-        return float(cfg.get_regime_at_station(stn_wm * scale_ground).max_braid_gap_m)
-
-    def _braid_dist_fn(stn_wm: float) -> float:
-        return float(cfg.get_regime_at_station(stn_wm * scale_ground).max_braid_dist_from_guide_m)
-
-    max_island_global = max(float(r.max_island_area_m2) for r in cfg.geomorphic_regimes)
-    log_msg(f"Step 4: Fusing {len(clean_s3_polys)} polygons across ENTIRE corridor (Polygon-First Whole-Corridor Fusion)...")
-    solid_channel, gap_connectors, connector_records = rbe.bridge_channel_gaps(
-        channel_polygons=clean_s3_polys,
-        guide_line=active_guide,
-        bridge_width_m=_bridge_w_fn,
-        welding_buffer_m=max(15.0, 1.5 * cell_size_m),
-        max_bridge_gap_m=35_000.0,
-        max_island_area_m2=max_island_global,
-        max_braid_gap_m=_braid_gap_fn,
-        min_braid_area_m2=30_000.0,
-        min_braid_char_width_m=25.0,
-        max_braid_dist_from_guide_m=_braid_dist_fn,
-        return_records=True,
-        mountain_barrier=mountain_barrier,
-        is_mountain_gorge=is_mountain_gorge,
-    )
-    if excl_union is not None:
-        solid_channel = solid_channel.difference(excl_union)
-    if not solid_channel.is_valid:
-        solid_channel = solid_channel.buffer(0)
-    solid_main = _ensure_single_polygon(solid_channel, guide=active_guide)
-
-    log_msg(
-        f"Step 4 Unified Corridor Envelope: Area = {solid_main.area/1e6:.2f} km^2 "
-        f"({len(connector_records)} bridge connectors)"
-    )
-    _write_polygons_fc(
-        out_gdb,
-        "Step4_Unified_Corridor_Envelope",
-        [(solid_main, {"Name": f"{cfg.river.id}_{year}_{source_tag}_Unified_Envelope", "Area_km2": round(solid_main.area / 1e6, 3), "Description": "Whole-corridor polygon-first unified envelope"})],
-        [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
-    )
-    _write_polygons_fc(
-        out_gdb,
-        "Diff3_Corridor_Bridge_Connectors",
-        [
-            (
-                cr["geom"],
-                {
-                    "Name": f"Bridge_Connector_{i}",
-                    "Area_km2": round(float(cr.get("area_m2", cr["geom"].area)) / 1e6, 4),
-                    "Is_Synthetic": int(cr.get("is_synthetic", 1)),
-                    "Connector_Type": str(cr.get("connector_type", "bridge")),
-                    "Gap_Length_m": round(float(cr.get("gap_length_m", 0.0)), 1),
-                },
-            )
-            for i, cr in enumerate(connector_records, start=1)
-        ],
-        [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Is_Synthetic", "LONG"), ("Connector_Type", "TEXT"), ("Gap_Length_m", "DOUBLE")],
-    )
-
-    # ------------------------------------------------------------------
-    # STEP 5 & DIFF 4: Adaptive Channel Belt Closing & Lateral Pruning
-    # ------------------------------------------------------------------
-    log_msg("Step 5: Adaptive Channel Belt Closing & Lateral Stub Pruning...")
-    clean_poly = rbe.close_channel_belt_envelope(
-        poly=solid_main,
-        guide_line=active_guide,
-        closing_radius_m="adaptive",
-        max_corridor_width_m=adaptive_corridor_poly,
-        simplify_tol=15.0,
-        mountain_barrier=mountain_barrier,
-        primary_water=s2_water_tree,
-    )
-    if excl_union is not None:
-        clean_poly = clean_poly.difference(excl_union)
-    if not clean_poly.is_valid:
-        clean_poly = clean_poly.buffer(0)
-    clean_poly = _ensure_single_polygon(clean_poly, guide=active_guide)
-    if clean_poly.exterior is not None:
-        clean_poly = Polygon(clean_poly.exterior)
-        if excl_union is not None and clean_poly.intersects(excl_union):
-            clean_poly = _ensure_single_polygon(clean_poly.difference(excl_union), guide=active_guide)
-    if not clean_poly.is_valid:
-        clean_poly = clean_poly.buffer(0)
-        clean_poly = _ensure_single_polygon(clean_poly, guide=active_guide)
-
-    log_msg(f"Step 5 Pruned Channel Envelope: Area = {clean_poly.area/1e6:.2f} km^2")
-    _write_polygons_fc(
-        out_gdb,
-        "Step5_Pruned_Channel_Envelope",
-        [(clean_poly, {"Name": f"{cfg.river.id}_{year}_{source_tag}_Pruned_Envelope", "Area_km2": round(clean_poly.area / 1e6, 3), "Description": "Adaptive-closed outer channel belt polygon"})],
-        [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
-    )
-
-    # Diff 4: Pruned lateral stubs (Step 4 - Step 5)
-    diff4_raw = shapely.make_valid(solid_main).difference(shapely.make_valid(clean_poly))
-    diff4_polys = [g for g in _iter_polygons(diff4_raw) if g.area >= 500.0]
-    _write_polygons_fc(
-        out_gdb,
-        "Diff4_Pruned_Lateral_Stubs",
-        [(p, {"Name": f"Pruned_Stub_{i}", "Area_km2": round(p.area / 1e6, 4), "Description": "Pruned lateral ditch / spur"}) for i, p in enumerate(diff4_polys, start=1)],
-        [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
-    )
-
-    # ------------------------------------------------------------------
-    # STEP 6: Whole-Corridor Medial Axis & Transverse Bankline Splitting
-    # ------------------------------------------------------------------
-    max_hw_global = max(float(r.corridor_half_width_m) for r in cfg.geomorphic_regimes)
-    log_msg(f"Step 6: Deriving continuous whole-corridor Left/Right banklines (corridor_width={2*max_hw_global+4000:.0f}m)...")
-    lb_raw, rb_raw, c_raw = rbe.derive_banklines_transverse_cross_sections(
-        river_poly=clean_poly,
-        guide_line=active_guide,
-        step_m=100.0,
-        corridor_width_m=max_hw_global * 2.0 + 4000.0,
-        solidify_envelope=False,
-        mountain_barrier=mountain_barrier,
-    )
-    lb_raw = _ensure_single_linestring(lb_raw)
-    rb_raw = _ensure_single_linestring(rb_raw)
-    c_raw = _ensure_single_linestring(c_raw)
-
-    for fc_n, geom, lbl in [
-        ("Step6_Raw_Left_Bank", lb_raw, "Raw_Left_Bank"),
-        ("Step6_Raw_Right_Bank", rb_raw, "Raw_Right_Bank"),
-        ("Step6_Raw_Centerline", c_raw, "Raw_Centerline"),
-    ]:
-        _write_polylines_fc(
+        _write_polygons_fc(
             out_gdb,
-            fc_n,
-            [(geom, {"Name": lbl, "Length_km": round(geom.length / 1000.0, 3)})],
-            [("Name", "TEXT"), ("Length_km", "DOUBLE")],
+            "Tile_Footprints_and_Otsu_Stats",
+            tile_fp_rows,
+            [
+                ("Tile_Idx", "LONG"),
+                ("Tile_Name", "TEXT"),
+                ("Source", "TEXT"),
+                ("Year", "LONG"),
+                ("N_Scenes", "LONG"),
+                ("MNDWI_Raw", "DOUBLE"),
+                ("MNDWI_Used", "DOUBLE"),
+                ("NDVI_Used", "DOUBLE"),
+                ("Missing_Pct", "DOUBLE"),
+                ("Raw_Water_Polys", "LONG"),
+            ],
         )
 
-    # ------------------------------------------------------------------
+        log_msg(f"Dissolving {len(all_raw_polys)} raw tile water polygons across tile overlaps...")
+        step1_polys = _dissolve_overlapping_polygons(all_raw_polys)
+        if excl_union is not None:
+            cleaned_s1: List[Polygon] = []
+            for p in step1_polys:
+                if p.intersects(excl_union):
+                    d = p.difference(excl_union)
+                    cleaned_s1.extend([g for g in _iter_polygons(d) if g.area >= min_area_m2])
+                else:
+                    cleaned_s1.append(p)
+            step1_polys = cleaned_s1
+
+        log_msg(
+            f"Step 1 Raw Water Polygons: {len(step1_polys)} seamless polygons, "
+            f"Total Area = {sum(p.area for p in step1_polys) / 1e6:.2f} km^2"
+        )
+        _write_polygons_fc(
+            out_gdb,
+            "Step1_Raw_Water_Polygons",
+            [
+                (p, {"Source": source_tag, "Year": int(year), "Area_km2": round(p.area / 1e6, 4), "Description": "Seamless Tier-1 vectorized water pixels"})
+                for p in step1_polys
+            ],
+            [("Source", "TEXT"), ("Year", "LONG"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
+        )
+
+        # ------------------------------------------------------------------
+        # STEP 2 & DIFF 1: Adaptive Corridor + Reach-Span Filter
+        # ------------------------------------------------------------------
+        adaptive_corridor_poly = rbe.build_adaptive_corridor_polygon(active_guide, config=cfg)
+        if excl_union is not None:
+            adaptive_corridor_poly = adaptive_corridor_poly.difference(excl_union)
+        prep_corr = prep(adaptive_corridor_poly)
+
+        s2_polys: List[Polygon] = []
+        s2_rows: List[Tuple[Polygon, Dict[str, Any]]] = []
+        d1_rows: List[Tuple[Polygon, Dict[str, Any]]] = []
+
+        for p in step1_polys:
+            if not prep_corr.intersects(p):
+                d1_rows.append(
+                    (p, {"Source": source_tag, "Area_km2": round(p.area / 1e6, 4), "Reason": "Outside adaptive geomorphic corridor"})
+                )
+                continue
+            p_clip = p.intersection(adaptive_corridor_poly) if not prep_corr.contains(p) else p
+            for part in _iter_polygons(p_clip):
+                if part.area < min_area_m2:
+                    continue
+                coords = list(part.exterior.coords)
+                step_c = max(1, len(coords) // 40)
+                st_vals = [float(active_guide.project(Point(c))) for c in coords[::step_c]]
+                span_m = (max(st_vals) - min(st_vals)) if st_vals else 0.0
+                if span_m >= 300.0 or part.area >= 250_000.0:
+                    s2_polys.append(part)
+                    s2_rows.append(
+                        (
+                            part,
+                            {
+                                "Source": source_tag,
+                                "Area_km2": round(part.area / 1e6, 4),
+                                "Span_m": round(span_m, 1),
+                                "Description": "Active river channel water polygon (holes preserved)",
+                            },
+                        )
+                    )
+                else:
+                    d1_rows.append(
+                        (part, {"Source": source_tag, "Area_km2": round(part.area / 1e6, 4), "Reason": f"Off-channel pond/oxbow (span={span_m:.0f}m < 300m)"})
+                    )
+
+        if not s2_polys:
+            raise RuntimeError(f"Step 2 produced 0 active channel polygons for {cfg.river.id} {year} ({source_tag})")
+
+        log_msg(
+            f"Step 2 Active Water: {len(s2_polys)} polygons ({sum(p.area for p in s2_polys)/1e6:.2f} km^2) | "
+            f"Diff 1 Discarded Ponds: {len(d1_rows)} polygons"
+        )
+        _write_polygons_fc(
+            out_gdb,
+            "Step2_Reach_Span_Filtered",
+            s2_rows,
+            [("Source", "TEXT"), ("Area_km2", "DOUBLE"), ("Span_m", "DOUBLE"), ("Description", "TEXT")],
+        )
+        _write_polygons_fc(
+            out_gdb,
+            "Diff1_Discarded_OffChannel_Ponds",
+            d1_rows,
+            [("Source", "TEXT"), ("Area_km2", "DOUBLE"), ("Reason", "TEXT")],
+        )
+
+        # ------------------------------------------------------------------
+        # STEP 3 & DIFF 2: Interior Island & Sandbar Hole Eradication
+        # ------------------------------------------------------------------
+        s3_polys: List[Polygon] = []
+        s3_rows: List[Tuple[Polygon, Dict[str, Any]]] = []
+        d2_rows: List[Tuple[Polygon, Dict[str, Any]]] = []
+
+        for p in s2_polys:
+            stn_wm = float(active_guide.project(p.centroid))
+            reg = cfg.get_regime_at_station(stn_wm * scale_ground)
+            p_solid = rbe.tier3_eradicate_holes(p, max_island_area_m2=float(reg.max_island_area_m2))
+            s3_polys.append(p_solid)
+            s3_rows.append(
+                (p_solid, {"Source": source_tag, "Area_km2": round(p_solid.area / 1e6, 4), "Description": "Solid bankfull channel polygon"})
+            )
+            for ring in p.interiors:
+                h_poly = Polygon(ring)
+                if h_poly.is_valid and 5_000.0 <= h_poly.area <= float(reg.max_island_area_m2):
+                    d2_rows.append(
+                        (h_poly, {"Source": source_tag, "Area_km2": round(h_poly.area / 1e6, 4), "Description": "Filled mid-channel island/sandbar"})
+                    )
+
+        log_msg(
+            f"Step 3 Solid Bankfull: {len(s3_polys)} polygons ({sum(p.area for p in s3_polys)/1e6:.2f} km^2) | "
+            f"Diff 2 Filled Sandbars: {len(d2_rows)}"
+        )
+        _write_polygons_fc(
+            out_gdb,
+            "Step3_Solid_Bankfull_Polygons",
+            s3_rows,
+            [("Source", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
+        )
+        _write_polygons_fc(
+            out_gdb,
+            "Diff2_Filled_Islands_and_Sandbars",
+            d2_rows,
+            [("Source", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
+        )
+
+        # ------------------------------------------------------------------
+        # STEP 4b: Topographic Barrier (Copernicus GLO-30 DEM 30 m)
+        # ------------------------------------------------------------------
+        mountain_barrier = None
+        is_mountain_gorge = False
+        regime_name = "Alluvial_Plain"
+        if dem_vrt_path and os.path.exists(dem_vrt_path):
+            try:
+                regime_info = detect_valley_confinement(active_guide, dem_vrt_path, proj_crs="EPSG:3857")
+                regime_name = str(regime_info.get("regime", "Alluvial_Plain"))
+                is_mountain_gorge = bool(regime_info.get("is_mountain_gorge", False))
+                raw_barrier = build_topographic_barrier_polygon(
+                    guide_line=active_guide,
+                    dem_path=dem_vrt_path,
+                    proj_crs="EPSG:3857",
+                    barrier_relief_m=30.0,
+                )
+                if raw_barrier is not None and not raw_barrier.is_empty:
+                    # Carve out satellite-observed active water (+30 m buffer) so bedrock gorges
+                    # like Guwahati Narrows are NEVER pinched in half by 30 m DEM discretization!
+                    s2_water_mask = unary_union(s2_polys).buffer(30.0)
+                    mountain_barrier = raw_barrier.difference(s2_water_mask)
+                    if not mountain_barrier.is_valid:
+                        mountain_barrier = mountain_barrier.buffer(0)
+                    b_parts = _iter_polygons(mountain_barrier)
+                    log_msg(
+                        f"Step 4b Topographic Barrier: {len(b_parts)} parts, "
+                        f"Area = {sum(bp.area for bp in b_parts)/1e6:.2f} km^2 (carved around active water)"
+                    )
+                    _write_polygons_fc(
+                        out_gdb,
+                        "Step4b_Topographic_Barrier",
+                        [
+                            (bp, {"Name": f"Topographic_Barrier_{i}", "Area_km2": round(bp.area / 1e6, 4), "Description": "DEM hard valley barrier (Delta Z >= 30m, water-carved)"})
+                            for i, bp in enumerate(b_parts, start=1)
+                        ],
+                        [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
+                    )
+            except Exception as exc:
+                log_msg(f"DEM barrier warning: {exc}", "WARNING")
+
+        # ------------------------------------------------------------------
+        # STEP 4 & DIFF 3: Whole-Corridor Fusion & Localized Gap Bridging
+        # ------------------------------------------------------------------
+        s2_water_tree = STRtree(s2_polys)
+
+        # Braid-aware distributary mouth slicing ONLY on non-braided reaches
+        clean_s3_polys: List[Polygon] = []
+        for g in s3_polys:
+            stn_g_m = float(active_guide.project(g.centroid)) * scale_ground
+            reg = cfg.get_regime_at_station(stn_g_m)
+            is_braid = (reg.confinement_type == "braided") or (reg.corridor_half_width_m >= 8000.0)
+            if g.area >= 500_000.0 and not is_braid:
+                g_sl = rbe.slice_distributary_mouths(
+                    g,
+                    active_guide,
+                    primary_water=s2_water_tree,
+                    max_mouth_width_m=280.0,
+                    min_divergence_angle_deg=30.0,
+                    reconvergence_lookahead_km=15.0,
+                    min_branch_water_area_sqkm=1.0,
+                    preserve_holes=True,
+                )
+                clean_s3_polys.extend(_iter_polygons(g_sl))
+            else:
+                clean_s3_polys.append(g)
+
+        def _bridge_w_fn(stn_wm: float) -> float:
+            return float(cfg.get_regime_at_station(stn_wm * scale_ground).bridge_width_m) * 0.25
+
+        def _braid_gap_fn(stn_wm: float) -> float:
+            return float(cfg.get_regime_at_station(stn_wm * scale_ground).max_braid_gap_m)
+
+        def _braid_dist_fn(stn_wm: float) -> float:
+            return float(cfg.get_regime_at_station(stn_wm * scale_ground).max_braid_dist_from_guide_m)
+
+        max_island_global = max(float(r.max_island_area_m2) for r in cfg.geomorphic_regimes)
+        log_msg(f"Step 4: Fusing {len(clean_s3_polys)} polygons across ENTIRE corridor (Polygon-First Whole-Corridor Fusion)...")
+        solid_channel, gap_connectors, connector_records = rbe.bridge_channel_gaps(
+            channel_polygons=clean_s3_polys,
+            guide_line=active_guide,
+            bridge_width_m=_bridge_w_fn,
+            welding_buffer_m=max(15.0, 1.5 * cell_size_m),
+            max_bridge_gap_m=35_000.0,
+            max_island_area_m2=max_island_global,
+            max_braid_gap_m=_braid_gap_fn,
+            min_braid_area_m2=30_000.0,
+            min_braid_char_width_m=25.0,
+            max_braid_dist_from_guide_m=_braid_dist_fn,
+            return_records=True,
+            mountain_barrier=mountain_barrier,
+            is_mountain_gorge=is_mountain_gorge,
+        )
+        if excl_union is not None:
+            solid_channel = solid_channel.difference(excl_union)
+        if not solid_channel.is_valid:
+            solid_channel = solid_channel.buffer(0)
+        solid_main = _ensure_single_polygon(solid_channel, guide=active_guide)
+
+        log_msg(
+            f"Step 4 Unified Corridor Envelope: Area = {solid_main.area/1e6:.2f} km^2 "
+            f"({len(connector_records)} bridge connectors)"
+        )
+        _write_polygons_fc(
+            out_gdb,
+            "Step4_Unified_Corridor_Envelope",
+            [(solid_main, {"Name": f"{cfg.river.id}_{year}_{source_tag}_Unified_Envelope", "Area_km2": round(solid_main.area / 1e6, 3), "Description": "Whole-corridor polygon-first unified envelope"})],
+            [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
+        )
+        _write_polygons_fc(
+            out_gdb,
+            "Diff3_Corridor_Bridge_Connectors",
+            [
+                (
+                    cr["geom"],
+                    {
+                        "Name": f"Bridge_Connector_{i}",
+                        "Area_km2": round(float(cr.get("area_m2", cr["geom"].area)) / 1e6, 4),
+                        "Is_Synthetic": int(cr.get("is_synthetic", 1)),
+                        "Connector_Type": str(cr.get("connector_type", "bridge")),
+                        "Gap_Length_m": round(float(cr.get("gap_length_m", 0.0)), 1),
+                    },
+                )
+                for i, cr in enumerate(connector_records, start=1)
+            ],
+            [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Is_Synthetic", "LONG"), ("Connector_Type", "TEXT"), ("Gap_Length_m", "DOUBLE")],
+        )
+
+        # ------------------------------------------------------------------
+        # STEP 5 & DIFF 4: Adaptive Channel Belt Closing & Lateral Pruning
+        # ------------------------------------------------------------------
+        log_msg("Step 5: Adaptive Channel Belt Closing & Lateral Stub Pruning...")
+        clean_poly = rbe.close_channel_belt_envelope(
+            poly=solid_main,
+            guide_line=active_guide,
+            closing_radius_m="adaptive",
+            max_corridor_width_m=adaptive_corridor_poly,
+            simplify_tol=15.0,
+            mountain_barrier=mountain_barrier,
+            primary_water=s2_water_tree,
+        )
+        if excl_union is not None:
+            clean_poly = clean_poly.difference(excl_union)
+        if not clean_poly.is_valid:
+            clean_poly = clean_poly.buffer(0)
+        clean_poly = _ensure_single_polygon(clean_poly, guide=active_guide)
+        if clean_poly.exterior is not None:
+            clean_poly = Polygon(clean_poly.exterior)
+            if excl_union is not None and clean_poly.intersects(excl_union):
+                clean_poly = _ensure_single_polygon(clean_poly.difference(excl_union), guide=active_guide)
+        if not clean_poly.is_valid:
+            clean_poly = clean_poly.buffer(0)
+            clean_poly = _ensure_single_polygon(clean_poly, guide=active_guide)
+
+        log_msg(f"Step 5 Pruned Channel Envelope: Area = {clean_poly.area/1e6:.2f} km^2")
+        _write_polygons_fc(
+            out_gdb,
+            "Step5_Pruned_Channel_Envelope",
+            [(clean_poly, {"Name": f"{cfg.river.id}_{year}_{source_tag}_Pruned_Envelope", "Area_km2": round(clean_poly.area / 1e6, 3), "Description": "Adaptive-closed outer channel belt polygon"})],
+            [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
+        )
+
+        # Diff 4: Pruned lateral stubs (Step 4 - Step 5)
+        diff4_raw = shapely.make_valid(solid_main).difference(shapely.make_valid(clean_poly))
+        diff4_polys = [g for g in _iter_polygons(diff4_raw) if g.area >= 500.0]
+        _write_polygons_fc(
+            out_gdb,
+            "Diff4_Pruned_Lateral_Stubs",
+            [(p, {"Name": f"Pruned_Stub_{i}", "Area_km2": round(p.area / 1e6, 4), "Description": "Pruned lateral ditch / spur"}) for i, p in enumerate(diff4_polys, start=1)],
+            [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
+        )
+
+        # ------------------------------------------------------------------
+        # STEP 6: Whole-Corridor Medial Axis & Transverse Bankline Splitting
+        # ------------------------------------------------------------------
+        max_hw_global = max(float(r.corridor_half_width_m) for r in cfg.geomorphic_regimes)
+        log_msg(f"Step 6: Deriving continuous whole-corridor Left/Right banklines (corridor_width={2*max_hw_global+4000:.0f}m)...")
+        lb_raw, rb_raw, c_raw = rbe.derive_banklines_transverse_cross_sections(
+            river_poly=clean_poly,
+            guide_line=active_guide,
+            step_m=100.0,
+            corridor_width_m=max_hw_global * 2.0 + 4000.0,
+            solidify_envelope=False,
+            mountain_barrier=mountain_barrier,
+        )
+        lb_raw = _ensure_single_linestring(lb_raw)
+        rb_raw = _ensure_single_linestring(rb_raw)
+        c_raw = _ensure_single_linestring(c_raw)
+
+        for fc_n, geom, lbl in [
+            ("Step6_Raw_Left_Bank", lb_raw, "Raw_Left_Bank"),
+            ("Step6_Raw_Right_Bank", rb_raw, "Raw_Right_Bank"),
+            ("Step6_Raw_Centerline", c_raw, "Raw_Centerline"),
+        ]:
+            _write_polylines_fc(
+                out_gdb,
+                fc_n,
+                [(geom, {"Name": lbl, "Length_km": round(geom.length / 1000.0, 3)})],
+                [("Name", "TEXT"), ("Length_km", "DOUBLE")],
+            )
+
+        # ------------------------------------------------------------------
     # STEP 7 & 8: Confluence, Macro-Paleochannel, Hairpin, Streamline & Spike Pruning
     # ------------------------------------------------------------------
-    trim_m = 500.0
+    # Trim 1.5 km terminal end-caps (plus any cross-channel return cap) so Left & Right
+    # never touch at the upstream/downstream confluence endpoints (e.g. Goalondo Ghat).
+    trim_m = 1500.0
     lb_trim = rbe.tier5_trim_end_caps(lb_raw, trim_m)
     rb_trim = rbe.tier5_trim_end_caps(rb_raw, trim_m)
     c_trim = rbe.tier5_trim_end_caps(c_raw, trim_m)
+    lb_trim, _ = join_mod.trim_terminal_cross_channel_cap(lb_trim, active_guide)
+    rb_trim, _ = join_mod.trim_terminal_cross_channel_cap(rb_trim, active_guide)
 
     log_msg("Step 8a: Scale-Invariant Dimensionless Confluence Loop Pruning...")
     lb_stem, lb_conf_loops = rbe.prune_dimensionless_confluence_loops(
@@ -1044,11 +1083,11 @@ def run_full_9step_corridor(
     log_msg("Step 8c: Hairpin Pruning, Streamline Momentum & Dry Tentacle Spike Pruning...")
     lb_pruned = rbe.prune_hairpin_loops(
         lb_macro, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0,
-        opposite_bank=rb_macro, mountain_barrier=mountain_barrier, guide_line=active_guide,
+        opposite_bank=rb_macro, guide_line=active_guide,
     )
     rb_pruned = rbe.prune_hairpin_loops(
         rb_macro, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0,
-        opposite_bank=lb_pruned, mountain_barrier=mountain_barrier, guide_line=active_guide,
+        opposite_bank=lb_pruned, guide_line=active_guide,
     )
     lb_pruned, lb_mom_cuts = rbe.enforce_streamline_momentum_bankline(
         lb_pruned, active_guide, opposite_bank=rb_pruned, max_throat_width_m=800.0
@@ -1132,13 +1171,19 @@ def run_full_9step_corridor(
     pre_snap_rb = rb_final
     lb_final, lb_snap_stats = rbe.snap_bankline_to_outer_wet_boundary(
         lb_final, s2_polys, active_guide, opposite_bank=pre_snap_rb,
-        bank_side="left", tolerance_m=20.0, max_search_dist_m=120.0, densify_step_m=20.0,
+        bank_side="left", tolerance_m=20.0, max_search_dist_m=120.0, densify_step_m=40.0,
     )
     rb_final, rb_snap_stats = rbe.snap_bankline_to_outer_wet_boundary(
         rb_final, s2_polys, active_guide, opposite_bank=pre_snap_lb,
-        bank_side="right", tolerance_m=20.0, max_search_dist_m=120.0, densify_step_m=20.0,
+        bank_side="right", tolerance_m=20.0, max_search_dist_m=120.0, densify_step_m=40.0,
     )
     log_msg(f"  Water-pixel snapping stats: LB={lb_snap_stats} | RB={rb_snap_stats}")
+
+    # Clean up any micro-foldbacks introduced by wet-boundary snapping without losing snapped vertices
+    lb_final = rbe.prune_hairpin_loops(lb_final, max_neck_width=250.0, min_loop_length=350.0, max_loop_length=4000.0, opposite_bank=rb_final, guide_line=active_guide)
+    rb_final = rbe.prune_hairpin_loops(rb_final, max_neck_width=250.0, min_loop_length=350.0, max_loop_length=4000.0, opposite_bank=lb_final, guide_line=active_guide)
+    lb_final, _ = join_mod.trim_terminal_cross_channel_cap(lb_final, active_guide)
+    rb_final, _ = join_mod.trim_terminal_cross_channel_cap(rb_final, active_guide)
 
     # Enforce negative-control exclusion (e.g., Majuli Island core)
     if neg_controls:
@@ -1285,6 +1330,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--out-tables-dir", type=str, required=True)
     p.add_argument("--min-area-m2", type=float, default=15_000.0)
     p.add_argument("--kernel-radius", type=int, default=2)
+    p.add_argument("--resume-from-step6", action="store_true")
     return p.parse_args(argv)
 
 
@@ -1300,6 +1346,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         out_tables_dir=args.out_tables_dir,
         min_area_m2=args.min_area_m2,
         kernel_radius=args.kernel_radius,
+        resume_from_step6=args.resume_from_step6,
     )
     return 0
 
