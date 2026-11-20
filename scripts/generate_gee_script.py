@@ -185,6 +185,7 @@ def generate_corridor_tiles(
                 "station_start_km": round(s_start / 1000.0, 2),
                 "station_end_km": round(s_end / 1000.0, 2),
                 "half_width_m": round(half_width_m, 1),
+                "corridor_coords_wgs84": [[round(c[0], 6), round(c[1], 6)] for c in sub_coords],
             }
         )
 

@@ -98,11 +98,16 @@ def plan_utm_subtile_chunks(
     scale_m: float,
     max_chunk_px: int = 2048,
     overlap_px: int = 128,
+    corridor_coords_wgs84: Optional[Sequence[Sequence[float]]] = None,
+    corridor_half_width_m: Optional[float] = None,
 ) -> List[Dict[str, Any]]:
     """
     Partitions a WGS84 AOI bounding box into snapped UTM sub-tiles of at most
     `max_chunk_px` x `max_chunk_px` pixels (default 2048x2048) with `overlap_px`
     (default 128 px) edge overlap along interior seams.
+    When `corridor_coords_wgs84` is provided, skips sub-tiles that do not intersect
+    the buffered centerline corridor (`corridor_half_width_m + 3500 m`), while
+    preserving the full `target_utm_bounds` for rectangular GeoTIFF assembly.
     """
     if max_chunk_px <= 0:
         raise ValueError(f"max_chunk_px must be > 0, got {max_chunk_px}")
@@ -116,6 +121,14 @@ def plan_utm_subtile_chunks(
     min_lon, min_lat, max_lon, max_lat = [float(v) for v in bbox_wgs84]
     tf_fwd = pyproj.Transformer.from_crs("EPSG:4326", export_crs, always_xy=True).transform
     tf_inv = pyproj.Transformer.from_crs(export_crs, "EPSG:4326", always_xy=True).transform
+
+    corridor_buf_utm = None
+    if corridor_coords_wgs84 and len(corridor_coords_wgs84) >= 2:
+        from shapely.geometry import LineString as _LS, box as _box
+
+        utm_pts = [tf_fwd(float(c[0]), float(c[1])) for c in corridor_coords_wgs84]
+        buf_dist = float(corridor_half_width_m if corridor_half_width_m is not None else 5000.0) + 3500.0
+        corridor_buf_utm = _LS(utm_pts).buffer(buf_dist)
 
     corners_utm = [
         tf_fwd(min_lon, min_lat),
@@ -159,6 +172,11 @@ def plan_utm_subtile_chunks(
             c_xmax = xmin + px1 * scale_m
             c_ymax = ymax - py0 * scale_m
             c_ymin = ymax - py1 * scale_m
+
+            if corridor_buf_utm is not None:
+                from shapely.geometry import box as _box
+                if not corridor_buf_utm.intersects(_box(c_xmin, c_ymin, c_xmax, c_ymax)):
+                    continue
 
             ll_pts = [
                 tf_inv(c_xmin, c_ymin),
@@ -217,6 +235,7 @@ def merge_geotiff_chunks(
                 datasets,
                 bounds=target_bounds_utm,
                 res=(scale_m, scale_m),
+                nodata=0,
             )
             meta = datasets[0].meta.copy()
             meta.update(
@@ -225,8 +244,10 @@ def merge_geotiff_chunks(
                 width=mosaic.shape[2],
                 transform=out_transform,
                 crs=target_crs,
+                nodata=0,
                 compress="lzw",
                 tiled=True,
+                BIGTIFF="IF_SAFER",
             )
             with rasterio.open(tmp_out, "w", **meta) as dst:
                 dst.write(mosaic)
@@ -391,7 +412,7 @@ def hist_threshold_server(img: Any, band: str, aoi: Any) -> Any:
     h = img.reduceRegion(
         reducer=ee.Reducer.histogram(255, 0.01),
         geometry=aoi,
-        scale=30,
+        scale=60,
         maxPixels=1e10,
         bestEffort=True,
     ).get(band)
@@ -404,7 +425,7 @@ def seeded_threshold_server(img: Any, band: str, seed_mask: Any, aoi: Any) -> An
         seed_mask.rename("s").reduceRegion(
             reducer=ee.Reducer.sum(),
             geometry=aoi,
-            scale=30,
+            scale=60,
             maxPixels=1e10,
             bestEffort=True,
         )
@@ -419,13 +440,30 @@ def seeded_threshold_server(img: Any, band: str, seed_mask: Any, aoi: Any) -> An
     )
 
 
-def _download_geotiff_url(url: str, dest_path: str, timeout_s: int = 300) -> str:
-    """Downloads a GEE REST GeoTIFF (or zip-wrapped GeoTIFF) to `dest_path`."""
+def _download_geotiff_url(url: str, dest_path: str, timeout_s: int = 300, max_retries: int = 3) -> str:
+    """Downloads a GEE REST GeoTIFF (or zip-wrapped GeoTIFF) to `dest_path` with retries."""
     import requests
 
-    resp = requests.get(url, stream=True, timeout=timeout_s)
-    if resp.status_code != 200:
-        raise RuntimeError(f"GEE download failed (HTTP {resp.status_code}): {resp.text[:300]}")
+    last_exc: Optional[Exception] = None
+    resp = None
+    for attempt in range(1, max_retries + 1):
+        try:
+            resp = requests.get(url, stream=True, timeout=timeout_s)
+            if resp.status_code == 200:
+                break
+            if resp.status_code in (429, 500, 502, 503, 504) and attempt < max_retries:
+                time.sleep(2.0 * attempt)
+                continue
+            raise RuntimeError(f"GEE download failed (HTTP {resp.status_code}): {resp.text[:300]}")
+        except Exception as exc:
+            last_exc = exc
+            if attempt < max_retries:
+                time.sleep(2.0 * attempt)
+                continue
+            raise RuntimeError(f"GEE download failed after {max_retries} attempts: {last_exc}") from last_exc
+
+    if resp is None or resp.status_code != 200:
+        raise RuntimeError(f"GEE download failed: {last_exc}")
 
     os.makedirs(os.path.dirname(os.path.abspath(dest_path)), exist_ok=True)
     content = resp.content
@@ -475,6 +513,8 @@ class GEERiverExporter:
         chunk_overlap_px: int = 128,
         max_workers: int = 4,
         river_id: Optional[str] = None,
+        corridor_coords_wgs84: Optional[Sequence[Sequence[float]]] = None,
+        corridor_half_width_m: Optional[float] = None,
     ):
         self.label = label
         self.aoi_coords = [float(v) for v in aoi_coords]
@@ -494,6 +534,8 @@ class GEERiverExporter:
         self.chunk_overlap_px = int(chunk_overlap_px)
         self.max_workers = max(1, int(max_workers))
         self.river_id = river_id
+        self.corridor_coords_wgs84 = corridor_coords_wgs84
+        self.corridor_half_width_m = corridor_half_width_m
 
         if export_crs:
             self.export_crs = export_crs
@@ -517,6 +559,8 @@ class GEERiverExporter:
             scale_m=eff_scale,
             max_chunk_px=self.max_chunk_px,
             overlap_px=self.chunk_overlap_px,
+            corridor_coords_wgs84=self.corridor_coords_wgs84,
+            corridor_half_width_m=self.corridor_half_width_m,
         )
 
     def build_annual_image(self, year: int) -> Tuple[Optional[Any], Optional[Dict[str, Any]]]:
@@ -588,17 +632,23 @@ class GEERiverExporter:
             if self.mndwi_override is not None
             else seeded_threshold_server(mndwi, "MNDWI", seed, self.aoi)
         )
-        t_w = t_w_raw.max(self.rail_mndwi[0]).min(self.rail_mndwi[1])
-        water = mndwi.gt(t_w).rename("water")
+        t_w_raw_val = float(t_w_raw.getInfo())
+        t_w_val = max(self.rail_mndwi[0], min(self.rail_mndwi[1], t_w_raw_val))
+        water = mndwi.gt(t_w_val).rename("water")
 
         t_v_raw = (
             ee.Number(self.ndvi_override)
             if self.ndvi_override is not None
             else hist_threshold_server(ndvi.updateMask(water.Not()), "NDVI", self.aoi)
         )
-        t_v = t_v_raw.max(self.rail_ndvi[0]).min(self.rail_ndvi[1])
-        veg = ndvi.gt(t_v).And(water.Not()).rename("veg")
+        t_v_raw_val = float(t_v_raw.getInfo())
+        t_v_val = max(self.rail_ndvi[0], min(self.rail_ndvi[1], t_v_raw_val))
+        veg = ndvi.gt(t_v_val).And(water.Not()).rename("veg")
         bare = water.Not().And(veg.Not()).And(built.Not()).rename("bare")
+        log_msg(
+            f"Year {year} materialized thresholds: MNDWI={t_w_val:.4f} (raw {t_w_raw_val:.4f}), "
+            f"NDVI={t_v_val:.4f} (raw {t_v_raw_val:.4f})"
+        )
 
         out = ee.Image.cat(
             [
@@ -626,10 +676,10 @@ class GEERiverExporter:
             "window_start": w_start,
             "window_end": w_end,
             "n_scenes": n_scenes_client,
-            "mndwi_threshold_raw": round(float(t_w_raw.getInfo()), 4),
-            "mndwi_threshold_used": round(float(t_w.getInfo()), 4),
-            "ndvi_threshold_raw": round(float(t_v_raw.getInfo()), 4),
-            "ndvi_threshold_used": round(float(t_v.getInfo()), 4),
+            "mndwi_threshold_raw": round(t_w_raw_val, 4),
+            "mndwi_threshold_used": round(t_w_val, 4),
+            "ndvi_threshold_raw": round(t_v_raw_val, 4),
+            "ndvi_threshold_used": round(t_v_val, 4),
             "rail_mndwi": f"{self.rail_mndwi[0]},{self.rail_mndwi[1]}",
             "rail_ndvi": f"{self.rail_ndvi[0]},{self.rail_ndvi[1]}",
             "crs": self.export_crs,
@@ -682,7 +732,9 @@ class GEERiverExporter:
         tmp_dir = tempfile.mkdtemp(prefix=f"gee_chunks_{self.label}_")
         try:
             def _fetch_one(chunk: Dict[str, Any]) -> str:
-                c_region = ee.Geometry.Rectangle(chunk["wgs84_bbox"])
+                c_region = ee.Geometry.Rectangle(
+                    list(chunk["utm_bounds"]), proj=self.export_crs, geodesic=False
+                )
                 c_url = ee_img.getDownloadURL(
                     {
                         "scale": scale_m,
@@ -790,17 +842,22 @@ class GEERiverExporter:
 
         return [t[1] for t in tasks]
 
-    def download_direct_local(self, output_dir: str, structured_layout: bool = False) -> List[str]:
+    def download_direct_local(
+        self,
+        output_dir: str,
+        structured_layout: bool = False,
+        skip_terrain: bool = False,
+    ) -> List[str]:
         """
         Downloads annual masks and terrain rasters locally via chunked REST streaming.
         When `structured_layout=True` (used with `--config`), follows Section 4.1:
-          - `<output_dir>/<year>/dem/<label>_dem.tif`
+          - `<output_dir>/<year>/dem/<label>_dem.tif` (skipped when `skip_terrain=True`)
           - `<output_dir>/<year>/tiles/<label>_s2_masks.tif` (or `_ls_masks.tif`)
         """
         os.makedirs(output_dir, exist_ok=True)
         saved_files: List[str] = []
 
-        if not structured_layout:
+        if (not structured_layout) and (not skip_terrain):
             dem_path = os.path.join(output_dir, f"{self.label}_dem.tif")
             if not os.path.exists(dem_path):
                 try:
@@ -819,17 +876,18 @@ class GEERiverExporter:
                 dem_dir = os.path.join(output_dir, str(yr), "dem")
                 os.makedirs(tiles_dir, exist_ok=True)
                 os.makedirs(dem_dir, exist_ok=True)
-                dem_path = os.path.join(dem_dir, f"{self.label}_dem.tif")
-                if not os.path.exists(dem_path):
-                    try:
-                        self._download_image_chunked(
-                            self.build_terrain_image(), dem_path, 30.0, CANONICAL_DEM_BANDS
-                        )
+                if not skip_terrain:
+                    dem_path = os.path.join(dem_dir, f"{self.label}_dem.tif")
+                    if not os.path.exists(dem_path):
+                        try:
+                            self._download_image_chunked(
+                                self.build_terrain_image(), dem_path, 30.0, CANONICAL_DEM_BANDS
+                            )
+                            saved_files.append(dem_path)
+                        except Exception as exc:
+                            log_msg(f"Terrain download failed for {yr}: {exc}", "WARNING")
+                    else:
                         saved_files.append(dem_path)
-                    except Exception as exc:
-                        log_msg(f"Terrain download failed for {yr}: {exc}", "WARNING")
-                else:
-                    saved_files.append(dem_path)
 
                 suffix = "_ls_masks" if (self.sensor.startswith("LANDSAT") or yr < 2016) else "_s2_masks"
                 mask_path = os.path.join(tiles_dir, f"{self.label}{suffix}.tif")
@@ -841,6 +899,13 @@ class GEERiverExporter:
                 mask_path = os.path.join(yr_dir, f"{self.label}_{yr}_masks.tif")
                 meta_json_path = os.path.join(yr_dir, f"{self.label}_{yr}_config.json")
                 meta_csv_path = os.path.join(yr_dir, f"{self.label}_{yr}_config.csv")
+
+            if os.path.exists(mask_path) and os.path.exists(meta_json_path):
+                log_msg(f"Skipping existing mask raster: {os.path.basename(mask_path)}")
+                saved_files.extend([mask_path, meta_json_path])
+                if os.path.exists(meta_csv_path):
+                    saved_files.append(meta_csv_path)
+                continue
 
             yr_img, meta = self.build_annual_image(yr)
             if yr_img is None or meta is None:
@@ -988,6 +1053,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument("--gcs-bucket", type=str, default=None, help="Google Cloud Storage bucket for async export")
     parser.add_argument("--wait", action="store_true", help="Monitor asynchronous export tasks")
     parser.add_argument("--download-local", action="store_true", help="Download GeoTIFFs directly to local output directory")
+    parser.add_argument("--skip-terrain", action="store_true", help="Skip GEE terrain/DEM download (reuse local Copernicus GLO-30 VRT)")
     parser.add_argument("--output-dir", type=str, default=None, help="Local output root directory (defaults to ./data/<river_id> with --config)")
     parser.add_argument("--max-chunk-px", type=int, default=2048, help="Max sub-tile chunk dimension in pixels")
     parser.add_argument("--chunk-overlap-px", type=int, default=128, help="Sub-tile overlap margin in pixels")
@@ -1018,7 +1084,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 0.5 * (r_bbox[0] + r_bbox[2]), 0.5 * (r_bbox[1] + r_bbox[3])
             )
             chunks = plan_utm_subtile_chunks(
-                r_bbox, crs, rcfg["scale"], max_chunk_px=args.max_chunk_px, overlap_px=args.chunk_overlap_px
+                r_bbox,
+                crs,
+                rcfg["scale"],
+                max_chunk_px=args.max_chunk_px,
+                overlap_px=args.chunk_overlap_px,
+                corridor_coords_wgs84=r.get("corridor_coords_wgs84"),
+                corridor_half_width_m=r.get("half_width_m"),
             )
             log_msg(f"[{r_label}] BBox={r_bbox} | CRS={crs} | Sub-tile chunks={len(chunks)}")
         log_msg("All exporter parameters and chunk plans valid.")
@@ -1060,6 +1132,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             chunk_overlap_px=args.chunk_overlap_px,
             max_workers=args.workers,
             river_id=rcfg["river_id"],
+            corridor_coords_wgs84=r.get("corridor_coords_wgs84"),
+            corridor_half_width_m=r.get("half_width_m"),
         )
         last_exporter = exporter
 
@@ -1071,7 +1145,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         if args.download_local:
             saved = exporter.download_direct_local(
-                output_dir=out_dir, structured_layout=rcfg["structured_layout"]
+                output_dir=out_dir,
+                structured_layout=rcfg["structured_layout"],
+                skip_terrain=args.skip_terrain,
             )
             log_msg(f"Local download complete for {r_label}. Saved {len(saved)} assets.")
 
