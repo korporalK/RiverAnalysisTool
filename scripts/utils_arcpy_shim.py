@@ -309,6 +309,12 @@ class _BaseGeometry:
         tf = pyproj.Transformer.from_crs(src_crs, dst_crs, always_xy=True).transform
         return self.__class__(shapely_transform(tf, self._shp), dst_sr)
 
+    def getPart(self, index: Optional[int] = None):
+        parts = list(self)
+        if index is None:
+            return Array(parts)
+        return parts[int(index)]
+
     def __iter__(self):
         if isinstance(self._shp, LineString):
             yield Array([Point(c[0], c[1]) for c in self._shp.coords])
@@ -1010,6 +1016,12 @@ class _SearchCursor(_CursorBase):
             return _PointGeometry(shp, self._out_sr)
         return _BaseGeometry(shp, self._out_sr)
 
+    def getPart(self, index: Optional[int] = None):
+        parts = list(self)
+        if index is None:
+            return Array(parts)
+        return parts[int(index)]
+
     def __iter__(self):
         return self
 
@@ -1150,6 +1162,12 @@ class _UpdateCursor(_CursorBase):
             if where_clause:
                 self._lyr.SetAttributeFilter(where_clause)
             self._curr_feat = None
+
+    def getPart(self, index: Optional[int] = None):
+        parts = list(self)
+        if index is None:
+            return Array(parts)
+        return parts[int(index)]
 
     def __iter__(self):
         return self

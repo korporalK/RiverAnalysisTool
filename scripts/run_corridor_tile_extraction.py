@@ -277,6 +277,22 @@ def _vectorize_tile_water_mask(
     return polys_3857, res_m
 
 
+def _ensure_single_polygon(geom: Any) -> Polygon:
+    """Extracts the largest valid Polygon from a Polygon, MultiPolygon, or GeometryCollection."""
+    if isinstance(geom, Polygon):
+        return geom
+    polys: List[Polygon] = []
+    if isinstance(geom, (MultiPolygon, GeometryCollection)):
+        for g in geom.geoms:
+            if isinstance(g, Polygon) and not g.is_empty:
+                polys.append(g)
+            elif isinstance(g, MultiPolygon):
+                polys.extend([p for p in g.geoms if not p.is_empty])
+    if polys:
+        return max(polys, key=lambda p: p.area)
+    raise ValueError(f"Expected Polygon, got {type(geom).__name__} with no polygonal components")
+
+
 def _ensure_single_linestring(geom: Any) -> LineString:
     if isinstance(geom, LineString):
         return geom
@@ -423,8 +439,7 @@ def _extract_single_tile_banklines(
     )
     if neg_controls:
         solid_channel = solid_channel.difference(excl_union)
-        if isinstance(solid_channel, MultiPolygon):
-            solid_channel = max(solid_channel.geoms, key=lambda g: g.area)
+    solid_channel = _ensure_single_polygon(solid_channel)
 
     # Solidify channel belt envelope
     closing_r = min(1500.0, max(350.0, max_braid_gap_m * 0.25))
@@ -439,8 +454,7 @@ def _extract_single_tile_banklines(
         clean_poly = clean_poly.difference(excl_union)
     if not clean_poly.is_valid:
         clean_poly = clean_poly.buffer(0)
-    if isinstance(clean_poly, MultiPolygon):
-        clean_poly = max(clean_poly.geoms, key=lambda g: g.area)
+    clean_poly = _ensure_single_polygon(clean_poly)
 
     # Derive Left / Right banklines via transverse cross-sections
     lb_raw, rb_raw, _ = rbe.derive_banklines_transverse_cross_sections(
@@ -580,6 +594,31 @@ def run_river_year_extraction(
     tile_stats: List[Dict[str, Any]] = []
 
     for idx, tinfo in enumerate(tiles, start=1):
+        fc_l_name = f"{join_title}_{year}_Tile{idx:02d}_L"
+        fc_r_name = f"{join_title}_{year}_Tile{idx:02d}_R"
+        fc_l_path = os.path.join(out_gdb, fc_l_name)
+        fc_r_path = os.path.join(out_gdb, fc_r_name)
+        if arcpy.Exists(fc_l_path) and arcpy.Exists(fc_r_path):
+            lb_line = join_mod.load_single_line(fc_l_path)
+            rb_line = join_mod.load_single_line(fc_r_path)
+            st = {
+                "tile_idx": idx,
+                "label": tinfo["label"],
+                "n_raw_polys": -1,
+                "n_kept_polys": -1,
+                "lb_len_km": round(lb_line.length / 1000.0, 2),
+                "rb_len_km": round(rb_line.length / 1000.0, 2),
+                "lb_simple": bool(lb_line.is_simple),
+                "rb_simple": bool(rb_line.is_simple),
+                "cross_intersects": bool(lb_line.intersects(rb_line)),
+                "min_clearance_m": round(float(lb_line.distance(rb_line)), 2),
+            }
+            log_msg(f"  -> Reusing existing {fc_l_name} / {fc_r_name} (LB={st['lb_len_km']} km, RB={st['rb_len_km']} km)")
+            tile_fcs_left.append(fc_l_path)
+            tile_fcs_right.append(fc_r_path)
+            tile_stats.append(st)
+            continue
+
         lb_line, rb_line, st = _extract_single_tile_banklines(
             cfg=cfg,
             year=year,
@@ -591,8 +630,8 @@ def run_river_year_extraction(
             neg_controls=neg_controls,
             dem_vrt_path=dem_vrt_path,
         )
-        fc_l = _write_tile_bankline_fc(out_gdb, f"{join_title}_{year}_Tile{idx:02d}_L", lb_line, year, tinfo["label"])
-        fc_r = _write_tile_bankline_fc(out_gdb, f"{join_title}_{year}_Tile{idx:02d}_R", rb_line, year, tinfo["label"])
+        fc_l = _write_tile_bankline_fc(out_gdb, fc_l_name, lb_line, year, tinfo["label"])
+        fc_r = _write_tile_bankline_fc(out_gdb, fc_r_name, rb_line, year, tinfo["label"])
         tile_fcs_left.append(fc_l)
         tile_fcs_right.append(fc_r)
         tile_stats.append(st)
