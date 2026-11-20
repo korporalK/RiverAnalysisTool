@@ -185,6 +185,8 @@ dev_tools/
 # Raw multi-spectral data and raster caches remain untracked
 /data/
 data/
+/data_nogee/
+data_nogee/
 outputs/**/*.gdb/
 outputs/**/*.gdb
 

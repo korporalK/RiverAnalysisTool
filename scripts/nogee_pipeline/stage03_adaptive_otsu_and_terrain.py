@@ -232,6 +232,7 @@ def compute_seeded_otsu_masks(
     pixel_res_m: float = 10.0,
     guide_line_proj: Optional[BaseGeometry] = None,
     grid_10m: Optional[Any] = None,
+    corridor_seed_radius_m: float = 4000.0,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
     """
     Computes adaptive water/vegetation/bare/built masks and stacks the GEE v2-compatible
@@ -265,7 +266,9 @@ def compute_seeded_otsu_masks(
 
     corridor_mask: Optional[np.ndarray] = None
     if guide_line_proj is not None and grid_10m is not None:
-        corridor_mask = _rasterize_corridor_mask(guide_line_proj, grid_10m, corridor_radius_m=4000.0)
+        corridor_mask = _rasterize_corridor_mask(
+            guide_line_proj, grid_10m, corridor_radius_m=float(corridor_seed_radius_m)
+        )
 
     # 1. Construct water+shoreline seed without Dynamic World
     base_seed_mask = (ndvi < 0.15) & b11_ok & (b11 < 0.18) & valid
@@ -796,6 +799,7 @@ def export_stage3_products(
         pixel_res_m=float(res_10m),
         guide_line_proj=guide_proj_10m,
         grid_10m=grid_10m,
+        corridor_seed_radius_m=float(stage2_data.get("corridor_seed_radius_m", 4000.0)),
     )
 
     masks_tif = os.path.join(out_dir, f"{reach_name}_{year}_nogee_masks.tif")
