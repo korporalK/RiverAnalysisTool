@@ -5,7 +5,7 @@
   "tiles_dir": "data\\brahmaputra_jamuna\\2022\\tiles",
   "n_tiles": 7,
   "out_gdb": "C:\\Attic\\Projects\\Spatial\\RiverAnalysisTool\\outputs\\brahmaputra_jamuna\\2022\\Brahmaputra_2022_GEE.gdb",
-  "elapsed_seconds": 843.99,
+  "elapsed_seconds": 871.64,
   "step1_water_polys": 6883,
   "step1_water_area_km2": 3558.2,
   "step2_active_polys": 1527,
@@ -13,36 +13,36 @@
   "step4_envelope_area_km2": 5796.54,
   "step5_envelope_area_km2": 9432.26,
   "qa_left": {
-    "utm_len_km": 1202.89,
+    "utm_len_km": 1246.76,
     "n_tentacles": 0,
     "tentacles_detail": [],
     "max_dist_to_cl_km": 12.254,
     "max_seg_len_m": 2498.6,
-    "n_seg_gt_1000m": 7,
+    "n_seg_gt_1000m": 21,
     "is_simple": true
   },
   "qa_right": {
-    "utm_len_km": 1234.79,
+    "utm_len_km": 1254.33,
     "n_tentacles": 0,
     "tentacles_detail": [],
-    "max_dist_to_cl_km": 14.778,
-    "max_seg_len_m": 3196.1,
-    "n_seg_gt_1000m": 18,
+    "max_dist_to_cl_km": 12.762,
+    "max_seg_len_m": 4391.0,
+    "n_seg_gt_1000m": 25,
     "is_simple": true
   },
   "water_alignment_left": {
-    "p50_m": 13.91,
-    "p90_m": 253.13,
-    "mean_m": 116.41,
-    "pct_within_50m": 72.59,
-    "pct_within_100m": 80.74
+    "p50_m": 14.02,
+    "p90_m": 277.81,
+    "mean_m": 119.35,
+    "pct_within_50m": 72.35,
+    "pct_within_100m": 79.75
   },
   "water_alignment_right": {
-    "p50_m": 13.7,
-    "p90_m": 243.37,
-    "mean_m": 134.35,
-    "pct_within_50m": 73.03,
-    "pct_within_100m": 81.16
+    "p50_m": 13.97,
+    "p90_m": 273.66,
+    "mean_m": 150.93,
+    "pct_within_50m": 72.66,
+    "pct_within_100m": 80.15
   },
   "min_clearance_m": 513.15,
   "cross_bank_intersections": 0,
