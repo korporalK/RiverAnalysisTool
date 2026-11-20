@@ -313,18 +313,27 @@ def run_nogee_tile_generation(
         log_msg(
             f"[{idx:02d}/{len(tiles):02d}] {label} ({grid_10m.width}x{grid_10m.height} px @ 10m, EPSG:{epsg})..."
         )
-        s1 = ingest_and_snap_reach(
-            reach_name=label,
-            bbox_wgs84=bbox,
-            target_grid_10m=grid_10m,
-            target_grid_30m=grid_30m,
-            cache_dir=cache_dir,
-            start_date=w_start,
-            end_date=w_end,
-            max_cloud_pct=max_cloud,
-            max_dates=max_dates,
-            max_workers=max_workers,
-        )
+        s1 = None
+        for _att in range(1, 4):
+            try:
+                s1 = ingest_and_snap_reach(
+                    reach_name=label,
+                    bbox_wgs84=bbox,
+                    target_grid_10m=grid_10m,
+                    target_grid_30m=grid_30m,
+                    cache_dir=cache_dir,
+                    start_date=w_start,
+                    end_date=w_end,
+                    max_cloud_pct=max_cloud,
+                    max_dates=max_dates,
+                    max_workers=max_workers,
+                )
+                break
+            except Exception as exc:
+                log_msg(f"  [{label}] Stage 1 attempt {_att}/3 failed: {exc}", "WARNING")
+                if _att == 3:
+                    raise
+                time.sleep(10.0 * _att)
 
         s2 = mask_and_composite(
             s1,
