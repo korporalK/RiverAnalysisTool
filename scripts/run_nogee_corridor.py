@@ -74,6 +74,7 @@ from scripts.utils_config import RiverConfig, load_river_config
 PC_STAC_SEARCH_URL = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
 PC_SAS_TOKEN_URL = "https://planetarycomputer.microsoft.com/api/sas/v1/token/landsat-c2-l2"
 TF_3857_TO_4326 = pyproj.Transformer.from_crs("EPSG:3857", "EPSG:4326", always_xy=True).transform
+TF_4326_TO_3857 = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform
 
 
 def log_msg(msg: str, level: str = "INFO") -> None:
@@ -392,31 +393,66 @@ def _bankline_offset_stats(line_a: LineString, line_b: LineString, step_m: float
     }
 
 
-def _load_gdb_polygons_wgs84(gdb_path: str, fc_name: str, bbox_wgs84: Optional[Tuple[float, float, float, float]] = None) -> List[Polygon]:
-    import arcpy
+def _load_gdb_polygons_wgs84(
+    gdb_path: str,
+    fc_name: str,
+    bbox_wgs84: Optional[Tuple[float, float, float, float]] = None,
+) -> List[Polygon]:
+    from osgeo import ogr
     from shapely import wkb as shp_wkb
+    from shapely.geometry import box as shp_box
 
-    fc_path = os.path.join(gdb_path, fc_name)
-    if not arcpy.Exists(fc_path):
+    ds = ogr.Open(gdb_path, 0)
+    if ds is None:
         return []
-    out: List[Polygon] = []
-    b_box = None
-    if bbox_wgs84 is not None:
-        from shapely.geometry import box as shp_box
-        b_box = shp_box(*bbox_wgs84)
-    with arcpy.da.SearchCursor(fc_path, ["SHAPE@WKB"]) as cur:
-        for (raw_wkb,) in cur:
-            if not raw_wkb:
+    try:
+        lyr = ds.GetLayerByName(fc_name)
+        if lyr is None:
+            return []
+        b_box_3857 = None
+        if bbox_wgs84 is not None:
+            b_box_3857 = shp_transform(TF_4326_TO_3857, shp_box(*bbox_wgs84))
+            minx, miny, maxx, maxy = b_box_3857.bounds
+            lyr.SetSpatialFilterRect(minx, miny, maxx, maxy)
+        out: List[Polygon] = []
+        for feat in lyr:
+            ogr_g = feat.GetGeometryRef()
+            if ogr_g is None:
                 continue
-            g = shp_wkb.loads(bytes(raw_wkb))
+            g = shp_wkb.loads(bytes(ogr_g.ExportToWkb()))
+            if b_box_3857 is not None and not g.intersects(b_box_3857):
+                continue
             g_wgs = shp_transform(TF_3857_TO_4326, g)
-            if b_box is not None and not g_wgs.intersects(b_box):
-                continue
             if isinstance(g_wgs, Polygon):
                 out.append(g_wgs)
             elif isinstance(g_wgs, MultiPolygon):
                 out.extend(list(g_wgs.geoms))
-    return out
+        return out
+    finally:
+        ds = None
+
+
+def _plot_polygons_with_holes(ax: Any, polys: Sequence[Polygon], facecolor: str, alpha: float = 0.55) -> None:
+    """Renders Shapely polygons preserving interior island/sandbar holes cleanly."""
+    from matplotlib.patches import PathPatch
+    from matplotlib.path import Path
+
+    for pg in polys:
+        if pg is None or pg.is_empty or pg.exterior is None:
+            continue
+        verts: List[Tuple[float, float]] = []
+        codes: List[int] = []
+        rings = [pg.exterior] + list(pg.interiors)
+        for ring in rings:
+            coords = list(ring.coords)
+            if len(coords) < 4:
+                continue
+            verts.extend([(float(c[0]), float(c[1])) for c in coords])
+            codes.append(Path.MOVETO)
+            codes.extend([Path.LINETO] * (len(coords) - 2))
+            codes.append(Path.CLOSEPOLY)
+        if verts:
+            ax.add_patch(PathPatch(Path(verts, codes), facecolor=facecolor, edgecolor="none", alpha=alpha))
 
 
 def compare_nogee_vs_gee_gdbs(
@@ -543,10 +579,8 @@ def compare_nogee_vs_gee_gdbs(
         x0, y0, x1, y1 = bbox_w
         ng_water = _load_gdb_polygons_wgs84(nogee_gdb, "Step1_Raw_Water_Polygons", bbox_wgs84=bbox_w)
         gee_water = _load_gdb_polygons_wgs84(gee_gdb, "Step1_Raw_Water_Polygons", bbox_wgs84=bbox_w)
-        for pg in gee_water:
-            ax.fill(*pg.exterior.xy, facecolor="#c6dbef", edgecolor="none", alpha=0.55)
-        for pg in ng_water:
-            ax.fill(*pg.exterior.xy, facecolor="#41b6c4", edgecolor="none", alpha=0.55)
+        _plot_polygons_with_holes(ax, gee_water, facecolor="#c6dbef", alpha=0.55)
+        _plot_polygons_with_holes(ax, ng_water, facecolor="#41b6c4", alpha=0.55)
         for nc in neg_controls:
             for pg in (nc["geom_wgs84"].geoms if isinstance(nc["geom_wgs84"], MultiPolygon) else [nc["geom_wgs84"]]):
                 ax.fill(*pg.exterior.xy, facecolor="#ffd166", edgecolor="#b07d00", alpha=0.45, lw=1.0)

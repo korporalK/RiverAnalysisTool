@@ -509,25 +509,65 @@ def _push_interior_water_vertices_to_outer_shore(
     guide: LineString,
     water_polys: Sequence[Polygon],
     bank_side: str,
-    max_push_m: float = 6000.0,
+    excl_union: Optional[Any] = None,
+    max_push_m: float = 12000.0,
 ) -> Tuple[LineString, int]:
     """
-    If a macro-resection chord placed vertices inside active Step2 river water
-    (e.g., across a wide 90-deg braidplain bend such as Dhubri Bend), casts a
-    transverse outward ray from each interior-water vertex to the outermost edge
-    of the containing Step2 water polygon so the bankline never slices through water.
+    If a macro-resection chord placed vertices inside the active braided river channel
+    (e.g., across a wide 90-deg braidplain bend such as Dhubri Bend), builds a solid
+    bankfull water hull (mid-channel sandbar holes filled + 150 m micro-split close,
+    respecting negative-control exclusions) and casts a transverse outward ray from
+    every interior vertex to the outermost shoreline of the containing active channel
+    hull so the bankline hugs the true outer water edge with zero interior plunges.
     """
     if not water_polys or bankline.length <= 0:
         return bankline, 0
-    tree = STRtree(water_polys)
-    # Densify long chord segments (> 250 m) first so long resection chords are resolved
+
+    # Build solid bankfull channel hulls (fill mid-channel sandbar holes so a chord
+    # over a braided channel never drops back onto sandbars to form sawtooths!)
+    filled_parts: List[Polygon] = []
+    for p in water_polys:
+        if p is None or p.is_empty or p.exterior is None:
+            continue
+        fp = Polygon(p.exterior)
+        if not fp.is_valid:
+            fp = fp.buffer(0)
+        filled_parts.extend(_iter_polygons(fp))
+    if not filled_parts:
+        return bankline, 0
+
+    solid_u = unary_union(filled_parts)
+    # Close narrow dry sandbar cracks (<= 300 m) between parallel active braid channels
+    solid_u = solid_u.buffer(150.0).buffer(-150.0)
+    if excl_union is not None:
+        solid_u = solid_u.difference(excl_union)
+    if not solid_u.is_valid:
+        solid_u = solid_u.buffer(0)
+    solid_polys = [p for p in _iter_polygons(solid_u) if p.area >= 50_000.0]
+    if not solid_polys:
+        return bankline, 0
+
+    # Erode by 25 m for interior test so vertices already on/near the outer shoreline stay untouched
+    eroded_pairs: List[Tuple[Polygon, Polygon]] = []
+    for sp in solid_polys:
+        er = sp.buffer(-25.0)
+        if not er.is_empty:
+            for ep in _iter_polygons(er):
+                eroded_pairs.append((ep, sp))
+    if not eroded_pairs:
+        return bankline, 0
+
+    eroded_geoms = [ep for ep, _ in eroded_pairs]
+    tree = STRtree(eroded_geoms)
+
+    # Densify long chord segments (> 120 m) so resection chords across wide bends are cleanly resolved
     raw_c = list(bankline.coords)
     dense_c: List[Tuple[float, float]] = [raw_c[0]]
     for k in range(len(raw_c) - 1):
         p0, p1 = raw_c[k], raw_c[k + 1]
         seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
-        if seg_len > 250.0:
-            n_sub = int(math.ceil(seg_len / 150.0))
+        if seg_len > 120.0:
+            n_sub = int(math.ceil(seg_len / 75.0))
             for j in range(1, n_sub):
                 t = j / n_sub
                 dense_c.append((p0[0] + t * (p1[0] - p0[0]), p0[1] + t * (p1[1] - p0[1])))
@@ -540,20 +580,20 @@ def _push_interior_water_vertices_to_outer_shore(
 
     for x, y in dense_c:
         pt = Point(x, y)
-        hit_poly = None
+        hit_solid = None
         for idx in tree.query(pt):
-            pg = water_polys[int(idx)]
-            if pg.contains(pt):
-                hit_poly = pg
+            ep, sp = eroded_pairs[int(idx)]
+            if ep.contains(pt):
+                hit_solid = sp
                 break
-        if hit_poly is None:
+        if hit_solid is None:
             out_c.append((x, y))
             continue
 
-        # Compute local outward normal from guide centerline
+        # Smooth local outward normal from guide centerline (500 m tangent window avoids bend kinks)
         s = float(guide.project(pt))
-        s0 = max(0.0, s - 200.0)
-        s1 = min(g_len, s + 200.0)
+        s0 = max(0.0, s - 500.0)
+        s1 = min(g_len, s + 500.0)
         p_a = guide.interpolate(s0)
         p_b = guide.interpolate(s1)
         dx, dy = p_b.x - p_a.x, p_b.y - p_a.y
@@ -564,7 +604,7 @@ def _push_interior_water_vertices_to_outer_shore(
         # Left normal = (-dy/norm, dx/norm); Right normal = (dy/norm, -dx/norm)
         nx, ny = sign * (-dy / norm), sign * (dx / norm)
         ray = LineString([(x, y), (x + nx * max_push_m, y + ny * max_push_m)])
-        inter = ray.intersection(hit_poly.exterior)
+        inter = ray.intersection(hit_solid.exterior)
         if inter.is_empty:
             out_c.append((x, y))
             continue
@@ -578,7 +618,7 @@ def _push_interior_water_vertices_to_outer_shore(
                 elif isinstance(g, LineString):
                     cand_pts.append(Point(g.coords[-1]))
         if cand_pts:
-            # Pick outermost shore intersection along outward ray
+            # Pick outermost shore exit point of the active channel hull along the outward ray
             best = max(cand_pts, key=lambda q: (q.x - x) * nx + (q.y - y) * ny)
             out_c.append((float(best.x), float(best.y)))
             n_pushed += 1
@@ -1289,10 +1329,14 @@ def run_full_9step_corridor(
         lb_final, rb_final, lb_pruned, rb_pruned, guide_line=active_guide, min_clearance_m=min_req_clear
     )
 
-    # Push any vertices that landed strictly inside active Step2 water (e.g. wide bend resection chords)
-    # outward to the outer shoreline of the containing Step2 water polygon BEFORE local wet-boundary snapping.
-    lb_final, n_push_l = _push_interior_water_vertices_to_outer_shore(lb_final, active_guide, s2_polys, "left")
-    rb_final, n_push_r = _push_interior_water_vertices_to_outer_shore(rb_final, active_guide, s2_polys, "right")
+    # Push any vertices that landed strictly inside the active solid bankfull channel
+    # (e.g., wide bend macro-resection chords) outward to the true outer shoreline BEFORE wet-boundary snapping.
+    lb_final, n_push_l = _push_interior_water_vertices_to_outer_shore(
+        lb_final, active_guide, s2_polys, "left", excl_union=excl_union
+    )
+    rb_final, n_push_r = _push_interior_water_vertices_to_outer_shore(
+        rb_final, active_guide, s2_polys, "right", excl_union=excl_union
+    )
     if n_push_l or n_push_r:
         log_msg(f"  Outward water-shoreline push: LB={n_push_l} interior-water verts pushed, RB={n_push_r} pushed")
 
