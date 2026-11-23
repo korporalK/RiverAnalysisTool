@@ -1,0 +1,50 @@
+{
+  "river_id": "ucayali",
+  "year": 2022,
+  "source_tag": "NoGEE",
+  "tiles_dir": "C:\\Attic\\Projects\\Spatial\\RiverAnalysisTool\\data_nogee\\ucayali\\2022\\tiles",
+  "n_tiles": 24,
+  "out_gdb": "C:\\Attic\\Projects\\Spatial\\RiverAnalysisTool\\outputs\\ucayali\\2022\\Ucayali_2022_NoGEE.gdb",
+  "elapsed_seconds": 3743.42,
+  "step1_water_polys": 1385,
+  "step1_water_area_km2": 1835.09,
+  "step2_active_polys": 575,
+  "step2_active_area_km2": 1588.23,
+  "step4_envelope_area_km2": 2134.64,
+  "step5_envelope_area_km2": 2419.03,
+  "qa_left": {
+    "utm_len_km": 1764.67,
+    "n_tentacles": 0,
+    "tentacles_detail": [],
+    "max_dist_to_cl_km": 8.956,
+    "max_seg_len_m": 1449.2,
+    "n_seg_gt_1000m": 3,
+    "is_simple": true
+  },
+  "qa_right": {
+    "utm_len_km": 1737.41,
+    "n_tentacles": 0,
+    "tentacles_detail": [],
+    "max_dist_to_cl_km": 8.608,
+    "max_seg_len_m": 2183.5,
+    "n_seg_gt_1000m": 8,
+    "is_simple": true
+  },
+  "water_alignment_left": {
+    "p50_m": 11.57,
+    "p90_m": 21.85,
+    "mean_m": 20.0,
+    "pct_within_50m": 93.7,
+    "pct_within_100m": 96.33
+  },
+  "water_alignment_right": {
+    "p50_m": 11.71,
+    "p90_m": 22.94,
+    "mean_m": 37.65,
+    "pct_within_50m": 92.45,
+    "pct_within_100m": 95.21
+  },
+  "min_clearance_m": 69.77,
+  "cross_bank_intersections": 0,
+  "neg_control_violations": 0
+}
