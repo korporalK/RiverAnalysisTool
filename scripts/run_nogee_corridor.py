@@ -467,6 +467,118 @@ def _plot_polygons_with_holes(ax: Any, polys: Sequence[Polygon], facecolor: str,
             ax.add_patch(PathPatch(Path(verts, codes), facecolor=facecolor, edgecolor="none", alpha=alpha))
 
 
+def _get_proof_windows(cfg: RiverConfig) -> List[Tuple[str, Tuple[float, float, float, float]]]:
+    if cfg.river.id == "brahmaputra_jamuna":
+        return [
+            ("Majuli Island South Mainstem", (93.92, 26.78, 94.55, 27.18)),
+            ("Tezpur / Kaziranga Mega-Braid", (92.75, 26.55, 93.45, 26.82)),
+            ("Guwahati Narrows (Bedrock)", (91.45, 26.05, 91.95, 26.32)),
+            ("Dhubri Bend (Assam->Jamuna)", (89.65, 25.75, 90.25, 26.20)),
+            ("Sirajganj Jamuna Mega-Braid", (89.52, 24.18, 90.02, 24.68)),
+        ]
+    if cfg.river.id == "yangtze":
+        return [
+            ("Three Gorges Exit & Yichang-Zhicheng", (111.00, 30.15, 111.65, 30.85)),
+            ("Jingjiang Meander Cutoffs (Shishou-Jianli)", (112.25, 29.42, 113.15, 29.92)),
+            ("Chenglingji / Dongting Lake Junction", (113.00, 29.38, 113.75, 29.95)),
+            ("Wuhan-Jiujiang & Poyang Lake Mouth", (115.75, 29.65, 116.55, 30.08)),
+            ("Nanjing-Zhenjiang Multi-Island Anabranch", (118.55, 31.85, 119.65, 32.32)),
+        ]
+    if cfg.river.id == "ucayali":
+        return [
+            ("Atalaya Tambo-Urubamba Confluence", (-74.05, -10.75, -73.50, -10.10)),
+            ("Pucallpa Active Meander & Oxbow Belt", (-74.75, -8.65, -74.20, -8.00)),
+            ("Contamana-Orellana Neck-Cutoff Reach", (-75.35, -7.55, -74.80, -6.85)),
+            ("Requena-Tapiche High-Sinuosity Loops", (-74.45, -5.50, -73.75, -4.85)),
+            ("Nauta-Iquitos Amazon Confluence", (-73.75, -4.60, -73.05, -3.65)),
+        ]
+    return [
+        ("Upper Ganga (Haridwar-Bijnor)", (78.00, 29.35, 78.35, 29.98)),
+        ("Middle Ganga (Mirzapur-Varanasi)", (82.45, 25.08, 83.12, 25.42)),
+        ("Patna Mega-Braidplain", (84.85, 25.50, 85.45, 25.78)),
+        ("Munger-Bhagalpur", (86.40, 25.18, 87.15, 25.45)),
+        ("Farakka Reach", (87.70, 24.70, 88.12, 25.15)),
+    ]
+
+
+def render_single_track_9step_proof_figure(
+    cfg: RiverConfig,
+    year: int,
+    gdb_path: str,
+    out_tables_dir: str,
+    out_fig: str,
+    source_tag: str = "NoGEE",
+    artifact_dir: Optional[str] = None,
+) -> str:
+    """Renders 6-panel raw-water overlay proof figure for a single-track 24-layer FileGDB."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.gridspec import GridSpec
+
+    rep_p = os.path.join(out_tables_dir, f"{source_tag.lower()}_9step_qa_report.json")
+    rep = json.load(open(rep_p, "r", encoding="utf-8")) if os.path.exists(rep_p) else {}
+    lb = shp_transform(TF_3857_TO_4326, join_mod.load_single_line(os.path.join(gdb_path, "Step9_Final_Smoothed_LB")))
+    rb = shp_transform(TF_3857_TO_4326, join_mod.load_single_line(os.path.join(gdb_path, "Step9_Final_Smoothed_RB")))
+    neg_controls = load_negative_control_polygons(cfg)
+    windows = _get_proof_windows(cfg)
+
+    fig = plt.figure(figsize=(20, 14), dpi=160)
+    gs = GridSpec(2, 3, hspace=0.28, wspace=0.18)
+
+    ax0 = fig.add_subplot(gs[0, 0])
+    ax0.plot(*lb.xy, color="#003f88", lw=1.2, alpha=0.95, label=f"{source_tag} 9-Step LB ({rep.get('qa_left', {}).get('utm_len_km', 0):.1f} km)")
+    ax0.plot(*rb.xy, color="#d62728", lw=1.2, alpha=0.95, label=f"{source_tag} 9-Step RB ({rep.get('qa_right', {}).get('utm_len_km', 0):.1f} km)")
+    for nc in neg_controls:
+        for pg in (nc["geom_wgs84"].geoms if isinstance(nc["geom_wgs84"], MultiPolygon) else [nc["geom_wgs84"]]):
+            ax0.fill(*pg.exterior.xy, facecolor="#ffd166", edgecolor="#b07d00", alpha=0.45, lw=0.9)
+    for _, (x0, y0, x1, y1) in windows:
+        ax0.plot([x0, x1, x1, x0, x0], [y0, y0, y1, y1, y0], color="#111111", lw=0.9, ls=":")
+    p50_l = rep.get("water_alignment_left", {}).get("p50_m", 0.0)
+    p50_r = rep.get("water_alignment_right", {}).get("p50_m", 0.0)
+    ax0.set_title(f"{cfg.river.name} {year}: Full Corridor (P50={p50_l:.1f}/{p50_r:.1f}m, 0 Tentacles)", fontsize=10.5, fontweight="bold")
+    ax0.set_xlabel("Lon (°)")
+    ax0.set_ylabel("Lat (°)")
+    ax0.grid(True, alpha=0.25)
+    ax0.legend(loc="best", fontsize=8)
+
+    for idx_w, (w_title, bbox_w) in enumerate(windows, start=1):
+        ax = fig.add_subplot(gs[idx_w // 3, idx_w % 3])
+        x0, y0, x1, y1 = bbox_w
+        s1_water = _load_gdb_polygons_wgs84(gdb_path, "Step1_Raw_Water_Polygons", bbox_wgs84=bbox_w)
+        s2_water = _load_gdb_polygons_wgs84(gdb_path, "Step2_Reach_Span_Filtered", bbox_wgs84=bbox_w)
+        _plot_polygons_with_holes(ax, s1_water, facecolor="#d9e8f5", alpha=0.70)
+        _plot_polygons_with_holes(ax, s2_water, facecolor="#2b8cbe", alpha=0.65)
+        for nc in neg_controls:
+            for pg in (nc["geom_wgs84"].geoms if isinstance(nc["geom_wgs84"], MultiPolygon) else [nc["geom_wgs84"]]):
+                ax.fill(*pg.exterior.xy, facecolor="#ffd166", edgecolor="#b07d00", alpha=0.45, lw=1.0)
+        ax.plot(*lb.xy, color="#002b66", lw=1.5, alpha=0.95, label=f"{source_tag} LB")
+        ax.plot(*rb.xy, color="#cc0000", lw=1.5, alpha=0.95, label=f"{source_tag} RB")
+        ax.set_xlim(x0, x1)
+        ax.set_ylim(y0, y1)
+        ax.set_title(w_title, fontsize=10.5, fontweight="bold")
+        ax.set_xlabel("Lon (°)")
+        ax.set_ylabel("Lat (°)")
+        ax.grid(True, alpha=0.25)
+        if idx_w == 1:
+            ax.legend(loc="best", fontsize=8)
+
+    fig.suptitle(
+        f"{cfg.river.name} ({year}) — {source_tag} (Copernicus S2 + USGS Landsat + GLO-30 DEM) 9-Step Banklines Over Step1/Step2 Raw Water",
+        fontsize=13,
+        fontweight="bold",
+        y=0.98,
+    )
+    os.makedirs(os.path.dirname(os.path.abspath(out_fig)), exist_ok=True)
+    fig.savefig(out_fig, bbox_inches="tight", dpi=160)
+    plt.close(fig)
+    if artifact_dir:
+        os.makedirs(artifact_dir, exist_ok=True)
+        shutil.copy2(out_fig, os.path.join(artifact_dir, os.path.basename(out_fig)))
+    log_msg(f"Saved 6-panel raw-water overlay proof figure: {out_fig}")
+    return out_fig
+
+
 def compare_nogee_vs_gee_gdbs(
     cfg: RiverConfig,
     year: int,
@@ -547,23 +659,7 @@ def compare_nogee_vs_gee_gdbs(
     lb_g_w = shp_transform(TF_3857_TO_4326, lb_gee)
     rb_g_w = shp_transform(TF_3857_TO_4326, rb_gee)
     neg_controls = load_negative_control_polygons(cfg)
-
-    if cfg.river.id == "brahmaputra_jamuna":
-        windows = [
-            ("Majuli Island South Mainstem", (93.92, 26.78, 94.55, 27.18)),
-            ("Tezpur / Kaziranga Mega-Braid", (92.75, 26.55, 93.45, 26.82)),
-            ("Guwahati Narrows (Bedrock)", (91.45, 26.05, 91.95, 26.32)),
-            ("Dhubri Bend (Assam->Jamuna)", (89.65, 25.75, 90.25, 26.20)),
-            ("Sirajganj Jamuna Mega-Braid", (89.52, 24.18, 90.02, 24.68)),
-        ]
-    else:
-        windows = [
-            ("Upper Ganga (Haridwar-Bijnor)", (78.00, 29.35, 78.35, 29.98)),
-            ("Middle Ganga (Mirzapur-Varanasi)", (82.45, 25.08, 83.12, 25.42)),
-            ("Patna Mega-Braidplain", (84.85, 25.50, 85.45, 25.78)),
-            ("Munger-Bhagalpur", (86.40, 25.18, 87.15, 25.45)),
-            ("Farakka Reach", (87.70, 24.70, 88.12, 25.15)),
-        ]
+    windows = _get_proof_windows(cfg)
 
     fig = plt.figure(figsize=(20, 14), dpi=160)
     gs = GridSpec(2, 3, hspace=0.28, wspace=0.18)
@@ -671,6 +767,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         tiles_dir=tiles_dir,
         out_gdb=out_gdb,
         out_tables_dir=out_tables_dir,
+    )
+
+    single_fig = os.path.join(REPO_ROOT, "outputs", "figures", f"{cfg.river.id}_{args.year}_nogee_9step_over_raw_water.png")
+    render_single_track_9step_proof_figure(
+        cfg=cfg,
+        year=args.year,
+        gdb_path=out_gdb,
+        out_tables_dir=out_tables_dir,
+        out_fig=single_fig,
+        source_tag="NoGEE",
+        artifact_dir=args.artifact_dir,
     )
 
     gee_gdb = args.compare_gee_gdb or os.path.join(

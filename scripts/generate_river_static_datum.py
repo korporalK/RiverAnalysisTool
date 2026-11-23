@@ -82,6 +82,9 @@ class RiverDatumSpec:
     config_yaml_rel: str = ""
     majuli_bbox_wgs84: Optional[Tuple[float, float, float, float]] = None
     majuli_south_max_lat: Optional[float] = None
+    proof_zooms: List[Tuple[str, Tuple[float, float, float, float], Tuple[float, float], str]] = field(
+        default_factory=list
+    )
 
 
 BRAHMAPUTRA_SPEC = RiverDatumSpec(
@@ -134,7 +137,117 @@ BRAHMAPUTRA_SPEC = RiverDatumSpec(
     config_yaml_rel="rivers/brahmaputra_jamuna/config.yaml",
     majuli_bbox_wgs84=(94.00, 26.80, 94.50, 27.20),
     majuli_south_max_lat=27.08,
+    proof_zooms=[
+        ("Zoom 1: Sadiya / Pasighat Inlet", (95.05, 27.70, 95.60, 28.22), (95.35, 28.05), "Start"),
+        ("Zoom 2: Majuli South Channel", (93.92, 26.76, 94.55, 27.24), (94.25, 26.86), "South Mainstem"),
+        ("Zoom 3: Dhubri / Jamuna Bend", (89.55, 25.35, 90.20, 26.25), (89.99, 26.01), "Dhubri Bend"),
+        ("Zoom 4: Goalondo Ghat Terminus", (89.52, 23.68, 90.02, 24.15), (89.75, 23.82), "Goalondo Terminus"),
+    ],
 )
+
+
+YANGTZE_SPEC = RiverDatumSpec(
+    river_id="yangtze",
+    river_name="Middle-Lower Yangtze River",
+    start_lonlat=(111.0030, 30.8230),  # Three Gorges Dam / Yichang gorge exit
+    end_lonlat=(120.2700, 31.9450),    # Jiangyin Yangtze Bridge (pre-estuary narrows)
+    bounds_wgs84=(110.80, 29.10, 120.60, 32.60),
+    waypoints_lonlat=[
+        (111.003, 30.823),  # Three Gorges Dam / Sandouping
+        (111.278, 30.720),  # Gezhouba / Yichang
+        (111.500, 30.310),  # Zhicheng transition
+        (112.230, 30.300),  # Jingzhou / Shashi
+        (112.400, 29.730),  # Shishou upper Jingjiang bends
+        (112.900, 29.820),  # Jianli lower Jingjiang bends
+        (113.130, 29.430),  # Chenglingji / Dongting Lake outlet
+        (113.880, 30.050),  # Jiayu
+        (114.280, 30.550),  # Wuhan
+        (115.200, 30.220),  # Huangshi / Qichun
+        (116.000, 29.740),  # Jiujiang
+        (116.220, 29.750),  # Hukou / Poyang Lake outlet
+        (117.050, 30.500),  # Anqing
+        (117.780, 30.920),  # Tongling
+        (118.350, 31.340),  # Wuhu
+        (118.730, 32.080),  # Nanjing
+        (119.450, 32.220),  # Zhenjiang / Yangzhou
+        (119.950, 32.180),  # Taizhou / Changzhou
+        (120.270, 31.945),  # Jiangyin Terminus
+    ],
+    expected_flow_vector=(0.9781, 0.2079),
+    expected_flow_direction_deg=78.0,
+    corridor_radius_deg=0.18,
+    avoid_boxes_wgs84=[
+        # Exclude Dongting Lake interior south of Chenglingji mouth
+        (111.95, 28.70, 113.12, 29.36),
+        # Exclude Poyang Lake interior south of Hukou mouth
+        (115.85, 28.80, 116.70, 29.62),
+        # Exclude Honghu Lake north of Jianli-Xindi reach
+        (113.20, 29.86, 113.55, 30.12),
+    ],
+    centerline_out_rel="rivers/yangtze/centerline/yangtze_centerline_wgs84.geojson",
+    stations_out_rel="rivers/yangtze/centerline/yangtze_stations_500m.geojson",
+    dem_vrt_rel="DEM_Cache/yangtze_dem_mosaic.vrt",
+    neg_ctrl_out_rel="rivers/yangtze/negative_control_masks.geojson",
+    config_yaml_rel="rivers/yangtze/config.yaml",
+    proof_zooms=[
+        ("Zoom 1: Three Gorges & Yichang", (110.95, 30.15, 111.65, 30.90), (111.003, 30.823), "Three Gorges"),
+        ("Zoom 2: Jingjiang Meander Cutoffs", (112.20, 29.40, 113.18, 29.95), (112.40, 29.73), "Jingjiang"),
+        ("Zoom 3: Wuhan & Poyang Mouth", (115.70, 29.55, 116.55, 30.10), (116.22, 29.75), "Hukou / Poyang"),
+        ("Zoom 4: Nanjing-Jiangyin Terminus", (118.65, 31.80, 120.40, 32.35), (120.27, 31.945), "Jiangyin Terminus"),
+    ],
+)
+
+
+UCAYALI_SPEC = RiverDatumSpec(
+    river_id="ucayali",
+    river_name="Ucayali-Upper Amazon River",
+    start_lonlat=(-73.7580, -10.7000),  # Atalaya Tambo-Urubamba confluence
+    end_lonlat=(-73.1700, -3.7200),     # Iquitos Upper Amazon
+    bounds_wgs84=(-75.60, -10.90, -72.90, -3.50),
+    waypoints_lonlat=[
+        (-73.758, -10.700),  # Atalaya Tambo-Urubamba confluence
+        (-73.920, -10.120),  # Upper Ucayali
+        (-74.120, -9.550),   # Bolognesi reach
+        (-74.450, -8.850),   # Iparia / Pachitea confluence
+        (-74.520, -8.380),   # Pucallpa meander belt
+        (-74.750, -7.950),   # Lower Ucayali
+        (-75.010, -7.340),   # Contamana meanders
+        (-75.150, -6.920),   # Orellana / Sarayacu
+        (-74.980, -6.420),   # Dos de Mayo
+        (-74.700, -5.850),   # Requena south
+        (-73.850, -5.050),   # Requena / Tapiche confluence
+        (-73.470, -4.450),   # Nauta-Ucayali Amazon confluence
+        (-73.250, -4.000),   # Tamshiyacu
+        (-73.170, -3.720),   # Iquitos Terminus
+    ],
+    expected_flow_vector=(0.0872, 0.9962),
+    expected_flow_direction_deg=5.0,
+    corridor_radius_deg=0.25,
+    avoid_boxes_wgs84=[
+        # Exclude Maranon River western trunk upstream of Nauta confluence
+        (-75.30, -4.75, -73.68, -4.25),
+        # Exclude lower Pachitea tributary trunk southwest of confluence
+        (-75.20, -9.25, -74.68, -8.72),
+    ],
+    centerline_out_rel="rivers/ucayali/centerline/ucayali_centerline_wgs84.geojson",
+    stations_out_rel="rivers/ucayali/centerline/ucayali_stations_500m.geojson",
+    dem_vrt_rel="DEM_Cache/ucayali_dem_mosaic.vrt",
+    neg_ctrl_out_rel="rivers/ucayali/negative_control_masks.geojson",
+    config_yaml_rel="rivers/ucayali/config.yaml",
+    proof_zooms=[
+        ("Zoom 1: Atalaya Headwaters", (-74.10, -10.80, -73.50, -10.05), (-73.758, -10.700), "Atalaya Start"),
+        ("Zoom 2: Pucallpa Free Meanders", (-74.80, -8.70, -74.20, -8.00), (-74.520, -8.380), "Pucallpa"),
+        ("Zoom 3: Contamana Neck Cutoffs", (-75.35, -7.55, -74.75, -6.80), (-75.010, -7.340), "Contamana"),
+        ("Zoom 4: Nauta-Iquitos Amazon", (-73.85, -4.65, -73.05, -3.60), (-73.170, -3.720), "Iquitos Terminus"),
+    ],
+)
+
+
+RIVER_SPECS: Dict[str, RiverDatumSpec] = {
+    "brahmaputra_jamuna": BRAHMAPUTRA_SPEC,
+    "yangtze": YANGTZE_SPEC,
+    "ucayali": UCAYALI_SPEC,
+}
 
 
 def _worldcover_tile_ids(bounds_wgs84: Tuple[float, float, float, float]) -> List[str]:
@@ -211,13 +324,17 @@ def ensure_corridor_dem_vrt(
 
     def _fetch_one(spec: Tuple[float, float, str, str]) -> str:
         _, _, tid, url = spec
-        p = download_copernicus_tile(tid, url, cache_dir, timeout_sec=120)
-        if not p or not os.path.exists(p):
-            raise RuntimeError(f"Failed to download Copernicus GLO-30 tile: {tid} ({url})")
-        return os.path.abspath(p)
+        import time
+
+        for attempt in range(1, 5):
+            p = download_copernicus_tile(tid, url, cache_dir, timeout_sec=120)
+            if p and os.path.exists(p) and os.path.getsize(p) > 1024 * 1024:
+                return os.path.abspath(p)
+            time.sleep(2.0 * attempt)
+        raise RuntimeError(f"Failed to download Copernicus GLO-30 tile after retries: {tid} ({url})")
 
     local_tiles: List[str] = []
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+    with ThreadPoolExecutor(max_workers=min(3, max_workers)) as pool:
         futs = [pool.submit(_fetch_one, s) for s in tile_specs]
         for fut in as_completed(futs):
             local_tiles.append(fut.result())
@@ -846,10 +963,16 @@ def validate_centerline_qa(
     from shapely.geometry import shape
 
     neg_feats = neg_ctrl_geojson.get("features", [])
-    assert len(neg_feats) >= 1, "Expected >= 1 Majuli negative control polygon"
-    maj_poly = shape(neg_feats[0]["geometry"])
-    assert maj_poly.is_valid and not maj_poly.is_empty
-    assert maj_poly.disjoint(centerline), "Majuli negative control mask intersects centerline"
+    if spec.majuli_bbox_wgs84:
+        assert len(neg_feats) >= 1, "Expected >= 1 Majuli negative control polygon"
+        maj_poly = shape(neg_feats[0]["geometry"])
+        assert maj_poly.is_valid and not maj_poly.is_empty
+        assert maj_poly.disjoint(centerline), "Majuli negative control mask intersects centerline"
+    else:
+        for feat in neg_feats:
+            nc_poly = shape(feat["geometry"])
+            assert nc_poly.is_valid and not nc_poly.is_empty
+            assert nc_poly.disjoint(centerline), "Negative control mask intersects centerline"
 
     return {
         "is_simple": bool(centerline.is_simple),
@@ -862,8 +985,54 @@ def validate_centerline_qa(
         "start_offset_km": round(start_err_km, 4),
         "end_offset_km": round(end_err_km, 4),
         "majuli_south_max_lat_obs": round(float(majuli_max_lat_obs), 4) if majuli_max_lat_obs is not None else None,
-        "majuli_mask_area_km2": neg_feats[0]["properties"].get("area_km2"),
+        "majuli_mask_area_km2": neg_feats[0]["properties"].get("area_km2") if (spec.majuli_bbox_wgs84 and neg_feats) else None,
     }
+
+
+def extract_avoid_box_negative_controls_geojson(
+    spec: RiverDatumSpec,
+    centerline: LineString,
+    out_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Builds validated negative-control exclusion GeoJSON from `spec.avoid_boxes_wgs84` outside centerline clearance."""
+    utm = DynamicUTMTransformer("EPSG:4326")
+    safe_cl = centerline.buffer(0.015)  # Keep >= 1.5 km clearance from river mainstem
+    feats: List[Dict[str, Any]] = []
+    for idx, b in enumerate(spec.avoid_boxes_wgs84, start=1):
+        geom = box(*b).difference(safe_cl)
+        if not geom.is_valid:
+            geom = geom.buffer(0)
+        if geom.is_empty:
+            continue
+        if geom.geom_type == "MultiPolygon":
+            geom = max(geom.geoms, key=lambda p: p.area)
+        if geom.geom_type != "Polygon" or geom.area <= 0:
+            continue
+        c_lon, c_lat = geom.centroid.x, geom.centroid.y
+        area_km2 = utm.project_geometry_to_local_utm(geom, c_lon, c_lat).area / 1e6
+        feats.append(
+            {
+                "type": "Feature",
+                "properties": {
+                    "mask_id": f"{spec.river_id}_excl_{idx}",
+                    "name": f"{spec.river_name} Off-Channel Exclusion Zone {idx}",
+                    "area_km2": round(float(area_km2), 2),
+                    "exclude_water": True,
+                },
+                "geometry": json.loads(json.dumps(geom.__geo_interface__)),
+            }
+        )
+    fc = {
+        "type": "FeatureCollection",
+        "name": f"{spec.river_id}_negative_control_masks",
+        "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:OGC:1.3:CRS84"}},
+        "features": feats,
+    }
+    if out_path:
+        os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+        with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(fc, f, indent=2)
+    return fc
 
 
 def update_river_config_length(
@@ -902,11 +1071,12 @@ def render_static_datum_verification_plot(
     tiles: List[Dict[str, Any]],
     out_fig_path: str,
     copy_artifact_path: Optional[str] = None,
+    spec: RiverDatumSpec = BRAHMAPUTRA_SPEC,
 ) -> str:
     """
-    Renders a 5-panel visual verification plot:
-      Top row (spanning 2 cols): Full corridor overview (WorldCover water + DEM hillshade + centerline + Majuli mask + 150 km tiles colored by UTM zone)
-      Bottom 4 panels: Zooms at Sadiya/Pasighat, Majuli Island, Dhubri/Jamuna, and Goalondo Ghat.
+    Renders a 5-panel visual verification plot for any `RiverDatumSpec`:
+      Top row: Full corridor overview (WorldCover water + DEM hillshade + centerline + masks + tile plan)
+      Bottom 4 panels: River-specific zoomed proof windows.
     """
     import matplotlib
 
@@ -918,10 +1088,11 @@ def render_static_datum_verification_plot(
     from matplotlib.patches import Patch
     from shapely.geometry import shape
 
+    min_lon, min_lat, max_lon, max_lat = spec.bounds_wgs84
+
     gdal.UseExceptions()
     ds_wc = gdal.Open(wc_tif_path, gdal.GA_ReadOnly)
     gt_wc = ds_wc.GetGeoTransform()
-    # Read 5x overview for fast crisp background plotting
     wc_arr = ds_wc.ReadAsArray()
     ds_wc = None
 
@@ -931,9 +1102,9 @@ def render_static_datum_verification_plot(
         ds_dem,
         format="MEM",
         dstSRS="EPSG:4326",
-        outputBounds=(89.40, 23.60, 95.70, 28.30),
-        width=wc_arr.shape[1] // 4,
-        height=wc_arr.shape[0] // 4,
+        outputBounds=spec.bounds_wgs84,
+        width=max(200, wc_arr.shape[1] // 4),
+        height=max(200, wc_arr.shape[0] // 4),
         resampleAlg="bilinear",
     )
     dem_arr = dem_ds.ReadAsArray().astype(np.float32)
@@ -959,7 +1130,6 @@ def render_static_datum_verification_plot(
     hs = hs[:sh_h, :sh_w]
     wc_sub = wc_sub[:sh_h, :sh_w]
 
-    # Compose clean light terrain + crisp blue permanent water RGB image
     rgb = np.zeros((sh_h, sh_w, 3), dtype=np.float32)
     elev_norm = np.clip(np.log1p(np.maximum(0.0, dem_arr[:sh_h, :sh_w])) / 8.0, 0.0, 1.0)
     base_shade = 0.88 - 0.30 * elev_norm + 0.14 * (hs - 0.65)
@@ -970,80 +1140,82 @@ def render_static_datum_verification_plot(
     rgb[is_w] = [0.22, 0.56, 0.82]
 
     cl_x, cl_y = centerline.xy
-    maj_poly = shape(neg_ctrl_fc["features"][0]["geometry"])
-    mj_x, mj_y = maj_poly.exterior.xy
+    neg_polys = [shape(ft["geometry"]) for ft in neg_ctrl_fc.get("features", [])]
 
     fig = plt.figure(figsize=(18, 12), dpi=180)
     gs = GridSpec(2, 4, height_ratios=[1.25, 1.0], hspace=0.26, wspace=0.22)
 
-    zone_colors = {"EPSG:32645": "#1b9e77", "EPSG:32646": "#7570b3", "EPSG:32647": "#d95f02"}
+    palette = ["#1b9e77", "#7570b3", "#d95f02", "#e7298a", "#66a61e"]
+    unique_crs = sorted({t["crs"] for t in tiles})
+    zone_colors = {crs_s: palette[i % len(palette)] for i, crs_s in enumerate(unique_crs)}
 
-    # Panel A: Full Corridor Overview
     ax0 = fig.add_subplot(gs[0, :])
-    extent_all = [89.40, 95.70, 23.60, 28.30]
+    extent_all = [min_lon, max_lon, min_lat, max_lat]
     ax0.imshow(rgb, extent=extent_all, origin="upper", aspect="auto")
 
     for t in tiles:
         bx0, by0, bx1, by1 = t["bbox"]
         col = zone_colors.get(t["crs"], "#333333")
         ax0.add_patch(
-            Rectangle((bx0, by0), bx1 - bx0, by1 - by0, fill=False, edgecolor=col, linewidth=1.4, linestyle="--", zorder=4)
+            Rectangle((bx0, by0), bx1 - bx0, by1 - by0, fill=False, edgecolor=col, linewidth=1.3, linestyle="--", zorder=4)
         )
         t_num = t["label"].split("_")[1]
         ax0.text(
             0.5 * (bx0 + bx1),
-            by1 + 0.04,
+            by1 + 0.03,
             f"T{t_num}",
             color=col,
-            fontsize=8.5,
+            fontsize=7.5,
             fontweight="bold",
             ha="center",
             va="bottom",
-            bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.75),
+            bbox=dict(boxstyle="round,pad=0.1", fc="white", ec="none", alpha=0.72),
             zorder=6,
         )
 
-    ax0.fill(mj_x, mj_y, facecolor="#e7298a", alpha=0.35, edgecolor="#e7298a", linewidth=1.6, zorder=5)
-    ax0.plot(cl_x, cl_y, color="#ffd92f", linewidth=3.4, zorder=6)
-    ax0.plot(cl_x, cl_y, color="#b10026", linewidth=1.7, zorder=7)
+    for npg in neg_polys:
+        for pg in (npg.geoms if isinstance(npg, MultiPolygon) else [npg]):
+            nx_p, ny_p = pg.exterior.xy
+            ax0.fill(nx_p, ny_p, facecolor="#e7298a", alpha=0.35, edgecolor="#e7298a", linewidth=1.4, zorder=5)
+    ax0.plot(cl_x, cl_y, color="#ffd92f", linewidth=3.2, zorder=6)
+    ax0.plot(cl_x, cl_y, color="#b10026", linewidth=1.6, zorder=7)
 
-    # 100 km station ticks
     for feat in stations_fc["features"]:
         skm = feat["properties"]["station_km"]
-        if abs(skm % 100.0) < 0.01:
+        if abs(skm % 200.0) < 0.01:
             px, py = feat["geometry"]["coordinates"]
-            ax0.scatter([px], [py], c="#111111", s=26, zorder=8)
+            ax0.scatter([px], [py], c="#111111", s=24, zorder=8)
             if skm > 0:
-                ax0.text(px + 0.04, py - 0.11, f"{int(round(skm))} km", fontsize=7.5, color="#111111",
+                ax0.text(px + 0.03, py - 0.08, f"{int(round(skm))} km", fontsize=7.0, color="#111111",
                          bbox=dict(boxstyle="round,pad=0.1", fc="white", ec="none", alpha=0.72), zorder=8)
 
     ax0.scatter([cl_x[0], cl_x[-1]], [cl_y[0], cl_y[-1]], c=["#00a86b", "#000000"], s=65, zorder=9, edgecolors="white")
-    ax0.set_xlim(89.35, 95.75)
-    ax0.set_ylim(23.55, 28.35)
+    ax0.set_xlim(min_lon - 0.05, max_lon + 0.05)
+    ax0.set_ylim(min_lat - 0.05, max_lat + 0.05)
     ax0.set_title(
-        f"Brahmaputra-Jamuna Static Datum & Option A Tile Coverage ({len(tiles)} Tiles x 150 km, 15 km Overlap)",
+        f"{spec.river_name} Static Datum & Tile Coverage ({len(tiles)} Tiles)",
         fontsize=12.5,
         fontweight="bold",
         pad=10,
     )
-    ax0.set_xlabel("Longitude (°E)")
-    ax0.set_ylabel("Latitude (°N)")
+    ax0.set_xlabel("Longitude (°)")
+    ax0.set_ylabel("Latitude (°)")
 
     legend_handles = [
         Line2D([0], [0], color="#b10026", lw=2.2, label="Oriented Mainstem Centerline (300 m step)"),
-        Patch(facecolor="#e7298a", alpha=0.38, edgecolor="#e7298a", label="Majuli Negative Control Mask"),
+        Patch(facecolor="#e7298a", alpha=0.38, edgecolor="#e7298a", label="Negative Control Exclusion Masks"),
         Patch(facecolor=(0.22, 0.56, 0.82), label="ESA WorldCover Permanent Water (Class 80)"),
-        Line2D([0], [0], color="#d95f02", lw=1.5, ls="--", label="Tile BBox UTM 47N (EPSG:32647)"),
-        Line2D([0], [0], color="#7570b3", lw=1.5, ls="--", label="Tile BBox UTM 46N (EPSG:32646)"),
-        Line2D([0], [0], color="#1b9e77", lw=1.5, ls="--", label="Tile BBox UTM 45N (EPSG:32645)"),
+    ] + [
+        Line2D([0], [0], color=zone_colors[crs_s], lw=1.5, ls="--", label=f"Tile BBox {crs_s}")
+        for crs_s in unique_crs
     ]
-    ax0.legend(handles=legend_handles, loc="lower right", fontsize=8.5, framealpha=0.92, ncol=2)
+    ax0.legend(handles=legend_handles, loc="lower right", fontsize=8.0, framealpha=0.92, ncol=2)
 
-    zooms = [
-        ("Zoom 1: Sadiya / Pasighat Inlet", (95.05, 27.70, 95.60, 28.22), (95.35, 28.05), "Start (95.35°E, 28.05°N)"),
-        ("Zoom 2: Majuli South Channel", (93.92, 26.76, 94.55, 27.24), (94.25, 26.86), "South Mainstem"),
-        ("Zoom 3: Dhubri / Jamuna Bend", (89.55, 25.35, 90.20, 26.25), (89.99, 26.01), "Dhubri Bend"),
-        ("Zoom 4: Goalondo Ghat Terminus", (89.52, 23.68, 90.02, 24.15), (89.75, 23.82), "Goalondo Terminus"),
+    zooms = spec.proof_zooms or [
+        ("Zoom 1: Headwaters", (cl_x[0] - 0.3, cl_y[0] - 0.3, cl_x[0] + 0.3, cl_y[0] + 0.3), (cl_x[0], cl_y[0]), "Start"),
+        ("Zoom 2: Upper-Mid", (cl_x[len(cl_x)//3] - 0.3, cl_y[len(cl_y)//3] - 0.3, cl_x[len(cl_x)//3] + 0.3, cl_y[len(cl_y)//3] + 0.3), (cl_x[len(cl_x)//3], cl_y[len(cl_y)//3]), "Upper-Mid"),
+        ("Zoom 3: Lower-Mid", (cl_x[2*len(cl_x)//3] - 0.3, cl_y[2*len(cl_y)//3] - 0.3, cl_x[2*len(cl_x)//3] + 0.3, cl_y[2*len(cl_y)//3] + 0.3), (cl_x[2*len(cl_x)//3], cl_y[2*len(cl_y)//3]), "Lower-Mid"),
+        ("Zoom 4: Terminus", (cl_x[-1] - 0.3, cl_y[-1] - 0.3, cl_x[-1] + 0.3, cl_y[-1] + 0.3), (cl_x[-1], cl_y[-1]), "End"),
     ]
 
     for col_i, (title, zb, pt_lbl, txt_lbl) in enumerate(zooms):
@@ -1056,28 +1228,27 @@ def render_static_datum_verification_plot(
         zsub = wc_arr[r0:r1, c0:c1]
         zrgb = np.full((zsub.shape[0], zsub.shape[1], 3), 0.93, dtype=np.float32)
         zrgb[zsub == 80] = [0.20, 0.54, 0.82]
-        zrgb[zsub == 60] = [0.85, 0.80, 0.68]  # bare sandbar
-        zrgb[(zsub == 10) | (zsub == 30) | (zsub == 40)] = [0.82, 0.89, 0.78]  # veg/crop
+        zrgb[zsub == 60] = [0.85, 0.80, 0.68]
+        zrgb[(zsub == 10) | (zsub == 30) | (zsub == 40)] = [0.82, 0.89, 0.78]
 
         ax.imshow(zrgb, extent=[zx0, zx1, zy0, zy1], origin="upper", aspect="auto")
-        if col_i == 1:
-            ax.fill(mj_x, mj_y, facecolor="#e7298a", alpha=0.35, edgecolor="#e7298a", linewidth=1.8, zorder=5)
-            ax.text(94.25, 27.01, "Majuli Island\n(Excluded Core)", color="#880e4f", fontsize=8,
-                    fontweight="bold", ha="center", va="center",
-                    bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="#e7298a", alpha=0.82), zorder=8)
-        ax.plot(cl_x, cl_y, color="#ffd92f", linewidth=3.4, zorder=6)
-        ax.plot(cl_x, cl_y, color="#b10026", linewidth=1.8, zorder=7)
+        for npg in neg_polys:
+            for pg in (npg.geoms if isinstance(npg, MultiPolygon) else [npg]):
+                nx_p, ny_p = pg.exterior.xy
+                ax.fill(nx_p, ny_p, facecolor="#e7298a", alpha=0.35, edgecolor="#e7298a", linewidth=1.6, zorder=5)
+        ax.plot(cl_x, cl_y, color="#ffd92f", linewidth=3.2, zorder=6)
+        ax.plot(cl_x, cl_y, color="#b10026", linewidth=1.6, zorder=7)
         ax.scatter([pt_lbl[0]], [pt_lbl[1]], c="#111111", s=45, zorder=9, edgecolors="white")
         ax.set_xlim(zx0, zx1)
         ax.set_ylim(zy0, zy1)
         ax.set_title(title, fontsize=10, fontweight="bold")
-        ax.set_xlabel("Lon (°E)", fontsize=8.5)
+        ax.set_xlabel("Lon (°)", fontsize=8.5)
         if col_i == 0:
-            ax.set_ylabel("Lat (°N)", fontsize=8.5)
+            ax.set_ylabel("Lat (°)", fontsize=8.5)
         ax.tick_params(labelsize=8)
 
     fig.suptitle(
-        "Phase 7 Static Datum Verification — Brahmaputra–Jamuna Centerline, Majuli Negative Control & GEE Tile Plan",
+        f"Static Datum Verification — {spec.river_name} Centerline, Exclusion Masks & Tile Plan",
         fontsize=14,
         fontweight="bold",
         y=0.985,
@@ -1095,25 +1266,28 @@ def render_static_datum_verification_plot(
     return out_fig_path
 
 
-def build_brahmaputra_static_assets(
+def build_river_static_assets(
+    river_id: str,
     repo_root: str = REPO_ROOT,
     artifact_fig_path: Optional[str] = None,
+    tile_length_km: float = 60.0,
+    overlap_km: float = 6.0,
 ) -> Dict[str, Any]:
-    """Orchestrates end-to-end automated Brahmaputra-Jamuna static asset creation and QA."""
-    spec = BRAHMAPUTRA_SPEC
+    """Orchestrates end-to-end automated static datum creation and QA for any `RIVER_SPECS` river."""
+    spec = RIVER_SPECS[river_id]
     dem_cache_dir = os.path.join(repo_root, "DEM_Cache")
-    wc_tif = os.path.join(dem_cache_dir, "brahmaputra_worldcover_100m.tif")
+    wc_tif = os.path.join(dem_cache_dir, f"{spec.river_id}_worldcover_100m.tif")
     dem_vrt = os.path.join(repo_root, spec.dem_vrt_rel)
     cl_path = os.path.join(repo_root, spec.centerline_out_rel)
     st_path = os.path.join(repo_root, spec.stations_out_rel)
     neg_path = os.path.join(repo_root, spec.neg_ctrl_out_rel)
     cfg_path = os.path.join(repo_root, spec.config_yaml_rel)
-    fig_path = os.path.join(repo_root, "outputs", "figures", "brahmaputra_static_datum_verification.png")
+    fig_path = os.path.join(repo_root, "outputs", "figures", f"{spec.river_id}_static_datum_verification.png")
 
-    print("1. Ensuring ESA WorldCover 100 m hydrography mosaic...", flush=True)
+    print(f"[{spec.river_id}] 1. Ensuring ESA WorldCover 100 m hydrography mosaic...", flush=True)
     ensure_worldcover_water_mosaic(spec.bounds_wgs84, wc_tif, res_deg=0.001)
 
-    print("2. Extracting initial hydrographic mainstem centerline...", flush=True)
+    print(f"[{spec.river_id}] 2. Extracting initial hydrographic mainstem centerline...", flush=True)
     cl_initial = extract_hydrographic_mainstem_centerline(
         wc_tif_path=wc_tif,
         spec=spec,
@@ -1122,23 +1296,17 @@ def build_brahmaputra_static_assets(
         resample_spacing_m=300.0,
     )
 
-    print("3. Fetching/building Copernicus GLO-30 corridor DEM VRT across UTM 45N/46N/47N...", flush=True)
-    mirror_vrts = [
-        os.path.join(repo_root, "data", "brahmaputra_jamuna", str(yr), "dem", "brahmaputra_corridor_dem_30m.vrt")
-        for yr in (2022, 2024)
-    ]
-    for yr in (2022, 2024):
-        os.makedirs(os.path.join(repo_root, "data", "brahmaputra_jamuna", str(yr), "tiles"), exist_ok=True)
+    print(f"[{spec.river_id}] 3. Fetching/building Copernicus GLO-30 corridor DEM VRT...", flush=True)
     _, dem_tiles = ensure_corridor_dem_vrt(
         guide_line_wgs84=cl_initial,
         dem_vrt_path=dem_vrt,
         cache_dir=dem_cache_dir,
-        mirror_vrt_paths=mirror_vrts,
+        mirror_vrt_paths=None,
         buffer_deg=0.25,
         max_workers=6,
     )
 
-    print("4. Re-verifying upstream->downstream orientation against DEM mosaic...", flush=True)
+    print(f"[{spec.river_id}] 4. Re-verifying upstream->downstream orientation against DEM mosaic...", flush=True)
     oriented_coords = enforce_upstream_to_downstream(
         list(cl_initial.coords),
         dem_vrt_path=dem_vrt,
@@ -1148,29 +1316,36 @@ def build_brahmaputra_static_assets(
     )
     centerline = LineString(oriented_coords)
 
-    print("5. Writing centerline and 500 m stations GeoJSONs...", flush=True)
+    print(f"[{spec.river_id}] 5. Writing centerline and 500 m stations GeoJSONs...", flush=True)
     geom_stats = export_centerline_and_stations_geojson(spec, centerline, cl_path, st_path, spacing_m=500.0)
 
-    print("6. Delineating Majuli Island negative control polygon...", flush=True)
-    neg_fc = extract_majuli_negative_control_geojson(
-        wc_tif_path=wc_tif,
-        centerline=centerline,
-        bbox_wgs84=spec.majuli_bbox_wgs84 or (94.00, 26.80, 94.50, 27.20),
-        out_path=neg_path,
-    )
+    print(f"[{spec.river_id}] 6. Building negative control exclusion masks...", flush=True)
+    if spec.majuli_bbox_wgs84:
+        neg_fc = extract_majuli_negative_control_geojson(
+            wc_tif_path=wc_tif,
+            centerline=centerline,
+            bbox_wgs84=spec.majuli_bbox_wgs84,
+            out_path=neg_path,
+        )
+    else:
+        neg_fc = extract_avoid_box_negative_controls_geojson(
+            spec=spec,
+            centerline=centerline,
+            out_path=neg_path,
+        )
 
-    print("7. Running mandatory static datum QA gate...", flush=True)
+    print(f"[{spec.river_id}] 7. Running mandatory static datum QA gate...", flush=True)
     qa_report = validate_centerline_qa(centerline, spec, neg_fc)
 
-    print("8. Syncing rivers/brahmaputra_jamuna/config.yaml length & loading config...", flush=True)
+    print(f"[{spec.river_id}] 8. Syncing {spec.config_yaml_rel} length & generating tiles...", flush=True)
     update_river_config_length(cfg_path, geom_stats["total_utm_km"])
-    cfg = load_river_config("brahmaputra_jamuna", repo_root=repo_root)
-    tiles = generate_corridor_tiles(cfg, tile_length_km=150.0, overlap_km=15.0)
+    cfg = load_river_config(spec.river_id, repo_root=repo_root)
+    tiles = generate_corridor_tiles(cfg, tile_length_km=tile_length_km, overlap_km=overlap_km)
 
     with open(st_path, "r", encoding="utf-8") as f:
         stations_fc = json.load(f)
 
-    print("9. Rendering 5-panel verification figure...", flush=True)
+    print(f"[{spec.river_id}] 9. Rendering 5-panel verification figure...", flush=True)
     render_static_datum_verification_plot(
         wc_tif_path=wc_tif,
         dem_vrt_path=dem_vrt,
@@ -1180,9 +1355,11 @@ def build_brahmaputra_static_assets(
         tiles=tiles,
         out_fig_path=fig_path,
         copy_artifact_path=artifact_fig_path,
+        spec=spec,
     )
 
     return {
+        "river_id": spec.river_id,
         "centerline_geojson": cl_path,
         "stations_geojson": st_path,
         "negative_control_geojson": neg_path,
@@ -1190,19 +1367,43 @@ def build_brahmaputra_static_assets(
         "dem_tile_count": len(dem_tiles),
         "worldcover_tif": wc_tif,
         "verification_figure": fig_path,
-        "num_gee_tiles": len(tiles),
+        "num_corridor_tiles": len(tiles),
         "geom_stats": geom_stats,
         "qa_report": qa_report,
     }
 
 
+def build_brahmaputra_static_assets(
+    repo_root: str = REPO_ROOT,
+    artifact_fig_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Backwards-compatible Brahmaputra static asset entry point."""
+    wc_tif = os.path.join(repo_root, "DEM_Cache", "brahmaputra_worldcover_100m.tif")
+    res = build_river_static_assets(
+        river_id="brahmaputra_jamuna",
+        repo_root=repo_root,
+        artifact_fig_path=artifact_fig_path,
+        tile_length_km=150.0,
+        overlap_km=15.0,
+    )
+    return res
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build & validate Brahmaputra-Jamuna static datum assets.")
-    parser.add_argument("--river", default="brahmaputra_jamuna", choices=["brahmaputra_jamuna"])
+    parser = argparse.ArgumentParser(description="Build & validate global river static datum assets.")
+    parser.add_argument("--river", default="brahmaputra_jamuna", choices=sorted(RIVER_SPECS.keys()))
+    parser.add_argument("--tile-length-km", type=float, default=60.0)
+    parser.add_argument("--overlap-km", type=float, default=6.0)
     parser.add_argument("--artifact-fig", default=None, help="Optional artifact directory copy path for verification PNG")
     args = parser.parse_args()
 
-    res = build_brahmaputra_static_assets(repo_root=REPO_ROOT, artifact_fig_path=args.artifact_fig)
+    res = build_river_static_assets(
+        river_id=args.river,
+        repo_root=REPO_ROOT,
+        artifact_fig_path=args.artifact_fig,
+        tile_length_km=args.tile_length_km,
+        overlap_km=args.overlap_km,
+    )
     print("\n=== STATIC DATUM BUILD COMPLETE ===")
     print(json.dumps(res, indent=2))
     return 0

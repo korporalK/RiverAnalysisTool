@@ -476,7 +476,9 @@ def _clip_bankline_to_guide_span(
     """
     Clips off terminal wrap-around portions of a Jordan-split bankline that extend
     upstream of `start_margin_m` or downstream past `guide.length - end_margin_m`
-    (prevents LB and RB from sharing the polygon's downstream confluence edge).
+    (prevents LB and RB from sharing the polygon's downstream confluence edge),
+    and enforces strict head/tail longitudinal monotonicity so terminal J-hooks
+    never remain at upstream/downstream corridor boundaries.
     """
     coords = list(line.coords)
     if len(coords) < 4:
@@ -488,7 +490,7 @@ def _clip_bankline_to_guide_span(
         s_vals = s_vals[::-1]
     s_min_target = float(start_margin_m)
     s_max_target = max(s_min_target + 1000.0, float(guide.length) - float(end_margin_m))
-    # Find last index <= s_min_target before entering main corridor, and first index >= s_max_target
+    # Find first index >= s_min_target and first index >= s_max_target
     i_start = 0
     for idx, sv in enumerate(s_vals):
         if sv >= s_min_target:
@@ -500,8 +502,174 @@ def _clip_bankline_to_guide_span(
             i_end = idx
             break
     if i_end - i_start >= 2:
-        return LineString(coords[i_start : i_end + 1])
-    return line
+        coords = coords[i_start : i_end + 1]
+        s_vals = s_vals[i_start : i_end + 1]
+
+    # Strip any upstream head J-hook (where station starts higher and curls upstream before advancing)
+    n = len(coords)
+    k_win = min(max(25, int(0.03 * n)), n // 3)
+    if k_win >= 3:
+        i_min_head = min(range(k_win), key=lambda k: s_vals[k])
+        if s_vals[0] - s_vals[i_min_head] > 40.0 and (n - i_min_head) >= 4:
+            coords = coords[i_min_head:]
+            s_vals = s_vals[i_min_head:]
+            n = len(coords)
+            k_win = min(max(25, int(0.03 * n)), n // 3)
+
+    # Strip any downstream tail J-hook (where station peaks and curls backward around confluence shoal)
+    if k_win >= 3:
+        tail_start = max(0, n - k_win)
+        i_max_tail = max(range(tail_start, n), key=lambda k: s_vals[k])
+        if s_vals[i_max_tail] - s_vals[-1] > 40.0 and i_max_tail >= 3:
+            coords = coords[: i_max_tail + 1]
+            s_vals = s_vals[: i_max_tail + 1]
+            n = len(coords)
+            k_win = min(max(25, int(0.03 * n)), n // 3)
+
+    # Enforce strict non-reversing monotonicity inside the terminal 3% head and tail windows
+    if len(coords) >= 8 and k_win >= 2:
+        # Head monotonic filter
+        head_clean = [coords[0]]
+        s_prev = s_vals[0]
+        for idx in range(1, k_win):
+            if s_vals[idx] >= s_prev - 15.0:
+                head_clean.append(coords[idx])
+                s_prev = max(s_prev, s_vals[idx])
+        # Tail monotonic filter
+        tail_start = max(k_win, len(coords) - k_win)
+        mid_clean = coords[k_win:tail_start]
+        s_prev_t = float(guide.project(Point(mid_clean[-1]))) if mid_clean else s_prev
+        tail_clean: List[Tuple[float, float]] = []
+        for idx in range(tail_start, len(coords)):
+            if s_vals[idx] >= s_prev_t - 15.0:
+                tail_clean.append(coords[idx])
+                s_prev_t = max(s_prev_t, s_vals[idx])
+        merged_c = join_mod.dedup_coords(head_clean + mid_clean + tail_clean)
+        if len(merged_c) >= 4:
+            coords = merged_c
+
+    return LineString(coords) if len(coords) >= 2 else line
+
+
+def _tighten_mid_corridor_dry_bulges(
+    bankline: LineString,
+    guide: LineString,
+    water_polys: Sequence[Polygon],
+    opposite_bank: Optional[LineString] = None,
+    excl_union: Optional[Any] = None,
+    wet_anchor_tol_m: float = 200.0,
+    min_bulge_dist_m: float = 750.0,
+    max_chord_m: float = 15000.0,
+    max_water_density: float = 0.08,
+) -> Tuple[LineString, int]:
+    """
+    Identifies mid-corridor dry-terrace off-shoots where the bankline detaches from
+    active Step2 water (> `min_bulge_dist_m` from any active water polygon) between two
+    wet-anchored roots (`<= wet_anchor_tol_m` from water) over a span `<= max_chord_m`,
+    and replaces the dry excursion with a clean shoreline-connecting chord whenever the
+    enclosed bulge pocket has `< max_water_density` active water and the chord does not
+    slice through active water, opposite bank, or negative-control masks.
+    """
+    if not water_polys or bankline.length <= 0:
+        return bankline, 0
+    coords = list(bankline.coords)
+    n = len(coords)
+    if n < 12:
+        return bankline, 0
+
+    tree = STRtree(water_polys)
+    dists = np.zeros(n, dtype=float)
+    for i, c in enumerate(coords):
+        pt = Point(c)
+        cands = tree.query(pt.buffer(1500.0))
+        if len(cands) > 0:
+            dists[i] = min(float(pt.distance(water_polys[int(idx)])) for idx in cands)
+        else:
+            idx_near = int(tree.nearest(pt))
+            dists[i] = float(pt.distance(water_polys[idx_near]))
+
+    # Find contiguous dry runs (dists > wet_anchor_tol_m) whose peak exceeds min_bulge_dist_m
+    runs: List[Tuple[int, int]] = []
+    i = int(0.03 * n)
+    i_limit = int(0.97 * n)
+    while i < i_limit:
+        if dists[i] > wet_anchor_tol_m:
+            r0 = max(0, i - 1)
+            j = i
+            peak_d = dists[i]
+            while j < i_limit and dists[j] > wet_anchor_tol_m:
+                if dists[j] > peak_d:
+                    peak_d = dists[j]
+                j += 1
+            r1 = min(n - 1, j)
+            if peak_d >= min_bulge_dist_m and r1 > r0 + 2:
+                runs.append((r0, r1))
+            i = j + 1
+        else:
+            i += 1
+
+    if not runs:
+        return bankline, 0
+
+    n_tightened = 0
+    out_coords: List[Tuple[float, float]] = []
+    cur_idx = 0
+    for r0, r1 in runs:
+        p0, p1 = coords[r0], coords[r1]
+        chord_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+        if chord_len < 600.0 or chord_len > max_chord_m:
+            continue
+        sub_coords = coords[r0 : r1 + 1]
+        sub_line = LineString(sub_coords)
+        if sub_line.length < 1.25 * chord_len:
+            continue
+        chord = LineString([p0, p1])
+        if opposite_bank is not None and (chord.intersects(opposite_bank) or chord.distance(opposite_bank) < 50.0):
+            continue
+        if excl_union is not None and chord.intersects(excl_union):
+            continue
+        # Ensure chord does not slice through > 250 m of active water
+        wet_cut = 0.0
+        for idx in tree.query(chord):
+            wp = water_polys[int(idx)]
+            if chord.intersects(wp):
+                wet_cut += float(chord.intersection(wp).length)
+        if wet_cut > min(350.0, 0.15 * chord_len):
+            continue
+        # Evaluate water density inside enclosed bulge polygon
+        try:
+            b_poly = Polygon(sub_coords + [p0])
+            if not b_poly.is_valid:
+                b_poly = shapely.make_valid(b_poly)
+            b_area = float(b_poly.area)
+        except Exception:
+            continue
+        if b_area <= 10_000.0:
+            continue
+        w_area = 0.0
+        for idx in tree.query(b_poly):
+            wp = water_polys[int(idx)]
+            if b_poly.intersects(wp):
+                w_area += float(b_poly.intersection(wp).area)
+        if (w_area / b_area) >= max_water_density:
+            continue
+
+        # Replace dry off-shoot with densified chord
+        out_coords.extend(coords[cur_idx : r0 + 1])
+        n_sub = max(2, int(math.ceil(chord_len / 100.0)))
+        for k_s in range(1, n_sub):
+            tf_s = k_s / n_sub
+            out_coords.append((p0[0] + tf_s * (p1[0] - p0[0]), p0[1] + tf_s * (p1[1] - p0[1])))
+        cur_idx = r1
+        n_tightened += 1
+
+    if n_tightened == 0:
+        return bankline, 0
+    out_coords.extend(coords[cur_idx:])
+    res = LineString(join_mod.dedup_coords(out_coords))
+    if not res.is_simple:
+        res = rbe.untangle_bankline_self_intersections(res)
+    return res, n_tightened
 
 
 def _push_interior_water_vertices_to_outer_shore(
@@ -1266,6 +1434,16 @@ def run_full_9step_corridor(
     lb_pruned, lb_spikes = rbe.prune_dry_tentacle_spikes(lb_pruned, s2_polys, opposite_bank=rb_pruned)
     rb_pruned, rb_spikes = rbe.prune_dry_tentacle_spikes(rb_pruned, s2_polys, opposite_bank=lb_pruned)
 
+    # Tighten mid-corridor dry-terrace off-shoots (< 8% enclosed water density) back to active water edge
+    lb_pruned, n_bulge_l = _tighten_mid_corridor_dry_bulges(
+        lb_pruned, active_guide, s2_polys, opposite_bank=rb_pruned, excl_union=excl_union
+    )
+    rb_pruned, n_bulge_r = _tighten_mid_corridor_dry_bulges(
+        rb_pruned, active_guide, s2_polys, opposite_bank=lb_pruned, excl_union=excl_union
+    )
+    if n_bulge_l or n_bulge_r:
+        log_msg(f"  Tightened mid-corridor dry-terrace bulges: LB={n_bulge_l}, RB={n_bulge_r}")
+
     for fc_d6, m_loops, mom_cuts, bank_lbl in [
         ("Diff6_Snipped_Hairpin_Macro_Loops_LB", lb_macro_loops, lb_mom_cuts, "Left"),
         ("Diff6_Snipped_Hairpin_Macro_Loops_RB", rb_macro_loops, rb_mom_cuts, "Right"),
@@ -1353,6 +1531,8 @@ def run_full_9step_corridor(
     rb_final = rbe.prune_hairpin_loops(rb_final, max_neck_width=250.0, min_loop_length=350.0, max_loop_length=4000.0, opposite_bank=lb_final, guide_line=active_guide)
     lb_final, _ = join_mod.trim_terminal_cross_channel_cap(lb_final, active_guide)
     rb_final, _ = join_mod.trim_terminal_cross_channel_cap(rb_final, active_guide)
+    lb_final = _clip_bankline_to_guide_span(lb_final, active_guide, start_margin_m=500.0, end_margin_m=2000.0)
+    rb_final = _clip_bankline_to_guide_span(rb_final, active_guide, start_margin_m=500.0, end_margin_m=2000.0)
 
     # Enforce negative-control exclusion (e.g., Majuli Island core)
     if neg_controls:

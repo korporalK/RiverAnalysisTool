@@ -1,0 +1,130 @@
+# ==============================================================================
+# CONFIGURATION: Ucayali-Upper Amazon River (Continental Free-Meandering Corridor)
+# ==============================================================================
+river:
+  id: "ucayali"
+  name: "Ucayali-Upper Amazon River"
+  basin: "Amazon"
+  flow_direction: "N"
+  expected_flow_vector: [0.0872, 0.9962] # North-northeast bulk flow (~5 deg bearing)
+  expected_flow_direction_deg: 5.0
+
+datum:
+  centerline_geojson: "rivers/ucayali/centerline/ucayali_centerline_wgs84.geojson"
+  stations_500m_geojson: "rivers/ucayali/centerline/ucayali_stations_500m.geojson"
+  dem_mosaic_vrt: "DEM_Cache/ucayali_dem_mosaic.vrt"
+  reference_ground_length_km: 1278.6
+  coordinate_systems:
+    base_geographic_epsg: 4326
+    planar_work_epsg: 3857
+    utm_zones: [32718] # Southern Hemisphere UTM Zone 18S
+
+geomorphic_regimes:
+  - name: "Atalaya-Masisea Foreland Braided-Meandering Reach"
+    station_start_km: 0.0
+    station_end_km: 380.0
+    confinement_type: "semi_confined"
+    corridor_half_width_m: 6000.0
+    max_braid_proximity_m: 1500.0
+    max_braid_gap_m: 3500.0
+    max_braid_dist_from_guide_m: 5500.0
+    macro_loop_departure_ceiling_m: 4500.0
+    closing_longitudinal_m: 250.0
+    closing_lateral_m: 60.0
+    max_island_area_m2: 20000000.0
+    bridge_width_m: 700.0
+    step2_max_prox_m: 700.0
+    is_mountain_gorge: false
+
+  - name: "Pucallpa-Contamana-Orellana Hyper-Active Free-Meandering Belt"
+    station_start_km: 380.0
+    station_end_km: 1000.0
+    confinement_type: "alluvial"
+    corridor_half_width_m: 9000.0
+    max_braid_proximity_m: 2000.0
+    max_braid_gap_m: 4500.0
+    max_braid_dist_from_guide_m: 8500.0
+    macro_loop_departure_ceiling_m: 7000.0
+    closing_longitudinal_m: 300.0
+    closing_lateral_m: 80.0
+    max_island_area_m2: 35000000.0
+    bridge_width_m: 900.0
+    step2_max_prox_m: 900.0
+    is_mountain_gorge: false
+
+  - name: "Orellana-Requena-Nauta Lower Meander-Oxbow Belt"
+    station_start_km: 1000.0
+    station_end_km: 1420.0
+    confinement_type: "alluvial"
+    corridor_half_width_m: 9000.0
+    max_braid_proximity_m: 2000.0
+    max_braid_gap_m: 4500.0
+    max_braid_dist_from_guide_m: 8500.0
+    macro_loop_departure_ceiling_m: 7000.0
+    closing_longitudinal_m: 300.0
+    closing_lateral_m: 80.0
+    max_island_area_m2: 40000000.0
+    bridge_width_m: 950.0
+    step2_max_prox_m: 900.0
+    is_mountain_gorge: false
+
+  - name: "Nauta-Iquitos Upper Amazon Anabranching Reach"
+    station_start_km: 1420.0
+    station_end_km: 1800.0
+    confinement_type: "braided"
+    corridor_half_width_m: 11000.0
+    max_braid_proximity_m: 3000.0
+    max_braid_gap_m: 6500.0
+    max_braid_dist_from_guide_m: 10000.0
+    macro_loop_departure_ceiling_m: 8500.0
+    closing_longitudinal_m: 400.0
+    closing_lateral_m: 100.0
+    max_island_area_m2: 60000000.0
+    bridge_width_m: 1100.0
+    step2_max_prox_m: 1100.0
+    is_mountain_gorge: false
+
+spatial_filters:
+  max_transect_channel_width_m: 16000.0
+  min_channel_clearance_m: 20.0
+  water_density_threshold: 0.15
+  negative_control_masks_geojson: "rivers/ucayali/negative_control_masks.geojson"
+
+year_defaults:
+  season_start_mm_dd: "06-15"
+  season_end_mm_dd: "10-15"
+  max_cloud_cover_pct: 50.0
+  default_sensor: "SENTINEL_2"
+  adaptive_otsu_rails: [-0.20, 0.25]
+
+verification_proof_windows:
+  - label: "Atalaya_Confluence"
+    lon_min: -74.05
+    lat_min: -10.75
+    lon_max: -73.50
+    lat_max: -10.10
+    description: "Tambo-Urubamba confluence forming the Ucayali River headwaters"
+  - label: "Pucallpa_Meanders"
+    lon_min: -74.75
+    lat_min: -8.65
+    lon_max: -74.20
+    lat_max: -8.00
+    description: "Pucallpa active free-meandering bends and abandoned oxbow lakes"
+  - label: "Contamana_Cutoffs"
+    lon_min: -75.35
+    lat_min: -7.55
+    lon_max: -74.80
+    lat_max: -6.85
+    description: "Contamana-Orellana high-curvature neck cutoffs and point bars"
+  - label: "Requena_Loops"
+    lon_min: -74.45
+    lat_min: -5.50
+    lon_max: -73.75
+    lat_max: -4.85
+    description: "Requena-Tapiche confluence and compound meander loops"
+  - label: "Nauta_Iquitos_Amazon"
+    lon_min: -73.75
+    lat_min: -4.60
+    lon_max: -73.05
+    lat_max: -3.65
+    description: "Nauta Maranon junction and Upper Amazon anabranching down to Iquitos"
