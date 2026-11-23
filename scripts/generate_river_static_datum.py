@@ -85,6 +85,9 @@ class RiverDatumSpec:
     proof_zooms: List[Tuple[str, Tuple[float, float, float, float], Tuple[float, float], str]] = field(
         default_factory=list
     )
+    closing_iterations: int = 4
+    dry_land_cost: float = 150.0
+    belt_cost_scale: float = 2.5
 
 
 BRAHMAPUTRA_SPEC = RiverDatumSpec(
@@ -160,7 +163,9 @@ YANGTZE_SPEC = RiverDatumSpec(
         (112.400, 29.730),  # Shishou upper Jingjiang bends
         (112.900, 29.820),  # Jianli lower Jingjiang bends
         (113.130, 29.430),  # Chenglingji / Dongting Lake outlet
-        (113.880, 30.050),  # Jiayu
+        (113.750, 29.960),  # Xintankou / Paizhouwan entry
+        (114.080, 30.110),  # Paizhouwan / Jiayu outer bend apex
+        (113.900, 30.200),  # Paizhouwan exit / Hannan
         (114.280, 30.550),  # Wuhan
         (115.200, 30.220),  # Huangshi / Qichun
         (116.000, 29.740),  # Jiujiang
@@ -183,6 +188,8 @@ YANGTZE_SPEC = RiverDatumSpec(
         (115.85, 28.80, 116.70, 29.62),
         # Exclude Honghu Lake north of Jianli-Xindi reach
         (113.20, 29.86, 113.55, 30.12),
+        # Exclude Longgan / Huayang off-channel lake north of Jiujiang-Wangjiang reach
+        (116.25, 29.940, 116.540, 30.18),
     ],
     centerline_out_rel="rivers/yangtze/centerline/yangtze_centerline_wgs84.geojson",
     stations_out_rel="rivers/yangtze/centerline/yangtze_stations_500m.geojson",
@@ -195,6 +202,9 @@ YANGTZE_SPEC = RiverDatumSpec(
         ("Zoom 3: Wuhan & Poyang Mouth", (115.70, 29.55, 116.55, 30.10), (116.22, 29.75), "Hukou / Poyang"),
         ("Zoom 4: Nanjing-Jiangyin Terminus", (118.65, 31.80, 120.40, 32.35), (120.27, 31.945), "Jiangyin Terminus"),
     ],
+    closing_iterations=1,
+    dry_land_cost=2000.0,
+    belt_cost_scale=80.0,
 )
 
 
@@ -483,17 +493,19 @@ def extract_hydrographic_mainstem_centerline(
         in_corridor &= ~in_box
 
     water = (arr == 80) & in_corridor
-    # Closing bridges intra-braid dry sandbars up to ~1.2 km while keeping corridor boundaries clean
-    struct = ndimage.iterate_structure(ndimage.generate_binary_structure(2, 1), 4)
-    braid_belt = ndimage.binary_closing(water, structure=struct) & in_corridor
+    if spec.closing_iterations > 0:
+        struct = ndimage.iterate_structure(ndimage.generate_binary_structure(2, 1), spec.closing_iterations)
+        braid_belt = ndimage.binary_closing(water, structure=struct) & in_corridor
+    else:
+        braid_belt = water.copy()
 
     edt_water = ndimage.distance_transform_edt(water)
     edt_belt = ndimage.distance_transform_edt(braid_belt)
 
     cost = np.full((h, w), np.inf, dtype=np.float32)
-    cost[in_corridor] = 150.0
+    cost[in_corridor] = float(spec.dry_land_cost)
     only_belt = braid_belt & (~water)
-    cost[only_belt] = (2.5 / (1.0 + 0.25 * edt_belt[only_belt])).astype(np.float32)
+    cost[only_belt] = (float(spec.belt_cost_scale) / (1.0 + 0.25 * edt_belt[only_belt])).astype(np.float32)
     cost[water] = (1.0 / (1.0 + 0.50 * edt_water[water])).astype(np.float32)
 
     valid_idx = np.flatnonzero(np.isfinite(cost))

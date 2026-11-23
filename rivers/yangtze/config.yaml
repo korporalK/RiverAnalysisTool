@@ -13,7 +13,7 @@ datum:
   centerline_geojson: "rivers/yangtze/centerline/yangtze_centerline_wgs84.geojson"
   stations_500m_geojson: "rivers/yangtze/centerline/yangtze_stations_500m.geojson"
   dem_mosaic_vrt: "DEM_Cache/yangtze_dem_mosaic.vrt"
-  reference_ground_length_km: 1438.09
+  reference_ground_length_km: 1487.3
   coordinate_systems:
     base_geographic_epsg: 4326
     planar_work_epsg: 3857
@@ -70,7 +70,7 @@ geomorphic_regimes:
 
   - name: "Lower Yangtze Anabranching & Multi-Island Reach (Anqing-Nanjing-Jiangyin)"
     station_start_km: 960.0
-    station_end_km: 1700.0
+    station_end_km: 1900.0
     confinement_type: "braided"
     corridor_half_width_m: 9500.0
     max_braid_proximity_m: 3500.0

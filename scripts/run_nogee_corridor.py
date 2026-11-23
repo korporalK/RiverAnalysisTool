@@ -36,6 +36,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import pyproj
 import requests
+import shapely
 from osgeo import gdal
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.ops import transform as shp_transform
@@ -422,11 +423,15 @@ def _load_gdb_polygons_wgs84(
                 continue
             g = shp_wkb.loads(bytes(ogr_g.ExportToWkb()))
             if b_box_3857 is not None:
+                if not g.is_valid:
+                    g = shapely.make_valid(g)
                 if not g.intersects(b_box_3857):
                     continue
                 g = g.intersection(b_box_3857)
                 if g.is_empty:
                     continue
+            if not g.is_valid:
+                g = shapely.make_valid(g)
             g = g.simplify(15.0, preserve_topology=True)
             g_wgs = shp_transform(TF_3857_TO_4326, g)
             if isinstance(g_wgs, Polygon):
