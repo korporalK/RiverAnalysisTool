@@ -39,6 +39,8 @@ GDAL_VSICURL_OPTIONS: Dict[str, str] = {
     "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": ".tif,.tiff",
     "GDAL_HTTP_MULTIPLEX": "YES",
     "GDAL_HTTP_MERGE_CONSECUTIVE_RANGES": "YES",
+    "GDAL_HTTP_MAX_RETRY": "5",
+    "GDAL_HTTP_RETRY_DELAY": "2",
     "VSI_CACHE": "TRUE",
     "VSI_CACHE_SIZE": "67108864",
 }
@@ -219,9 +221,17 @@ def search_sentinel2_stac(
 
     n_stac_scenes_total = matched_total if matched_total is not None else len(features)
 
-    # Deduplicate by (date_str, mgrs_tile), keeping the cleanest scene per tile per date
+    # Deduplicate by (date_str, mgrs_tile), keeping the cleanest public-COG scene per tile per date
     grouped: Dict[str, Dict[str, Dict[str, Any]]] = {}
     for feat in features:
+        assets = feat.get("assets") or {}
+        if not all(
+            b in assets
+            and (assets[b].get("href") or "").lower().endswith((".tif", ".tiff"))
+            and "sentinel-s2-l2a/" not in (assets[b].get("href") or "")
+            for b in S2_BANDS
+        ):
+            continue
         props = feat.get("properties") or {}
         dt_str = str(props.get("datetime") or "")[:10]
         if not dt_str:
@@ -689,23 +699,49 @@ def ingest_and_snap_reach(
             f"[{reach_name}] Streaming & warping {len(missing_tasks)} band-date layers "
             f"across {len(selected_dates)} dates ({stac_res['n_stac_scenes_total']} total STAC scenes)..."
         )
+        failed_dates: Dict[str, str] = {}
         n_workers = max(1, min(int(max_workers), len(missing_tasks)))
         with ThreadPoolExecutor(max_workers=n_workers) as pool:
-            futures = [
-                pool.submit(_warp_date_band, d_str, b_name, feats, target_grid_10m)
+            future_map = {
+                pool.submit(_warp_date_band, d_str, b_name, feats, target_grid_10m): (d_str, b_name)
                 for (d_str, b_name, feats) in missing_tasks
-            ]
-            for fut in as_completed(futures):
-                d_str, b_name, arr = fut.result()
-                date_stacks[d_str][b_name] = arr
+            }
+            for fut in as_completed(future_map):
+                d_str_req, b_name_req = future_map[fut]
+                try:
+                    d_str, b_name, arr = fut.result()
+                    date_stacks[d_str][b_name] = arr
+                    if len(date_stacks[d_str]) == len(S2_BANDS):
+                        npz_path = cache_paths[d_str]
+                        if not os.path.exists(npz_path):
+                            tmp_path = npz_path + ".tmp.npz"
+                            np.savez(tmp_path, **date_stacks[d_str])
+                            os.replace(tmp_path, npz_path)
+                except Exception as exc:
+                    failed_dates[d_str_req] = f"{b_name_req}: {exc}"
+                    _log_msg(
+                        f"[{reach_name}] Date {d_str_req} band '{b_name_req}' read failed: {exc}",
+                        "WARNING",
+                    )
 
-        # Persist completed dates atomically to cache
-        for date_str in selected_dates:
-            npz_path = cache_paths[date_str]
-            if not os.path.exists(npz_path) and len(date_stacks[date_str]) == len(S2_BANDS):
-                tmp_path = npz_path + ".tmp.npz"
-                np.savez(tmp_path, **date_stacks[date_str])
-                os.replace(tmp_path, npz_path)
+        # Keep only dates where all required bands succeeded
+        min_req_dates = min(2, len(selected_dates))
+        good_dates = [d for d in selected_dates if len(date_stacks.get(d, {})) == len(S2_BANDS)]
+        if len(good_dates) < min_req_dates:
+            first_err = next(iter(failed_dates.values()), "insufficient complete Sentinel-2 dates")
+            raise RuntimeError(
+                f"[{reach_name}] Only {len(good_dates)}/{len(selected_dates)} Sentinel-2 dates completed: {first_err}"
+            )
+        if failed_dates:
+            for bd in list(date_stacks.keys()):
+                if bd not in good_dates:
+                    date_stacks.pop(bd, None)
+            selected_dates = good_dates
+            _log_msg(
+                f"[{reach_name}] Continuing with {len(good_dates)} complete Sentinel-2 dates "
+                f"(skipped {sorted(failed_dates.keys())})",
+                "WARNING",
+            )
     else:
         _log_msg(f"[{reach_name}] Loaded all {len(selected_dates)} Sentinel-2 date stacks from cache.")
 
