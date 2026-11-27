@@ -51,7 +51,7 @@
 - **Documentation Discrepancy Alert:** `sample_data/README.md` describes `13` epochs spanning `2000–2024` (reflecting the larger Ghaghra `Banklines.gdb` research study rather than the 4-epoch Yamuna shapefile packaged in `sample_data/`).
 
 ### 3.2 Ghaghra Ayodhya ML Benchmark (`ghaghra_ayodhya` — External `Banklines.gdb`)
-- Primary training/validation dataset for `RiverMigrationForecaster.py` and `test/run_advanced_experimental_suite.py`: `668` transects across `13` epochs (`2000–2024`), generating `52,104` multi-horizon migration observations (`3a1bd6b6/walkthrough.md`).
+- Primary training/validation dataset for `RiverMigrationForecaster.py` and `tests/toolbox_legacy/run_advanced_experimental_suite.py`: `668` transects across `13` epochs (`2000–2024`), generating `52,104` multi-horizon migration observations (`3a1bd6b6/walkthrough.md`).
 
 ### 3.3 Minor Experimental Artifact (`kulgam_osm`)
 - `kulgam_osm.geojson` exists on the primary host workspace as an empty GeoJSON FeatureCollection (`0` features); it is untracked in git and excluded from the continental benchmark suite.

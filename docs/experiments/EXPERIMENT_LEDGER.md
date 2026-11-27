@@ -6,7 +6,7 @@
 
 ## 1. Machine Learning Forecasting & Spatial Ablation Experiments (Ghaghra `Banklines.gdb`)
 
-**Common Experimental Substrate:** Ghaghra River Ayodhya reach (`Banklines.gdb`), **668 transects**, **13 epochs (2000–2024)**, **52,104 pairwise transitions**, **21 `MORPH_FIELDS`** in the experimental suite (`26`/`29` fields in toolbox), evaluated on unseen 2020–2024 hindcast (`documentation/benchmarks/benchmark_model_comparison.csv`, `documentation/benchmarks/data_scaling_curves.csv`, `test/run_advanced_experimental_suite.py`, `3a1bd6b6/walkthrough.md`).
+**Common Experimental Substrate:** Ghaghra River Ayodhya reach (`Banklines.gdb`), **668 transects**, **13 epochs (2000–2024)**, **52,104 pairwise transitions**, **21 `MORPH_FIELDS`** in the experimental suite (`26`/`29` fields in toolbox), evaluated on unseen 2020–2024 hindcast (`docs/benchmarks/benchmark_model_comparison.csv`, `docs/benchmarks/data_scaling_curves.csv`, `tests/toolbox_legacy/run_advanced_experimental_suite.py`, `3a1bd6b6/walkthrough.md`).
 
 ### 1.1 Comparative Benchmark: 5-Model CSV Suite (`benchmark_model_comparison.csv`) & 9-Model Research Suite (`3a1bd6b6/walkthrough.md`)
 
@@ -26,7 +26,7 @@
 
 ### 1.2 Data Scaling Curves (`data_scaling_curves.csv`) & Physical/Spatial Ablations (`3a1bd6b6`)
 
-- **`EXP-ML-10` (Data Scaling Curve across Training Sample Fractions, `documentation/benchmarks/data_scaling_curves.csv`):**
+- **`EXP-ML-10` (Data Scaling Curve across Training Sample Fractions, `docs/benchmarks/data_scaling_curves.csv`):**
   - `25%` (`10,329` samples, `2.43 s`): Centerline RMSE `641.59 m`, MAE `501.47 m`, $R^2 = 0.2405$, Width RMSE `1,053.17 m`, Width MAE `798.3 m`.
   - `50%` (`20,658` samples, `1.02 s`): Centerline RMSE `641.19 m`, MAE `498.43 m`, $R^2 = 0.2415$, Width RMSE `1,024.83 m`, Width MAE `791.77 m`.
   - `75%` (`30,987` samples, `1.19 s`): Centerline RMSE `631.93 m`, MAE `484.08 m`, $R^2 = 0.2632$, Width RMSE `1,008.64 m`, Width MAE `777.0 m`.
@@ -37,7 +37,7 @@
   - Scenario C (`±300 m`, 3 up/3 down): **Lowest Centerline RMSE `585.74 m`** ($R^2 = +0.46$), Bank Mean Error `597.95 m`, Hausdorff `1,904.85 m`.
   - Scenario D (`-500 m up / +100 m down`): Centerline RMSE `591.17 m`, **lowest Hausdorff `1,892.81 m`**.
   - Scenario E (`-1,000 m up / +200 m down`): Centerline RMSE `599.69 m`, $R^2 = 0.43$, Hausdorff `1,908.92 m`.
-  - Note: Production `test/run_advanced_experimental_suite.py` also evaluates `±5` transect context stencils (`w=11`).
+  - Note: Production `tests/toolbox_legacy/run_advanced_experimental_suite.py` also evaluates `±5` transect context stencils (`w=11`).
 - **`EXP-ML-12` (Multi-Horizon Power-Law Scaling):** Channel migration displacement across 2–24 yr horizons fit sublinear scaling $\propto \Delta t^{0.22}$ (`R² = 0.9999`), validating non-linear temporal damping over linear rate extrapolation (`walkthrough.md:101,147`).
 - **`EXP-ML-13` (XAI Hickin-Nanson Regime & Multi-Tier CV):** Permutation XAI identified `C_curr`, `C_up1`, and `Disp_Volatility` as top predictors and independently recovered the Hickin–Nanson erosion peak at $R_c/W \approx 2.5\text{–}3.2$ (`+0.39 m/yr`); Rolling-Origin CV averaged `663.78 ± 85.58 m` (`63.5%` reduction vs Persistence `1,818.74 m`), and Leave-Reach-Out spatial block CV achieved `711.09 ± 80.93 m`.
 
@@ -62,7 +62,7 @@
 | `EXP-TOPO-01` | Baseline `41bf493` Corridor Test | Distributary slice `<80 km` & `>1,930 km`, planar `shapely.node` + Dijkstra | Preserved `114 km²` Patna north braid & `5 km` braids; `0` crossings. Unmodified full-corridor `max(geoms)` dropped `193.67 + 231.01 = 424.68 km` | Partial baseline (`max(geoms)` rejected) | `BASELINE_41BF493_EVALUATION_AND_MINIMAL_DIFFS_PLAN.md` |
 | `EXP-TOPO-02` | Phase 0 & Phase 1b `v1.0–v1.8` Anomaly Detector | `\eta, \Pi, \Omega` ratio detector; Rejoin `<=4B` else prune if `Omega<=0.25 & eta<0.15` (retired `\Pi`) | Cataloged 10 defects + 2 gaps; rolled back `v1.2–v1.4` ray-zigzag/apex-cut bugs; **`6/6 TP`, `3/3 TN`** on 9 user-labeled features | **Adopted (`v1.8`)** | `PHASE_0_VISUALS_AND_FACTS_REPORT.md`, `PHASE_1B_PLAN_AND_CORRECTIONS_REPORT_V1_5.md` |
 | `EXP-TOPO-03` | Prayagraj-Sirsa & Kachhla OID 340 Remediations | Lateral terrace exclusion + pond pruning | Prayagraj-Sirsa clearance `70.67 m`; Kachhla OID 340 excluded `2.02 km` off-channel pond | **Adopted** | `PRAYAGRAJ_SIRSA_FINAL_REMEDIATION_AND_EXPORT_REPORT.md`, `REMEDIATION_REPORT_KACHHLA_OID340_BANKLINE_FIX.md` |
-| `EXP-TOPO-04` | `Upstream_v1_8` Mountain Fan & Valley Fix (`dbc6f4e`) | Water-First + Copernicus DSM barriers | Eliminated `23.39 km` Dehradun shortcut, `32.7 km` Rawasan fan, `27.0 km` Chandi fan washes | **Adopted** | `GLOBAL_BANKLINE_GENERATION_RULES_AND_ARCHITECTURE.md`, `outputs/tables/global_bankline_remediation_qa_metrics.csv` |
+| `EXP-TOPO-04` | `Upstream_v1_8` Mountain Fan & Valley Fix (`dbc6f4e`) | Water-First + Copernicus DSM barriers | Eliminated `23.39 km` Dehradun shortcut, `32.7 km` Rawasan fan, `27.0 km` Chandi fan washes | **Adopted** | `docs/architecture/GLOBAL_BANKLINE_GENERATION_RULES_AND_ARCHITECTURE.md`, `outputs/tables/global_bankline_remediation_qa_metrics.csv` |
 | `EXP-TOPO-05` | Full-Corridor Splice (`1ce7d89`) & Stage 2 Hydrologic Audit | Splice `Upstream_v1_8 -> Oct15_fill(Bijnor) -> Stage3 -> Oct15_fill(Munger-Farakka)` + `7.162 km` Farakka trim | Stage 2: `5,169` raw -> `2,678` excl (`290.53 km²`) vs `2,491` Domain 1 (`1,777.51 km²`). Final corridor: **`LB 2,087.87 km`, `RB 2,004.45 km`**, `0.00 m` junctions, `0` tentacles/crossings | **Adopted (Golden Baseline)** | `outputs/ganga/2022/tables/full_corridor_joined_summary.csv`, `outputs/tables/global_bankline_remediation_qa_metrics.csv` |
 | `EXP-TOPO-06` | Phase 5 Ganga 2022 Parity Certification (`05891ef`) | Dynamic UTM + YAML config (`rivers/ganga/config.yaml`) vs golden baseline | **`Hausdorff = 0.000000e+00 m`**, **`0.0 m`** delta across `23,966` LB / `22,988` RB vertices; `41.55 m` min clearance; Zone 44N/45N `-0.05 km` DynamicUTM correction; `42/42` unit tests | **Certified** | `docs/GANGA_2022_PARITY_CERTIFICATION.md` |
 

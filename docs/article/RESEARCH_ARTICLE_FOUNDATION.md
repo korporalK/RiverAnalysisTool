@@ -52,7 +52,7 @@
 | :--- | :--- | :--- |
 | **Table 1** | Continental River Inventory & 9-Step QA (`Ganga`, `Brahmaputra`, `Yangtze`, `Ucayali`) | `docs/rivers/river_inventory.yaml`, `outputs/yangtze/2022/tables/nogee_9step_qa_report.json`, `outputs/ucayali/2022/tables/nogee_9step_qa_report.json` |
 | **Table 2** | Track 1 Zero-GEE vs GEE 4-Reach Parity Gate (`gorge_test`, `piedmont_test`, `zamania_test`, `patna_wide`) | `outputs/tables/nogee_vs_gee_parity_metrics.csv` |
-| **Table 3** | 9-Model ML Forecasting & Spatial/Data Scaling Benchmarks (Ghaghra) | `documentation/benchmarks/benchmark_model_comparison.csv`, `documentation/benchmarks/data_scaling_curves.csv` |
+| **Table 3** | 9-Model ML Forecasting & Spatial/Data Scaling Benchmarks (Ghaghra) | `docs/benchmarks/benchmark_model_comparison.csv`, `docs/benchmarks/data_scaling_curves.csv` |
 | **Table 4** | Ganga 2020–2022 & Brahmaputra 2022–2024 Multi-Epoch Channel Migration Summaries | `outputs/ganga/migration_2020_2022/migration_summary.json`, `outputs/brahmaputra_jamuna/migration_2022_2024/migration_summary.json` |
 | **Fig. 1** | Dual-Track 9-Step Polygon-First Architecture & 24-Layer GDB Flow | `docs/PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md`, `outputs/figures/nogee_vs_gee_4reaches_comparison.png` |
 | **Fig. 2** | Patna Water Mask Recipe Comparison (`35.62` vs `52.27` vs `142.68 km²`) | `3b604f20/AUDIT_AND_IMPLEMENTATION_OF_MASK_RECIPES.md` |
@@ -67,7 +67,7 @@
 ### 5.1 Summary of Validated Ablations
 - **Zero-GEE Parity:** Ganga 4-reach IoU `0.8270–0.9695` (`0.0 m` grid shift); Brahmaputra 22-tile No-GEE vs 7-tile GEE area `9,486.98` vs `9,432.26 km²` (cross-track P50 `10.81 / 8.44 m`).
 - **Topology & Mask Ablations:** Bounded hysteresis saved `+68.15 km²` agricultural bleed at Patna; HAND+bare-bar removed `30.2–75.3%` non-channel noise; Phase 1b `v1.8` achieved `6/6 TP, 3/3 TN`; rejecting Phase 7 polyline splice restored continuous whole-corridor topology.
-- **ML Window & Scaling Ablations:** Scenario C (`±300 m`) minimized Centerline RMSE (`585.74 m`) and Scenario D (`-500/+100 m`) minimized Hausdorff (`1,892.81 m`); data scaling from `25% -> 100%` (`10,329 -> 41,316` samples) reduced Centerline RMSE from `641.59 m` to `629.60 m` and Width RMSE from `1,053.17 m` to `983.70 m` (`documentation/benchmarks/data_scaling_curves.csv`).
+- **ML Window & Scaling Ablations:** Scenario C (`±300 m`) minimized Centerline RMSE (`585.74 m`) and Scenario D (`-500/+100 m`) minimized Hausdorff (`1,892.81 m`); data scaling from `25% -> 100%` (`10,329 -> 41,316` samples) reduced Centerline RMSE from `641.59 m` to `629.60 m` and Width RMSE from `1,053.17 m` to `983.70 m` (`docs/benchmarks/data_scaling_curves.csv`).
 
 ### 5.2 Transparent V1 Limitations (`D1–D14`, `PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md` §7.2 & Ch. 9)
 Explicitly declare in Discussion / Future Work (V1.5/V2 roadmap):

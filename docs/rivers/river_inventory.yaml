@@ -233,7 +233,7 @@ toolbox_and_auxiliary_reaches:
     epochs: 13
     epoch_span: "2000-2024"
     pairwise_transitions: 52104
-    benchmark_csv: "documentation/benchmarks/benchmark_model_comparison.csv"
+    benchmark_csv: "docs/benchmarks/benchmark_model_comparison.csv"
 
   - id: kulgam_osm
     status: "empty_test_artifact"
