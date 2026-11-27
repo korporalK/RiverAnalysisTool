@@ -33,7 +33,7 @@ from sklearn.model_selection import RandomizedSearchCV
 
 import arcpy
 
-workspace_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+workspace_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MORPH_FIELDS = [
     "Curv_Center_1_m", "Radius_Rc_m", "Hickin_Rc_W", "Curv_LB_1_m", "Curv_RB_1_m",
     "Curv_Lag_Up1", "Curv_Lag_Up2", "Curv_Lag_Up3", "Curv_Lag_Up4", "Curv_Lag_Up5",

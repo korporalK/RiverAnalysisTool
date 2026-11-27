@@ -26,10 +26,11 @@ from docx.oxml.ns import nsdecls, qn
 
 # Configuration Paths
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DOCS_DIR = os.path.join(REPO_ROOT, "documentation")
-MD_SOURCE = os.path.join(DOCS_DIR, "RiverAnalysisTools_UserGuide_v2.md")
-DOCX_OUTPUT = os.path.join(DOCS_DIR, "RiverAnalysisTools_UserGuide_v2.docx")
-PDF_OUTPUT = os.path.join(DOCS_DIR, "RiverAnalysisTools_UserGuide_v2.pdf")
+DOCS_DIR = os.path.join(REPO_ROOT, "docs")
+USER_GUIDE_DIR = os.path.join(DOCS_DIR, "user_guide")
+MD_SOURCE = os.path.join(USER_GUIDE_DIR, "RiverAnalysisTools_UserGuide_v2.md")
+DOCX_OUTPUT = os.path.join(USER_GUIDE_DIR, "RiverAnalysisTools_UserGuide_v2.docx")
+PDF_OUTPUT = os.path.join(USER_GUIDE_DIR, "RiverAnalysisTools_UserGuide_v2.pdf")
 
 # Palette Configuration
 COLOR_PRIMARY = RGBColor(0x1A, 0x36, 0x5D)    # Deep Navy
@@ -241,14 +242,16 @@ def add_image_figure(doc, img_path, caption):
         # Strip leading slash on Windows
         resolved_path = resolved_path.lstrip('/')
     if not os.path.exists(resolved_path):
-        # Check in local figures dir
-        alt_path = os.path.join(REPO_ROOT, "scratch", "figures", os.path.basename(resolved_path))
-        if os.path.exists(alt_path):
-            resolved_path = alt_path
-        else:
-            alt2 = os.path.join(r"C:\Users\aadil\Documents\ArcGIS\Projects\Banklines\Model_Performance_Insights", os.path.basename(resolved_path))
-            if os.path.exists(alt2):
-                resolved_path = alt2
+        # Check in consolidated docs/figures and user_guide directories
+        for candidate in (
+            os.path.join(USER_GUIDE_DIR, resolved_path),
+            os.path.join(DOCS_DIR, "figures", os.path.basename(resolved_path)),
+            os.path.join(REPO_ROOT, "scratch", "figures", os.path.basename(resolved_path)),
+            os.path.join(r"C:\Users\aadil\Documents\ArcGIS\Projects\Banklines\Model_Performance_Insights", os.path.basename(resolved_path)),
+        ):
+            if os.path.exists(candidate):
+                resolved_path = candidate
+                break
 
     if os.path.exists(resolved_path):
         p_img = doc.add_paragraph()

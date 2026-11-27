@@ -109,33 +109,22 @@ River_Migration/
 │   ├── setup_environment.py                        <-- Python Environment Setup Utility
 │   └── setup_env.bat                               <-- Windows Environment Setup Batch Launcher
 │
-├── documentation/                                  <-- Publication Manuals & Technical Specifications
-│   ├── RiverAnalysisTools_UserGuide_v2.pdf         <-- Executive User Manual (Print-Ready PDF)
-│   ├── RiverAnalysisTools_UserGuide_v2.docx        <-- Executive User Manual (Editable Word DOCX)
-│   ├── RiverAnalysisTools_UserGuide_v2.md          <-- Master Technical Manual Source (Markdown)
-│   ├── FLUVIAL_EXTRACTION_WORKFLOW_AND_HEURISTICS.md <-- Ganga Bankline Extraction Engine Specification
-│   ├── UNIFIED_FLUVIAL_ARCHITECTURE.md             <-- The Four Fluvial Pillars & Unified Contract
-│   ├── convert_user_guide.py                       <-- Reusable Document Builder Script
+├── docs/                                           <-- Consolidated Manuals, Architecture & Specifications
+│   ├── user_guide/                                 <-- Executive User Manual (PDF, DOCX, MD)
+│   ├── architecture/                               <-- Fluvial Rules, Heuristics & Unified Contracts
 │   ├── figures/                                    <-- High-Resolution Analytical Charts & Verification Proofs
 │   ├── benchmarks/                                 <-- Empirical Model Benchmarks & Scaling Curves
-│   ├── developer/                                  <-- Developer Specifications & Architecture
-│   └── legacy/                                     <-- Historical v1 Documents & LaTeX Source
+│   ├── developer/                                  <-- Developer Specifications & Creator Guide
+│   ├── legacy/                                     <-- Historical v1 Documents & LaTeX Source
+│   ├── plan/                                       <-- Audit & Improvement Plans
+│   └── REPO_STRUCTURE_AND_DATA_LAYOUT.md           <-- Canonical Repository & Local Data Layout Guide
 │
-├── dev_tools/                                      <-- Advanced Diagnostic, Forensic & Inspection Tools
-│   ├── diagnose_*.py                               <-- Reach-specific geomorphic anomaly diagnostic tools
-│   ├── inspect_*.py                                <-- Stationing & topological cross-section inspection suites
-│   ├── plot_*.py                                   <-- Analytical reach & comparison plotting scripts
-│   └── test_*.py                                   <-- Algorithmic prototype & bridge validation scripts
+├── experiments/                                    <-- Archived One-Off Diagnostic & Ablation Scripts
+│   └── diagnostics/                                <-- Indexed Reach Inspection, Plotting & Validation Scripts
 │
-├── scratch/                                        <-- Consolidated Scratch Directory
-│   ├── scratch_*.png                               <-- Diagnostic audit charts & before/after visual proof plots
-│   ├── *.tif / *.tfw                               <-- Temporary raster masks, test tiles & DEM validation subsets
-│   └── test_*.py                                   <-- One-off scratch scripts & diagnostic snippets
-│
-├── test/                                           <-- Automated Test Suite & Benchmark Scripts
-│   ├── test_*.py                                   <-- 12 Automated Unit Test Modules (74 Tests)
-│   ├── run_advanced_experimental_suite.py          <-- 9-Model Benchmark Runner
-│   └── analyze_combinations.py                     <-- Parameter Sensitivity Suite
+├── tests/                                          <-- Unified Automated Test Suite
+│   ├── test_*.py                                   <-- Multi-River, No-GEE, Config, CRS & Parity Tests
+│   └── toolbox_legacy/                             <-- Legacy Toolbox Unit & Benchmark Suites
 │
 └── dist/                                           <-- Packaged Distribution Archives
     └── RiverAnalysisTools_v2.0_Distribution.zip    <-- Portable Release Archive
@@ -187,9 +176,9 @@ python scripts/setup_environment.py
 
 | Document | Format | Description |
 | :--- | :---: | :--- |
-| **[RiverAnalysisTools User Guide (v2.0)](documentation/RiverAnalysisTools_UserGuide_v2.pdf)** | **PDF** | Complete 11-part executive engineering manual & forensic interpretation handbook. |
-| **[RiverAnalysisTools User Guide (v2.0)](documentation/RiverAnalysisTools_UserGuide_v2.docx)** | **DOCX** | Full Microsoft Word publication document with corporate styling. |
-| **[Master Markdown Guide](documentation/RiverAnalysisTools_UserGuide_v2.md)** | **MD** | Raw technical reference markdown source. |
+| **[RiverAnalysisTools User Guide (v2.0)](docs/user_guide/RiverAnalysisTools_UserGuide_v2.pdf)** | **PDF** | Complete 11-part executive engineering manual & forensic interpretation handbook. |
+| **[RiverAnalysisTools User Guide (v2.0)](docs/user_guide/RiverAnalysisTools_UserGuide_v2.docx)** | **DOCX** | Full Microsoft Word publication document with corporate styling. |
+| **[Master Markdown Guide](docs/user_guide/RiverAnalysisTools_UserGuide_v2.md)** | **MD** | Raw technical reference markdown source. |
 
 To rebuild the Word and PDF documents at any time, run:
 ```powershell
@@ -208,17 +197,17 @@ This automatically produces `dist/RiverAnalysisTools_v2.0_Distribution.zip` (~5.
 * **The Master ArcGIS Pro Python Toolbox** (`RiverAnalysisTools.pyt`) + 8 complete XML metadata files.
 * **Pre-configured ArcGIS Pro Project** (`River_Migration.aprx`) ready for immediate execution.
 * **Multi-epoch validation dataset** in `sample_data/` with clear setup instructions.
-* **Full Executive User Manual** in `documentation/` (`RiverAnalysisTools_UserGuide_v2.pdf` and `.docx`).
+* **Full Executive User Manual** in `docs/user_guide/` (`RiverAnalysisTools_UserGuide_v2.pdf` and `.docx`).
 * **Clean User Quick Start Guide** (`README.md`) and environment installers (`requirements.txt`, `environment.yml`).
 
-All internal developer utilities (`package_release.py`, `build_documentation.py`, `update_toolbox_metadata.py`), automated test suites (`test/`), internal benchmarks, and legacy v1 documents are **strictly excluded** from the distribution package.
+All internal developer utilities (`package_release.py`, `build_documentation.py`, `update_toolbox_metadata.py`), automated test suites (`tests/`), internal benchmarks, and legacy v1 documents are **strictly excluded** from the distribution package.
 
 ---
 
 ## 🧪 Automated Testing
 All core algorithms, kinematic equations, and parameter validators are covered by automated unit tests:
 ```powershell
-python -m unittest discover -s test -p "test_*.py"
+python -m pytest tests
 ```
 *Current Status*: **74 passed, 0 failed (100% pass rate)**.
 

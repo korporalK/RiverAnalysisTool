@@ -30,7 +30,7 @@ import unittest
 import numpy as np
 
 # Ensure scripts directory is on sys.path
-base_dir = os.path.normpath(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+base_dir = os.path.normpath(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 scripts_dir = os.path.join(base_dir, "scripts")
 if scripts_dir not in sys.path:
     sys.path.insert(0, scripts_dir)

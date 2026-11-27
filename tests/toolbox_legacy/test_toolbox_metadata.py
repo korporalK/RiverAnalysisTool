@@ -2,7 +2,7 @@ import unittest
 import os
 import xml.etree.ElementTree as ET
 
-WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 EXPECTED_TOOLS = [
     "RiverBankChangeAnalysis",

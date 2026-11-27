@@ -3,7 +3,10 @@ import unittest
 import math
 import shapely
 from shapely.geometry import LineString
-import geopandas as gpd
+try:
+    import geopandas as gpd
+except ImportError:
+    gpd = None
 
 def calculate_perp_angle(p1_coords, p2_coords):
     """Extracted logic from RiverAnalysisTool for testing."""
@@ -90,21 +93,25 @@ class TestTransectDirection(unittest.TestCase):
         self.assertAlmostEqual(end_pt[0], 5.0) # X unchanged
         self.assertAlmostEqual(end_pt[1], 0.0) # Moved South from 10 to 0
 
+    @unittest.skipIf(gpd is None, "geopandas not installed")
     def test_full_pipeline_south_flow_intersection(self):
         # River flows South from (0, 100) to (0, 0)
         bank, baseline, transect = simulate_baseline_and_transect([(0, 100), (0, 0)], offset_dist=20, transect_len=50)
         self.assertTrue(not transect.intersection(bank).is_empty or transect.intersects(bank))
 
+    @unittest.skipIf(gpd is None, "geopandas not installed")
     def test_full_pipeline_north_flow_intersection(self):
         # River flows North from (0, 0) to (0, 100)
         bank, baseline, transect = simulate_baseline_and_transect([(0, 0), (0, 100)], offset_dist=20, transect_len=50)
         self.assertTrue(not transect.intersection(bank).is_empty or transect.intersects(bank))
 
+    @unittest.skipIf(gpd is None, "geopandas not installed")
     def test_full_pipeline_east_flow_intersection(self):
         # River flows East from (0, 0) to (100, 0)
         bank, baseline, transect = simulate_baseline_and_transect([(0, 0), (100, 0)], offset_dist=20, transect_len=50)
         self.assertTrue(not transect.intersection(bank).is_empty or transect.intersects(bank))
 
+    @unittest.skipIf(gpd is None, "geopandas not installed")
     def test_full_pipeline_west_flow_intersection(self):
         # River flows West from (100, 0) to (0, 0)
         bank, baseline, transect = simulate_baseline_and_transect([(100, 0), (0, 0)], offset_dist=20, transect_len=50)

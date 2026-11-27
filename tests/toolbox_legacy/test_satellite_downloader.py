@@ -10,7 +10,7 @@ import sys
 import unittest
 import numpy as np
 
-scripts_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts")
+scripts_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts")
 if scripts_dir not in sys.path:
     sys.path.insert(0, scripts_dir)
 
@@ -24,7 +24,7 @@ from satellite_downloader import (
 class TestSatelliteDownloader(unittest.TestCase):
 
     def test_credential_loading(self):
-        creds = load_credentials("scripts/api_credentials.json.example")
+        creds = load_credentials(os.path.join(scripts_dir, "api_credentials.json.example"))
         self.assertIn("usgs_m2m", creds)
         self.assertIn("copernicus_cdse", creds)
         self.assertEqual(creds["usgs_m2m"]["username"], "YOUR_USGS_USERNAME")

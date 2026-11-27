@@ -1,7 +1,13 @@
 # test_multi_period.py
+import os
+import sys
 import unittest
 import datetime
 import arcpy
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
 
 from scripts.CustomPeriodChangeCalculator import (
     _to_date_only,

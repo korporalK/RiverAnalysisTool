@@ -1,6 +1,12 @@
 # test_channel_dynamics_multi.py
+import os
+import sys
 import unittest
 import numpy as np
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
 
 from scripts.ChannelDynamicsCalculator import (
     parse_available_nbm_periods,

@@ -11,17 +11,17 @@ Includes ONLY what users need to run the tools:
 - Pre-configured ArcGIS Pro Project (.aprx)
 - Core runtime modules in scripts/
 - Ready-to-run sample dataset in sample_data/
-- Executive User Manual (PDF & DOCX) in documentation/
+- Executive User Manual (PDF & DOCX) in docs/user_guide/
 - User-focused Quick Start Guide (README.md)
 - Environment setup files (requirements.txt, environment.yml, setup_environment.py)
 - Open source license (LICENSE)
 
 Strictly excludes all developer/internal artifacts:
 - Internal developer and build scripts (build_documentation.py, package_release.py, update_toolbox_metadata.py)
-- Automated unit test suite (test/)
-- Developer specifications and creator guides (documentation/developer/)
-- Historical/deprecated manuals and raw LaTeX files (documentation/legacy/)
-- Internal benchmark CSVs (documentation/benchmarks/)
+- Automated unit test suite (tests/)
+- Developer specifications and creator guides (docs/developer/)
+- Historical/deprecated manuals and raw LaTeX files (docs/legacy/)
+- Internal benchmark CSVs (docs/benchmarks/)
 - Version control and cache files (.gitignore, .git, .backups, scratch, GpMessages, *.gdb)
 """
 
@@ -109,9 +109,10 @@ RiverAnalysisTools/
 │   ├── left_bank.shp                       # Historical left banklines
 │   └── right_bank.shp                      # Historical right banklines
 │
-├── documentation/                          # Complete User Manual
-│   ├── RiverAnalysisTools_UserGuide_v2.pdf # Publication-grade User Manual (PDF)
-│   └── RiverAnalysisTools_UserGuide_v2.docx# Editable Word Document (DOCX)
+├── docs/
+│   └── user_guide/                         # Complete User Manual
+│       ├── RiverAnalysisTools_UserGuide_v2.pdf # Publication-grade User Manual (PDF)
+│       └── RiverAnalysisTools_UserGuide_v2.docx# Editable Word Document (DOCX)
 │
 └── scripts/                                # Core computational engine & environment setup
     ├── BanklineMorphometrics.py
@@ -128,8 +129,8 @@ RiverAnalysisTools/
 ## 📖 Complete User Manual
 
 The package includes a comprehensive, publication-grade user manual located in:
-* **PDF Format**: `documentation/RiverAnalysisTools_UserGuide_v2.pdf`
-* **Word Format**: `documentation/RiverAnalysisTools_UserGuide_v2.docx`
+* **PDF Format**: `docs/user_guide/RiverAnalysisTools_UserGuide_v2.pdf`
+* **Word Format**: `docs/user_guide/RiverAnalysisTools_UserGuide_v2.docx`
 
 The manual covers:
 * Theoretical foundations (EPR, LRR, NSM, Hickin-Nanson meander attack, coupled ML mechanics)
@@ -205,9 +206,9 @@ def build_user_distribution_list():
         "RiverAnalysisTools_UserGuide_v2.docx",
     ]
     for df in docs_whitelist:
-        abs_p = os.path.join(REPO_ROOT, "documentation", df)
+        abs_p = os.path.join(REPO_ROOT, "docs", "user_guide", df)
         if os.path.exists(abs_p):
-            rel_p = os.path.join("documentation", df)
+            rel_p = os.path.join("docs", "user_guide", df)
             files_to_pack.append((abs_p, rel_p))
 
     return files_to_pack
