@@ -1,0 +1,1138 @@
+# -*- coding: utf-8 -*-
+"""
+river_analysis.extraction
+=========================
+
+Tool 0: Pure-Python (ZERO ArcPy) River Body & Bankline Extraction Engine.
+Supports four acquisition modes (`"nogee_stac"`, `"m2m_download"`, `"gee"`,
+and `"local_tiles"`), runs the full 9-Step Polygon-First Whole-Corridor Engine,
+and writes clean vector outputs to `.gpkg` or `.gdb` via `river_analysis.io`.
+"""
+
+from __future__ import annotations
+
+import csv
+import datetime
+import glob
+import json
+import logging
+import math
+import os
+import random
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+
+import numpy as np
+import pyproj
+import requests
+import shapely
+from osgeo import gdal, ogr, osr
+from requests.adapters import HTTPAdapter
+from shapely import wkb as shp_wkb
+from shapely.geometry import (
+    GeometryCollection,
+    LineString,
+    MultiLineString,
+    MultiPolygon,
+    Point,
+    Polygon,
+    box,
+    shape,
+)
+from shapely.ops import linemerge, transform as shp_transform, unary_union
+from shapely.prepared import prep
+from shapely.strtree import STRtree
+from urllib3.util import Retry
+
+from river_analysis import _polygon_engine as pe
+from river_analysis._stac_ingest import (
+    compute_season_window,
+    compute_water_mask_from_local_raster,
+    run_nogee_stac_tile,
+)
+from river_analysis._terrain import build_topographic_barrier_polygon, detect_valley_confinement
+from river_analysis.config import (
+    CoordinateSystemsConfig,
+    DatumConfig,
+    GeomorphicRegimeConfig,
+    RiverConfig,
+    RiverMetaConfig,
+    SpatialFiltersConfig,
+    YearDefaultsConfig,
+    load_river_config,
+)
+from river_analysis.credentials import CredentialsConfig
+from river_analysis.crs import DynamicUTMTransformer
+from river_analysis.datum import generate_corridor_tiles
+from river_analysis.io import read_vector, write_vector
+
+gdal.UseExceptions()
+ogr.UseExceptions()
+
+logger = logging.getLogger(__name__)
+
+TF_4326_TO_3857 = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform
+TF_3857_TO_4326 = pyproj.Transformer.from_crs("EPSG:3857", "EPSG:4326", always_xy=True).transform
+
+
+@dataclass
+class ExtractionResult:
+    """Structured output returned by `extract_banklines`."""
+
+    river_id: str
+    years: List[int]
+    source_mode: str
+    output_path: str
+    left_bank_layer: str
+    right_bank_layer: str
+    centerline_layer: str
+    qa_reports: Dict[int, Dict[str, Any]] = field(default_factory=dict)
+    tiles_dir: Optional[str] = None
+    metadata: Dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def left_bank_path(self) -> str:
+        if os.path.isdir(self.output_path) or self.output_path.lower().endswith((".gpkg", ".gdb")):
+            return f"{self.output_path}/{self.left_bank_layer}"
+        return self.left_bank_layer
+
+    @property
+    def right_bank_path(self) -> str:
+        if os.path.isdir(self.output_path) or self.output_path.lower().endswith((".gpkg", ".gdb")):
+            return f"{self.output_path}/{self.right_bank_layer}"
+        return self.right_bank_layer
+
+    @property
+    def centerline_path(self) -> str:
+        if os.path.isdir(self.output_path) or self.output_path.lower().endswith((".gpkg", ".gdb")):
+            return f"{self.output_path}/{self.centerline_layer}"
+        return self.centerline_layer
+
+    @property
+    def years_extracted(self) -> List[int]:
+        return self.years
+
+    @property
+    def left_count(self) -> int:
+        return sum(int(v.get("left_features", 0)) for v in self.qa_reports.values())
+
+    @property
+    def right_count(self) -> int:
+        return sum(int(v.get("right_features", 0)) for v in self.qa_reports.values())
+
+
+def create_resilient_session(max_retries: int = 5, backoff_factor: float = 30.0) -> requests.Session:
+    session = requests.Session()
+    retry_strategy = Retry(
+        total=max_retries,
+        backoff_factor=backoff_factor,
+        status_forcelist=[429, 500, 502, 503, 504],
+        raise_on_status=False,
+        respect_retry_after_header=True,
+    )
+    adapter = HTTPAdapter(max_retries=retry_strategy, pool_connections=10, pool_maxsize=20)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
+
+
+def download_file_with_backoff(
+    session: requests.Session,
+    url: str,
+    out_path: str,
+    max_attempts: int = 5,
+    initial_backoff: float = 30.0,
+    chunk_size: int = 1024 * 1024,
+) -> bool:
+    tmp_path = out_path + ".part"
+    for attempt in range(1, max_attempts + 1):
+        try:
+            headers = {}
+            downloaded_bytes = 0
+            if os.path.exists(tmp_path):
+                downloaded_bytes = os.path.getsize(tmp_path)
+                if downloaded_bytes > 0:
+                    headers["Range"] = f"bytes={downloaded_bytes}-"
+
+            resp = session.get(url, headers=headers, stream=True, timeout=(15, 90))
+            if resp.status_code == 416 and os.path.exists(tmp_path):
+                os.replace(tmp_path, out_path)
+                return True
+            if resp.status_code in (200, 206):
+                mode = "ab" if (resp.status_code == 206 and downloaded_bytes > 0) else "wb"
+                with open(tmp_path, mode) as f:
+                    for chunk in resp.iter_content(chunk_size=chunk_size):
+                        if chunk:
+                            f.write(chunk)
+                os.replace(tmp_path, out_path)
+                return True
+            if resp.status_code == 429 or resp.status_code >= 500:
+                retry_after = resp.headers.get("Retry-After")
+                delay = float(retry_after) if retry_after else (initial_backoff * (2 ** (attempt - 1))) + random.uniform(0.1, 1.0)
+                time.sleep(delay)
+            else:
+                return False
+        except (requests.exceptions.RequestException, ConnectionResetError, TimeoutError):
+            delay = (initial_backoff * (2 ** (attempt - 1))) + random.uniform(0.1, 1.0)
+            time.sleep(delay)
+    return False
+
+
+class USGSM2MClient:
+    """USGS Machine-to-Machine (M2M) API client for Landsat C2 L2 (zero ArcPy)."""
+
+    BASE_URL = "https://m2m.cr.usgs.gov/api/api/json/stable"
+
+    def __init__(self, username: str, application_token: str):
+        self.username = username
+        self.token = application_token
+        self.api_key: Optional[str] = None
+        self.session = create_resilient_session(max_retries=5, backoff_factor=15.0)
+
+    def login(self) -> bool:
+        if not self.username or not self.token:
+            return False
+        resp = self.session.post(f"{self.BASE_URL}/login-token", json={"username": self.username, "token": self.token}, timeout=30)
+        data = resp.json()
+        if data.get("errorCode"):
+            return False
+        self.api_key = data.get("data")
+        if self.api_key:
+            self.session.headers.update({"X-Auth-Token": self.api_key})
+            return True
+        return False
+
+    def logout(self) -> None:
+        if self.api_key:
+            try:
+                self.session.post(f"{self.BASE_URL}/logout", timeout=15)
+            except Exception:
+                pass
+            self.api_key = None
+
+    def search_scenes(
+        self,
+        bbox: Tuple[float, float, float, float],
+        start_date: str,
+        end_date: str,
+        max_cloud: int = 40,
+        dataset_name: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        if not self.api_key and not self.login():
+            return []
+        if not dataset_name:
+            yr = int(start_date.split("-")[0])
+            dataset_name = "landsat_ot_c2_l2" if yr >= 2013 else ("landsat_etm_c2_l2" if yr >= 1999 else "landsat_tm_c2_l2")
+        min_lon, min_lat, max_lon, max_lat = bbox
+        payload = {
+            "datasetName": dataset_name,
+            "maxResults": 10,
+            "sortOrder": "ASC",
+            "sceneFilter": {
+                "spatialFilter": {
+                    "filterType": "mbr",
+                    "lowerLeft": {"latitude": min_lat, "longitude": min_lon},
+                    "upperRight": {"latitude": max_lat, "longitude": max_lon},
+                },
+                "acquisitionFilter": {"start": start_date, "end": end_date},
+                "cloudCoverFilter": {"min": 0, "max": max_cloud},
+            },
+        }
+        resp = self.session.post(f"{self.BASE_URL}/scene-search", json=payload, timeout=60)
+        data = resp.json()
+        if data.get("errorCode"):
+            return []
+        return data.get("data", {}).get("results", [])
+
+    def download_bands(self, entity_id: str, dest_dir: str, dataset_name: Optional[str] = None) -> List[str]:
+        if not self.api_key and not self.login():
+            return []
+        if not dataset_name:
+            dataset_name = (
+                "landsat_etm_c2_l2" if ("LE07" in entity_id or "ETM" in entity_id)
+                else ("landsat_tm_c2_l2" if (entity_id.startswith(("LT05", "LT04")) or "TM" in entity_id) else "landsat_ot_c2_l2")
+            )
+        resp = self.session.post(f"{self.BASE_URL}/download-options", json={"datasetName": dataset_name, "entityIds": [entity_id]}, timeout=45)
+        options = resp.json().get("data", [])
+        target_suffixes = ("_SR_B1.TIF", "_SR_B2.TIF", "_SR_B3.TIF", "_SR_B4.TIF", "_SR_B5.TIF", "_SR_B6.TIF", "_SR_B7.TIF", "_QA_PIXEL.TIF")
+        os.makedirs(dest_dir, exist_ok=True)
+        all_items = []
+        for opt in options:
+            all_items.append(opt)
+            all_items.extend(opt.get("secondaryDownloads", []) or [])
+        tasks: List[Tuple[str, str]] = []
+        to_req: List[Dict[str, Any]] = []
+        seen = set()
+        for item in all_items:
+            name = (item.get("displayId") or item.get("productName") or "").upper()
+            sec_id = (item.get("secondaryId") or "").upper()
+            if any(name.endswith(s) for s in target_suffixes) or any(s in sec_id for s in ("SR_B", "QA_PIXEL")):
+                uid = item.get("entityId") or item.get("id")
+                if uid and uid not in seen:
+                    seen.add(uid)
+                    if item.get("url"):
+                        tasks.append((item.get("displayId") or f"{entity_id}_{sec_id}.TIF", item["url"]))
+                    elif item.get("entityId") and item.get("id"):
+                        to_req.append({"entityId": item["entityId"], "productId": item["id"], "displayId": item.get("displayId")})
+        if to_req:
+            req_r = self.session.post(f"{self.BASE_URL}/download-request", json={"downloads": [{"entityId": r["entityId"], "productId": r["productId"]} for r in to_req]}, timeout=45)
+            avail = req_r.json().get("data", {}).get("availableDownloads", [])
+            avail_map = {a.get("entityId"): a.get("url") for a in avail if a.get("url")}
+            for r in to_req:
+                if r["entityId"] in avail_map:
+                    tasks.append((r.get("displayId") or f"{r['entityId']}.TIF", avail_map[r["entityId"]]))
+        downloaded: List[str] = []
+        for fname, url in tasks:
+            out_p = os.path.join(dest_dir, fname)
+            if os.path.exists(out_p) and os.path.getsize(out_p) > 1000:
+                downloaded.append(out_p)
+            elif download_file_with_backoff(self.session, url, out_p, max_attempts=4, initial_backoff=10.0):
+                downloaded.append(out_p)
+        return downloaded
+
+
+class CopernicusCDSEClient:
+    """Copernicus Data Space Ecosystem (CDSE) API client (zero ArcPy)."""
+
+    AUTH_URL = "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token"
+    ODATA_URL = "https://catalogue.dataspace.copernicus.eu/odata/v1/Products"
+    PROCESS_URL = "https://sh.dataspace.copernicus.eu/api/v1/process"
+
+    def __init__(self, username: str = "", password: str = "", client_id: str = "cdse-public", client_secret: str = ""):
+        self.username = username
+        self.password = password
+        self.client_id = client_id or "cdse-public"
+        self.client_secret = client_secret
+        self.access_token: Optional[str] = None
+        self.session = create_resilient_session(max_retries=5, backoff_factor=15.0)
+
+    def login(self) -> bool:
+        if self.client_secret and self.client_id and self.client_id != "cdse-public":
+            data = {"client_id": self.client_id, "client_secret": self.client_secret, "grant_type": "client_credentials"}
+        elif self.username and self.password:
+            data = {"client_id": self.client_id, "username": self.username, "password": self.password, "grant_type": "password"}
+        else:
+            return False
+        resp = self.session.post(self.AUTH_URL, data=data, timeout=30)
+        if resp.status_code == 200:
+            self.access_token = resp.json().get("access_token")
+            if self.access_token:
+                self.session.headers.update({"Authorization": f"Bearer {self.access_token}"})
+                return True
+        return False
+
+    def fetch_sentinel2_process_api(
+        self,
+        bbox: Tuple[float, float, float, float],
+        start_date: str,
+        end_date: str,
+        out_tif_path: str,
+        max_cloud: int = 25,
+    ) -> bool:
+        if not self.access_token and not self.login():
+            return False
+        if os.path.exists(out_tif_path) and os.path.getsize(out_tif_path) > 1000:
+            return True
+        os.makedirs(os.path.dirname(os.path.abspath(out_tif_path)), exist_ok=True)
+        min_lon, min_lat, max_lon, max_lat = bbox
+        mid_lat = 0.5 * (min_lat + max_lat)
+        dx_m = abs(max_lon - min_lon) * 111320.0 * math.cos(math.radians(mid_lat))
+        dy_m = abs(max_lat - min_lat) * 110540.0
+        width = min(2500, max(256, int(round(dx_m / 10.0))))
+        height = min(2500, max(256, int(round(dy_m / 10.0))))
+        payload = {
+            "input": {
+                "bounds": {"bbox": [min_lon, min_lat, max_lon, max_lat], "properties": {"crs": "http://www.opengis.net/def/crs/EPSG/0/4326"}},
+                "data": [{"type": "sentinel-2-l2a", "dataFilter": {"timeRange": {"from": f"{start_date}T00:00:00Z", "to": f"{end_date}T23:59:59Z"}, "maxCloudCoverage": max_cloud}}],
+            },
+            "output": {"width": width, "height": height, "responses": [{"identifier": "default", "format": {"type": "image/tiff"}}]},
+            "evalscript": "//VERSION=3\nfunction setup(){return{input:['B02','B03','B04','B08','B11','B12','SCL','dataMask'],output:{bands:8,sampleType:'FLOAT32'}};}\nfunction evaluatePixel(s){return [s.B02,s.B03,s.B04,s.B08,s.B11,s.B12,s.SCL,s.dataMask];}\n",
+        }
+        resp = self.session.post(self.PROCESS_URL, headers={"Authorization": f"Bearer {self.access_token}", "Content-Type": "application/json", "Accept": "image/tiff"}, json=payload, timeout=(20, 120))
+        if resp.status_code == 200:
+            tmp = out_tif_path + ".part"
+            with open(tmp, "wb") as f:
+                f.write(resp.content)
+            os.replace(tmp, out_tif_path)
+            return True
+        return False
+
+
+def get_polyline_bbox_wgs84(guide_polyline: Union[str, LineString], buffer_km: float = 10.0) -> Tuple[float, float, float, float]:
+    """
+    Pure-OGR/Shapely WGS84 bounding box extraction around a river guide polyline + `buffer_km`.
+    """
+    if isinstance(guide_polyline, LineString):
+        line_wgs84 = guide_polyline
+    else:
+        vl = read_vector(str(guide_polyline), target_crs="EPSG:4326")
+        lines = [g for g in vl.geometries if g is not None and not g.is_empty]
+        if not lines:
+            raise ValueError(f"No valid polyline geometry found in {guide_polyline}")
+        line_wgs84 = _ensure_single_linestring(unary_union(lines))
+
+    c_lon, c_lat = line_wgs84.centroid.x, line_wgs84.centroid.y
+    utm = DynamicUTMTransformer("EPSG:4326")
+    line_utm = utm.project_geometry_to_local_utm(line_wgs84, c_lon, c_lat)
+    buf_utm = line_utm.buffer(float(buffer_km) * 1000.0)
+    buf_wgs = utm.project_geometry_from_local_utm(buf_utm, c_lon, c_lat)
+    min_lon, min_lat, max_lon, max_lat = buf_wgs.bounds
+    return (float(min_lon), float(min_lat), float(max_lon), float(max_lat))
+
+
+def _iter_polygons(geom: Any) -> List[Polygon]:
+    if geom is None or geom.is_empty:
+        return []
+    if isinstance(geom, Polygon):
+        return [geom]
+    if isinstance(geom, (MultiPolygon, GeometryCollection)):
+        out: List[Polygon] = []
+        for g in geom.geoms:
+            out.extend(_iter_polygons(g))
+        return out
+    return []
+
+
+def _ensure_single_polygon(geom: Any, guide: Optional[LineString] = None) -> Polygon:
+    polys = [p for p in _iter_polygons(geom) if not p.is_empty and p.area > 0]
+    if not polys:
+        raise ValueError(f"Expected Polygon with area > 0, got {type(geom).__name__}")
+    if guide is not None and len(polys) > 1:
+        return max(polys, key=lambda p: (p.intersection(guide).length, p.area))
+    return max(polys, key=lambda p: p.area)
+
+
+def _ensure_single_linestring(geom: Any) -> LineString:
+    if isinstance(geom, LineString):
+        return geom
+    if isinstance(geom, MultiLineString):
+        merged = linemerge(geom)
+        if isinstance(merged, LineString):
+            return merged
+        return max(merged.geoms, key=lambda g: g.length)
+    if isinstance(geom, GeometryCollection):
+        lines = [g for g in geom.geoms if isinstance(g, (LineString, MultiLineString))]
+        if lines:
+            return _ensure_single_linestring(linemerge(lines))
+    raise ValueError(f"Expected LineString, got {type(geom).__name__}")
+
+
+def _dedup_coords(coords: Sequence[Tuple[float, float]], tol: float = 1e-4) -> List[Tuple[float, float]]:
+    out: List[Tuple[float, float]] = []
+    for c in coords:
+        if not out or math.hypot(c[0] - out[-1][0], c[1] - out[-1][1]) > tol:
+            out.append((float(c[0]), float(c[1])))
+    return out
+
+
+def _trim_terminal_cross_channel_cap(line: LineString, guide: LineString) -> LineString:
+    coords = list(line.coords)
+    if len(coords) < 20:
+        return line
+    cum = [0.0]
+    for i in range(1, len(coords)):
+        cum.append(cum[-1] + math.hypot(coords[i][0] - coords[i - 1][0], coords[i][1] - coords[i - 1][1]))
+    total_len = cum[-1]
+    start_idx = next((i for i, d in enumerate(cum) if d >= total_len - 25000.0), 0)
+    g_len = float(guide.length)
+    p_end = guide.interpolate(g_len)
+    p_prev = guide.interpolate(max(0.0, g_len - 2000.0))
+    tx_raw, ty_raw = p_end.x - p_prev.x, p_end.y - p_prev.y
+    t_norm = math.hypot(tx_raw, ty_raw)
+    tx, ty = (tx_raw / t_norm, ty_raw / t_norm) if t_norm > 1e-9 else (1.0, 0.0)
+    tail_coords = coords[start_idx:]
+    s_vals = [float(guide.project(Point(c))) for c in tail_coords]
+    s_ext = [
+        sv if (g_len - sv) >= 10.0 else g_len + ((c[0] - p_end.x) * tx + (c[1] - p_end.y) * ty)
+        for sv, c in zip(s_vals, tail_coords)
+    ]
+    tail_at_end = [k for k, sv in enumerate(s_vals) if (g_len - sv) < 10.0]
+    if len(tail_at_end) >= 4:
+        k_first = tail_at_end[0]
+        max_k = max(range(max(0, k_first - 5), len(s_ext)), key=lambda k: s_ext[k])
+        if min(s_ext[max_k:]) - s_ext[max_k] < -300.0:
+            return LineString(coords[: start_idx + max(0, k_first - 1) + 1])
+    return line
+
+
+def _clip_bankline_to_guide_span(
+    line: LineString, guide: LineString, start_margin_m: float = 500.0, end_margin_m: float = 1500.0
+) -> LineString:
+    coords = list(line.coords)
+    if len(coords) < 4:
+        return line
+    s_vals = [float(guide.project(Point(c))) for c in coords]
+    if s_vals[0] > s_vals[-1]:
+        coords, s_vals = coords[::-1], s_vals[::-1]
+    s_min = float(start_margin_m)
+    s_max = max(s_min + 1000.0, float(guide.length) - float(end_margin_m))
+    i_start = next((idx for idx, sv in enumerate(s_vals) if sv >= s_min), 0)
+    i_end = len(coords) - 1
+    for idx in range(i_start + 1, len(coords)):
+        if s_vals[idx] >= s_max:
+            i_end = idx
+            break
+    if i_end - i_start >= 2:
+        coords, s_vals = coords[i_start : i_end + 1], s_vals[i_start : i_end + 1]
+    return LineString(_dedup_coords(coords)) if len(coords) >= 2 else line
+
+
+def _vectorize_tile_mask_to_3857(
+    tif_path: str,
+    neg_controls: Sequence[Dict[str, Any]],
+    kernel_radius: int = 2,
+    min_area_m2: float = 15_000.0,
+) -> Tuple[List[Polygon], Polygon, float]:
+    ds = gdal.Open(tif_path, gdal.GA_ReadOnly)
+    if ds is None:
+        raise RuntimeError(f"Failed to open raster: {tif_path}")
+    try:
+        w_idx = 4 if ds.RasterCount >= 4 else 1
+        for b_i in range(1, ds.RasterCount + 1):
+            if str(ds.GetRasterBand(b_i).GetDescription() or "").strip().lower() == "water":
+                w_idx = b_i
+                break
+        water = (ds.GetRasterBand(w_idx).ReadAsArray() > 0).astype(np.uint8)
+        gt = ds.GetGeoTransform()
+        proj_wkt = ds.GetProjection()
+        srs = osr.SpatialReference()
+        srs.ImportFromWkt(proj_wkt)
+        try:
+            srs.AutoIdentifyEPSG()
+            epsg_code = srs.GetAuthorityCode(None)
+        except Exception:
+            epsg_code = None
+        src_crs = f"EPSG:{epsg_code}" if epsg_code else pyproj.CRS.from_wkt(proj_wkt)
+        res_m = float(abs(gt[1])) if abs(gt[1]) > 0.1 else 10.0
+        rows, cols = water.shape
+        xmin, ymax = gt[0], gt[3]
+        xmax, ymin = xmin + cols * gt[1], ymax + rows * gt[5]
+        tile_box_src = box(min(xmin, xmax), min(ymin, ymax), max(xmin, xmax), max(ymin, ymax))
+        tf_src_to_3857 = pyproj.Transformer.from_crs(src_crs, "EPSG:3857", always_xy=True).transform
+        tile_fp_3857 = shp_transform(tf_src_to_3857, tile_box_src)
+
+        if neg_controls:
+            tf_wgs_to_src = pyproj.Transformer.from_crs("EPSG:4326", src_crs, always_xy=True).transform
+            excl_geoms = [shp_transform(tf_wgs_to_src, nc["geom_wgs84"]) for nc in neg_controls]
+            excl_geoms = [g for g in excl_geoms if g.intersects(tile_box_src)]
+            if excl_geoms:
+                mem_ogr = ogr.GetDriverByName("MEM").CreateDataSource("excl")
+                lyr_e = mem_ogr.CreateLayer("excl", srs=srs, geom_type=ogr.wkbPolygon)
+                for g_e in excl_geoms:
+                    feat = ogr.Feature(lyr_e.GetLayerDefn())
+                    feat.SetGeometry(ogr.CreateGeometryFromWkb(g_e.wkb))
+                    lyr_e.CreateFeature(feat)
+                excl_ds = gdal.GetDriverByName("MEM").Create("", cols, rows, 1, gdal.GDT_Byte)
+                excl_ds.SetGeoTransform(gt)
+                excl_ds.SetProjection(proj_wkt)
+                excl_ds.GetRasterBand(1).Fill(0)
+                gdal.RasterizeLayer(excl_ds, [1], lyr_e, burn_values=[1])
+                water[excl_ds.GetRasterBand(1).ReadAsArray() > 0] = 0
+                excl_ds = None
+                mem_ogr = None
+
+        if kernel_radius > 0:
+            from scipy import ndimage
+
+            y_g, x_g = np.ogrid[-kernel_radius : kernel_radius + 1, -kernel_radius : kernel_radius + 1]
+            struct = (x_g * x_g + y_g * y_g) <= (kernel_radius * kernel_radius)
+            opened = ndimage.binary_opening(water > 0, structure=struct).astype(np.uint8)
+        else:
+            opened = water
+
+        mem_ras = gdal.GetDriverByName("MEM").Create("", cols, rows, 1, gdal.GDT_Byte)
+        mem_ras.SetGeoTransform(gt)
+        mem_ras.SetProjection(proj_wkt)
+        mem_ras.GetRasterBand(1).WriteArray(opened)
+        vec_ds = ogr.GetDriverByName("MEM").CreateDataSource("poly")
+        vec_lyr = vec_ds.CreateLayer("poly", srs=srs, geom_type=ogr.wkbPolygon)
+        vec_lyr.CreateField(ogr.FieldDefn("val", ogr.OFTInteger))
+        gdal.Polygonize(mem_ras.GetRasterBand(1), mem_ras.GetRasterBand(1), vec_lyr, 0, [], callback=None)
+
+        polys_3857: List[Polygon] = []
+        for feat in vec_lyr:
+            if feat.GetField("val") != 1:
+                continue
+            gref = feat.GetGeometryRef()
+            if gref is None:
+                continue
+            g_utm = shp_wkb.loads(bytes(gref.ExportToWkb()))
+            if not g_utm.is_valid:
+                g_utm = g_utm.buffer(0)
+            for pg in _iter_polygons(g_utm):
+                if pg.area < min_area_m2:
+                    continue
+                pg_3857 = shp_transform(tf_src_to_3857, pg)
+                if not pg_3857.is_valid:
+                    pg_3857 = pg_3857.buffer(0)
+                polys_3857.extend(_iter_polygons(pg_3857))
+        mem_ras = None
+        vec_ds = None
+    finally:
+        ds = None
+    return polys_3857, tile_fp_3857, res_m
+
+
+def _dissolve_overlapping_polygons(polys: List[Polygon]) -> List[Polygon]:
+    if len(polys) <= 1:
+        return polys
+    tree = STRtree(polys)
+    parent = list(range(len(polys)))
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: int, b: int) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    for i, pg in enumerate(polys):
+        for j in tree.query(pg):
+            j_idx = int(j)
+            if j_idx > i and pg.intersects(polys[j_idx]):
+                union(i, j_idx)
+    groups: Dict[int, List[Polygon]] = {}
+    for i, pg in enumerate(polys):
+        groups.setdefault(find(i), []).append(pg)
+    dissolved: List[Polygon] = []
+    for grp in groups.values():
+        if len(grp) == 1:
+            dissolved.append(grp[0])
+        else:
+            u = unary_union(grp)
+            if not u.is_valid:
+                u = u.buffer(0)
+            dissolved.extend(_iter_polygons(u))
+    return dissolved
+
+
+def _compute_utm_qa(line_3857: LineString, guide_3857: LineString) -> Dict[str, Any]:
+    utm = DynamicUTMTransformer("EPSG:3857")
+    coords = list(line_3857.coords)
+    cum = 0.0
+    max_seg = 0.0
+    for i in range(len(coords) - 1):
+        mx = 0.5 * (coords[i][0] + coords[i + 1][0])
+        my = 0.5 * (coords[i][1] + coords[i + 1][1])
+        lon_m, lat_m = TF_3857_TO_4326(mx, my)
+        tf = utm.get_forward_transform(lon_m, lat_m)
+        p0 = tf(*coords[i])
+        p1 = tf(*coords[i + 1])
+        d = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+        cum += d
+        max_seg = max(max_seg, d)
+    return {
+        "utm_len_km": round(cum / 1000.0, 2),
+        "is_simple": bool(line_3857.is_simple),
+        "max_seg_len_m": round(max_seg, 1),
+    }
+
+
+def _build_ad_hoc_river_config(guide_path: str, buffer_km: float = 10.0) -> Tuple[RiverConfig, LineString, LineString]:
+    vl = read_vector(guide_path, target_crs="EPSG:4326")
+    geoms = [g for g in vl.geometries if g is not None and not g.is_empty]
+    if not geoms:
+        raise ValueError(f"Guide polyline is empty: {guide_path}")
+    guide_wgs = _ensure_single_linestring(unary_union(geoms))
+    guide_3857 = shp_transform(TF_4326_TO_3857, guide_wgs)
+    utm = DynamicUTMTransformer("EPSG:4326")
+    len_km = max(1.0, utm.compute_polyline_utm_length_m(list(guide_wgs.coords)) / 1000.0)
+    mid = guide_wgs.interpolate(0.5, normalized=True)
+    _, epsg = DynamicUTMTransformer.get_zone_and_epsg(mid.x, mid.y)
+    hw_m = max(1500.0, float(buffer_km) * 1000.0)
+
+    cfg = RiverConfig(
+        river=RiverMetaConfig(
+            id="custom_river",
+            name="Custom River",
+            basin="Custom",
+            flow_direction="upstream-to-downstream",
+            expected_flow_vector=[1.0, 0.0],
+            expected_flow_direction_deg=90.0,
+        ),
+        datum=DatumConfig(
+            centerline_geojson=str(guide_path),
+            stations_500m_geojson="",
+            dem_mosaic_vrt="",
+            reference_ground_length_km=round(len_km, 2),
+            coordinate_systems=CoordinateSystemsConfig(base_geographic_epsg=4326, planar_work_epsg=3857, utm_zones=[epsg]),
+        ),
+        geomorphic_regimes=[
+            GeomorphicRegimeConfig(
+                name="Alluvial Corridor",
+                station_start_km=0.0,
+                station_end_km=float("inf"),
+                confinement_type="alluvial",
+                corridor_half_width_m=hw_m,
+                max_braid_proximity_m=max(700.0, 0.25 * hw_m),
+                max_braid_gap_m=max(2000.0, 0.5 * hw_m),
+                max_braid_dist_from_guide_m=hw_m,
+                macro_loop_departure_ceiling_m=hw_m,
+                closing_longitudinal_m=180.0,
+                closing_lateral_m=40.0,
+                max_island_area_m2=1_500_000.0,
+                bridge_width_m=600.0,
+                step2_max_prox_m=400.0,
+                is_mountain_gorge=False,
+            )
+        ],
+        spatial_filters=SpatialFiltersConfig(
+            max_transect_channel_width_m=hw_m * 2.0,
+            min_channel_clearance_m=30.0,
+            water_density_threshold=0.15,
+            negative_control_masks_geojson=None,
+        ),
+        year_defaults=YearDefaultsConfig(
+            season_start_mm_dd="10-15",
+            season_end_mm_dd="11-30",
+            max_cloud_cover_pct=40.0,
+            default_sensor="SENTINEL_2",
+            adaptive_otsu_rails=[-0.08, 0.15],
+        ),
+    )
+    return cfg, guide_wgs, guide_3857
+
+
+def run_9step_corridor_pure_python(
+    cfg: RiverConfig,
+    guide_3857: LineString,
+    year: int,
+    source_tag: str,
+    tiles_dir: str,
+    out_path: str,
+    dem_path: Optional[str] = None,
+    use_dem_barrier: bool = True,
+    barrier_relief_m: float = 30.0,
+    min_area_m2: float = 15_000.0,
+    kernel_radius: int = 2,
+    write_intermediate_layers: bool = True,
+) -> Dict[str, Any]:
+    """
+    Executes the full 9-Step Polygon-First Whole-Corridor Engine in pure Python
+    and exports layers to `out_path` (`.gpkg` or `.gdb`).
+    """
+    t0 = time.perf_counter()
+    pe.set_active_river_config(cfg)
+
+    total_wm_km = max(0.001, guide_3857.length / 1000.0)
+    scale_ground = float(cfg.datum.reference_ground_length_km) / total_wm_km
+
+    neg_controls: List[Dict[str, Any]] = []
+    nc_rel = cfg.spatial_filters.negative_control_masks_geojson
+    if nc_rel:
+        nc_path = cfg.resolve_path(nc_rel)
+        if os.path.exists(nc_path):
+            with open(nc_path, "r", encoding="utf-8") as f:
+                gj = json.load(f)
+            for feat in gj.get("features", []):
+                props = feat.get("properties") or {}
+                if props.get("exclude_water", True) is False:
+                    continue
+                gw = shape(feat["geometry"])
+                if not gw.is_valid:
+                    gw = gw.buffer(0)
+                neg_controls.append({"name": str(props.get("name", "excl")), "geom_wgs84": gw, "geom_3857": shp_transform(TF_4326_TO_3857, gw)})
+    excl_union = unary_union([nc["geom_3857"] for nc in neg_controls]) if neg_controls else None
+
+    tifs = sorted(
+        p for p in glob.glob(os.path.join(tiles_dir, "*.tif"))
+        if any(p.lower().endswith(s) for s in ("_s2_masks.tif", "_ls_masks.tif", "_nogee_masks.tif", "_masks.tif"))
+    )
+    if not tifs:
+        tifs = sorted(glob.glob(os.path.join(tiles_dir, "*.tif")))
+    if not tifs:
+        raise FileNotFoundError(f"No GeoTIFF tiles found in {tiles_dir}")
+
+    all_raw_polys: List[Polygon] = []
+    cell_size_m = 10.0
+    for tif in tifs:
+        t_polys, _, res_m = _vectorize_tile_mask_to_3857(tif, neg_controls=neg_controls, kernel_radius=kernel_radius, min_area_m2=min_area_m2)
+        cell_size_m = res_m
+        all_raw_polys.extend(t_polys)
+
+    step1_polys = _dissolve_overlapping_polygons(all_raw_polys)
+    if excl_union is not None:
+        cleaned_s1: List[Polygon] = []
+        for p in step1_polys:
+            if p.intersects(excl_union):
+                cleaned_s1.extend([g for g in _iter_polygons(p.difference(excl_union)) if g.area >= min_area_m2])
+            else:
+                cleaned_s1.append(p)
+        step1_polys = cleaned_s1
+
+    adaptive_corridor = pe.build_adaptive_corridor_polygon(guide_3857, config=cfg)
+    if excl_union is not None:
+        adaptive_corridor = adaptive_corridor.difference(excl_union)
+    prep_corr = prep(adaptive_corridor)
+
+    s2_polys: List[Polygon] = []
+    for p in step1_polys:
+        if not prep_corr.intersects(p):
+            continue
+        p_clip = p.intersection(adaptive_corridor) if not prep_corr.contains(p) else p
+        for part in _iter_polygons(p_clip):
+            if part.area < min_area_m2:
+                continue
+            coords = list(part.exterior.coords)
+            step_c = max(1, len(coords) // 40)
+            st_vals = [float(guide_3857.project(Point(c))) for c in coords[::step_c]]
+            span_m = (max(st_vals) - min(st_vals)) if st_vals else 0.0
+            if span_m >= 300.0 or part.area >= 250_000.0:
+                s2_polys.append(part)
+
+    if not s2_polys:
+        raise RuntimeError(f"Step 2 produced 0 active channel polygons for {cfg.river.id} {year}")
+
+    s3_polys: List[Polygon] = []
+    for p in s2_polys:
+        stn_wm = float(guide_3857.project(p.centroid))
+        reg = cfg.get_regime_at_station(stn_wm * scale_ground)
+        s3_polys.append(pe.tier3_eradicate_holes(p, max_island_area_m2=float(reg.max_island_area_m2)))
+
+    mountain_barrier = None
+    is_mountain_gorge = False
+    regime_name = "Alluvial_Plain"
+    dem_vrt = dem_path or (cfg.resolve_path(cfg.datum.dem_mosaic_vrt) if cfg.datum.dem_mosaic_vrt else None)
+    if use_dem_barrier and dem_vrt and os.path.exists(dem_vrt):
+        regime_info = detect_valley_confinement(guide_3857, dem_vrt, proj_crs="EPSG:3857")
+        regime_name = str(regime_info.get("regime", "Alluvial_Plain"))
+        is_mountain_gorge = bool(regime_info.get("is_mountain_gorge", False))
+        raw_barrier = build_topographic_barrier_polygon(
+            guide_line=guide_3857, dem_path=dem_vrt, proj_crs="EPSG:3857", barrier_relief_m=barrier_relief_m
+        )
+        if raw_barrier is not None and not raw_barrier.is_empty:
+            mountain_barrier = raw_barrier.difference(unary_union(s2_polys).buffer(30.0))
+            if not mountain_barrier.is_valid:
+                mountain_barrier = mountain_barrier.buffer(0)
+
+    s2_tree = STRtree(s2_polys)
+    clean_s3: List[Polygon] = []
+    for g in s3_polys:
+        reg = cfg.get_regime_at_station(float(guide_3857.project(g.centroid)) * scale_ground)
+        is_braid = (reg.confinement_type == "braided") or (reg.corridor_half_width_m >= 8000.0)
+        if g.area >= 500_000.0 and not is_braid:
+            g_sl = pe.slice_distributary_mouths(g, guide_3857, primary_water=s2_tree, preserve_holes=True)
+            clean_s3.extend(_iter_polygons(g_sl))
+        else:
+            clean_s3.append(g)
+
+    solid_channel, _, _ = pe.bridge_channel_gaps(
+        channel_polygons=clean_s3,
+        guide_line=guide_3857,
+        bridge_width_m=lambda s: float(cfg.get_regime_at_station(s * scale_ground).bridge_width_m) * 0.25,
+        welding_buffer_m=max(15.0, 1.5 * cell_size_m),
+        max_bridge_gap_m=35_000.0,
+        max_island_area_m2=max(float(r.max_island_area_m2) for r in cfg.geomorphic_regimes),
+        max_braid_gap_m=lambda s: float(cfg.get_regime_at_station(s * scale_ground).max_braid_gap_m),
+        min_braid_area_m2=30_000.0,
+        min_braid_char_width_m=25.0,
+        max_braid_dist_from_guide_m=lambda s: float(cfg.get_regime_at_station(s * scale_ground).max_braid_dist_from_guide_m),
+        return_records=True,
+        mountain_barrier=mountain_barrier,
+        is_mountain_gorge=is_mountain_gorge,
+    )
+    if excl_union is not None:
+        solid_channel = solid_channel.difference(excl_union)
+    if not solid_channel.is_valid:
+        solid_channel = solid_channel.buffer(0)
+    solid_main = _ensure_single_polygon(solid_channel, guide=guide_3857)
+
+    clean_poly = pe.close_channel_belt_envelope(
+        poly=solid_main,
+        guide_line=guide_3857,
+        closing_radius_m="adaptive",
+        max_corridor_width_m=adaptive_corridor,
+        simplify_tol=15.0,
+        mountain_barrier=mountain_barrier,
+        primary_water=s2_tree,
+    )
+    if excl_union is not None:
+        clean_poly = clean_poly.difference(excl_union)
+    if not clean_poly.is_valid:
+        clean_poly = clean_poly.buffer(0)
+    clean_poly = _ensure_single_polygon(clean_poly, guide=guide_3857)
+    if clean_poly.exterior is not None:
+        clean_poly = Polygon(clean_poly.exterior)
+        if excl_union is not None and clean_poly.intersects(excl_union):
+            clean_poly = _ensure_single_polygon(clean_poly.difference(excl_union), guide=guide_3857)
+
+    max_hw = max(float(r.corridor_half_width_m) for r in cfg.geomorphic_regimes)
+    lb_raw, rb_raw, c_raw = pe.derive_banklines_transverse_cross_sections(
+        river_poly=clean_poly,
+        guide_line=guide_3857,
+        step_m=100.0,
+        corridor_width_m=max_hw * 2.0 + 4000.0,
+        solidify_envelope=False,
+        mountain_barrier=mountain_barrier,
+    )
+    lb_raw = _ensure_single_linestring(lb_raw)
+    rb_raw = _ensure_single_linestring(rb_raw)
+    c_raw = _ensure_single_linestring(c_raw)
+
+    lb_trim = _trim_terminal_cross_channel_cap(_clip_bankline_to_guide_span(lb_raw, guide_3857), guide_3857)
+    rb_trim = _trim_terminal_cross_channel_cap(_clip_bankline_to_guide_span(rb_raw, guide_3857), guide_3857)
+    c_trim = _clip_bankline_to_guide_span(c_raw, guide_3857)
+
+    lb_stem, _ = pe.prune_dimensionless_confluence_loops(
+        lb_trim, guide_3857, opposite_bank=rb_trim, mountain_barrier=mountain_barrier,
+        is_mountain_gorge=is_mountain_gorge, regime=regime_name, max_mouth_width_m=1500.0, step1_water=s2_polys,
+    )
+    rb_stem, _ = pe.prune_dimensionless_confluence_loops(
+        rb_trim, guide_3857, opposite_bank=lb_stem, mountain_barrier=mountain_barrier,
+        is_mountain_gorge=is_mountain_gorge, regime=regime_name, max_mouth_width_m=1500.0, step1_water=s2_polys,
+    )
+
+    water_rho = float(cfg.spatial_filters.water_density_threshold)
+    lb_macro, _ = pe.prune_macro_paleochannel_loops(
+        lb_stem, guide_3857, opposite_bank=rb_stem, step1_water=s2_polys,
+        max_departure_m="adaptive", min_water_density=water_rho, clearance_m=150.0, bank_side="left", config=cfg,
+    )
+    rb_macro, _ = pe.prune_macro_paleochannel_loops(
+        rb_stem, guide_3857, opposite_bank=lb_macro, step1_water=s2_polys,
+        max_departure_m="adaptive", min_water_density=water_rho, clearance_m=150.0, bank_side="right", config=cfg,
+    )
+
+    lb_pruned = pe.prune_hairpin_loops(lb_macro, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0, opposite_bank=rb_macro, guide_line=guide_3857)
+    rb_pruned = pe.prune_hairpin_loops(rb_macro, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0, opposite_bank=lb_pruned, guide_line=guide_3857)
+    lb_pruned, _ = pe.enforce_streamline_momentum_bankline(lb_pruned, guide_3857, opposite_bank=rb_pruned, max_throat_width_m=800.0)
+    rb_pruned, _ = pe.enforce_streamline_momentum_bankline(rb_pruned, guide_3857, opposite_bank=lb_pruned, max_throat_width_m=800.0)
+    lb_pruned = pe.untangle_bankline_self_intersections(lb_pruned)
+    rb_pruned = pe.untangle_bankline_self_intersections(rb_pruned)
+    lb_pruned, _ = pe.prune_dry_tentacle_spikes(lb_pruned, s2_polys, opposite_bank=rb_pruned)
+    rb_pruned, _ = pe.prune_dry_tentacle_spikes(rb_pruned, s2_polys, opposite_bank=lb_pruned)
+
+    lb_final = pe.smooth_bankline_two_step(lb_pruned, cell_size=cell_size_m, prune_hairpins=False, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=rb_pruned, mountain_barrier=mountain_barrier)
+    rb_final = pe.smooth_bankline_two_step(rb_pruned, cell_size=cell_size_m, prune_hairpins=False, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name, opposite_bank=lb_pruned, mountain_barrier=mountain_barrier)
+    c_final = pe.smooth_bankline_two_step(c_trim, cell_size=cell_size_m, prune_hairpins=False, prune_confluence_loops=False, is_mountain_gorge=is_mountain_gorge, regime=regime_name)
+
+    min_clr = float(cfg.spatial_filters.min_channel_clearance_m)
+    lb_final = pe.untangle_bankline_self_intersections(lb_final)
+    rb_final = pe.untangle_bankline_self_intersections(rb_final)
+    lb_final, rb_final = pe.enforce_non_crossing_banks(lb_final, rb_final, lb_pruned, rb_pruned, guide_line=guide_3857, min_clearance_m=min_clr)
+    snap_dist = 2500.0 if max_hw >= 15000.0 else 120.0
+    lb_final, _ = pe.snap_bankline_to_outer_wet_boundary(lb_final, s2_polys, guide_3857, opposite_bank=rb_final, bank_side="left", tolerance_m=20.0, max_search_dist_m=snap_dist, densify_step_m=40.0)
+    rb_final, _ = pe.snap_bankline_to_outer_wet_boundary(rb_final, s2_polys, guide_3857, opposite_bank=lb_final, bank_side="right", tolerance_m=20.0, max_search_dist_m=snap_dist, densify_step_m=40.0)
+    lb_final, rb_final = pe.enforce_non_crossing_banks(lb_final, rb_final, lb_pruned, rb_pruned, guide_line=guide_3857, min_clearance_m=min_clr)
+
+    if guide_3857.project(Point(lb_final.coords[0])) > guide_3857.project(Point(lb_final.coords[-1])):
+        lb_final = LineString(list(lb_final.coords)[::-1])
+    if guide_3857.project(Point(rb_final.coords[0])) > guide_3857.project(Point(rb_final.coords[-1])):
+        rb_final = LineString(list(rb_final.coords)[::-1])
+
+    if write_intermediate_layers:
+        write_vector(out_path, step1_polys, [{"Source": source_tag, "Year": int(year), "Area_km2": round(p.area / 1e6, 4)} for p in step1_polys], crs="EPSG:3857", layer="Step1_Raw_Water_Polygons")
+        write_vector(out_path, s2_polys, [{"Source": source_tag, "Year": int(year), "Area_km2": round(p.area / 1e6, 4)} for p in s2_polys], crs="EPSG:3857", layer="Step2_Reach_Span_Filtered")
+        write_vector(out_path, [clean_poly], [{"Source": source_tag, "Year": int(year), "Area_km2": round(clean_poly.area / 1e6, 4)}], crs="EPSG:3857", layer="Step5_Pruned_Channel_Envelope")
+
+    qa_l = _compute_utm_qa(lb_final, guide_3857)
+    qa_r = _compute_utm_qa(rb_final, guide_3857)
+    return {
+        "year": int(year),
+        "source_tag": source_tag,
+        "elapsed_seconds": round(time.perf_counter() - t0, 2),
+        "left_bank": lb_final,
+        "right_bank": rb_final,
+        "centerline": c_final,
+        "qa_left": qa_l,
+        "qa_right": qa_r,
+        "min_clearance_m": round(float(lb_final.distance(rb_final)), 2),
+        "cross_bank_intersections": 1 if lb_final.intersects(rb_final) else 0,
+    }
+
+
+def extract_banklines(
+    guide_polyline: Optional[str] = None,
+    *,
+    river_config: Optional[Union[str, RiverConfig]] = None,
+    source_mode: str = "nogee_stac",
+    start_year: int = 2022,
+    end_year: Optional[int] = None,
+    sensor_type: str = "Auto (Sentinel-2 >=2016, Landsat <2016)",
+    buffer_km: float = 10.0,
+    trim_km: float = 1.0,
+    water_offset: float = 0.0,
+    min_area_ha: float = 1.5,
+    out_path: Optional[str] = None,
+    out_left_bank: str = "Annual_Left_Banks",
+    out_right_bank: str = "Annual_Right_Banks",
+    out_centerline: str = "Annual_Centerlines",
+    tiles_dir: Optional[str] = None,
+    dem_path: Optional[str] = None,
+    use_dem_barrier: bool = True,
+    barrier_relief_m: float = 30.0,
+    enable_landsat_infill: bool = True,
+    water_index_method: str = "Ensemble Consensus (MNDWI + AWEI + NDWI)",
+    credentials: Optional[CredentialsConfig] = None,
+    tile_length_km: float = 50.0,
+    overlap_km: float = 6.0,
+    max_dates: int = 5,
+    max_workers: int = 8,
+    kernel_radius: int = 2,
+    write_intermediate_layers: bool = True,
+) -> ExtractionResult:
+    """
+    Tool 0: Extracts clean multi-year Left/Right banklines & centerlines using the
+    9-Step Polygon-First Whole-Corridor Engine (ZERO ArcPy).
+    """
+    mode_aliases = {
+        "direct_download": "m2m_download",
+        "local": "local_tiles",
+    }
+    mode = mode_aliases.get(str(source_mode).strip().lower(), str(source_mode).strip().lower())
+    valid_modes = {"nogee_stac", "m2m_download", "gee", "local_tiles"}
+    if mode not in valid_modes:
+        raise ValueError(f"Unsupported source_mode {source_mode!r}; expected one of {sorted(valid_modes)}")
+
+    creds = credentials or CredentialsConfig.resolve()
+    creds.validate_for_provider(mode)
+
+    if end_year is None:
+        end_year = int(start_year)
+    if int(start_year) > int(end_year):
+        raise ValueError(f"start_year ({start_year}) must be <= end_year ({end_year})")
+
+    if river_config is not None:
+        cfg = river_config if isinstance(river_config, RiverConfig) else load_river_config(river_config)
+        cl_path = cfg.resolve_path(cfg.datum.centerline_geojson)
+        vl = read_vector(cl_path, target_crs="EPSG:4326")
+        guide_wgs = _ensure_single_linestring(unary_union([g for g in vl.geometries if g is not None]))
+        guide_3857 = shp_transform(TF_4326_TO_3857, guide_wgs)
+    elif guide_polyline is not None:
+        cfg, guide_wgs, guide_3857 = _build_ad_hoc_river_config(guide_polyline, buffer_km=buffer_km)
+    else:
+        raise ValueError("Either `river_config` or `guide_polyline` must be provided.")
+
+    target_out = os.path.abspath(out_path or os.path.join(os.getcwd(), f"{cfg.river.id}_banklines.gpkg"))
+    years = list(range(int(start_year), int(end_year) + 1))
+
+    lb_geoms: List[LineString] = []
+    lb_recs: List[Dict[str, Any]] = []
+    rb_geoms: List[LineString] = []
+    rb_recs: List[Dict[str, Any]] = []
+    cl_geoms: List[LineString] = []
+    cl_recs: List[Dict[str, Any]] = []
+    qa_reports: Dict[int, Dict[str, Any]] = {}
+
+    for yr in years:
+        yr_tiles_dir = tiles_dir or os.path.join(os.path.dirname(target_out), f"{cfg.river.id}_{yr}_tiles")
+        os.makedirs(yr_tiles_dir, exist_ok=True)
+        w_start, w_end = compute_season_window(yr, cfg.year_defaults.season_start_mm_dd, cfg.year_defaults.season_end_mm_dd)
+
+        if mode == "nogee_stac":
+            if river_config is not None and cfg.datum.centerline_geojson and os.path.exists(cfg.resolve_path(cfg.datum.centerline_geojson)):
+                tiles = generate_corridor_tiles(cfg, tile_length_km=tile_length_km, overlap_km=overlap_km)
+            else:
+                bbox = get_polyline_bbox_wgs84(guide_wgs, buffer_km=buffer_km)
+                _, epsg = DynamicUTMTransformer.get_zone_and_epsg(0.5 * (bbox[0] + bbox[2]), 0.5 * (bbox[1] + bbox[3]))
+                tiles = [{"label": "tile_01", "bbox": list(bbox), "crs": f"EPSG:{epsg}"}]
+
+            rails = (float(cfg.year_defaults.adaptive_otsu_rails[0]), float(cfg.year_defaults.adaptive_otsu_rails[1]))
+            for tinfo in tiles:
+                run_nogee_stac_tile(
+                    label=tinfo["label"],
+                    bbox_wgs84=tinfo["bbox"],
+                    crs_epsg=int(str(tinfo["crs"]).split(":")[-1]),
+                    start_date=w_start,
+                    end_date=w_end,
+                    out_dir=yr_tiles_dir,
+                    year=yr,
+                    guide_line_3857=guide_3857,
+                    max_cloud_pct=float(cfg.year_defaults.max_cloud_cover_pct),
+                    max_dates=max_dates,
+                    max_workers=max_workers,
+                    rail_mndwi=rails,
+                    water_offset=water_offset,
+                    enable_landsat_infill=enable_landsat_infill,
+                    pc_subscription_key=creds.pc_subscription_key,
+                )
+        elif mode == "m2m_download":
+            bbox = get_polyline_bbox_wgs84(guide_wgs, buffer_km=buffer_km)
+            if creds.has_cdse() and yr >= 2016 and "landsat" not in sensor_type.lower():
+                cdse = CopernicusCDSEClient(
+                    username=creds.cdse_username,
+                    password=creds.cdse_password,
+                    client_id=creds.cdse_client_id,
+                    client_secret=creds.cdse_client_secret,
+                )
+                raw_tif = os.path.join(yr_tiles_dir, f"cdse_s2_{yr}_raw.tif")
+                if cdse.fetch_sentinel2_process_api(bbox, w_start, w_end, raw_tif):
+                    compute_water_mask_from_local_raster(raw_tif, os.path.join(yr_tiles_dir, f"cdse_s2_{yr}_masks.tif"), water_offset=water_offset)
+            if creds.has_usgs() and (yr < 2016 or "landsat" in sensor_type.lower() or not glob.glob(os.path.join(yr_tiles_dir, "*_masks.tif"))):
+                usgs = USGSM2MClient(creds.usgs_username, creds.usgs_token)
+                scenes = usgs.search_scenes(bbox, w_start, w_end, max_cloud=int(cfg.year_defaults.max_cloud_cover_pct))
+                if scenes:
+                    usgs.download_bands(scenes[0].get("entityId", ""), os.path.join(yr_tiles_dir, "landsat_bands"))
+                usgs.logout()
+        elif mode == "gee":
+            try:
+                import ee  # noqa: F401
+            except ImportError as exc:
+                raise ImportError("source_mode='gee' requires `pip install river-analysis[gee]`.") from exc
+            if not glob.glob(os.path.join(yr_tiles_dir, "*.tif")):
+                raise RuntimeError(
+                    f"GEE authenticated (project={creds.gee_project!r}), but no pre-exported GEE GeoTIFF tiles "
+                    f"were found in {yr_tiles_dir}. Export tiles via GEE batch task or pass `tiles_dir`."
+                )
+        elif mode == "local_tiles":
+            if not os.path.isdir(yr_tiles_dir):
+                raise FileNotFoundError(f"local_tiles directory not found: {yr_tiles_dir}")
+            raw_tifs = sorted(glob.glob(os.path.join(yr_tiles_dir, "*.tif")))
+            for rt in raw_tifs:
+                low = rt.lower()
+                if not any(low.endswith(s) for s in ("_s2_masks.tif", "_ls_masks.tif", "_nogee_masks.tif", "_masks.tif")):
+                    mask_out = os.path.splitext(rt)[0] + "_masks.tif"
+                    if not os.path.exists(mask_out):
+                        compute_water_mask_from_local_raster(rt, mask_out, water_offset=water_offset)
+
+        rep = run_9step_corridor_pure_python(
+            cfg=cfg,
+            guide_3857=guide_3857,
+            year=yr,
+            source_tag=mode.upper(),
+            tiles_dir=yr_tiles_dir,
+            out_path=target_out,
+            dem_path=dem_path,
+            use_dem_barrier=use_dem_barrier,
+            barrier_relief_m=barrier_relief_m,
+            min_area_m2=max(1000.0, float(min_area_ha) * 10_000.0),
+            kernel_radius=kernel_radius,
+            write_intermediate_layers=write_intermediate_layers,
+        )
+        qa_reports[yr] = {k: v for k, v in rep.items() if k not in ("left_bank", "right_bank", "centerline")}
+
+        dsas_date = f"15/10/{yr}"
+        lb_geoms.append(rep["left_bank"])
+        lb_recs.append({
+            "Year": yr, "Bank_Side": "Left", "DSAS_date": dsas_date, "DSAS_uncy": 3.0 if yr >= 2016 else 10.0,
+            "Length_UTM_km": rep["qa_left"]["utm_len_km"], "Source_Mode": mode,
+        })
+        rb_geoms.append(rep["right_bank"])
+        rb_recs.append({
+            "Year": yr, "Bank_Side": "Right", "DSAS_date": dsas_date, "DSAS_uncy": 3.0 if yr >= 2016 else 10.0,
+            "Length_UTM_km": rep["qa_right"]["utm_len_km"], "Source_Mode": mode,
+        })
+        cl_geoms.append(rep["centerline"])
+        cl_recs.append({"Year": yr, "Length_km": round(rep["centerline"].length / 1000.0, 3), "Source_Mode": mode})
+
+    write_vector(target_out, lb_geoms, lb_recs, crs="EPSG:3857", layer=out_left_bank)
+    write_vector(target_out, rb_geoms, rb_recs, crs="EPSG:3857", layer=out_right_bank)
+    write_vector(target_out, cl_geoms, cl_recs, crs="EPSG:3857", layer=out_centerline)
+
+    return ExtractionResult(
+        river_id=cfg.river.id,
+        years=years,
+        source_mode=mode,
+        output_path=target_out,
+        left_bank_layer=out_left_bank,
+        right_bank_layer=out_right_bank,
+        centerline_layer=out_centerline,
+        qa_reports=qa_reports,
+        tiles_dir=tiles_dir,
+        metadata={"sensor_type": sensor_type, "water_index_method": water_index_method, "trim_km": trim_km},
+    )
