@@ -6,34 +6,40 @@
 
 ## 1. Machine Learning Forecasting & Spatial Ablation Experiments (Ghaghra `Banklines.gdb`)
 
-**Common Experimental Substrate:** Ghaghra River Ayodhya reach (`Banklines.gdb`), **668 transects**, **13 epochs (2000–2024)**, **52,104 pairwise transitions**, **21 `MORPH_FIELDS`** in the experimental suite (`26`/`29` fields in toolbox), **11-transect spatial context window** (`±5` neighbors) unless varied by ablation. Source: `documentation/benchmarks/benchmark_model_comparison.csv`, `documentation/benchmarks/data_scaling_curves.csv`, `test/run_advanced_experimental_suite.py`, `3a1bd6b6/walkthrough.md`.
+**Common Experimental Substrate:** Ghaghra River Ayodhya reach (`Banklines.gdb`), **668 transects**, **13 epochs (2000–2024)**, **52,104 pairwise transitions**, **21 `MORPH_FIELDS`** in the experimental suite (`26`/`29` fields in toolbox), evaluated on unseen 2020–2024 hindcast (`documentation/benchmarks/benchmark_model_comparison.csv`, `documentation/benchmarks/data_scaling_curves.csv`, `test/run_advanced_experimental_suite.py`, `3a1bd6b6/walkthrough.md`).
 
-### 1.1 9-Model Benchmark Comparison
+### 1.1 Comparative Benchmark: 5-Model CSV Suite (`benchmark_model_comparison.csv`) & 9-Model Research Suite (`3a1bd6b6/walkthrough.md`)
 
-| Exp ID | Model | RMSE (m) | MAE (m) | Hausdorff (m) | Max Error (m) | R² | Rank / Notes |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| `EXP-ML-01` | `Persistence` | 1528.21 | 1094.82 | 4767.44 | 4620.89 | -2.14 | Baseline (zero-displacement naive) |
-| `EXP-ML-02` | `KinematicKalmanFilter` | 1270.48 | 909.68 | 4120.76 | 3982.34 | -1.16 | Linear kinematic filter |
-| `EXP-ML-03` | `Ridge` | 645.14 | 417.13 | 2224.22 | 2124.23 | 0.44 | L2 linear baseline |
-| `EXP-ML-04` | `RF` (Random Forest) | 601.79 | 380.17 | 2005.13 | 1906.87 | 0.51 | Ensemble tree baseline |
-| `EXP-ML-05` | `HistGBR` | **591.15** | **375.92** | **1929.05** | **1850.56** | **0.53** | Best ML spatial Hausdorff accuracy |
-| `EXP-ML-06` | `MLP` | 609.08 | 396.36 | 2070.95 | 1966.15 | 0.50 | Neural regressor |
-| `EXP-ML-07` | `GPR` (Gaussian Process) | 638.94 | 428.05 | 2131.69 | 2029.66 | 0.45 | Probabilistic kernel baseline |
-| `EXP-ML-08` | `EKF` (Extended Kalman) | **586.76** | 386.67 | 1978.00 | 1898.33 | **0.54** | **Lowest RMSE** & highest $R^2$ |
-| `EXP-ML-09` | `Stacking` | 599.23 | 385.17 | 1995.21 | 1902.86 | 0.52 | Meta-ensemble |
+| Exp ID | Model | Centerline RMSE (m) | Centerline MAE (m) *(CSV)* | Centerline R² | Width RMSE (m) | Bank Mean Error (m) | Hausdorff (m) | Source & Notes |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| `EXP-ML-01` | `Persistence` | 1528.21 | 1177.98 | -2.6703 | 1842.19 | 1342.42 | 4084.46 | `benchmark_model_comparison.csv` & `3a1bd6b6/walkthrough.md` |
+| `EXP-ML-02` | `KinematicKalmanFilter` | 863.31 | — | -0.17 | 1555.01 | 923.37 | 5238.74 | `3a1bd6b6/walkthrough.md:33` (`0.46 s`; Linear KF) |
+| `EXP-ML-03` | `Ridge Regression` | 729.68 | 574.00 | 0.1632 | 1008.46 | 730.76 | 2953.07 | `benchmark_model_comparison.csv` (`0.029 s`) |
+| `EXP-ML-04` | `Random Forest` | 632.95 *(632.96)* | 509.95 | 0.3704 | 979.55 *(979.81)* | 671.27 *(671.39)* | 2000.12 | CSV (`7.251 s`); `walkthrough.md:35` in parens (`7.71 s`) |
+| `EXP-ML-05` | `HistGBR` | **591.15** | **480.85** | **0.4508** | **963.14** | 614.91 | **1929.05** | **Best planform Hausdorff & Width RMSE** (`2.949 s` CSV) |
+| `EXP-ML-06` | `MLP` | 599.56 *(598.57)* | **451.21** | 0.4351 | 1176.20 *(1083.86)* | 654.22 *(610.67)* | 2018.14 *(2132.92)* | CSV (`56.274 s`); `walkthrough.md:37` in parens (`55.99 s`) |
+| `EXP-ML-07` | `GPR` | 808.26 | — | -0.03 | 1409.83 | 817.04 | 3888.70 | `3a1bd6b6/walkthrough.md:38` (`1.85 s`; Spatiotemporal GPR) |
+| `EXP-ML-08` | `EKF` (Hybrid ML-Kalman) | **586.76** | — | **+0.46** | 1016.71 | 666.54 | 2439.68 | **`walkthrough.md:39` (`2.59 s`; Lowest Centerline RMSE & top $R^2$)** |
+| `EXP-ML-09` | `Stacking` (Super Learner) | 611.64 | — | +0.41 | 989.75 | 663.40 | 2150.13 | `3a1bd6b6/walkthrough.md:40` (`29.38 s`) |
 
 *Note on Known Technical Debt (`D8`):* `docs/PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md` (§7.2) identifies temporal leakage in `scripts/RiverMigrationForecaster.py:97-100`, where `build_training_matrix` includes destination-epoch morphometrics; V1.5 tracks strict causal lag isolation.
 
 ### 1.2 Data Scaling Curves (`data_scaling_curves.csv`) & Physical/Spatial Ablations (`3a1bd6b6`)
 
-- **`EXP-ML-10` (Data Scaling Curve):** Evaluating `HistGBR`, `RF`, and `Ridge` across `{5, 10, 15, 25}` training splits:
-  - `n=5`: HistGBR `741.80 m` (`±57.54`), RF `757.20 m` (`±56.51`), Ridge `786.65 m` (`±60.15`)
-  - `n=10`: HistGBR `664.99 m` (`±35.15`), RF `682.13 m` (`±42.90`), Ridge `705.28 m` (`±47.82`)
-  - `n=15`: HistGBR `642.25 m` (`±28.23`), RF `657.62 m` (`±35.16`), Ridge `679.77 m` (`±43.25`)
-  - `n=25`: HistGBR `612.82 m` (`±24.72`), RF `627.60 m` (`±24.69`), Ridge `660.75 m` (`±32.89`)
-- **`EXP-ML-11` (Spatial Context Window Ablation):** Evaluated `{1, 3, 5, 11, 21}` transects; `w=11` (`±5` neighbors) selected as optimal balance of planform curvature awareness vs boundary smoothing (`3a1bd6b6/walkthrough.md`).
-- **`EXP-ML-12` (Multi-Horizon Power-Law Scaling):** Channel migration displacement across 2–24 yr horizons fit sublinear scaling $\propto \Delta t^{0.22}$ (`R² = 0.9999`), validating non-linear temporal damping over linear rate extrapolation.
-- **`EXP-ML-13` (Geomorphic Scenario Stress Tests & Hickin-Nanson Regime):** Scenario C (`±300 m` belt perturbation) yielded `RMSE = 585.74 m`; Scenario D (`-500/+100 m` asymmetric confinement) yielded `Hausdorff = 1,892.81 m`. Permutation XAI confirmed critical bend instability at Hickin-Nanson curvature ratio $R_c/W \approx 2.5\text{–}3.2$.
+- **`EXP-ML-10` (Data Scaling Curve across Training Sample Fractions, `documentation/benchmarks/data_scaling_curves.csv`):**
+  - `25%` (`10,329` samples, `2.43 s`): Centerline RMSE `641.59 m`, MAE `501.47 m`, $R^2 = 0.2405$, Width RMSE `1,053.17 m`, Width MAE `798.3 m`.
+  - `50%` (`20,658` samples, `1.02 s`): Centerline RMSE `641.19 m`, MAE `498.43 m`, $R^2 = 0.2415$, Width RMSE `1,024.83 m`, Width MAE `791.77 m`.
+  - `75%` (`30,987` samples, `1.19 s`): Centerline RMSE `631.93 m`, MAE `484.08 m`, $R^2 = 0.2632$, Width RMSE `1,008.64 m`, Width MAE `777.0 m`.
+  - `100%` (`41,316` samples, `1.24 s`): Centerline RMSE **`629.60 m`**, MAE `486.93 m`, $R^2 = 0.2687$, Width RMSE **`983.70 m`**, Width MAE `757.4 m`.
+- **`EXP-ML-11` (Spatial Context Reach Window Ablation, `3a1bd6b6/walkthrough.md:54-60`):**
+  - Scenario A (Local `0 m`): Centerline RMSE `591.04 m`, $R^2 = 0.45$, Hausdorff `2,036.02 m`.
+  - Scenario B (`±100 m`, 1 up/1 down): Centerline RMSE `591.15 m`, $R^2 = 0.45$, Hausdorff `1,929.05 m`.
+  - Scenario C (`±300 m`, 3 up/3 down): **Lowest Centerline RMSE `585.74 m`** ($R^2 = +0.46$), Bank Mean Error `597.95 m`, Hausdorff `1,904.85 m`.
+  - Scenario D (`-500 m up / +100 m down`): Centerline RMSE `591.17 m`, **lowest Hausdorff `1,892.81 m`**.
+  - Scenario E (`-1,000 m up / +200 m down`): Centerline RMSE `599.69 m`, $R^2 = 0.43$, Hausdorff `1,908.92 m`.
+  - Note: Production `test/run_advanced_experimental_suite.py` also evaluates `±5` transect context stencils (`w=11`).
+- **`EXP-ML-12` (Multi-Horizon Power-Law Scaling):** Channel migration displacement across 2–24 yr horizons fit sublinear scaling $\propto \Delta t^{0.22}$ (`R² = 0.9999`), validating non-linear temporal damping over linear rate extrapolation (`walkthrough.md:101,147`).
+- **`EXP-ML-13` (XAI Hickin-Nanson Regime & Multi-Tier CV):** Permutation XAI identified `C_curr`, `C_up1`, and `Disp_Volatility` as top predictors and independently recovered the Hickin–Nanson erosion peak at $R_c/W \approx 2.5\text{–}3.2$ (`+0.39 m/yr`); Rolling-Origin CV averaged `663.78 ± 85.58 m` (`63.5%` reduction vs Persistence `1,818.74 m`), and Leave-Reach-Out spatial block CV achieved `711.09 ± 80.93 m`.
 
 ---
 
@@ -77,8 +83,8 @@
 
 | Exp ID | River / Epoch / Track | Scope | Key Geometry & Migration Outcomes | QA Status / Caveats | Source |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `EXP-CONT-01` | **Ganga 2020** (GEE, `af52673`, `8670681`) | 17 tiles, `30–1,755 km` span | `LB = 1,985.68 km`, `RB = 1,912.89 km`. **2020–2022 migration:** `3,325 / 3,591` (`92.59%`) valid transects; median EPR `+6.9 m/yr` LB / `+4.54 m/yr` RB; mean width `1,830.5 -> 1,572.2 m` (`-258.3 m`). | Validated (`0` crossings, `0` tentacles); note `af52673` initial count `3,378` superseded by `8670681` (`3,325`). | `outputs/ganga/2020/tables/full_corridor_joined_summary.csv`, `outputs/ganga/migration_2020_2022/migration_summary.json` |
-| `EXP-CONT-02` | **Brahmaputra 2022 & 2024** (Phase 7 GEE + Migration, `e59239e`) | 7 GEE tiles, `755.56 km` (`EPSG:32646`) | 2024 GEE: `LB 1,108.9 km / RB 1,159.01 km`. Majuli `460.15 km²` core preserved. **2022–2024 migration:** `1,832 / 1,878` (`97.55%`) valid; mean EPR `+177.86` LB / `+124.4 m/yr` RB; mean width `7,467.1 -> 8,071.6 m` (`+604.5 m`). | **Per-tile polyline splice rejected by user** (~75–80% visual quality); triggered 9-step restoration. | `outputs/brahmaputra_jamuna/2024/tables/full_corridor_joined_summary.csv`, `outputs/brahmaputra_jamuna/migration_2022_2024/migration_summary.json` |
-| `EXP-CONT-03` | **Brahmaputra 2022 Dual-Track 9-Step** (`6d1b224`, `abd18ed`) | 22 No-GEE vs 7 GEE tiles (`755.56 km`) | Step 5 envelope: `9,486.98 km²` (No-GEE) vs `9,432.26 km²` (GEE); P50: `13.24 / 12.90 m` vs `13.48 / 13.39 m`; **NoGEE-vs-GEE P50: `10.81 m` LB / `8.44 m` RB**. | **PASS** (`0` tentacles, `0` crossings, `0` Majuli violations; 24-layer GDB). | `outputs/brahmaputra_jamuna/2022/tables/brahmaputra_jamuna_2022_nogee_vs_gee_comparison.json` |
-| `EXP-CONT-04` | **Yangtze 2022** (No-GEE 9-step, `b9c129c`, `d734b3a`) | 27 tiles (`60x6 km`), `1,487.30 km` (`EPSG:32649`) | Tuned Dijkstra (`closing_iterations=1, dry_land_cost=2000, belt_cost_scale=80`) + Longgan Lake box cured Paizhouwan pond shortcut. `LB = 1,853.37 km`, `RB = 1,769.77 km`, P50 `12.50 / 12.43 m`. | **PASS** on QA (`0/0/0`), `32.75 km²` upstream Gezhouba Dam / Xiling Gorge disconnect (`D6`); live `.lyrx` datum update (`1,402.00 km`, `26` tiles) active. | `outputs/yangtze/2022/tables/nogee_9step_qa_report.json` |
+| `EXP-CONT-01` | **Ganga 2020** (GEE, `af52673`, `8670681`) | 17 tiles, `30–1,755 km` span (`1,770.80 km` ref datum) | `LB = 1,985.68 km`, `RB = 1,912.89 km`. **2020–2022 migration:** `3,325 / 3,591` (`92.59%`) valid transects; median EPR `+6.9 m/yr` LB / `+4.54 m/yr` RB; mean width `1,830.5 -> 1,572.2 m` (`-258.3 m`). | Validated (`0` crossings, `0` tentacles); note `af52673` initial count `3,378` superseded by `8670681` (`3,325`). | `outputs/ganga/2020/tables/full_corridor_joined_summary.csv`, `outputs/ganga/migration_2020_2022/migration_summary.json` |
+| `EXP-CONT-02` | **Brahmaputra 2022 & 2024** (Phase 7 GEE + Migration, `e59239e`) | 7 GEE tiles, `938.72 km` (`EPSG:32645/46/47`) | 2024 GEE: `LB 1,108.9 km / RB 1,159.01 km`. Majuli `460.15 km²` core preserved. **2022–2024 migration:** `1,832 / 1,878` (`97.55%`) valid; mean EPR `+177.86` LB / `+124.4 m/yr` RB; mean width `7,467.1 -> 8,071.6 m` (`+604.5 m`). | **Per-tile polyline splice rejected by user** (~75–80% visual quality); triggered 9-step restoration. | `outputs/brahmaputra_jamuna/2024/tables/full_corridor_joined_summary.csv`, `outputs/brahmaputra_jamuna/migration_2022_2024/migration_summary.json` |
+| `EXP-CONT-03` | **Brahmaputra 2022 Dual-Track 9-Step** (`6d1b224`, `abd18ed`) | 22 No-GEE vs 7 GEE tiles (`938.72 km`) | Step 5 envelope: `9,486.98 km²` (No-GEE) vs `9,432.26 km²` (GEE); P50: `13.24 / 12.90 m` vs `13.48 / 13.39 m`; **NoGEE-vs-GEE P50: `10.81 m` LB / `8.44 m` RB**. | **PASS** (`0` tentacles, `0` crossings, `0` Majuli violations; 24-layer GDB). | `outputs/brahmaputra_jamuna/2022/tables/brahmaputra_jamuna_2022_nogee_vs_gee_comparison.json` |
+| `EXP-CONT-04` | **Yangtze 2022** (No-GEE 9-step, `b9c129c`, `d734b3a`) | 27 tiles (`60x6 km`), `1,487.30 km` (`EPSG:32649/50/51`) | Tuned Dijkstra (`closing_iterations=1, dry_land_cost=2000, belt_cost_scale=80`) + Longgan Lake box cured Paizhouwan pond shortcut. `LB = 1,853.37 km`, `RB = 1,769.77 km`, P50 `12.50 / 12.43 m`. | **PASS** on QA (`0/0/0`), `32.75 km²` upstream Gezhouba Dam / Xiling Gorge disconnect (`D6`); live `.lyrx` datum update (`1,402.00 km`, `26` tiles) active. | `outputs/yangtze/2022/tables/nogee_9step_qa_report.json` |
 | `EXP-CONT-05` | **Ucayali–Upper Amazon 2022** (No-GEE 9-step, `5b12384`) | 24 tiles, `1,278.60 km` (`EPSG:32718` South) | `LB = 1,764.67 km`, `RB = 1,737.41 km`; P50 `11.57 / 11.71 m`; `93.70%` LB / `92.45%` RB `<=50 m` from water edge. | **PASS** (`0` tentacles, `0` crossings, `0` neg-control violations). | `outputs/ucayali/2022/tables/nogee_9step_qa_report.json` |

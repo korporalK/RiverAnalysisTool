@@ -1,15 +1,17 @@
 schema_version: 1
 inventory_date: "2026-11-27"
 source_commit_head: "d734b3a"
+total_configured_corridor_km_d734b3a: 5475.42
 
 continental_rivers:
   - id: ganga
     name: "Ganga River"
     region: "India / Bangladesh"
     config_path: "rivers/ganga/config.yaml"
-    static_datum_host_file: "Ganga_Centerline_WGS84.geojson (untracked on primary host)"
-    reference_length_km: 2010.55
-    static_datum_vertices: 1374
+    centerline_path: "rivers/ganga/centerline/ganga_centerline_wgs84.geojson"
+    stations_path: "rivers/ganga/centerline/ganga_stations_500m.geojson"
+    reference_ground_length_km: 1770.80
+    static_datum_host_file: "Ganga_Centerline_WGS84.geojson (2010.55 km full-extent GeoJSON on primary host; 1374 vertices)"
     hemisphere: "north"
     utm_epsg:
       - 32644
@@ -89,11 +91,15 @@ continental_rivers:
     name: "Brahmaputra-Jamuna River"
     region: "India / Bangladesh"
     config_path: "rivers/brahmaputra_jamuna/config.yaml"
+    centerline_path: "rivers/brahmaputra_jamuna/centerline/brahmaputra_centerline_wgs84.geojson"
+    stations_path: "rivers/brahmaputra_jamuna/centerline/brahmaputra_stations_500m.geojson"
     datum_spec_symbol: "BRAHMAPUTRA_SPEC"
-    reference_length_km: 755.56
+    reference_ground_length_km: 938.72
     hemisphere: "north"
     utm_epsg:
+      - 32645
       - 32646
+      - 32647
     special_controls:
       majuli_core_protection_km2: 460.15
       unilateral_flank_relief: true
@@ -136,16 +142,18 @@ continental_rivers:
         median_delta_width_m: 184.2
 
   - id: yangtze
-    name: "Yangtze River"
+    name: "Middle-Lower Yangtze River"
     region: "China"
     config_path: "rivers/yangtze/config.yaml"
     datum_spec_symbol: "YANGTZE_SPEC"
     committed_head_benchmark:
       commit: "b9c129c / d734b3a"
-      reference_length_km: 1487.30
+      reference_ground_length_km: 1487.30
       hemisphere: "north"
       utm_epsg:
         - 32649
+        - 32650
+        - 32651
       tiles_nogee_count: 27
       tile_size_km: "60x6"
       dijkstra_tuning:
@@ -168,7 +176,7 @@ continental_rivers:
       known_defect_d6: "Gezhouba Dam / Xiling Gorge 32.75 km2 upstream disconnection"
     active_worktree_refinement:
       status: "uncommitted_in_progress"
-      reference_length_km: 1402.00
+      reference_ground_length_km: 1402.00
       stations: 2805
       expected_tiles: 26
 
@@ -176,8 +184,10 @@ continental_rivers:
     name: "Ucayali-Upper Amazon River"
     region: "Peru"
     config_path: "rivers/ucayali/config.yaml"
+    centerline_path: "rivers/ucayali/centerline/ucayali_centerline_wgs84.geojson"
+    stations_path: "rivers/ucayali/centerline/ucayali_stations_500m.geojson"
     datum_spec_symbol: "UCAYALI_SPEC"
-    reference_length_km: 1278.60
+    reference_ground_length_km: 1278.60
     hemisphere: "south"
     utm_epsg:
       - 32718
