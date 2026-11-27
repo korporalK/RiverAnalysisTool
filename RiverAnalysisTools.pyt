@@ -213,9 +213,9 @@ def _param_text(param: Any) -> str:
 
 EXTRACTION_MODE_TO_SOURCE_MODE = {
     EXTRACTION_MODES[0]: "nogee_stac",
-    EXTRACTION_MODES[1]: "direct_download",
+    EXTRACTION_MODES[1]: "m2m_download",
     EXTRACTION_MODES[2]: "gee",
-    EXTRACTION_MODES[3]: "local",
+    EXTRACTION_MODES[3]: "local_tiles",
 }
 
 
@@ -1831,6 +1831,7 @@ class RiverStaticDatumBuilder(object):
 
         ra = _try_import_river_analysis()
         if ra is not None:
+            import river_analysis.datum as _datum_mod  # type: ignore
             from river_analysis.datum import build_static_datum  # type: ignore
 
             target_river_id = None if preset == DATUM_PRESET_CHOICES[0] and not river_id else (
@@ -1838,17 +1839,37 @@ class RiverStaticDatumBuilder(object):
             )
             custom_spec = None
             if preset == DATUM_PRESET_CHOICES[0] and (start_txt or end_txt or bounds_txt):
-                custom_spec = {
-                    "river_id": river_id,
-                    "start_lonlat": _parse_lonlat_pair(start_txt, "start_lonlat") if start_txt else None,
-                    "end_lonlat": _parse_lonlat_pair(end_txt, "end_lonlat") if end_txt else None,
-                    "bounds_wgs84": _parse_bounds_wgs84(bounds_txt) if bounds_txt else None,
-                    "expected_flow_direction_deg": flow_deg,
-                    "closing_iterations": closing_iters,
-                    "dry_land_cost": dry_land_cost,
-                    "belt_cost_scale": belt_cost_scale,
-                    "guide_path": guide_fc,
-                }
+                spec_cls = getattr(_datum_mod, "RiverDatumSpec", None)
+                if spec_cls is not None:
+                    s_pt = _parse_lonlat_pair(start_txt, "start_lonlat") if start_txt else (0.0, 0.0)
+                    e_pt = _parse_lonlat_pair(end_txt, "end_lonlat") if end_txt else (0.0, 0.0)
+                    if bounds_txt:
+                        b_box = _parse_bounds_wgs84(bounds_txt)
+                    else:
+                        b_box = (
+                            min(s_pt[0], e_pt[0]) - 0.25,
+                            min(s_pt[1], e_pt[1]) - 0.25,
+                            max(s_pt[0], e_pt[0]) + 0.25,
+                            max(s_pt[1], e_pt[1]) + 0.25,
+                        )
+                    flow_rad = math.radians(flow_deg)
+                    spec_kwargs: Dict[str, Any] = {
+                        "river_id": river_id,
+                        "river_name": river_id.replace("_", " ").title(),
+                        "start_lonlat": s_pt,
+                        "end_lonlat": e_pt,
+                        "bounds_wgs84": b_box,
+                        "waypoints_lonlat": [s_pt, e_pt] if (start_txt and end_txt) else [],
+                        "expected_flow_vector": (round(math.sin(flow_rad), 4), round(math.cos(flow_rad), 4)),
+                        "expected_flow_direction_deg": flow_deg,
+                        "closing_iterations": closing_iters,
+                        "dry_land_cost": dry_land_cost,
+                        "belt_cost_scale": belt_cost_scale,
+                    }
+                    dc_fields = getattr(spec_cls, "__dataclass_fields__", None)
+                    if dc_fields:
+                        spec_kwargs = {k: v for k, v in spec_kwargs.items() if k in dc_fields}
+                    custom_spec = spec_cls(**spec_kwargs)
             res = build_static_datum(
                 river_id=target_river_id,
                 spec=custom_spec,
@@ -2460,7 +2481,7 @@ class RiverBodyExtractor(object):
             )
             arcpy.AddMessage(
                 f"Extracted {getattr(result, 'left_count', '?')} Left & {getattr(result, 'right_count', '?')} "
-                f"Right banklines across years {getattr(result, 'years_extracted', [])}."
+                f"Right banklines across years {getattr(result, 'years_extracted', getattr(result, 'years', []))}."
             )
             return result
 
@@ -3466,11 +3487,11 @@ class RiverMigrationForecaster(object):
                 out_metrics_table=out_metrics,
                 out_figures_dir=out_figures,
             )
-            _notify_output_parameter(6, getattr(res, "banklines_path", out_banklines))
-            _notify_output_parameter(7, getattr(res, "centerlines_path", out_centerlines))
-            _notify_output_parameter(8, getattr(res, "polygons_path", out_polygons))
-            _notify_output_parameter(9, getattr(res, "hazard_corridor_path", out_corridor))
-            _notify_output_parameter(10, getattr(res, "metrics_table_path", out_metrics))
+            _notify_output_parameter(6, getattr(res, "banklines_path", getattr(res, "out_forecast_banklines", out_banklines)))
+            _notify_output_parameter(7, getattr(res, "centerlines_path", getattr(res, "out_forecast_centerlines", out_centerlines)))
+            _notify_output_parameter(8, getattr(res, "polygons_path", getattr(res, "out_forecast_polygons", out_polygons)))
+            _notify_output_parameter(9, getattr(res, "hazard_corridor_path", getattr(res, "out_hazard_corridor", out_corridor)))
+            _notify_output_parameter(10, getattr(res, "metrics_table_path", getattr(res, "out_metrics_table", out_metrics)))
             return res
 
         from RiverMigrationForecaster import run_river_migration_forecaster

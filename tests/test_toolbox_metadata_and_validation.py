@@ -445,10 +445,27 @@ def test_all_8_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
             return ret if ret is not None else {"ok": name}
         return _fn
 
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class _FakeRiverDatumSpec:
+        river_id: str
+        river_name: str
+        start_lonlat: Any
+        end_lonlat: Any
+        bounds_wgs84: Any
+        waypoints_lonlat: Any
+        expected_flow_vector: Any
+        expected_flow_direction_deg: float
+        closing_iterations: int = 4
+        dry_land_cost: float = 150.0
+        belt_cost_scale: float = 2.5
+
     ra_pkg = types.ModuleType("river_analysis")
     ra_creds = types.ModuleType("river_analysis.credentials")
     ra_creds.CredentialsConfig = _FakeCredsCls
     ra_datum = types.ModuleType("river_analysis.datum")
+    ra_datum.RiverDatumSpec = _FakeRiverDatumSpec
     ra_datum.build_static_datum = _rec("build_static_datum", {"centerline_geojson": str(tmp_path / "cl.geojson")})
     ra_ext = types.ModuleType("river_analysis.extraction")
     ra_ext.extract_banklines = _rec(
@@ -495,7 +512,7 @@ def test_all_8_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
 
     pyt = _load_pyt()
 
-    # 0a
+    # 0a preset & custom RiverDatumSpec check
     t0a = pyt.RiverStaticDatumBuilder()
     p0a = t0a.getParameterInfo()
     p0a[0].value = "brahmaputra_jamuna"
@@ -504,17 +521,28 @@ def test_all_8_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
     assert calls["build_static_datum"]["kwargs"]["river_id"] == "brahmaputra_jamuna"
     assert calls["build_static_datum"]["kwargs"]["station_spacing_m"] == 500.0
 
-    # 0b
+    p0a_c = t0a.getParameterInfo()
+    pm0a_c = {p.name: p for p in p0a_c}
+    pm0a_c["river_id"].value = "custom_test"
+    pm0a_c["start_lonlat"].value = "80.0, 25.0"
+    pm0a_c["end_lonlat"].value = "82.0, 24.5"
+    t0a.execute(p0a_c, None)
+    assert isinstance(calls["build_static_datum"]["kwargs"]["spec"], _FakeRiverDatumSpec)
+    assert calls["build_static_datum"]["kwargs"]["spec"].river_id == "custom_test"
+
+    # 0b source_mode mapping check
+    assert set(pyt.EXTRACTION_MODE_TO_SOURCE_MODE.values()) == {"nogee_stac", "m2m_download", "gee", "local_tiles"}
     t0b = pyt.RiverBodyExtractor()
     p0b = t0b.getParameterInfo()
     pm0b = {p.name: p for p in p0b}
     pm0b["in_guide_polyline"].value = "guide.shp"
+    pm0b["extraction_mode"].value = pyt.EXTRACTION_MODES[1]
     pm0b["usgs_app_token"].value = "secret-tok"
     pm0b["gee_project_id"].value = "ee-proj"
     t0b.execute(p0b, None)
     assert calls["CredentialsConfig.resolve"]["usgs_token"] == "secret-tok"
     assert calls["CredentialsConfig.resolve"]["gee_project"] == "ee-proj"
-    assert calls["extract_banklines"]["kwargs"]["source_mode"] == "nogee_stac"
+    assert calls["extract_banklines"]["kwargs"]["source_mode"] == "m2m_download"
     assert calls["extract_banklines"]["kwargs"]["guide_polyline"] == "guide.shp"
 
     # 1
