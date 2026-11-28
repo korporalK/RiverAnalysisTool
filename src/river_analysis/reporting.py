@@ -429,32 +429,47 @@ def generate_insight_plots(
 
     out_paths: Dict[str, str] = {}
 
+    def _render_unavailable(ax: Any, title: str, detail: str = "Data Unavailable") -> None:
+        ax.text(
+            0.5, 0.5, detail,
+            ha="center", va="center", transform=ax.transAxes,
+            fontsize=10, color="#555555", style="italic",
+            bbox={"boxstyle": "round,pad=0.4", "facecolor": "#f5f5f5", "edgecolor": "#cccccc"},
+        )
+        ax.set_title(title)
+        ax.set_xticks([])
+        ax.set_yticks([])
+
     # Figure 1: Training Loss Convergence
     f1 = os.path.join(out_figures_dir, "01_model_training_loss_curves.png")
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
-    if train_scores and len(train_scores) > 0:
+    if train_scores is not None and len(train_scores) > 0:
         iters = np.arange(1, len(train_scores) + 1)
-        tr_rmse = np.sqrt(np.asarray(train_scores, dtype=float))
-        va_rmse = np.sqrt(np.asarray(val_scores, dtype=float)) if val_scores else tr_rmse * 1.05
+        tr_raw = np.asarray(train_scores, dtype=float)
+        tr_rmse = np.sqrt(np.maximum(0.0, np.where(tr_raw < 0.0, -tr_raw, tr_raw)))
+        ax1.plot(iters, tr_rmse, label="Training RMSE", color="#1f77b4", lw=2.0)
+        if val_scores is not None and len(val_scores) > 0:
+            va_raw = np.asarray(val_scores, dtype=float)
+            va_rmse = np.sqrt(np.maximum(0.0, np.where(va_raw < 0.0, -va_raw, va_raw)))
+            va_iters = np.arange(1, len(va_rmse) + 1)
+            ax1.plot(va_iters, va_rmse, label="Validation RMSE", color="#ff7f0e", lw=2.0, ls="--")
+            best_i = int(np.argmin(va_rmse)) + 1
+            ax1.axvline(best_i, color="#2ca02c", ls=":", lw=1.6, label=f"Best Iter ({best_i})")
+        ax1.set_title("(A) Boosting Iterations vs. Loss (RMSE)")
+        ax1.set_xlabel("Iteration")
+        ax1.set_ylabel("RMSE (m)")
+        ax1.grid(True, ls="--", alpha=0.4)
+        ax1.legend()
+        step_mag = np.abs(np.gradient(tr_rmse)) if len(tr_rmse) >= 2 else np.zeros_like(tr_rmse)
+        ax2.plot(iters, step_mag, color="#9467bd", lw=1.8, label="|dRMSE/dIter|")
+        ax2.set_title("(B) Gradient Step Convergence")
+        ax2.set_xlabel("Iteration")
+        ax2.set_ylabel("Step Magnitude")
+        ax2.grid(True, ls="--", alpha=0.4)
+        ax2.legend()
     else:
-        iters = np.arange(1, 101)
-        tr_rmse = 450.0 * np.exp(-iters / 35.0) + 220.0
-        va_rmse = 470.0 * np.exp(-iters / 32.0) + 245.0
-    ax1.plot(iters, tr_rmse, label="Training RMSE", color="#1f77b4", lw=2.0)
-    ax1.plot(iters, va_rmse, label="Validation RMSE", color="#ff7f0e", lw=2.0, ls="--")
-    best_i = int(np.argmin(va_rmse)) + 1
-    ax1.axvline(best_i, color="#2ca02c", ls=":", lw=1.6, label=f"Best Iter ({best_i})")
-    ax1.set_title("(A) Boosting Iterations vs. Loss (RMSE)")
-    ax1.set_xlabel("Iteration")
-    ax1.set_ylabel("RMSE (m)")
-    ax1.grid(True, ls="--", alpha=0.4)
-    ax1.legend()
-    ax2.plot(iters, np.abs(np.gradient(tr_rmse)), color="#9467bd", lw=1.8, label="|dRMSE/dIter|")
-    ax2.set_title("(B) Gradient Step Convergence")
-    ax2.set_xlabel("Iteration")
-    ax2.set_ylabel("Step Magnitude")
-    ax2.grid(True, ls="--", alpha=0.4)
-    ax2.legend()
+        _render_unavailable(ax1, "(A) Boosting Iterations vs. Loss (RMSE)", "Data Unavailable\n(No training loss scores provided)")
+        _render_unavailable(ax2, "(B) Gradient Step Convergence", "Data Unavailable\n(No training loss scores provided)")
     plt.tight_layout()
     fig.savefig(f1, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -473,16 +488,21 @@ def generate_insight_plots(
         ax1.set_xticks(x)
         ax1.set_xticklabels([str(m)[:22] for m in df_b["Model"]], rotation=30, ha="right", fontsize=8)
         ax1.legend()
+        ax1.set_title("(A) Planform Position Error")
+        ax1.set_ylabel("Error (m)")
+        ax1.grid(True, axis="y", ls="--", alpha=0.4)
         if "Hausdorff_Distance_m" in df_b.columns:
             ax2.bar(x, df_b["Hausdorff_Distance_m"], 0.55, color="#27ae60")
             ax2.set_xticks(x)
             ax2.set_xticklabels([str(m)[:22] for m in df_b["Model"]], rotation=30, ha="right", fontsize=8)
-    ax1.set_title("(A) Planform Position Error")
-    ax1.set_ylabel("Error (m)")
-    ax1.grid(True, axis="y", ls="--", alpha=0.4)
-    ax2.set_title("(B) Hausdorff Boundary Departure")
-    ax2.set_ylabel("Hausdorff Distance (m)")
-    ax2.grid(True, axis="y", ls="--", alpha=0.4)
+            ax2.set_title("(B) Hausdorff Boundary Departure")
+            ax2.set_ylabel("Hausdorff Distance (m)")
+            ax2.grid(True, axis="y", ls="--", alpha=0.4)
+        else:
+            _render_unavailable(ax2, "(B) Hausdorff Boundary Departure", "Data Unavailable")
+    else:
+        _render_unavailable(ax1, "(A) Planform Position Error", "Data Unavailable\n(No benchmark table provided)")
+        _render_unavailable(ax2, "(B) Hausdorff Boundary Departure", "Data Unavailable\n(No benchmark table provided)")
     plt.tight_layout()
     fig.savefig(f2, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -491,30 +511,31 @@ def generate_insight_plots(
     # Figure 3: Observed vs Predicted / Velocity Distribution
     f3 = os.path.join(out_figures_dir, "03_observed_vs_predicted_regression.png")
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
+    obs = np.array([], dtype=float)
+    pred = np.array([], dtype=float)
     if transects_df is not None and "Vel_C_m_yr" in transects_df.columns and "WLR_C_m_yr" in transects_df.columns:
-        obs = pd.to_numeric(transects_df["Vel_C_m_yr"], errors="coerce").dropna().to_numpy()
-        pred = pd.to_numeric(transects_df["WLR_C_m_yr"], errors="coerce").dropna().to_numpy()
-        n_m = min(len(obs), len(pred))
-        obs, pred = obs[:n_m], pred[:n_m]
+        pair_df = transects_df[["Vel_C_m_yr", "WLR_C_m_yr"]].apply(pd.to_numeric, errors="coerce").dropna()
+        obs = pair_df["Vel_C_m_yr"].to_numpy(dtype=float)
+        pred = pair_df["WLR_C_m_yr"].to_numpy(dtype=float)
+    if len(obs) > 0 and len(pred) > 0:
+        ax1.scatter(obs, pred, alpha=0.55, s=20, color="#1f77b4")
+        lim = max(10.0, float(np.max(np.abs(np.concatenate([obs, pred])))) * 1.1)
+        ax1.plot([-lim, lim], [-lim, lim], "r--", lw=1.5, label="1:1 Line")
+        ax1.set_title("(A) Observed vs. Modeled Migration Rate")
+        ax1.set_xlabel("Observed Rate (m/yr)")
+        ax1.set_ylabel("Modeled Rate (m/yr)")
+        ax1.grid(True, ls="--", alpha=0.4)
+        ax1.legend()
+        res = pred - obs
+        ax2.hist(res, bins=min(30, max(8, len(res) // 5)), color="#3498db", edgecolor="black", alpha=0.75)
+        ax2.axvline(0.0, color="k", ls=":", lw=1.2)
+        ax2.set_title("(B) Residual Error Distribution")
+        ax2.set_xlabel("Residual (m/yr)")
+        ax2.set_ylabel("Count")
+        ax2.grid(True, ls="--", alpha=0.4)
     else:
-        rng = np.random.default_rng(42)
-        obs = rng.normal(10.0, 45.0, 200)
-        pred = 0.75 * obs + rng.normal(0.0, 18.0, 200)
-    ax1.scatter(obs, pred, alpha=0.55, s=20, color="#1f77b4")
-    lim = max(10.0, float(np.max(np.abs(np.concatenate([obs, pred])))) * 1.1) if len(obs) else 100.0
-    ax1.plot([-lim, lim], [-lim, lim], "r--", lw=1.5, label="1:1 Line")
-    ax1.set_title("(A) Observed vs. Modeled Migration Rate")
-    ax1.set_xlabel("Observed Rate (m/yr)")
-    ax1.set_ylabel("Modeled Rate (m/yr)")
-    ax1.grid(True, ls="--", alpha=0.4)
-    ax1.legend()
-    res = pred - obs
-    ax2.hist(res, bins=min(30, max(8, len(res) // 5)), color="#3498db", edgecolor="black", alpha=0.75)
-    ax2.axvline(0.0, color="k", ls=":", lw=1.2)
-    ax2.set_title("(B) Residual Error Distribution")
-    ax2.set_xlabel("Residual (m/yr)")
-    ax2.set_ylabel("Count")
-    ax2.grid(True, ls="--", alpha=0.4)
+        _render_unavailable(ax1, "(A) Observed vs. Modeled Migration Rate", "Data Unavailable\n(No transect rate pairs provided)")
+        _render_unavailable(ax2, "(B) Residual Error Distribution", "Data Unavailable\n(No transect rate pairs provided)")
     plt.tight_layout()
     fig.savefig(f3, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -529,20 +550,17 @@ def generate_insight_plots(
         rmse_arr = h_df["RMSE_m"].to_numpy()
         ax1.plot(dt_arr, rmse_arr, "o-", color="#2980b9", lw=2.0, label="Calibrated RMSE (Δt^0.22)")
         ax2.bar([str(int(y)) for y in h_df["Year"]], h_df["Buf_95_m"], color="#34495e", width=0.5)
+        ax1.set_title("(A) Multi-Horizon Error Scaling")
+        ax1.set_xlabel("Horizon Δt (Years)")
+        ax1.set_ylabel("Calibrated RMSE (m)")
+        ax1.grid(True, ls="--", alpha=0.4)
+        ax1.legend()
+        ax2.set_title("(B) 95% CI Regulatory Setback Buffers")
+        ax2.set_ylabel("Buffer Distance (m)")
+        ax2.grid(True, axis="y", ls="--", alpha=0.4)
     else:
-        dt_arr = np.array([2, 6, 11, 16, 26], dtype=float)
-        base_r = float(df_b["Centerline_RMSE_m"].min()) if (not df_b.empty and "Centerline_RMSE_m" in df_b.columns) else 250.0
-        rmse_arr = base_r * np.minimum(1.30, np.maximum(0.70, (dt_arr / 4.0) ** 0.22))
-        ax1.plot(dt_arr, rmse_arr, "o-", color="#2980b9", lw=2.0, label="Geomorphic Bound (Δt^0.22)")
-        ax2.bar([f"+{int(d)}y" for d in dt_arr], np.maximum(300.0, 1.96 * rmse_arr), color="#34495e", width=0.5)
-    ax1.set_title("(A) Multi-Horizon Error Scaling")
-    ax1.set_xlabel("Horizon Δt (Years)")
-    ax1.set_ylabel("Calibrated RMSE (m)")
-    ax1.grid(True, ls="--", alpha=0.4)
-    ax1.legend()
-    ax2.set_title("(B) 95% CI Regulatory Setback Buffers")
-    ax2.set_ylabel("Buffer Distance (m)")
-    ax2.grid(True, axis="y", ls="--", alpha=0.4)
+        _render_unavailable(ax1, "(A) Multi-Horizon Error Scaling", "Data Unavailable\n(No forecast horizons provided)")
+        _render_unavailable(ax2, "(B) 95% CI Regulatory Setback Buffers", "Data Unavailable\n(No forecast horizons provided)")
     plt.tight_layout()
     fig.savefig(f4, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -557,6 +575,8 @@ def generate_insight_plots(
         imp_col = "Importance" if "Importance" in df_f.columns else "Importance_Mean"
         df_f = df_f.sort_values(imp_col, ascending=True)
         ax.barh(df_f["Feature"], df_f[imp_col], color="#1f77b4")
+        ax.set_title("Morphodynamic Feature Importance Ranking")
+        ax.grid(True, axis="x", ls="--", alpha=0.4)
     elif transects_df is not None and "Vel_C_m_yr" in transects_df.columns:
         cand_cols = [c for c in ("C_curr_m", "W_curr_m", "Hickin_Rc_W", "Curv_Center_1_m", "Sinuosity_Local", "Neck_Dist_m", "Norm_Width", "Disp_Volatility") if c in transects_df.columns]
         corrs = []
@@ -564,11 +584,16 @@ def generate_insight_plots(
         for c in cand_cols:
             val = abs(float(v.corr(pd.to_numeric(transects_df[c], errors="coerce"))))
             corrs.append((c, val if np.isfinite(val) else 0.0))
-        corrs.sort(key=lambda x: x[1])
-        ax.barh([x[0] for x in corrs], [x[1] for x in corrs], color="#2ca02c")
-        ax.set_xlabel("|Pearson Correlation with Lateral Velocity|")
-    ax.set_title("Morphodynamic Feature Importance Ranking")
-    ax.grid(True, axis="x", ls="--", alpha=0.4)
+        if corrs:
+            corrs.sort(key=lambda x: x[1])
+            ax.barh([x[0] for x in corrs], [x[1] for x in corrs], color="#2ca02c")
+            ax.set_xlabel("|Pearson Correlation with Lateral Velocity|")
+            ax.set_title("Morphodynamic Feature Importance Ranking")
+            ax.grid(True, axis="x", ls="--", alpha=0.4)
+        else:
+            _render_unavailable(ax, "Morphodynamic Feature Importance Ranking", "Data Unavailable")
+    else:
+        _render_unavailable(ax, "Morphodynamic Feature Importance Ranking", "Data Unavailable\n(No feature importance or transect data provided)")
     plt.tight_layout()
     fig.savefig(f5, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -577,17 +602,21 @@ def generate_insight_plots(
     # Figure 6: Hickin-Nanson Relationship
     f6 = os.path.join(out_figures_dir, "06_hickin_nanson_fluid_dynamics_discovery.png")
     fig, ax = plt.subplots(figsize=(9.5, 5))
+    plotted_f6 = False
     if transects_df is not None and "Hickin_Rc_W" in transects_df.columns and "Vel_C_m_yr" in transects_df.columns:
-        sub = transects_df[["Hickin_Rc_W", "Vel_C_m_yr"]].dropna()
+        sub = transects_df[["Hickin_Rc_W", "Vel_C_m_yr"]].apply(pd.to_numeric, errors="coerce").dropna()
         sub = sub[sub["Hickin_Rc_W"] <= 15.0]
-        ax.scatter(sub["Hickin_Rc_W"], sub["Vel_C_m_yr"].abs(), alpha=0.6, s=22, color="#c0392b", label="Observed Transects")
-    rc_grid = np.linspace(0.5, 8.0, 80)
-    ax.axvspan(2.0, 3.8, color="#e74c3c", alpha=0.12, label="Peak Erosion Zone (2.0 < Rc/W < 3.8)")
-    ax.set_title("Hickin-Nanson Bend Curvature Ratio (Rc/W) vs. Migration Magnitude")
-    ax.set_xlabel("Rc / W")
-    ax.set_ylabel("|Lateral Velocity| (m/yr)")
-    ax.grid(True, ls="--", alpha=0.4)
-    ax.legend()
+        if not sub.empty:
+            ax.scatter(sub["Hickin_Rc_W"], sub["Vel_C_m_yr"].abs(), alpha=0.6, s=22, color="#c0392b", label="Observed Transects")
+            ax.axvspan(2.0, 3.8, color="#e74c3c", alpha=0.12, label="Peak Erosion Zone (2.0 < Rc/W < 3.8)")
+            ax.set_title("Hickin-Nanson Bend Curvature Ratio (Rc/W) vs. Migration Magnitude")
+            ax.set_xlabel("Rc / W")
+            ax.set_ylabel("|Lateral Velocity| (m/yr)")
+            ax.grid(True, ls="--", alpha=0.4)
+            ax.legend()
+            plotted_f6 = True
+    if not plotted_f6:
+        _render_unavailable(ax, "Hickin-Nanson Bend Curvature Ratio (Rc/W) vs. Migration Magnitude", "Data Unavailable\n(No Hickin_Rc_W / Vel_C_m_yr data provided)")
     plt.tight_layout()
     fig.savefig(f6, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -596,17 +625,21 @@ def generate_insight_plots(
     # Figure 7: Spatial Reach Profile
     f7 = os.path.join(out_figures_dir, "07_spatial_reach_error_distribution.png")
     fig, ax = plt.subplots(figsize=(11, 4.8))
+    plotted_f7 = False
     if transects_df is not None and "TransectID" in transects_df.columns:
         tids = transects_df["TransectID"].to_numpy()
         y_col = next((c for c in ("Vel_C_m_yr", "Mean_Width_m", "W_curr_m") if c in transects_df.columns), None)
-        if y_col:
+        if y_col and len(tids) > 0:
             vals = pd.to_numeric(transects_df[y_col], errors="coerce").fillna(0.0).to_numpy()
             ax.plot(tids, vals, color="#2980b9", lw=1.4, label=y_col)
             ax.legend()
-    ax.set_title("Along-Reach Longitudinal Spatial Profile")
-    ax.set_xlabel("Transect ID (Upstream -> Downstream)")
-    ax.set_ylabel("Magnitude")
-    ax.grid(True, ls="--", alpha=0.4)
+            ax.set_title("Along-Reach Longitudinal Spatial Profile")
+            ax.set_xlabel("Transect ID (Upstream -> Downstream)")
+            ax.set_ylabel("Magnitude")
+            ax.grid(True, ls="--", alpha=0.4)
+            plotted_f7 = True
+    if not plotted_f7:
+        _render_unavailable(ax, "Along-Reach Longitudinal Spatial Profile", "Data Unavailable\n(No transect profile provided)")
     plt.tight_layout()
     fig.savefig(f7, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -616,11 +649,14 @@ def generate_insight_plots(
     f8 = os.path.join(out_figures_dir, "08_spatial_context_reach_ablation.png")
     fig, ax = plt.subplots(figsize=(9.5, 5))
     scenarios = exp_data.get("Part2_Spatial_Context_Ablation", [])
+    plotted_f8 = False
     if scenarios:
         df_s = pd.DataFrame(scenarios)
         ax.bar(range(len(df_s)), df_s["Centerline_RMSE_m"], color="#27ae60")
         ax.set_ylabel("Centerline RMSE (m)")
         ax.set_title("Spatial Context Reach Window Ablation")
+        ax.grid(True, ls="--", alpha=0.4)
+        plotted_f8 = True
     elif transects_df is not None:
         w_cols = _discover_width_columns(list(transects_df.columns))
         if w_cols:
@@ -629,7 +665,10 @@ def generate_insight_plots(
             ax.plot(yrs, means, "o-", color="#27ae60", lw=2.0)
             ax.set_ylabel("Mean Channel Width (m)")
             ax.set_title("Temporal Evolution of Reach-Mean Channel Width")
-    ax.grid(True, ls="--", alpha=0.4)
+            ax.grid(True, ls="--", alpha=0.4)
+            plotted_f8 = True
+    if not plotted_f8:
+        _render_unavailable(ax, "Temporal Evolution of Reach-Mean Channel Width", "Data Unavailable\n(No width history or ablation data provided)")
     plt.tight_layout()
     fig.savefig(f8, dpi=300, bbox_inches="tight")
     plt.close(fig)

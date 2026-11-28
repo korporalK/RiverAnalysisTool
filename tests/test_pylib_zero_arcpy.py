@@ -732,3 +732,14 @@ def test_v12_kalman_min_width_and_forecast_insight_plots(tmp_path: Path) -> None
     corr_df = read_vector(str(fc_store), layer="Forecast_Uncertainty_Corridors").to_dataframe(include_geometry=False)
     cum_row = corr_df[corr_df["Hazard_Zone"].astype(str).str.contains("Cumulative")].iloc[0]
     assert abs(float(cum_row["RMSE_m"]) - float(fc_res.horizon_summary_df["RMSE_m"].max())) < 0.2
+
+    # Standalone generate_insight_plots(None args) renders 8 honest Data Unavailable PNGs (no np.random mocks)
+    from river_analysis.reporting import generate_insight_plots
+    reporting_src = (SRC_PKG_DIR / "reporting.py").read_text(encoding="utf-8")
+    assert "np.random" not in reporting_src
+    assert "Data Unavailable" in reporting_src
+    standalone_figs = generate_insight_plots(out_figures_dir=str(tmp_path / "standalone_figs"))
+    assert len(standalone_figs) == 8
+    for png_path in standalone_figs.values():
+        p = Path(png_path)
+        assert p.exists() and p.stat().st_size > 1000
