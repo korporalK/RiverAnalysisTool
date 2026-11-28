@@ -113,20 +113,26 @@ def test_brahmaputra_2022_dual_track_full_9step_auditable_gdb(
         assert qa[align_key]["pct_within_50m"] >= 65.0
 
     # Direct geometric check on Step9 banklines from GDB
-    lb = join_mod.load_single_line(os.path.join(gdb_path, "Step9_Final_Smoothed_LB"))
-    rb = join_mod.load_single_line(os.path.join(gdb_path, "Step9_Final_Smoothed_RB"))
+    lb_fc = os.path.join(gdb_path, "Step9_Final_Smoothed_LB")
+    rb_fc = os.path.join(gdb_path, "Step9_Final_Smoothed_RB")
+    lb = join_mod.load_single_line(lb_fc)
+    rb = join_mod.load_single_line(rb_fc)
     assert lb.is_simple and rb.is_simple
     assert not lb.intersects(rb)
     assert lb.distance(rb) >= 20.0
 
-    # Strict geometric check against Majuli Island negative control polygon
+    # Strict geometric check against Majuli Island negative control polygon (projected into layer CRS)
+    import arcpy
+    import pyproj
+    sr_str = arcpy.Describe(lb_fc).spatialReference.exportToString()
+    tf_nc = pyproj.Transformer.from_crs("EPSG:4326", sr_str, always_xy=True).transform if sr_str else TF_4326_TO_3857
     nc_path = os.path.join(REPO_ROOT, "rivers", "brahmaputra_jamuna", "negative_control_masks.geojson")
     with open(nc_path, "r", encoding="utf-8") as f:
         nc_gj = json.load(f)
     for feat in nc_gj["features"]:
-        nc_3857 = shp_transform(TF_4326_TO_3857, shape(feat["geometry"]))
-        assert not lb.intersects(nc_3857), f"{source_tag} Left bank penetrated Majuli exclusion mask"
-        assert not rb.intersects(nc_3857), f"{source_tag} Right bank penetrated Majuli exclusion mask"
+        nc_proj = shp_transform(tf_nc, shape(feat["geometry"]))
+        assert not lb.intersects(nc_proj), f"{source_tag} Left bank penetrated Majuli exclusion mask"
+        assert not rb.intersects(nc_proj), f"{source_tag} Right bank penetrated Majuli exclusion mask"
 
 
 def test_brahmaputra_2022_nogee_vs_gee_comparison_outputs():

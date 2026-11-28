@@ -436,7 +436,7 @@ def _warp_date_band(
         dn = _warp_sources_to_grid(
             urls,
             target_grid_10m,
-            resample_alg=gdal.GRA_NearestNeighbour,
+            resample_alg=gdal.GRA_Bilinear,
             src_nodata=0,
             dst_nodata=0,
         )
@@ -454,7 +454,7 @@ def _warp_date_band(
         dn = _warp_sources_to_grid(
             [url],
             target_grid_10m,
-            resample_alg=gdal.GRA_NearestNeighbour,
+            resample_alg=gdal.GRA_Bilinear,
             src_nodata=0,
             dst_nodata=0,
         )

@@ -233,6 +233,7 @@ def compute_seeded_otsu_masks(
     guide_line_proj: Optional[BaseGeometry] = None,
     grid_10m: Optional[Any] = None,
     corridor_seed_radius_m: float = 4000.0,
+    water_index_method: str = "Ensemble Consensus (MNDWI + AWEI + NDWI)",
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
     """
     Computes adaptive water/vegetation/bare/built masks and stacks the GEE v2-compatible
@@ -313,10 +314,21 @@ def compute_seeded_otsu_masks(
 
     t_w = float(np.clip(t_w_raw, float(rail_mndwi[0]), float(rail_mndwi[1])))
 
-    # 2. Core water + 2-tier spatial hysteresis
-    water_core = (mndwi > t_w) & (ndvi < 0.20) & valid
+    # 2. Core water + 2-tier spatial hysteresis (+ optional MNDWI + AWEIsh + NDWI ensemble shadow veto)
+    from river_analysis._stac_ingest import is_ensemble_water_method
+
+    ndwi = indices.get("NDWI") if "NDWI" in indices else indices.get("ndwi")
+    awei_sh = indices.get("AWEIsh") if "AWEIsh" in indices else indices.get("awei_sh")
+    if is_ensemble_water_method(water_index_method) and (awei_sh is not None or ndwi is not None):
+        awei_ok = np.isfinite(awei_sh) & (awei_sh > -0.02) if awei_sh is not None else np.ones_like(valid, dtype=bool)
+        ndwi_ok = np.isfinite(ndwi) & (ndwi > -0.05) if ndwi is not None else np.zeros_like(valid, dtype=bool)
+        ensemble_guard = (awei_ok | ndwi_ok) | (mndwi > max(0.35, float(t_w) + 0.25))
+    else:
+        ensemble_guard = np.ones_like(valid, dtype=bool)
+
+    water_core = (mndwi > t_w) & (ndvi < 0.20) & valid & ensemble_guard
     t_w_low = max(float(rail_mndwi[0]), t_w - 0.05)
-    candidates = (mndwi > t_w_low) & (ndvi < 0.18) & b11_ok & (b11 < 0.20) & valid
+    candidates = (mndwi > t_w_low) & (ndvi < 0.18) & b11_ok & (b11 < 0.20) & valid & ensemble_guard
 
     if np.any(water_core):
         combined = candidates | water_core
@@ -509,12 +521,14 @@ def compute_relative_riverbed_relief(
     grid_30m: Any,
     guide_line_proj: Optional[BaseGeometry],
     smoothing_window: int = 11,
+    relief_mode: str = "hand",
+    water_polys: Optional[Sequence[Any]] = None,
 ) -> np.ndarray:
     """
-    Computes local Height Above Nearest Drainage (`hand_m`) relative to the
-    river talweg profile using `TopographicConstraint.extract_riverbed_profile`
-    (50 m sampling + median smoothing) and `scipy.spatial.cKDTree` over 30 m
-    grid cell centers.
+    Computes hydrological Height Above Nearest Drainage (``hand_m``) relative to
+    the river drainage network via flow-conditioned geodesic graph relief
+    (``relief_mode="hand"`` default) or legacy Euclidean cKDTree talweg difference
+    (``relief_mode="euclidean"``).
     """
     elev = np.asarray(dem_30m, dtype=np.float64)
     _, gt, width, height, _ = _unpack_grid(grid_30m)
@@ -526,6 +540,31 @@ def compute_relative_riverbed_relief(
     valid_dem = np.isfinite(elev)
     if not np.any(valid_dem):
         return np.full_like(elev, np.nan, dtype=np.float32)
+
+    if str(relief_mode).strip().lower() == "hand":
+        drain_mask = np.zeros(elev.shape, dtype=bool)
+        if guide_line_proj is not None and not getattr(guide_line_proj, "is_empty", True):
+            g_mask = _rasterize_corridor_mask(guide_line_proj, grid_30m, corridor_radius_m=abs(float(gt[1])) * 1.2)
+            if g_mask is not None:
+                drain_mask |= g_mask & valid_dem
+        if water_polys:
+            for wp in water_polys:
+                if wp is not None and not wp.is_empty:
+                    w_mask = _rasterize_corridor_mask(wp, grid_30m, corridor_radius_m=0.0)
+                    if w_mask is not None:
+                        drain_mask |= w_mask & valid_dem
+        if np.any(drain_mask):
+            from river_analysis._terrain import compute_flow_conditioned_hand
+            z_drain = np.where(drain_mask, elev, np.nan)
+            hand_m = compute_flow_conditioned_hand(
+                elev,
+                drain_mask=drain_mask,
+                z_drain=z_drain,
+                res_x_m=abs(float(gt[1])),
+                res_y_m=abs(float(gt[5])),
+                valid_mask=valid_dem,
+            )
+            return hand_m.astype(np.float32)
 
     all_coords: List[np.ndarray] = []
     all_z_talweg: List[np.ndarray] = []
@@ -800,6 +839,7 @@ def export_stage3_products(
         guide_line_proj=guide_proj_10m,
         grid_10m=grid_10m,
         corridor_seed_radius_m=float(stage2_data.get("corridor_seed_radius_m", 4000.0)),
+        water_index_method=str(stage2_data.get("water_index_method", "Ensemble Consensus (MNDWI + AWEI + NDWI)")),
     )
 
     masks_tif = os.path.join(out_dir, f"{reach_name}_{year}_nogee_masks.tif")
@@ -821,6 +861,7 @@ def export_stage3_products(
         grid_30m=grid_30m,
         guide_line_proj=guide_proj_30m,
         smoothing_window=int(stage2_data.get("smoothing_window", 11)),
+        relief_mode=str(stage2_data.get("relief_mode", "hand")),
     )
 
     dem_stack = np.stack([dem_30m, slope_deg, hand_m], axis=0).astype(np.float32, copy=False)

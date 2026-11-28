@@ -74,15 +74,37 @@ if REPO_ROOT not in sys.path:
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
+SRC_DIR = os.path.join(REPO_ROOT, "src")
+if SRC_DIR not in sys.path:
+    sys.path.insert(0, SRC_DIR)
 
 import scripts.join_full_corridor_banklines as join_mod
 import scripts.RiverBodyExtractor as rbe
-from scripts.TopographicConstraint import (
+from river_analysis._terrain import (
     build_topographic_barrier_polygon,
     detect_valley_confinement,
 )
+from river_analysis.crs import (
+    DynamicUTMTransformer,
+    compute_polygon_utm_area_m2,
+    resolve_corridor_metric_crs,
+)
 from scripts.utils_config import RiverConfig, load_river_config
-from scripts.utils_crs import DynamicUTMTransformer
+
+
+def _arcpy_sr_from_crs(crs_obj: Any) -> arcpy.SpatialReference:
+    if crs_obj is None:
+        return SR_WM
+    try:
+        epsg = crs_obj.to_epsg() if hasattr(crs_obj, "to_epsg") else None
+        if epsg:
+            return arcpy.SpatialReference(int(epsg))
+        sr = arcpy.SpatialReference()
+        wkt = crs_obj.to_wkt("WKT1_ESRI") if hasattr(crs_obj, "to_wkt") else str(crs_obj)
+        sr.loadFromString(wkt)
+        return sr
+    except Exception:
+        return SR_WM
 
 
 SR_WM = arcpy.SpatialReference(3857)
@@ -137,12 +159,13 @@ def _recreate_fc(
     fc_name: str,
     geom_type: str,
     fields: Sequence[Tuple[str, str]],
+    sr: Optional[arcpy.SpatialReference] = None,
 ) -> str:
     join_mod.assert_safe_output_gdb(gdb_path)
     fc_path = os.path.join(gdb_path, fc_name)
     if arcpy.Exists(fc_path):
         arcpy.management.Delete(fc_path)
-    arcpy.management.CreateFeatureclass(gdb_path, fc_name, geom_type, spatial_reference=SR_WM)
+    arcpy.management.CreateFeatureclass(gdb_path, fc_name, geom_type, spatial_reference=(sr or SR_WM))
     for fname, ftype in fields:
         if ftype.upper() == "TEXT":
             arcpy.management.AddField(fc_path, fname, "TEXT", field_length=255)
@@ -156,8 +179,10 @@ def _write_polygons_fc(
     fc_name: str,
     rows: Sequence[Tuple[Polygon, Dict[str, Any]]],
     fields: Sequence[Tuple[str, str]],
+    sr: Optional[arcpy.SpatialReference] = None,
 ) -> str:
-    fc_path = _recreate_fc(gdb_path, fc_name, "POLYGON", fields)
+    use_sr = sr or SR_WM
+    fc_path = _recreate_fc(gdb_path, fc_name, "POLYGON", fields, sr=use_sr)
     fnames = [f[0] for f in fields]
     if not rows:
         return fc_path
@@ -165,7 +190,7 @@ def _write_polygons_fc(
         for geom, attrs in rows:
             if geom is None or geom.is_empty:
                 continue
-            cur.insertRow([arcpy.FromWKB(geom.wkb, SR_WM)] + [attrs.get(k) for k in fnames])
+            cur.insertRow([arcpy.FromWKB(geom.wkb, use_sr)] + [attrs.get(k) for k in fnames])
     return fc_path
 
 
@@ -174,8 +199,10 @@ def _write_polylines_fc(
     fc_name: str,
     rows: Sequence[Tuple[LineString, Dict[str, Any]]],
     fields: Sequence[Tuple[str, str]],
+    sr: Optional[arcpy.SpatialReference] = None,
 ) -> str:
-    fc_path = _recreate_fc(gdb_path, fc_name, "POLYLINE", fields)
+    use_sr = sr or SR_WM
+    fc_path = _recreate_fc(gdb_path, fc_name, "POLYLINE", fields, sr=use_sr)
     fnames = [f[0] for f in fields]
     if not rows:
         return fc_path
@@ -183,7 +210,7 @@ def _write_polylines_fc(
         for geom, attrs in rows:
             if geom is None or geom.is_empty:
                 continue
-            cur.insertRow([arcpy.FromWKB(geom.wkb, SR_WM)] + [attrs.get(k) for k in fnames])
+            cur.insertRow([arcpy.FromWKB(geom.wkb, use_sr)] + [attrs.get(k) for k in fnames])
     return fc_path
 
 
@@ -298,12 +325,22 @@ def _vectorize_tile_mask_to_3857(
         srs = osr.SpatialReference()
         srs.ImportFromWkt(proj_wkt)
         try:
-            srs.AutoIdentifyEPSG()
-            epsg_code = srs.GetAuthorityCode(None)
+            epsg_code = pyproj.CRS.from_wkt(proj_wkt).to_epsg() if proj_wkt else None
         except Exception:
             epsg_code = None
+        if epsg_code is None and proj_wkt:
+            try:
+                srs.AutoIdentifyEPSG()
+                epsg_code = srs.GetAuthorityCode(None)
+            except Exception:
+                epsg_code = None
         src_crs = f"EPSG:{epsg_code}" if epsg_code else pyproj.CRS.from_wkt(proj_wkt)
         res_m = float(abs(gt[1])) if abs(gt[1]) > 0.1 else 10.0
+        eff_radius = (
+            int(rbe.compute_sensor_scaled_params(res_m)["kernel_radius"])
+            if kernel_radius is None
+            else int(kernel_radius)
+        )
         rows, cols = water.shape
         xmin = gt[0]
         ymax = gt[3]
@@ -311,7 +348,8 @@ def _vectorize_tile_mask_to_3857(
         ymin = ymax + rows * gt[5]
         tile_box_src = box(min(xmin, xmax), min(ymin, ymax), max(xmin, xmax), max(ymin, ymax))
 
-        tf_src_to_3857 = pyproj.Transformer.from_crs(src_crs, "EPSG:3857", always_xy=True).transform
+        target_crs = getattr(_vectorize_tile_mask_to_3857, "_target_crs", "EPSG:3857")
+        tf_src_to_3857 = pyproj.Transformer.from_crs(src_crs, target_crs, always_xy=True).transform
         tile_fp_3857 = shp_transform(tf_src_to_3857, tile_box_src)
 
         if neg_controls:
@@ -338,9 +376,9 @@ def _vectorize_tile_mask_to_3857(
                 excl_ds = None
                 mem_ogr = None
 
-        if kernel_radius > 0:
-            y_g, x_g = np.ogrid[-kernel_radius : kernel_radius + 1, -kernel_radius : kernel_radius + 1]
-            struct = (x_g * x_g + y_g * y_g) <= (kernel_radius * kernel_radius)
+        if eff_radius > 0:
+            y_g, x_g = np.ogrid[-eff_radius : eff_radius + 1, -eff_radius : eff_radius + 1]
+            struct = (x_g * x_g + y_g * y_g) <= (eff_radius * eff_radius)
             opened = ndimage.binary_opening(water > 0, structure=struct).astype(np.uint8)
         else:
             opened = water
@@ -807,7 +845,7 @@ def _route_outside_neg_controls(
 ) -> LineString:
     """Safely routes any edge-grazing segment outside negative-control exclusion rings."""
     for nc in neg_controls:
-        g_core = nc["geom_3857"]
+        g_core = nc.get("geom_metric") or nc["geom_3857"]
         g_pad = g_core.buffer(25.0)
         if not line.intersects(g_pad):
             continue
@@ -877,12 +915,18 @@ def run_full_9step_corridor(
     out_gdb: str,
     out_tables_dir: str,
     min_area_m2: float = 15_000.0,
-    kernel_radius: int = 2,
+    kernel_radius: Optional[int] = None,
     resume_from_step6: bool = False,
+    metric_crs_mode: str = "dynamic_utm",
+    trim_km: float = 2.0,
+    voronoi_step_m: Optional[float] = None,
+    snap_search_dist_m: Optional[float] = None,
+    relief_mode: str = "hand",
 ) -> Dict[str, Any]:
     """
     Executes the complete approved 9-step Polygon-First Whole-Corridor pipeline
-    from a directory of 10-band mask GeoTIFF tiles into an auditable File GDB.
+    from a directory of 10-band mask GeoTIFF tiles into an auditable File GDB
+    in true dynamic metric corridor coordinates (``metric_crs_mode="dynamic_utm"``).
     """
     t0 = time.perf_counter()
     rbe.set_active_river_config(cfg)
@@ -890,13 +934,21 @@ def run_full_9step_corridor(
     out_tables_dir = join_mod.assert_safe_tables_dir(out_tables_dir)
     os.makedirs(out_tables_dir, exist_ok=True)
 
-    guide_wgs84, active_guide = load_centerline_3857(cfg)
-    total_wm_km = active_guide.length / 1000.0
+    guide_wgs84, guide_3857 = load_centerline_3857(cfg)
+    metric_spec = resolve_corridor_metric_crs(guide_wgs84, metric_crs_mode=metric_crs_mode)
+    work_crs = metric_spec.crs_str
+    sr_work = _arcpy_sr_from_crs(metric_spec.crs)
+    tf_wgs_to_work = pyproj.Transformer.from_crs("EPSG:4326", metric_spec.crs, always_xy=True).transform
+    active_guide = _ensure_single_linestring(shp_transform(tf_wgs_to_work, guide_wgs84))
+
+    total_work_km = max(0.001, active_guide.length / 1000.0)
     total_ground_km = float(cfg.datum.reference_ground_length_km)
-    scale_ground = total_ground_km / total_wm_km
+    scale_ground = total_ground_km / total_work_km
 
     neg_controls = load_negative_control_polygons(cfg)
-    excl_union = unary_union([nc["geom_3857"] for nc in neg_controls]) if neg_controls else None
+    for nc in neg_controls:
+        nc["geom_metric"] = shp_transform(tf_wgs_to_work, nc["geom_wgs84"])
+    excl_union = unary_union([nc["geom_metric"] for nc in neg_controls]) if neg_controls else None
     dem_vrt_path = find_dem_vrt(cfg, year)
 
     # Discover mask GeoTIFFs
@@ -945,6 +997,9 @@ def run_full_9step_corridor(
         all_raw_polys: List[Polygon] = []
         cell_size_m = 10.0
 
+        _vectorize_tile_mask_to_3857._target_crs = metric_spec.crs
+        global SR_WM
+        SR_WM = sr_work
         for idx, tif in enumerate(tifs, start=1):
             bname = os.path.basename(tif)
             meta = _load_tile_config_meta(tif)
@@ -1096,16 +1151,18 @@ def run_full_9step_corridor(
         for p in s2_polys:
             stn_wm = float(active_guide.project(p.centroid))
             reg = cfg.get_regime_at_station(stn_wm * scale_ground)
-            p_solid = rbe.tier3_eradicate_holes(p, max_island_area_m2=float(reg.max_island_area_m2))
+            p_solid = rbe.tier3_eradicate_holes(p, guide_line=active_guide, config=cfg, scale_ground=scale_ground)
             s3_polys.append(p_solid)
             s3_rows.append(
-                (p_solid, {"Source": source_tag, "Area_km2": round(p_solid.area / 1e6, 4), "Description": "Solid bankfull channel polygon"})
+                (p_solid, {"Source": source_tag, "Area_km2": round(compute_polygon_utm_area_m2(p_solid, from_crs=work_crs) / 1e6, 4), "Description": "Solid bankfull channel polygon"})
             )
             for ring in p.interiors:
                 h_poly = Polygon(ring)
-                if h_poly.is_valid and 5_000.0 <= h_poly.area <= float(reg.max_island_area_m2):
+                s_h = float(active_guide.project(h_poly.centroid)) * scale_ground
+                reg_h = cfg.get_regime_at_station(s_h)
+                if h_poly.is_valid and 5_000.0 <= h_poly.area <= float(reg_h.max_island_area_m2):
                     d2_rows.append(
-                        (h_poly, {"Source": source_tag, "Area_km2": round(h_poly.area / 1e6, 4), "Description": "Filled mid-channel island/sandbar"})
+                        (h_poly, {"Source": source_tag, "Area_km2": round(compute_polygon_utm_area_m2(h_poly, from_crs=work_crs) / 1e6, 4), "Description": "Filled mid-channel island/sandbar"})
                     )
 
         log_msg(
@@ -1133,14 +1190,21 @@ def run_full_9step_corridor(
         regime_name = "Alluvial_Plain"
         if dem_vrt_path and os.path.exists(dem_vrt_path):
             try:
-                regime_info = detect_valley_confinement(active_guide, dem_vrt_path, proj_crs="EPSG:3857")
+                est_w_dem = max(50.0, sum(g.area for g in s2_polys) / max(1.0, active_guide.length))
+                regime_info = detect_valley_confinement(
+                    active_guide, dem_vrt_path, proj_crs=metric_spec.crs, channel_width_m=est_w_dem, config=cfg
+                )
                 regime_name = str(regime_info.get("regime", "Alluvial_Plain"))
                 is_mountain_gorge = bool(regime_info.get("is_mountain_gorge", False))
+                max_hw_dem = max(float(r.corridor_half_width_m) for r in cfg.geomorphic_regimes)
                 raw_barrier = build_topographic_barrier_polygon(
                     guide_line=active_guide,
                     dem_path=dem_vrt_path,
-                    proj_crs="EPSG:3857",
+                    proj_crs=metric_spec.crs,
                     barrier_relief_m=30.0,
+                    relief_mode=relief_mode,
+                    corridor_half_width_m=max_hw_dem,
+                    water_polys=s2_polys,
                 )
                 if raw_barrier is not None and not raw_barrier.is_empty:
                     # Carve out satellite-observed active water (+30 m buffer) so bedrock gorges
@@ -1257,6 +1321,7 @@ def run_full_9step_corridor(
         # STEP 5 & DIFF 4: Adaptive Channel Belt Closing & Lateral Pruning
         # ------------------------------------------------------------------
         log_msg("Step 5: Adaptive Channel Belt Closing & Lateral Stub Pruning...")
+        all_braided = all((r.confinement_type == "braided" or r.corridor_half_width_m >= 8000.0) for r in cfg.geomorphic_regimes)
         clean_poly = rbe.close_channel_belt_envelope(
             poly=solid_main,
             guide_line=active_guide,
@@ -1265,25 +1330,28 @@ def run_full_9step_corridor(
             simplify_tol=15.0,
             mountain_barrier=mountain_barrier,
             primary_water=s2_water_tree,
+            config=cfg,
+            scale_ground=scale_ground,
+            slice_mouths=(not all_braided),
+            preserve_large_islands=True,
         )
         if excl_union is not None:
             clean_poly = clean_poly.difference(excl_union)
         if not clean_poly.is_valid:
             clean_poly = clean_poly.buffer(0)
         clean_poly = _ensure_single_polygon(clean_poly, guide=active_guide)
-        if clean_poly.exterior is not None:
-            clean_poly = Polygon(clean_poly.exterior)
-            if excl_union is not None and clean_poly.intersects(excl_union):
-                clean_poly = _ensure_single_polygon(clean_poly.difference(excl_union), guide=active_guide)
+        split_poly = Polygon(clean_poly.exterior) if clean_poly.exterior is not None else clean_poly
+        if excl_union is not None and split_poly.intersects(excl_union):
+            split_poly = _ensure_single_polygon(split_poly.difference(excl_union), guide=active_guide)
         if not clean_poly.is_valid:
             clean_poly = clean_poly.buffer(0)
             clean_poly = _ensure_single_polygon(clean_poly, guide=active_guide)
 
-        log_msg(f"Step 5 Pruned Channel Envelope: Area = {clean_poly.area/1e6:.2f} km^2")
+        log_msg(f"Step 5 Pruned Channel Envelope: Area = {compute_polygon_utm_area_m2(clean_poly, from_crs=work_crs)/1e6:.2f} km^2")
         _write_polygons_fc(
             out_gdb,
             "Step5_Pruned_Channel_Envelope",
-            [(clean_poly, {"Name": f"{cfg.river.id}_{year}_{source_tag}_Pruned_Envelope", "Area_km2": round(clean_poly.area / 1e6, 3), "Description": "Adaptive-closed outer channel belt polygon"})],
+            [(clean_poly, {"Name": f"{cfg.river.id}_{year}_{source_tag}_Pruned_Envelope", "Area_km2": round(compute_polygon_utm_area_m2(clean_poly, from_crs=work_crs) / 1e6, 3), "Description": "Adaptive-closed outer channel belt polygon"})],
             [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
         )
 
@@ -1303,12 +1371,14 @@ def run_full_9step_corridor(
         max_hw_global = max(float(r.corridor_half_width_m) for r in cfg.geomorphic_regimes)
         log_msg(f"Step 6: Deriving continuous whole-corridor Left/Right banklines (corridor_width={2*max_hw_global+4000:.0f}m)...")
         lb_raw, rb_raw, c_raw = rbe.derive_banklines_transverse_cross_sections(
-            river_poly=clean_poly,
+            river_poly=split_poly,
             guide_line=active_guide,
-            step_m=100.0,
+            step_m=voronoi_step_m,
             corridor_width_m=max_hw_global * 2.0 + 4000.0,
             solidify_envelope=False,
             mountain_barrier=mountain_barrier,
+            cell_size_m=cell_size_m,
+            config=cfg,
         )
         lb_raw = _ensure_single_linestring(lb_raw)
         rb_raw = _ensure_single_linestring(rb_raw)
@@ -1331,9 +1401,11 @@ def run_full_9step_corridor(
     # ------------------------------------------------------------------
     # Trim terminal wrap-around past upstream/downstream guide endpoints (prevents LB & RB
     # from sharing the downstream Padma/confluence boundary edge at Goalondo Ghat).
-    lb_trim = _clip_bankline_to_guide_span(lb_raw, active_guide, start_margin_m=500.0, end_margin_m=2000.0)
-    rb_trim = _clip_bankline_to_guide_span(rb_raw, active_guide, start_margin_m=500.0, end_margin_m=2000.0)
-    c_trim = _clip_bankline_to_guide_span(c_raw, active_guide, start_margin_m=500.0, end_margin_m=2000.0)
+    eff_end_margin = min(max(100.0, float(trim_km) * 1000.0), max(100.0, 0.25 * active_guide.length))
+    eff_start_margin = min(500.0, 0.5 * eff_end_margin, max(50.0, 0.1 * active_guide.length))
+    lb_trim = _clip_bankline_to_guide_span(lb_raw, active_guide, start_margin_m=eff_start_margin, end_margin_m=eff_end_margin)
+    rb_trim = _clip_bankline_to_guide_span(rb_raw, active_guide, start_margin_m=eff_start_margin, end_margin_m=eff_end_margin)
+    c_trim = _clip_bankline_to_guide_span(c_raw, active_guide, start_margin_m=eff_start_margin, end_margin_m=eff_end_margin)
     lb_trim, _ = join_mod.trim_terminal_cross_channel_cap(lb_trim, active_guide)
     rb_trim, _ = join_mod.trim_terminal_cross_channel_cap(rb_trim, active_guide)
 
@@ -1423,10 +1495,10 @@ def run_full_9step_corridor(
         opposite_bank=lb_pruned, guide_line=active_guide,
     )
     lb_pruned, lb_mom_cuts = rbe.enforce_streamline_momentum_bankline(
-        lb_pruned, active_guide, opposite_bank=rb_pruned, max_throat_width_m=800.0
+        lb_pruned, active_guide, opposite_bank=rb_pruned, max_throat_width_m=800.0, step1_water=s2_polys
     )
     rb_pruned, rb_mom_cuts = rbe.enforce_streamline_momentum_bankline(
-        rb_pruned, active_guide, opposite_bank=lb_pruned, max_throat_width_m=800.0
+        rb_pruned, active_guide, opposite_bank=lb_pruned, max_throat_width_m=800.0, step1_water=s2_polys
     )
     lb_pruned = rbe.untangle_bankline_self_intersections(lb_pruned)
     rb_pruned = rbe.untangle_bankline_self_intersections(rb_pruned)
@@ -1515,14 +1587,20 @@ def run_full_9step_corridor(
     pre_snap_lb = lb_final
     pre_snap_rb = rb_final
     max_hw_snap = max(float(r.corridor_half_width_m) for r in cfg.geomorphic_regimes)
-    snap_search_m = 2500.0 if max_hw_snap >= 15000.0 else 120.0
+    snap_search_m = (
+        float(snap_search_dist_m)
+        if snap_search_dist_m is not None
+        else min(2500.0, max(120.0, 0.15 * max_hw_snap))
+    )
     lb_final, lb_snap_stats = rbe.snap_bankline_to_outer_wet_boundary(
         lb_final, s2_polys, active_guide, opposite_bank=pre_snap_rb,
-        bank_side="left", tolerance_m=20.0, max_search_dist_m=snap_search_m, densify_step_m=40.0,
+        bank_side="left", tolerance_m=max(20.0, 2.0 * cell_size_m), max_search_dist_m=snap_search_m, densify_step_m=max(25.0, 2.5 * cell_size_m),
+        min_opposite_clearance_m=min_req_clear,
     )
     rb_final, rb_snap_stats = rbe.snap_bankline_to_outer_wet_boundary(
         rb_final, s2_polys, active_guide, opposite_bank=pre_snap_lb,
-        bank_side="right", tolerance_m=20.0, max_search_dist_m=snap_search_m, densify_step_m=40.0,
+        bank_side="right", tolerance_m=max(20.0, 2.0 * cell_size_m), max_search_dist_m=snap_search_m, densify_step_m=max(25.0, 2.5 * cell_size_m),
+        min_opposite_clearance_m=min_req_clear,
     )
     log_msg(f"  Water-pixel snapping stats: LB={lb_snap_stats} | RB={rb_snap_stats}")
 
@@ -1531,8 +1609,8 @@ def run_full_9step_corridor(
     rb_final = rbe.prune_hairpin_loops(rb_final, max_neck_width=250.0, min_loop_length=350.0, max_loop_length=4000.0, opposite_bank=lb_final, guide_line=active_guide)
     lb_final, _ = join_mod.trim_terminal_cross_channel_cap(lb_final, active_guide)
     rb_final, _ = join_mod.trim_terminal_cross_channel_cap(rb_final, active_guide)
-    lb_final = _clip_bankline_to_guide_span(lb_final, active_guide, start_margin_m=500.0, end_margin_m=2000.0)
-    rb_final = _clip_bankline_to_guide_span(rb_final, active_guide, start_margin_m=500.0, end_margin_m=2000.0)
+    lb_final = _clip_bankline_to_guide_span(lb_final, active_guide, start_margin_m=eff_start_margin, end_margin_m=eff_end_margin)
+    rb_final = _clip_bankline_to_guide_span(rb_final, active_guide, start_margin_m=eff_start_margin, end_margin_m=eff_end_margin)
 
     # Enforce negative-control exclusion (e.g., Majuli Island core)
     if neg_controls:
@@ -1550,7 +1628,7 @@ def run_full_9step_corridor(
     if active_guide.project(Point(rb_final.coords[0])) > active_guide.project(Point(rb_final.coords[-1])):
         rb_final = LineString(list(rb_final.coords)[::-1])
 
-    utm_3857 = DynamicUTMTransformer("EPSG:3857")
+    utm_3857 = DynamicUTMTransformer(work_crs)
     _, qa_l = join_mod.count_utm_tentacles(lb_final, active_guide, utm_transformer=utm_3857)
     _, qa_r = join_mod.count_utm_tentacles(rb_final, active_guide, utm_transformer=utm_3857)
 
@@ -1589,7 +1667,9 @@ def run_full_9step_corridor(
     actual_clear = float(lb_final.distance(rb_final))
     n_cross = 1 if lb_final.intersects(rb_final) else 0
     neg_ctrl_violations = sum(
-        1 for nc in neg_controls if lb_final.intersects(nc["geom_3857"]) or rb_final.intersects(nc["geom_3857"])
+        1 for nc in neg_controls
+        if lb_final.intersects(nc.get("geom_metric") or nc["geom_3857"])
+        or rb_final.intersects(nc.get("geom_metric") or nc["geom_3857"])
     )
 
     for fc_s9, geom, lbl, qa_m, al_m in [
@@ -1684,7 +1764,12 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     p.add_argument("--out-gdb", type=str, required=True)
     p.add_argument("--out-tables-dir", type=str, required=True)
     p.add_argument("--min-area-m2", type=float, default=15_000.0)
-    p.add_argument("--kernel-radius", type=int, default=2)
+    p.add_argument("--kernel-radius", type=int, default=None)
+    p.add_argument("--metric-crs-mode", type=str, default="dynamic_utm")
+    p.add_argument("--trim-km", type=float, default=2.0)
+    p.add_argument("--voronoi-step-m", type=float, default=None)
+    p.add_argument("--snap-search-dist-m", type=float, default=None)
+    p.add_argument("--relief-mode", type=str, default="hand")
     p.add_argument("--resume-from-step6", action="store_true")
     return p.parse_args(argv)
 
@@ -1702,6 +1787,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         min_area_m2=args.min_area_m2,
         kernel_radius=args.kernel_radius,
         resume_from_step6=args.resume_from_step6,
+        metric_crs_mode=args.metric_crs_mode,
+        trim_km=args.trim_km,
+        voronoi_step_m=args.voronoi_step_m,
+        snap_search_dist_m=args.snap_search_dist_m,
+        relief_mode=args.relief_mode,
     )
     return 0
 

@@ -4,8 +4,8 @@ river_analysis._terrain
 =======================
 
 Pure-Python (ZERO ArcPy) Copernicus GLO-30 DEM caching, mosaicking, and
-Geomorphic Topographic Constraint Engine (talweg profile, valley confinement,
-unilateral flank relief, and hard topographic barriers).
+Geomorphic Topographic Constraint Engine (talweg profile, width-adaptive
+valley confinement, and flow/stream-conditioned HAND topographic barriers).
 """
 
 from __future__ import annotations
@@ -14,15 +14,18 @@ import logging
 import math
 import os
 import urllib.request
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pyproj
 from osgeo import gdal, ogr, osr
 from scipy.ndimage import median_filter
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
 from shapely import wkt
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon, box
+from shapely.geometry.base import BaseGeometry
 from shapely.ops import substring, transform, unary_union
 
 gdal.UseExceptions()
@@ -118,7 +121,7 @@ def get_tiles_along_polyline(
 def fetch_or_load_dem(
     bbox_wgs84: Optional[Tuple[float, float, float, float]] = None,
     guide_line_wgs84: Optional[Union[LineString, MultiLineString]] = None,
-    target_crs: str = "EPSG:3857",
+    target_crs: str = "EPSG:4326",
     cache_dir: Optional[str] = None,
     local_dem_path: Optional[str] = None,
     prefer_cloud: bool = True,
@@ -151,7 +154,7 @@ def fetch_or_load_dem(
             return local_dem_path
         return None
 
-    if len(tile_files) == 1 and not target_crs:
+    if len(tile_files) == 1 and (not target_crs or str(target_crs).upper() == "EPSG:4326"):
         return tile_files[0]
 
     if len(tile_files) > 4:
@@ -175,8 +178,8 @@ def fetch_or_load_dem(
     try:
         warp_opts = gdal.WarpOptions(
             dstSRS=target_crs,
-            xRes=30.0,
-            yRes=30.0,
+            xRes=30.0 if "4326" not in str(target_crs) else None,
+            yRes=30.0 if "4326" not in str(target_crs) else None,
             resampleAlg=gdal.GRA_Bilinear,
             format="GTiff",
             creationOptions=["COMPRESS=DEFLATE", "PREDICTOR=2", "TILED=YES"],
@@ -235,16 +238,12 @@ def get_srs_transformer(source_crs_str: str, dem_ds: Any) -> Tuple[Optional[Call
     dem_proj = dem_ds.GetProjection()
     if not dem_proj:
         return None, None
-    dem_srs = osr.SpatialReference()
-    dem_srs.ImportFromWkt(dem_proj)
-    src_srs = osr.SpatialReference()
-    src_srs.SetFromUserInput(source_crs_str)
-    if dem_srs.IsSame(src_srs):
+    dem_crs = pyproj.CRS.from_wkt(dem_proj)
+    src_crs = pyproj.CRS.from_user_input(source_crs_str)
+    if dem_crs == src_crs:
         return None, None
-    dem_epsg = dem_srs.GetAuthorityCode(None)
-    dem_crs_str = f"EPSG:{dem_epsg}" if dem_epsg else dem_srs.ExportToProj4()
-    t_fwd = pyproj.Transformer.from_crs(source_crs_str, dem_crs_str, always_xy=True).transform
-    t_inv = pyproj.Transformer.from_crs(dem_crs_str, source_crs_str, always_xy=True).transform
+    t_fwd = pyproj.Transformer.from_crs(src_crs, dem_crs, always_xy=True).transform
+    t_inv = pyproj.Transformer.from_crs(dem_crs, src_crs, always_xy=True).transform
     return t_fwd, t_inv
 
 
@@ -292,7 +291,16 @@ def detect_valley_confinement(
     proj_crs: str = "EPSG:3857",
     sample_interval_m: float = 200.0,
     lateral_offset_m: float = 350.0,
+    channel_width_m: Optional[Union[float, Callable[[float], float]]] = None,
+    config: Optional[Any] = None,
+    width_adaptive: bool = True,
 ) -> Dict[str, Any]:
+    """
+    Width-adaptive valley confinement classifier with NoData/NaN protection.
+    When `channel_width_m` or `config` is supplied (and `width_adaptive=True`),
+    flank probes are placed outside the active channel (`0.5 * W + 200 m`) so wide
+    braided/gorge reaches never sample open water as valley flank.
+    """
     if not dem_path or not os.path.exists(dem_path):
         return {
             "regime": "Alluvial_Plain",
@@ -301,6 +309,9 @@ def detect_valley_confinement(
             "is_mountain_gorge": False,
             "recommended_closing_m": 800.0,
         }
+
+    if isinstance(guide_line, MultiLineString):
+        guide_line = LineString([pt for part in guide_line.geoms for pt in part.coords])
 
     dem_ds = gdal.Open(dem_path)
     try:
@@ -316,10 +327,8 @@ def detect_valley_confinement(
                 "recommended_closing_m": 800.0,
             }
 
-        gt = dem_ds.GetGeoTransform()
-        rb = dem_ds.GetRasterBand(1)
-        x_size, y_size = dem_ds.RasterXSize, dem_ds.RasterYSize
-        reliefs = []
+        sampler = _CachedDEMSampler(dem_ds)
+        reliefs: List[float] = []
         for i in range(1, len(stations) - 1):
             x, y = coords_proj[i]
             dx = coords_proj[i + 1, 0] - coords_proj[i - 1, 0]
@@ -329,16 +338,30 @@ def detect_valley_confinement(
                 continue
             nx, ny = -dy / norm, dx / norm
             z_river = z_talweg[i]
+            stn_m = float(stations[i])
+
+            local_offset = float(lateral_offset_m)
+            if width_adaptive:
+                if callable(channel_width_m):
+                    local_offset = max(local_offset, 0.5 * float(channel_width_m(stn_m)) + 200.0)
+                elif channel_width_m is not None:
+                    local_offset = max(local_offset, 0.5 * float(channel_width_m) + 200.0)
+                elif config is not None and hasattr(config, "get_regime_at_station"):
+                    reg = config.get_regime_at_station(stn_m)
+                    local_offset = max(local_offset, min(float(reg.corridor_half_width_m), 0.5 * float(reg.bridge_width_m) + 300.0))
+
+            probe_offsets = (local_offset, local_offset + 350.0) if width_adaptive else (local_offset,)
             for side in (-1.0, 1.0):
-                lx = x + side * nx * lateral_offset_m
-                ly = y + side * ny * lateral_offset_m
-                dlx, dly = proj_to_dem(lx, ly) if proj_to_dem else (lx, ly)
-                px = int((dlx - gt[0]) / gt[1])
-                py = int((dly - gt[3]) / gt[5])
-                if 0 <= px < x_size and 0 <= py < y_size:
-                    val = rb.ReadAsArray(px, py, 1, 1)
-                    if val is not None:
-                        reliefs.append(max(0.0, float(val[0, 0]) - z_river))
+                side_vals: List[float] = []
+                for off_m in probe_offsets:
+                    lx = x + side * nx * off_m
+                    ly = y + side * ny * off_m
+                    dlx, dly = proj_to_dem(lx, ly) if proj_to_dem else (lx, ly)
+                    z_flank = sampler.sample_xy(dlx, dly)
+                    if math.isfinite(z_flank):
+                        side_vals.append(max(0.0, float(z_flank) - float(z_river)))
+                if side_vals:
+                    reliefs.append(max(side_vals))
     finally:
         dem_ds = None
 
@@ -361,6 +384,149 @@ def detect_valley_confinement(
     }
 
 
+def compute_flow_conditioned_hand(
+    sub_dem: np.ndarray,
+    drain_mask: np.ndarray,
+    z_drain: np.ndarray,
+    res_x_m: float = 30.0,
+    res_y_m: float = 30.0,
+    valid_mask: Optional[np.ndarray] = None,
+    ridge_penalty: float = 5.0,
+) -> np.ndarray:
+    """
+    Flow/stream-conditioned Height Above Nearest Drainage (HAND) normalization.
+
+    Builds a directed 8-neighbor upstream traversal graph from drainage seeds
+    (`drain_mask`), assigning low traversal cost along downhill drainage paths
+    (`z_nbr >= z_cur`) and high divide-crossing penalty (`ridge_penalty * |dz|`)
+    when climbing across a ridge crest, solved via C-speed `csgraph.dijkstra`.
+    """
+    dem = np.asarray(sub_dem, dtype=np.float64)
+    h, w = dem.shape
+    if valid_mask is None:
+        valid = np.isfinite(dem) & (dem > -1000.0)
+    else:
+        valid = np.asarray(valid_mask, dtype=bool) & np.isfinite(dem) & (dem > -1000.0)
+
+    d_mask = np.asarray(drain_mask, dtype=bool) & valid
+    hand = np.full((h, w), np.nan, dtype=np.float32)
+    if not np.any(valid) or not np.any(d_mask):
+        return hand
+
+    z_seed = np.asarray(z_drain, dtype=np.float64)
+    n_cells = h * w
+    idx_grid = np.arange(n_cells, dtype=np.int32).reshape(h, w)
+    dx_m = abs(float(res_x_m)) if abs(float(res_x_m)) > 0 else 30.0
+    dy_m = abs(float(res_y_m)) if abs(float(res_y_m)) > 0 else 30.0
+    diag_m = math.hypot(dx_m, dy_m)
+
+    rows_l: List[np.ndarray] = []
+    cols_l: List[np.ndarray] = []
+    wts_l: List[np.ndarray] = []
+
+    nbr_specs = (
+        (-1, 0, dy_m), (1, 0, dy_m), (0, -1, dx_m), (0, 1, dx_m),
+        (-1, -1, diag_m), (-1, 1, diag_m), (1, -1, diag_m), (1, 1, diag_m),
+    )
+    for dr, dc, step_m in nbr_specs:
+        r0, r1 = max(0, -dr), min(h, h - dr)
+        c0, c1 = max(0, -dc), min(w, w - dc)
+        v_ok = valid[r0:r1, c0:c1] & valid[r0 + dr : r1 + dr, c0 + dc : c1 + dc]
+        if not np.any(v_ok):
+            continue
+        u = idx_grid[r0:r1, c0:c1][v_ok]
+        v = idx_grid[r0 + dr : r1 + dr, c0 + dc : c1 + dc][v_ok]
+        zu = dem[r0:r1, c0:c1][v_ok]
+        zv = dem[r0 + dr : r1 + dr, c0 + dc : c1 + dc][v_ok]
+        dz = zv - zu
+        eps_dist = 1e-5 * step_m
+        # Uphill from drainage u -> v means v flows downhill into u (natural basin);
+        # Downhill u -> v means crossing over a topographic divide (penalized).
+        wt = np.where(dz >= 0.0, dz + eps_dist, float(ridge_penalty) * (-dz) + eps_dist)
+        rows_l.append(u)
+        cols_l.append(v)
+        wts_l.append(wt)
+
+    if not rows_l:
+        z_ref = float(np.nanmedian(z_seed[d_mask]))
+        hand[valid] = np.maximum(0.0, dem[valid] - z_ref).astype(np.float32)
+        return hand
+
+    graph = csr_matrix(
+        (np.concatenate(wts_l), (np.concatenate(rows_l), np.concatenate(cols_l))),
+        shape=(n_cells, n_cells),
+    )
+    drain_indices = idx_grid[d_mask]
+    dist_arr, _, sources = dijkstra(
+        graph,
+        directed=True,
+        indices=drain_indices,
+        return_predecessors=True,
+        min_only=True,
+    )
+
+    src_flat = sources.ravel()
+    dist_grid = dist_arr.reshape(h, w)
+    reached = (src_flat >= 0).reshape(h, w) & valid
+    z_seed_flat = z_seed.ravel()
+
+    z_ref_grid = np.full((h, w), np.nan, dtype=np.float64)
+    z_ref_grid[reached] = z_seed_flat[src_flat[reached.ravel()]]
+
+    # Fallback ONLY for isolated valid pixels disconnected by NoData islands
+    unreached = valid & (~reached)
+    if np.any(unreached):
+        d_rc = np.argwhere(d_mask)
+        u_rc = np.argwhere(unreached)
+        tree = cKDTree(d_rc)
+        _, nn = tree.query(u_rc)
+        z_ref_grid[unreached] = z_seed[d_rc[nn, 0], d_rc[nn, 1]]
+        dist_grid[unreached] = 0.0
+
+    # Combine raw elevation above drainage with ridge-crossing geodesic barrier cost so
+    # low side-valleys behind a mountain divide inherit the ridge barrier height.
+    hand_val = np.maximum(0.0, np.where(reached, np.maximum(dem - z_ref_grid, dist_grid), dem - z_ref_grid))
+    hand[valid] = hand_val[valid].astype(np.float32)
+    return hand
+
+
+def _rasterize_polys_mask(
+    geoms: Sequence[BaseGeometry],
+    sub_gt: Tuple[float, ...],
+    cols: int,
+    rows: int,
+    proj_wkt: str,
+    geom_to_dem: Optional[Callable] = None,
+) -> np.ndarray:
+    mask = np.zeros((rows, cols), dtype=bool)
+    if not geoms:
+        return mask
+    mem_ogr = ogr.GetDriverByName("MEM").CreateDataSource("")
+    srs = osr.SpatialReference()
+    if proj_wkt:
+        srs.ImportFromWkt(proj_wkt)
+    lyr = mem_ogr.CreateLayer("drain", srs=srs if proj_wkt else None, geom_type=ogr.wkbPolygon)
+    for g in geoms:
+        if g is None or g.is_empty:
+            continue
+        gd = transform(geom_to_dem, g) if geom_to_dem else g
+        feat = ogr.Feature(lyr.GetLayerDefn())
+        feat.SetGeometry(ogr.CreateGeometryFromWkb(gd.wkb))
+        lyr.CreateFeature(feat)
+    if lyr.GetFeatureCount() == 0:
+        return mask
+    ras_ds = gdal.GetDriverByName("MEM").Create("", cols, rows, 1, gdal.GDT_Byte)
+    ras_ds.SetGeoTransform(sub_gt)
+    if proj_wkt:
+        ras_ds.SetProjection(proj_wkt)
+    ras_ds.GetRasterBand(1).Fill(0)
+    gdal.RasterizeLayer(ras_ds, [1], lyr, burn_values=[1])
+    mask = ras_ds.GetRasterBand(1).ReadAsArray() > 0
+    ras_ds = None
+    mem_ogr = None
+    return mask
+
+
 def build_topographic_barrier_polygon(
     guide_line: Union[LineString, MultiLineString],
     dem_path: str,
@@ -368,13 +534,30 @@ def build_topographic_barrier_polygon(
     proj_crs: str = "EPSG:3857",
     barrier_relief_m: float = 30.0,
     min_barrier_area_m2: float = 2500.0,
+    relief_mode: str = "hand",
+    corridor_half_width_m: Optional[Union[float, Callable[[float], float]]] = None,
+    water_polys: Optional[Sequence[BaseGeometry]] = None,
 ) -> Optional[Union[Polygon, MultiPolygon]]:
-    """Constructs 2D Topographic Barrier Polygon where local relief >= `barrier_relief_m`."""
+    """
+    Constructs 2D Topographic Barrier Polygon where local relief >= `barrier_relief_m`.
+
+    Supports:
+      - `relief_mode="hand"` (default): hydrological flow/stream-conditioned HAND
+        normalization preventing cross-divide elevation bleed.
+      - `relief_mode="euclidean"`: legacy nearest-station cKDTree difference.
+    """
     if not dem_path or not os.path.exists(dem_path):
         return None
     if isinstance(guide_line, MultiLineString):
         coords = [pt for part in guide_line.geoms for pt in part.coords]
         guide_line = LineString(coords)
+
+    if callable(corridor_half_width_m):
+        pad_m = max(3500.0, float(corridor_half_width_m(0.5 * guide_line.length)) + 1000.0)
+    elif corridor_half_width_m is not None:
+        pad_m = max(3500.0, float(corridor_half_width_m) + 1000.0)
+    else:
+        pad_m = 4000.0
 
     if guide_line.length > 80_000.0 and corridor_bbox_proj is None:
         chunk_size_m = 50_000.0
@@ -386,7 +569,8 @@ def build_topographic_barrier_polygon(
             start_m = c_idx * step_m
             end_m = min(guide_line.length, start_m + chunk_size_m)
             chunk_line = substring(guide_line, start_m, end_m)
-            chunk_box = chunk_line.buffer(4000.0).bounds
+            chunk_pad = max(3500.0, float(corridor_half_width_m(0.5 * (start_m + end_m))) + 1000.0) if callable(corridor_half_width_m) else pad_m
+            chunk_box = chunk_line.buffer(chunk_pad).bounds
             b_chunk = build_topographic_barrier_polygon(
                 guide_line=chunk_line,
                 dem_path=dem_path,
@@ -394,6 +578,9 @@ def build_topographic_barrier_polygon(
                 proj_crs=proj_crs,
                 barrier_relief_m=barrier_relief_m,
                 min_barrier_area_m2=min_barrier_area_m2,
+                relief_mode=relief_mode,
+                corridor_half_width_m=chunk_pad - 1000.0,
+                water_polys=water_polys,
             )
             if b_chunk is not None and not b_chunk.is_empty:
                 barriers.append(b_chunk)
@@ -403,7 +590,7 @@ def build_topographic_barrier_polygon(
         return merged if merged.is_valid else merged.buffer(0)
 
     if corridor_bbox_proj is None:
-        minx, miny, maxx, maxy = guide_line.buffer(3000.0).bounds
+        minx, miny, maxx, maxy = guide_line.buffer(pad_m).bounds
     elif hasattr(corridor_bbox_proj, "bounds"):
         minx, miny, maxx, maxy = corridor_bbox_proj.bounds
     else:
@@ -412,7 +599,9 @@ def build_topographic_barrier_polygon(
     dem_ds = gdal.Open(dem_path)
     try:
         gt = dem_ds.GetGeoTransform()
+        dem_proj_wkt = dem_ds.GetProjection()
         x_size, y_size = dem_ds.RasterXSize, dem_ds.RasterYSize
+        nodata_val = dem_ds.GetRasterBand(1).GetNoDataValue()
         proj_to_dem, dem_to_proj = get_srs_transformer(proj_crs, dem_ds)
         stations, coords_proj, z_talweg = extract_riverbed_profile(
             guide_line=guide_line, dem_ds=dem_ds, sample_interval_m=50.0, proj_to_dem=proj_to_dem
@@ -421,13 +610,19 @@ def build_topographic_barrier_polygon(
             return None
 
         if proj_to_dem:
-            min_dx, min_dy = proj_to_dem(minx, miny)
-            max_dx, max_dy = proj_to_dem(maxx, maxy)
+            c_pts = [
+                proj_to_dem(minx, miny),
+                proj_to_dem(minx, maxy),
+                proj_to_dem(maxx, miny),
+                proj_to_dem(maxx, maxy),
+            ]
+            w_minx = min(p[0] for p in c_pts)
+            w_maxx = max(p[0] for p in c_pts)
+            w_miny = min(p[1] for p in c_pts)
+            w_maxy = max(p[1] for p in c_pts)
         else:
-            min_dx, min_dy, max_dx, max_dy = minx, miny, maxx, maxy
+            w_minx, w_miny, w_maxx, w_maxy = minx, miny, maxx, maxy
 
-        w_minx, w_maxx = min(min_dx, max_dx), max(min_dx, max_dx)
-        w_miny, w_maxy = min(min_dy, max_dy), max(min_dy, max_dy)
         px0 = max(0, int((w_minx - gt[0]) / gt[1]))
         px1 = min(x_size, int((w_maxx - gt[0]) / gt[1]) + 1)
         py0 = max(0, int((w_maxy - gt[3]) / gt[5]))
@@ -438,24 +633,71 @@ def build_topographic_barrier_polygon(
         sub_dem = dem_ds.GetRasterBand(1).ReadAsArray(px0, py0, px1 - px0, py1 - py0)
         if sub_dem is None:
             return None
+        sub_dem = sub_dem.astype(np.float64)
     finally:
         dem_ds = None
 
-    grid_x = gt[0] + (np.arange(px0, px1) + 0.5) * gt[1]
-    grid_y = gt[3] + (np.arange(py0, py1) + 0.5) * gt[5]
+    valid_dem = np.isfinite(sub_dem) & (sub_dem > -1000.0)
+    if nodata_val is not None and math.isfinite(float(nodata_val)):
+        valid_dem &= (sub_dem != float(nodata_val))
+    sub_dem[~valid_dem] = np.nan
+
+    sub_gt = (gt[0] + px0 * gt[1], gt[1], gt[2], gt[3] + py0 * gt[5], gt[4], gt[5])
+    rows_n, cols_n = sub_dem.shape
+    grid_x = sub_gt[0] + (np.arange(cols_n) + 0.5) * sub_gt[1]
+    grid_y = sub_gt[3] + (np.arange(rows_n) + 0.5) * sub_gt[5]
     mesh_dx, mesh_dy = np.meshgrid(grid_x, grid_y)
     mesh_x, mesh_y = dem_to_proj(mesh_dx, mesh_dy) if dem_to_proj else (mesh_dx, mesh_dy)
 
     tree = cKDTree(coords_proj)
     _, nearest_idx = tree.query(np.c_[mesh_x.ravel(), mesh_y.ravel()])
     z_river_surface = z_talweg[nearest_idx].reshape(sub_dem.shape)
-    barrier_mask = ((sub_dem - z_river_surface) >= barrier_relief_m).astype(np.uint8)
+
+    eff_mode = str(relief_mode or "hand").strip().lower()
+    if eff_mode == "hand":
+        drain_mask = np.zeros(sub_dem.shape, dtype=bool)
+        for cx, cy in coords_proj:
+            dx_c, dy_c = proj_to_dem(float(cx), float(cy)) if proj_to_dem else (float(cx), float(cy))
+            px_c = int((dx_c - sub_gt[0]) / sub_gt[1])
+            py_c = int((dy_c - sub_gt[3]) / sub_gt[5])
+            if 0 <= px_c < cols_n and 0 <= py_c < rows_n:
+                drain_mask[py_c, px_c] = True
+
+        if water_polys:
+            chunk_box = box(minx, miny, maxx, maxy)
+            local_water = [wp for wp in water_polys if wp is not None and not wp.is_empty and wp.intersects(chunk_box)]
+            if local_water:
+                w_mask = _rasterize_polys_mask(local_water, sub_gt, cols_n, rows_n, dem_proj_wkt, geom_to_dem=proj_to_dem)
+                drain_mask |= w_mask
+
+        # Estimate metric pixel size in DEM coordinates (handle degree-based GLO-30 DEMs)
+        dem_is_deg = abs(float(sub_gt[1])) < 0.01
+        if dem_is_deg:
+            mid_lat = float(np.nanmedian(mesh_dy))
+            res_x_m = abs(float(sub_gt[1])) * 111320.0 * max(0.1, math.cos(math.radians(mid_lat)))
+            res_y_m = abs(float(sub_gt[5])) * 110540.0
+        else:
+            res_x_m = abs(float(sub_gt[1]))
+            res_y_m = abs(float(sub_gt[5]))
+
+        # Restrict HAND graph routing to corridor active window if bbox is much larger
+        rel_relief = compute_flow_conditioned_hand(
+            sub_dem=sub_dem,
+            drain_mask=drain_mask,
+            z_drain=z_river_surface,
+            res_x_m=res_x_m,
+            res_y_m=res_y_m,
+            valid_mask=valid_dem,
+        )
+        barrier_mask = (np.isfinite(rel_relief) & (rel_relief >= float(barrier_relief_m))).astype(np.uint8)
+    else:
+        barrier_mask = (valid_dem & ((sub_dem - z_river_surface) >= float(barrier_relief_m))).astype(np.uint8)
+
     if np.sum(barrier_mask) == 0:
         return None
 
     mem_drv = gdal.GetDriverByName("MEM")
-    mask_ds = mem_drv.Create("", px1 - px0, py1 - py0, 1, gdal.GDT_Byte)
-    sub_gt = (gt[0] + px0 * gt[1], gt[1], gt[2], gt[3] + py0 * gt[5], gt[4], gt[5])
+    mask_ds = mem_drv.Create("", cols_n, rows_n, 1, gdal.GDT_Byte)
     mask_ds.SetGeoTransform(sub_gt)
     mask_ds.GetRasterBand(1).WriteArray(barrier_mask)
 
@@ -466,6 +708,8 @@ def build_topographic_barrier_polygon(
 
     barrier_geoms = []
     for feat in ogr_lyr:
+        if feat.GetField("val") != 1:
+            continue
         gref = feat.GetGeometryRef()
         if gref is not None:
             p_dem = wkt.loads(gref.ExportToWkt())

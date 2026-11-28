@@ -89,20 +89,35 @@ def _infill_voids_planetary_computer_landsat(
     end_date: str,
     max_cloud_pct: float = 40.0,
     max_scenes: int = 2,
-    min_missing_pct: float = 2.0,
+    min_missing_pct: float = 0.5,
+    guide_line_3857: Optional[LineString] = None,
+    corridor_seed_radius_m: float = 6000.0,
+    hls_harmonize: bool = True,
 ) -> int:
     """
     Automatic USGS Landsat 8/9 C2 L2 COG void-infill via Planetary Computer STAC
-    for any residual `n_obs == 0` pixels left after Sentinel-2 compositing when
-    missing_pct >= `min_missing_pct` (default 2.0%).
+    for any residual `n_obs == 0` pixels inside the active river corridor when
+    corridor `missing_pct >= min_missing_pct` (default 0.5%).
     Updates `stage2` arrays (`composite_bands`, `indices`, `n_obs`, `stats`) in place.
     """
+    from river_analysis._stac_ingest import _rasterize_corridor_mask, harmonize_landsat_to_s2
+
     n_obs = stage2["n_obs"]
     void_mask = n_obs == 0
     n_voids = int(np.count_nonzero(void_mask))
     if n_voids == 0:
         return 0
-    missing_pct = 100.0 * n_voids / max(1, n_obs.size)
+    grid_10m_pre: GridSpec = stage2["grid_10m"]
+    corr_mask = _rasterize_corridor_mask(
+        guide_line_3857,
+        grid_10m_pre,
+        buffer_m=float(corridor_seed_radius_m),
+        guide_crs="EPSG:3857",
+    )
+    if corr_mask is not None and np.any(corr_mask):
+        missing_pct = 100.0 * float(np.mean(n_obs[corr_mask] == 0))
+    else:
+        missing_pct = 100.0 * n_voids / max(1, n_obs.size)
     if missing_pct < float(min_missing_pct):
         return 0
 
@@ -143,7 +158,7 @@ def _infill_voids_planetary_computer_landsat(
     grid_10m: GridSpec = stage2["grid_10m"]
     xmin, ymin, xmax, ymax = grid_10m.bounds
 
-    def _warp_cog(href: str, src_nd: float = 0.0) -> Optional[np.ndarray]:
+    def _warp_cog(href: str, src_nd: float = 0.0, resample_alg: int = gdal.GRA_Bilinear) -> Optional[np.ndarray]:
         sep = "&" if "?" in href else "?"
         signed = f"/vsicurl/{href}{sep}{sas_token}"
         ds = gdal.Warp(
@@ -154,7 +169,7 @@ def _infill_voids_planetary_computer_landsat(
             outputBounds=[xmin, ymin, xmax, ymax],
             width=int(grid_10m.width),
             height=int(grid_10m.height),
-            resampleAlg=gdal.GRA_NearestNeighbour,
+            resampleAlg=resample_alg,
             srcNodata=src_nd,
             dstNodata=src_nd,
         )
@@ -185,7 +200,7 @@ def _infill_voids_planetary_computer_landsat(
         if not qa_href:
             continue
         try:
-            qa_arr = _warp_cog(qa_href, src_nd=1.0)
+            qa_arr = _warp_cog(qa_href, src_nd=1.0, resample_alg=gdal.GRA_NearestNeighbour)
             if qa_arr is None:
                 continue
             qa_clear = mask_landsat_qa_pixel(qa_arr) & void_mask
@@ -194,12 +209,12 @@ def _infill_voids_planetary_computer_landsat(
             sc_bands: Dict[str, np.ndarray] = {}
             sc_valid = qa_clear.copy()
             ok_all = True
-            for _, s2k, pc_k in ls_band_map:
+            for stac_k, s2k, pc_k in ls_band_map:
                 b_href = (assets.get(pc_k) or {}).get("href")
                 if not b_href:
                     ok_all = False
                     break
-                dn = _warp_cog(b_href, src_nd=0.0)
+                dn = _warp_cog(b_href, src_nd=0.0, resample_alg=gdal.GRA_Bilinear)
                 if dn is None:
                     ok_all = False
                     break
@@ -207,7 +222,10 @@ def _infill_voids_planetary_computer_landsat(
                 sc_valid &= np.isfinite(dn_f) & (dn_f > 0.0)
                 refl = np.full(dn_f.shape, np.nan, dtype=np.float32)
                 if np.any(sc_valid):
-                    refl[sc_valid] = np.clip(dn_f[sc_valid] * 0.0000275 - 0.2, 0.0001, 1.0)
+                    ls_refl = np.clip(dn_f[sc_valid] * 0.0000275 - 0.2, 0.0001, 1.0)
+                    if hls_harmonize:
+                        ls_refl = harmonize_landsat_to_s2(ls_refl, stac_k)
+                    refl[sc_valid] = ls_refl
                 sc_bands[s2k] = refl
             if not ok_all or not np.any(sc_valid):
                 continue
@@ -343,7 +361,14 @@ def run_nogee_tile_generation(
         )
         # Automatic live USGS Landsat 8/9 C2 L2 void-infill via Planetary Computer STAC
         _infill_voids_planetary_computer_landsat(
-            s2, bbox_wgs84=bbox, start_date=w_start, end_date=w_end
+            s2,
+            bbox_wgs84=bbox,
+            start_date=w_start,
+            end_date=w_end,
+            min_missing_pct=0.5,
+            guide_line_3857=guide_3857,
+            corridor_seed_radius_m=corridor_seed_radius_m,
+            hls_harmonize=True,
         )
 
         s2["year"] = int(year)

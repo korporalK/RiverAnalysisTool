@@ -144,19 +144,25 @@ def test_international_river_2022_full_9step_auditable_gdb(
         assert min_bank_km <= qa[side_key]["utm_len_km"] <= max_bank_km
         assert qa[align_key]["p50_m"] <= 25.0, f"{river_id} {align_key} P50={qa[align_key]['p50_m']}m > 25m"
 
-    lb = join_mod.load_single_line(os.path.join(gdb_path, "Step9_Final_Smoothed_LB"))
-    rb = join_mod.load_single_line(os.path.join(gdb_path, "Step9_Final_Smoothed_RB"))
+    lb_fc = os.path.join(gdb_path, "Step9_Final_Smoothed_LB")
+    rb_fc = os.path.join(gdb_path, "Step9_Final_Smoothed_RB")
+    lb = join_mod.load_single_line(lb_fc)
+    rb = join_mod.load_single_line(rb_fc)
     assert lb.is_simple and rb.is_simple
     assert not lb.intersects(rb)
     assert lb.distance(rb) >= 20.0
 
-    # Verify zero terminal J-hooks in final 2% of both banks
+    # Verify zero terminal J-hooks in final 2% of both banks (projected into layer CRS)
+    import arcpy
+    import pyproj
+    sr_str = arcpy.Describe(lb_fc).spatialReference.exportToString()
+    tf_proj = pyproj.Transformer.from_crs("EPSG:4326", sr_str, always_xy=True).transform if sr_str else TF_4326_TO_3857
     spec = RIVER_SPECS[river_id]
     with open(os.path.join(REPO_ROOT, spec.centerline_out_rel), "r", encoding="utf-8") as f:
-        guide_3857 = shp_transform(TF_4326_TO_3857, shape(json.load(f)["features"][0]["geometry"]))
+        guide_proj = shp_transform(tf_proj, shape(json.load(f)["features"][0]["geometry"]))
     for line in (lb, rb):
         coords = list(line.coords)
-        s_vals = [float(guide_3857.project(Point(c))) for c in coords]
+        s_vals = [float(guide_proj.project(Point(c))) for c in coords]
         k = max(20, int(0.02 * len(coords)))
         end_back = sum(1 for i in range(len(coords) - k - 1, len(coords) - 1) if s_vals[i + 1] < s_vals[i] - 50.0)
         assert end_back == 0, f"{river_id} bankline still has {end_back} downstream terminal J-hook reversals"
@@ -166,9 +172,9 @@ def test_international_river_2022_full_9step_auditable_gdb(
     with open(nc_path, "r", encoding="utf-8") as f:
         nc_gj = json.load(f)
     for feat in nc_gj.get("features", []):
-        nc_3857 = shp_transform(TF_4326_TO_3857, shape(feat["geometry"]))
-        assert not lb.intersects(nc_3857), f"{river_id} Left bank penetrated negative-control mask"
-        assert not rb.intersects(nc_3857), f"{river_id} Right bank penetrated negative-control mask"
+        nc_proj = shp_transform(tf_proj, shape(feat["geometry"]))
+        assert not lb.intersects(nc_proj), f"{river_id} Left bank penetrated negative-control mask"
+        assert not rb.intersects(nc_proj), f"{river_id} Right bank penetrated negative-control mask"
 
 
 def test_bridge_channel_gaps_welds_offset_dam_gap():

@@ -33,6 +33,114 @@ PC_SAS_TOKEN_URL = "https://planetarycomputer.microsoft.com/api/sas/v1/token/lan
 S2_COLLECTION = "sentinel-2-l2a"
 S2_BANDS = ("blue", "green", "red", "nir", "swir16", "scl")
 OPTICAL_BANDS = ("blue", "green", "red", "nir", "swir16")
+OPTIONAL_S2_BANDS = ("swir22",)
+
+# Claverie et al. (2018) HLS v1.4/v2.0 linear bandpass adjustment coefficients:
+#   OLI = slope * MSI_S2A + offset
+# Inverse adjusts Landsat OLI surface reflectance into Sentinel-2 MSI space:
+#   MSI = (OLI - offset) / slope
+HLS_OLI_TO_S2_COEFFS: Dict[str, Tuple[float, float]] = {
+    "blue": (0.9778, -0.0040),
+    "green": (1.0053, -0.0009),
+    "red": (0.9765, 0.0009),
+    "nir": (0.9983, -0.0001),
+    "swir16": (0.9987, -0.0011),
+    "swir22": (1.0030, -0.0012),
+}
+
+
+def harmonize_landsat_to_s2(refl: np.ndarray, band_name: str) -> np.ndarray:
+    """Transform Landsat OLI surface reflectance to Sentinel-2 MSI bandpass."""
+    slope, offset = HLS_OLI_TO_S2_COEFFS.get(str(band_name).lower(), (1.0, 0.0))
+    return np.clip((refl - offset) / slope, 0.0001, 1.0)
+
+
+def is_ensemble_water_method(water_index_method: str) -> bool:
+    """Return True when ``water_index_method`` requests multi-index ensemble consensus."""
+    import re
+
+    label = str(water_index_method or "").strip().lower()
+    if not label:
+        return True
+    if "ensemble" in label or "consensus" in label or "awei" in label:
+        return True
+    if label in ("mndwi", "mndwi (otsu)", "otsu"):
+        return False
+    return bool(re.search(r"(?<![a-z])ndwi(?![a-z])", label))
+
+
+def compute_spectral_indices(
+    blue: Optional[np.ndarray],
+    green: np.ndarray,
+    red: Optional[np.ndarray],
+    nir: np.ndarray,
+    swir16: np.ndarray,
+    swir22: Optional[np.ndarray] = None,
+) -> Dict[str, np.ndarray]:
+    """Compute MNDWI, NDVI, NDWI, and AWEIsh (Feyisa et al. 2014) arrays."""
+    eps = 1e-6
+    mndwi = (green - swir16) / np.maximum(green + swir16, eps)
+    ndwi = (green - nir) / np.maximum(green + nir, eps)
+    if red is not None:
+        ndvi = (nir - red) / np.maximum(nir + red, eps)
+    else:
+        ndvi = np.zeros_like(mndwi, dtype=np.float32)
+    b_val = blue if blue is not None else green
+    s2_val = swir22 if swir22 is not None else swir16
+    awei_sh = b_val + 2.5 * green - 1.5 * (nir + swir16) - 0.25 * s2_val
+    return {
+        "mndwi": mndwi.astype(np.float32),
+        "ndvi": ndvi.astype(np.float32),
+        "ndwi": ndwi.astype(np.float32),
+        "awei_sh": awei_sh.astype(np.float32),
+    }
+
+
+def _rasterize_corridor_mask(
+    guide_line: Optional[LineString],
+    grid: "GridSpec",
+    buffer_m: float = 6000.0,
+    guide_crs: str = "EPSG:3857",
+) -> Optional[np.ndarray]:
+    """Rasterize a corridor polygon around ``guide_line`` onto ``grid``."""
+    if guide_line is None or guide_line.is_empty:
+        return None
+    try:
+        from osgeo import ogr, osr
+        from shapely.ops import transform as shp_transform
+        import pyproj
+
+        target_crs = pyproj.CRS.from_epsg(int(grid.crs_epsg))
+        src_crs = pyproj.CRS.from_user_input(guide_crs)
+        if src_crs != target_crs:
+            tf = pyproj.Transformer.from_crs(src_crs, target_crs, always_xy=True)
+            guide_tile = shp_transform(tf.transform, guide_line)
+        else:
+            guide_tile = guide_line
+        corridor_poly = guide_tile.buffer(float(buffer_m))
+        if corridor_poly.is_empty:
+            return None
+
+        mem_drv = ogr.GetDriverByName("Memory")
+        vec_ds = mem_drv.CreateDataSource("corridor_mask")
+        srs = osr.SpatialReference()
+        srs.ImportFromEPSG(int(grid.crs_epsg))
+        layer = vec_ds.CreateLayer("corr", srs, ogr.wkbPolygon)
+        feat = ogr.Feature(layer.GetLayerDefn())
+        feat.SetGeometry(ogr.CreateGeometryFromWkb(corridor_poly.wkb))
+        layer.CreateFeature(feat)
+        feat = None
+
+        mask_ds = gdal.GetDriverByName("MEM").Create("", int(grid.width), int(grid.height), 1, gdal.GDT_Byte)
+        mask_ds.SetGeoTransform(grid.geotransform)
+        mask_ds.SetProjection(srs.ExportToWkt())
+        gdal.RasterizeLayer(mask_ds, [1], layer, burn_values=[1])
+        arr = mask_ds.GetRasterBand(1).ReadAsArray() > 0
+        mask_ds = None
+        vec_ds = None
+        return arr
+    except Exception:
+        return None
 _SCL_INVALID_WITH_CIRRUS = (0, 1, 2, 3, 7, 8, 9, 10, 11)
 _SCL_INVALID_NO_CIRRUS = (0, 1, 2, 3, 7, 8, 9, 11)
 _CATEGORICAL_BAND_NAMES = frozenset({
@@ -390,6 +498,10 @@ def compute_water_seeded_otsu_mask(
     water_offset: float = 0.0,
     corridor_seed_radius_m: float = 6000.0,
     seed_radius_m: float = 250.0,
+    ndwi: Optional[np.ndarray] = None,
+    awei_sh: Optional[np.ndarray] = None,
+    water_index_method: str = "Ensemble Consensus (MNDWI + AWEI + NDWI)",
+    guide_crs: str = "EPSG:3857",
 ) -> Tuple[np.ndarray, float, float]:
     """
     Corridor-anchored water-seeded Otsu thresholding with 2-tier 8-connected hysteresis,
@@ -401,7 +513,7 @@ def compute_water_seeded_otsu_mask(
 
     corridor_mask = np.ones(shape_2d, dtype=bool)
     if guide_line_3857 is not None and not guide_line_3857.is_empty:
-        tf_3857_to_utm = pyproj.Transformer.from_crs("EPSG:3857", grid.epsg_str, always_xy=True).transform
+        tf_3857_to_utm = pyproj.Transformer.from_crs(guide_crs, grid.epsg_str, always_xy=True).transform
         guide_utm = shp_transform(tf_3857_to_utm, guide_line_3857)
         guide_px = np.zeros(shape_2d, dtype=bool)
         if not guide_utm.is_empty and guide_utm.length > 0:
@@ -441,9 +553,19 @@ def compute_water_seeded_otsu_mask(
     t_used = float(t_clamped + water_offset)
 
     ndvi_clean = np.nan_to_num(ndvi, nan=0.0)
-    water_core = valid & (mndwi > t_used) & (ndvi_clean < 0.20)
+    use_ensemble = is_ensemble_water_method(water_index_method)
+    if use_ensemble and (awei_sh is not None or ndwi is not None):
+        awei_ok = np.isfinite(awei_sh) & (awei_sh > -0.02) if awei_sh is not None else np.ones_like(valid, dtype=bool)
+        ndwi_ok = np.isfinite(ndwi) & (ndwi > -0.05) if ndwi is not None else np.zeros_like(valid, dtype=bool)
+        # Turbid rivers can dip slightly negative in NDWI while staying positive in MNDWI + AWEIsh;
+        # dark terrain/cloud shadows fail AWEIsh <= -0.02 unless MNDWI is overwhelmingly strong.
+        ensemble_guard = (awei_ok | ndwi_ok) | (mndwi > max(0.35, float(t_used) + 0.25))
+    else:
+        ensemble_guard = np.ones_like(valid, dtype=bool)
+
+    water_core = valid & (mndwi > t_used) & (ndvi_clean < 0.20) & ensemble_guard
     t_low = max(float(rail_mndwi[0]), t_used - 0.05)
-    candidates = valid & (mndwi > t_low) & (ndvi_clean < 0.18) & b11_ok & (b11 < 0.20)
+    candidates = valid & (mndwi > t_low) & (ndvi_clean < 0.18) & b11_ok & (b11 < 0.20) & ensemble_guard
 
     if np.any(water_core):
         lbl_arr, _ = ndimage_label(candidates | water_core, structure=np.ones((3, 3), dtype=np.int8))
@@ -471,6 +593,12 @@ def run_nogee_stac_tile(
     water_offset: float = 0.0,
     enable_landsat_infill: bool = True,
     pc_subscription_key: str = "",
+    water_index_method: str = "Ensemble Consensus (MNDWI + AWEI + NDWI)",
+    hls_harmonize: bool = True,
+    min_corridor_missing_pct: float = 0.5,
+    corridor_seed_radius_m: float = 6000.0,
+    seed_radius_m: float = 250.0,
+    guide_crs: str = "EPSG:3857",
 ) -> Tuple[str, str]:
     """
     Ingests Sentinel-2 L2A STAC COGs + optional Planetary Computer Landsat void infill
@@ -546,8 +674,18 @@ def run_nogee_stac_tile(
             comp[b] = np.full(shape_2d, np.nan, dtype=np.float32)
         n_obs = np.zeros(shape_2d, dtype=np.int16)
 
-    # Planetary Computer Landsat infill if voids remain
-    if enable_landsat_infill and np.mean(n_obs == 0) >= 0.02:
+    # Planetary Computer Landsat infill if voids remain inside the active river corridor
+    corridor_mask = _rasterize_corridor_mask(
+        guide_line_3857,
+        grid,
+        buffer_m=float(corridor_seed_radius_m),
+        guide_crs=guide_crs,
+    )
+    if corridor_mask is not None and np.any(corridor_mask):
+        missing_pct = float(np.mean(n_obs[corridor_mask] == 0)) * 100.0
+    else:
+        missing_pct = float(np.mean(n_obs == 0)) * 100.0
+    if enable_landsat_infill and missing_pct >= float(min_corridor_missing_pct):
         try:
             headers = {"Ocp-Apim-Subscription-Key": pc_subscription_key} if pc_subscription_key else {}
             r = requests.post(
@@ -589,12 +727,15 @@ def run_nogee_stac_tile(
                             if not bh:
                                 continue
                             s2 = "&" if "?" in bh else "?"
-                            dn = _warp_cog_to_grid(f"{bh}{s2}{sas}", grid, gdal.GRA_NearestNeighbour, src_nodata=0.0)
+                            dn = _warp_cog_to_grid(f"{bh}{s2}{sas}", grid, gdal.GRA_Bilinear, src_nodata=0.0)
                             if dn is None:
                                 continue
                             dn_f = dn.astype(np.float32)
                             v = ok & np.isfinite(dn_f) & (dn_f > 0.0)
-                            comp[bk][v] = np.clip(dn_f[v] * 0.0000275 - 0.2, 0.0001, 1.0)
+                            ls_refl = np.clip(dn_f[v] * 0.0000275 - 0.2, 0.0001, 1.0)
+                            if hls_harmonize:
+                                ls_refl = harmonize_landsat_to_s2(ls_refl, bk)
+                            comp[bk][v] = ls_refl
                         n_obs[ok] = 1
                         void_m = n_obs == 0
         except Exception:
@@ -605,7 +746,8 @@ def run_nogee_stac_tile(
         mndwi = (b3 - b11) / (b3 + b11)
         ndvi = (b8 - b4) / (b8 + b4)
         bsi = ((b11 + b4) - (b8 + b2)) / ((b11 + b4) + (b8 + b2))
-
+        ndwi = (b3 - b8) / np.maximum(b3 + b8, 1e-6)
+        awei_sh = b2 + 2.5 * b3 - 1.5 * (b8 + b11) - 0.25 * b11
     water, t_raw, t_used = compute_water_seeded_otsu_mask(
         mndwi=mndwi,
         ndvi=ndvi,
@@ -615,6 +757,12 @@ def run_nogee_stac_tile(
         guide_line_3857=guide_line_3857,
         rail_mndwi=rail_mndwi,
         water_offset=water_offset,
+        corridor_seed_radius_m=corridor_seed_radius_m,
+        seed_radius_m=seed_radius_m,
+        ndwi=ndwi,
+        awei_sh=awei_sh,
+        water_index_method=water_index_method,
+        guide_crs=guide_crs,
     )
     veg = (np.isfinite(ndvi) & (ndvi >= 0.35) & (water == 0)).astype(np.uint8)
     bare = (np.isfinite(bsi) & (bsi >= 0.05) & (water == 0) & (veg == 0)).astype(np.uint8)
@@ -667,6 +815,7 @@ def compute_water_mask_from_local_raster(
     raster_path: str,
     out_mask_tif: str,
     water_offset: float = 0.0,
+    water_index_method: str = "Ensemble Consensus (MNDWI + AWEI + NDWI)",
 ) -> str:
     """
     Pure-GDAL fallback converting any local 1-band binary or multi-band optical GeoTIFF
@@ -684,11 +833,22 @@ def compute_water_mask_from_local_raster(
                     return raster_path
         gt = ds.GetGeoTransform()
         proj_wkt = ds.GetProjection()
-        srs = osr.SpatialReference(wkt=proj_wkt) if proj_wkt else osr.SpatialReference()
+        epsg = None
         if proj_wkt:
-            srs.AutoIdentifyEPSG()
-        code = srs.GetAuthorityCode(None)
-        epsg = int(code) if code else 3857
+            try:
+                epsg = pyproj.CRS.from_wkt(proj_wkt).to_epsg()
+            except Exception:
+                epsg = None
+            if epsg is None:
+                srs = osr.SpatialReference(wkt=proj_wkt)
+                try:
+                    srs.AutoIdentifyEPSG()
+                except Exception:
+                    pass
+                code = srs.GetAuthorityCode(None)
+                if code:
+                    epsg = int(code)
+        epsg = int(epsg) if epsg else 3857
         grid = GridSpec(crs_epsg=epsg, gt=gt, width=ds.RasterXSize, height=ds.RasterYSize, res_m=abs(float(gt[1])))
 
         if n_bands == 1:
@@ -702,10 +862,21 @@ def compute_water_mask_from_local_raster(
             # Multi-band optical: assume Green=band 2 or 3, SWIR=last or band 5/6
             b_g = ds.GetRasterBand(min(2 if n_bands < 6 else 3, n_bands)).ReadAsArray().astype(np.float32)
             b_s = ds.GetRasterBand(min(5, n_bands)).ReadAsArray().astype(np.float32)
+            b_b = ds.GetRasterBand(1).ReadAsArray().astype(np.float32) if n_bands >= 4 else b_g
+            b_nir = ds.GetRasterBand(4).ReadAsArray().astype(np.float32) if n_bands >= 4 else None
+            b_s2 = ds.GetRasterBand(6).ReadAsArray().astype(np.float32) if n_bands >= 6 else b_s
             with np.errstate(divide="ignore", invalid="ignore"):
                 mndwi = (b_g - b_s) / (b_g + b_s)
             _, t_used = _otsu_256(mndwi, -0.08, 0.15, fallback=0.0)
-            water = (np.isfinite(mndwi) & (mndwi > (t_used + water_offset))).astype(np.uint8)
+            t_adj = float(t_used + water_offset)
+            water_bool = np.isfinite(mndwi) & (mndwi > t_adj)
+            if is_ensemble_water_method(water_index_method) and b_nir is not None:
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    ndwi = (b_g - b_nir) / np.maximum(b_g + b_nir, 1e-6)
+                    awei_sh = b_b + 2.5 * b_g - 1.5 * (b_nir + b_s) - 0.25 * b_s2
+                ensemble_guard = ((np.isfinite(awei_sh) & (awei_sh > -0.02)) | (np.isfinite(ndwi) & (ndwi > -0.05))) | (mndwi > (t_adj + 0.15))
+                water_bool = water_bool & ensemble_guard
+            water = water_bool.astype(np.uint8)
             ndvi = np.zeros_like(mndwi)
             bsi = np.zeros_like(mndwi)
             n_obs = np.where(np.isfinite(mndwi), 1, 0).astype(np.int16)

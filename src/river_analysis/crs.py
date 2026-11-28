@@ -3,8 +3,9 @@
 river_analysis.crs
 ==================
 
-Pure-Python Dynamic UTM Coordinate Transformer and automated upstream-to-downstream
-centerline orientation enforcement (ZERO ArcPy).
+Pure-Python Dynamic UTM Coordinate Transformer, continuous corridor metric CRS
+resolver (eliminating Web Mercator sec(phi) distortion), and automated
+upstream-to-downstream centerline orientation enforcement (ZERO ArcPy).
 """
 
 from __future__ import annotations
@@ -12,13 +13,223 @@ from __future__ import annotations
 import math
 import os
 import threading
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+import warnings
+from dataclasses import dataclass
+from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pyproj
 import shapely.ops
-from shapely.geometry import LineString
+from shapely.geometry import GeometryCollection, LineString, MultiPolygon, Polygon
 from shapely.geometry.base import BaseGeometry
+
+
+@dataclass(frozen=True)
+class CorridorMetricCRS:
+    """Resolved continuous metric coordinate reference system for a river corridor."""
+
+    crs: pyproj.CRS
+    crs_str: str
+    mode: str
+    central_utm_epsg: int
+    central_lon: float
+    central_lat: float
+    lon_span_deg: float
+
+    @property
+    def epsg(self) -> Optional[int]:
+        try:
+            code = self.crs.to_epsg()
+            return int(code) if code else None
+        except Exception:
+            return None
+
+
+def resolve_corridor_metric_crs(
+    guide_wgs84: BaseGeometry,
+    metric_crs_mode: str = "dynamic_utm",
+) -> CorridorMetricCRS:
+    """
+    Resolve a continuous metric CRS for whole-corridor extraction without Web Mercator
+    sec(phi) scale distortion.
+
+    Modes:
+      - ``"dynamic_utm"`` / ``"auto"`` (default): uses standard central UTM EPSG
+        when longitudinal span <= 6.5 deg, or a continuous corridor-centered Transverse
+        Mercator (k=0.9998) for >6.5 deg multi-zone continental corridors.
+      - ``"central_utm"``: always uses the central UTM zone EPSG of the corridor midpoint.
+      - ``"corridor_tmerc"``: always uses a corridor-centered Transverse Mercator.
+      - ``"corridor_omerc"``: Hotine Oblique Mercator aligned with the corridor axis.
+      - ``"corridor_albers"`` / ``"equal_area"``: corridor-centered Albers Equal-Area.
+      - ``"epsg:3857"`` / ``"web_mercator"``: legacy opt-in (emits distortion warning).
+      - Any explicit CRS string accepted by ``pyproj.CRS.from_user_input`` (e.g. ``"EPSG:32645"``).
+    """
+    if guide_wgs84 is None or guide_wgs84.is_empty:
+        raise ValueError("guide_wgs84 must be non-empty to resolve metric CRS.")
+
+    min_lon, min_lat, max_lon, max_lat = [float(v) for v in guide_wgs84.bounds]
+    lon_span = max(0.0, max_lon - min_lon)
+    mid_pt = guide_wgs84.interpolate(0.5, normalized=True) if hasattr(guide_wgs84, "interpolate") else guide_wgs84.centroid
+    lon_c, lat_c = float(mid_pt.x), float(mid_pt.y)
+    _, central_epsg = DynamicUTMTransformer.get_zone_and_epsg(lon_c, lat_c)
+
+    raw_mode = str(metric_crs_mode or "dynamic_utm").strip()
+    mode = raw_mode.lower()
+
+    if mode in ("auto", "dynamic_utm", "utm"):
+        if lon_span <= 6.5:
+            crs = pyproj.CRS.from_epsg(central_epsg)
+            return CorridorMetricCRS(
+                crs=crs,
+                crs_str=f"EPSG:{central_epsg}",
+                mode="dynamic_utm",
+                central_utm_epsg=central_epsg,
+                central_lon=lon_c,
+                central_lat=lat_c,
+                lon_span_deg=lon_span,
+            )
+        mode = "corridor_tmerc"
+
+    if mode == "central_utm":
+        crs = pyproj.CRS.from_epsg(central_epsg)
+        return CorridorMetricCRS(
+            crs=crs,
+            crs_str=f"EPSG:{central_epsg}",
+            mode="central_utm",
+            central_utm_epsg=central_epsg,
+            central_lon=lon_c,
+            central_lat=lat_c,
+            lon_span_deg=lon_span,
+        )
+
+    if mode == "corridor_tmerc":
+        y0 = 0.0 if lat_c >= 0.0 else 10_000_000.0
+        proj_str = (
+            f"+proj=tmerc +lat_0={lat_c:.6f} +lon_0={lon_c:.6f} "
+            f"+k=0.9998 +x_0=500000 +y_0={y0:.1f} +datum=WGS84 +units=m +no_defs"
+        )
+        crs = pyproj.CRS.from_proj4(proj_str)
+        return CorridorMetricCRS(
+            crs=crs,
+            crs_str=proj_str,
+            mode="corridor_tmerc",
+            central_utm_epsg=central_epsg,
+            central_lon=lon_c,
+            central_lat=lat_c,
+            lon_span_deg=lon_span,
+        )
+
+    if mode == "corridor_omerc":
+        coords = list(guide_wgs84.coords) if isinstance(guide_wgs84, LineString) else [(min_lon, min_lat), (max_lon, max_lat)]
+        p0, p1 = coords[0], coords[-1]
+        geod = pyproj.Geod(ellps="WGS84")
+        az12, _, _ = geod.inv(p0[0], p0[1], p1[0], p1[1])
+        # Avoid exact 0/90 singularity in Hotine omerc by clamping slightly if needed
+        if abs(abs(az12) - 90.0) < 0.1:
+            az12 = 89.9 if az12 >= 0 else -89.9
+        proj_str = (
+            f"+proj=omerc +lat_0={lat_c:.6f} +lonc={lon_c:.6f} "
+            f"+alpha={az12:.4f} +gamma={az12:.4f} +k=0.9998 +x_0=0 +y_0=0 "
+            f"+datum=WGS84 +units=m +no_defs"
+        )
+        crs = pyproj.CRS.from_proj4(proj_str)
+        return CorridorMetricCRS(
+            crs=crs,
+            crs_str=proj_str,
+            mode="corridor_omerc",
+            central_utm_epsg=central_epsg,
+            central_lon=lon_c,
+            central_lat=lat_c,
+            lon_span_deg=lon_span,
+        )
+
+    if mode in ("corridor_albers", "albers", "equal_area"):
+        lat_span = max(0.5, max_lat - min_lat)
+        lat_1 = max(-85.0, min_lat + 0.25 * lat_span)
+        lat_2 = min(85.0, max_lat - 0.25 * lat_span)
+        if abs(lat_2 - lat_1) < 0.2:
+            lat_1 = max(-85.0, lat_c - 0.5)
+            lat_2 = min(85.0, lat_c + 0.5)
+        proj_str = (
+            f"+proj=aea +lat_0={lat_c:.6f} +lon_0={lon_c:.6f} "
+            f"+lat_1={lat_1:.6f} +lat_2={lat_2:.6f} +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs"
+        )
+        crs = pyproj.CRS.from_proj4(proj_str)
+        return CorridorMetricCRS(
+            crs=crs,
+            crs_str=proj_str,
+            mode="corridor_albers",
+            central_utm_epsg=central_epsg,
+            central_lon=lon_c,
+            central_lat=lat_c,
+            lon_span_deg=lon_span,
+        )
+
+    if mode in ("epsg:3857", "3857", "web_mercator"):
+        warnings.warn(
+            "Using legacy EPSG:3857 Web Mercator introduces sec(phi) length and sec^2(phi) area inflation. "
+            "Use metric_crs_mode='dynamic_utm' for distortion-free corridor geometry.",
+            UserWarning,
+            stacklevel=2,
+        )
+        crs = pyproj.CRS.from_epsg(3857)
+        return CorridorMetricCRS(
+            crs=crs,
+            crs_str="EPSG:3857",
+            mode="epsg:3857",
+            central_utm_epsg=central_epsg,
+            central_lon=lon_c,
+            central_lat=lat_c,
+            lon_span_deg=lon_span,
+        )
+
+    crs = pyproj.CRS.from_user_input(raw_mode)
+    if not crs.is_projected:
+        raise ValueError(f"metric_crs_mode={raw_mode!r} resolved to non-projected CRS; expected projected metric CRS.")
+    epsg = crs.to_epsg()
+    return CorridorMetricCRS(
+        crs=crs,
+        crs_str=f"EPSG:{epsg}" if epsg else raw_mode,
+        mode=raw_mode,
+        central_utm_epsg=central_epsg,
+        central_lon=lon_c,
+        central_lat=lat_c,
+        lon_span_deg=lon_span,
+    )
+
+
+def compute_polygon_utm_area_m2(
+    geom: BaseGeometry,
+    from_crs: Union[str, pyproj.CRS] = "EPSG:4326",
+) -> float:
+    """
+    Computes true metric polygon area in m^2 by projecting each polygon component
+    into its local UTM zone at its centroid via `DynamicUTMTransformer`.
+    """
+    if geom is None or geom.is_empty:
+        return 0.0
+    utm = DynamicUTMTransformer(str(from_crs) if not isinstance(from_crs, pyproj.CRS) else from_crs.to_wkt())
+    to_wgs = utm._to_wgs84
+
+    def _iter_polys(g: BaseGeometry) -> List[Polygon]:
+        if g.is_empty:
+            return []
+        if isinstance(g, Polygon):
+            return [g]
+        if isinstance(g, (MultiPolygon, GeometryCollection)):
+            out: List[Polygon] = []
+            for sub in g.geoms:
+                out.extend(_iter_polys(sub))
+            return out
+        return []
+
+    total_m2 = 0.0
+    for pg in _iter_polys(geom):
+        c = pg.centroid
+        lon_c, lat_c = to_wgs(c.x, c.y) if to_wgs is not None else (c.x, c.y)
+        pg_utm = utm.project_geometry_to_local_utm(pg, float(lon_c), float(lat_c))
+        total_m2 += float(pg_utm.area)
+    return total_m2
 
 
 class DynamicUTMTransformer:
@@ -27,9 +238,9 @@ class DynamicUTMTransformer:
     (default EPSG:4326) and dynamic local UTM zones.
     """
 
-    def __init__(self, from_crs: str = "EPSG:4326"):
+    def __init__(self, from_crs: Union[str, pyproj.CRS] = "EPSG:4326"):
+        self.from_crs = from_crs if isinstance(from_crs, pyproj.CRS) else pyproj.CRS(from_crs)
         self.from_crs_str = str(from_crs)
-        self.from_crs = pyproj.CRS(from_crs)
         self._forward_cache: Dict[int, Callable[..., Tuple[float, float]]] = {}
         self._inverse_cache: Dict[int, Callable[..., Tuple[float, float]]] = {}
         self._lock = threading.Lock()

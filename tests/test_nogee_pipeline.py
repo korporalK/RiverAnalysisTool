@@ -310,3 +310,166 @@ def test_utm_qa_scanner_detects_clean_vs_tentacle_and_crossing():
     rb_cross = LineString([(0.0, -400.0), (2500.0, 500.0), (5000.0, -400.0)])
     qa_cross = run_utm_bankline_qa(lb_clean, rb_cross, guide)
     assert qa_cross["cross_bank_intersections"] >= 2
+
+
+def test_water_index_ensemble_shadow_veto_and_hls_harmonization():
+    """
+    Verify Ensemble Consensus (MNDWI + AWEIsh + NDWI) vetoes dark terrain/cloud
+    shadows where AWEIsh <= -0.02 while retaining true turbid river water, and
+    confirm Claverie et al. (2018) HLS bandpass adjustment maps OLI to S2 MSI.
+    """
+    from river_analysis._stac_ingest import (
+        GridSpec,
+        compute_water_seeded_otsu_mask,
+        harmonize_landsat_to_s2,
+    )
+
+    h, w = 64, 64
+    grid = GridSpec(crs_epsg=32645, gt=(300000.0, 10.0, 0.0, 2800000.0, 0.0, -10.0), width=w, height=h, res_m=10.0)
+    mndwi = np.full((h, w), -0.35, dtype=np.float32)
+    ndvi = np.full((h, w), 0.30, dtype=np.float32)
+    b11 = np.full((h, w), 0.25, dtype=np.float32)
+    ndwi = np.full((h, w), -0.25, dtype=np.float32)
+    awei_sh = np.full((h, w), -0.10, dtype=np.float32)
+    n_obs = np.ones((h, w), dtype=np.int16)
+
+    # Turbid active channel pixels: positive MNDWI + moderate AWEIsh > -0.02
+    mndwi[10:54, 24:36] = 0.22
+    ndvi[10:54, 24:36] = 0.02
+    b11[10:54, 24:36] = 0.08
+    ndwi[10:54, 24:36] = -0.02
+    awei_sh[10:54, 24:36] = 0.06
+
+    # Topographic/cloud shadow pocket connected/separate with moderately positive MNDWI
+    # (just above Otsu threshold, <= t_used + 0.15) but negative AWEIsh and negative NDWI
+    mndwi[20:32, 42:52] = 0.14
+    ndvi[20:32, 42:52] = 0.05
+    b11[20:32, 42:52] = 0.05
+    ndwi[20:32, 42:52] = -0.18
+    awei_sh[20:32, 42:52] = -0.12
+
+    w_otsu, _, _ = compute_water_seeded_otsu_mask(
+        mndwi, ndvi, b11, n_obs, grid,
+        ndwi=ndwi, awei_sh=awei_sh, water_index_method="MNDWI (Otsu)",
+    )
+    w_ens, _, _ = compute_water_seeded_otsu_mask(
+        mndwi, ndvi, b11, n_obs, grid,
+        ndwi=ndwi, awei_sh=awei_sh, water_index_method="Ensemble Consensus (MNDWI + AWEI + NDWI)",
+    )
+    assert np.all(w_ens[10:54, 24:36] == 1)
+    assert np.all(w_otsu[20:32, 42:52] == 1)
+    assert np.all(w_ens[20:32, 42:52] == 0)
+
+    oli_blue = np.array([0.09378], dtype=np.float32)  # 0.9778 * 0.10 - 0.0040
+    msi_blue = harmonize_landsat_to_s2(oli_blue, "blue")
+    assert abs(float(msi_blue[0]) - 0.10) < 1e-4
+
+
+def test_terrain_hand_ridge_divide_isolation():
+    """
+    Verify flow-conditioned HAND assigns high relief across an intervening mountain
+    ridge separating a side valley from the main drainage even when Euclidean proximity
+    to the river is close.
+    """
+    from river_analysis._terrain import compute_flow_conditioned_hand
+
+    # 30x30 DEM: stream at x=5 (elevation 100 m), ridge at x=10..13 (elev 220 m),
+    # low side valley behind the ridge at x=20 (elev 105 m)
+    dem = np.full((30, 30), 105.0, dtype=np.float32)
+    dem[:, 5] = 100.0
+    dem[:, 10:14] = 220.0
+    drain_mask = np.zeros_like(dem, dtype=bool)
+    drain_mask[:, 5] = True
+    z_drain = np.where(drain_mask, dem, np.nan)
+
+    hand = compute_flow_conditioned_hand(dem, drain_mask=drain_mask, z_drain=z_drain, res_x_m=30.0, res_y_m=30.0)
+    # Ridge top is high above stream (~120m)
+    assert float(np.nanmin(hand[:, 11])) >= 100.0
+    # Stream pixel itself has ~0 HAND
+    assert float(np.nanmax(hand[:, 5])) <= 1.0
+    # Valley on stream side stays low while ridge-isolated side still exceeds raw diff (5m)
+    assert float(np.nanmin(hand[:, 20])) > 10.0
+
+
+def test_polygon_engine_generalizations_and_snap_no_40m_cap():
+    """
+    Verify:
+      1. Wide braided corridors (>10.5 km) & Step 3 islands (> max_island_area_m2) survive Step 5.
+      2. snap_bankline_to_outer_wet_boundary snaps > 40 m (e.g. 150 m) strictly onto exterior (not holes).
+      3. derive_banklines_transverse_cross_sections adaptive step_m=None resolves narrow 40m channel.
+      4. enforce_streamline_momentum_bankline protects sinuous wet gooseneck meanders.
+      5. compute_sensor_scaled_params(30.0)['kernel_radius'] == 1.
+    """
+    from shapely.geometry import Point, Polygon, LineString
+    from river_analysis import _polygon_engine as pe
+
+    assert pe.compute_sensor_scaled_params(30.0)["kernel_radius"] == 1
+    assert pe.compute_sensor_scaled_params(10.0)["kernel_radius"] == 2
+
+    # 1. Wide 16 km braidplain + preserved 3 km2 island hole across close_channel_belt_envelope
+    guide_wide = LineString([(0.0, 0.0), (20_000.0, 0.0)])
+    outer = Polygon([
+        (0.0, -14_000.0), (20_000.0, -14_000.0),
+        (20_000.0, 14_000.0), (0.0, 14_000.0),
+    ])
+    big_island = [(8000.0, -1000.0), (10_000.0, -1000.0), (10_000.0, 1000.0), (8000.0, 1000.0), (8000.0, -1000.0)]  # 4 km2
+    poly_with_island = Polygon(outer.exterior, [big_island])
+    env = pe.close_channel_belt_envelope(
+        poly_with_island, guide_wide, closing_radius_m=200.0,
+        max_corridor_width_m=18_000.0, max_island_area_m2=1_000_000.0, slice_mouths=False,
+    )
+    assert len(getattr(env, "interiors", ())) >= 1
+
+    # 2. Snap > 40 m (150 m away) strictly onto outer exterior, ignoring an interior hole closer by
+    hole_ring = [(2000.0, 480.0), (8000.0, 480.0), (8000.0, 420.0), (2000.0, 420.0), (2000.0, 480.0)]
+    water_p = Polygon([(0.0, -400.0), (10_000.0, -400.0), (10_000.0, 500.0), (0.0, 500.0)], [hole_ring])
+    raw_lb = LineString([(x, 650.0) for x in np.linspace(500.0, 9500.0, 50)])  # 150 m north of exterior
+    guide_s = LineString([(0.0, 0.0), (10_000.0, 0.0)])
+    snapped_lb, counts = pe.snap_bankline_to_outer_wet_boundary(
+        raw_lb, [water_p], guide_s, bank_side="left", tolerance_m=20.0, max_search_dist_m=400.0,
+    )
+    assert counts["snapped"] > 10
+    assert abs(float(np.median([c[1] for c in snapped_lb.coords])) - 500.0) <= 5.0
+
+    # 3. Narrow 40 m channel adaptive Voronoi step_m=None
+    narrow_g = LineString([(0.0, 0.0), (1200.0, 0.0)])
+    narrow_poly = Polygon([(0.0, -20.0), (1200.0, -20.0), (1200.0, 20.0), (0.0, 20.0)])
+    lb_n, rb_n, cl_n = pe.derive_banklines_transverse_cross_sections(
+        narrow_poly, narrow_g, step_m=None, corridor_width_m=200.0, solidify_envelope=False,
+    )
+    assert lb_n.length > 800.0 and rb_n.length > 800.0 and cl_n.length > 800.0
+
+    # 4. Gooseneck wet bend protection inside enforce_streamline_momentum_bankline
+    goose_guide = LineString([(0.0, 0.0), (600.0, 0.0), (600.0, 600.0), (1200.0, 600.0), (1200.0, 0.0), (2000.0, 0.0)])
+    wet_corridor = goose_guide.buffer(120.0)
+    lb_goose, _, _ = pe.derive_banklines_transverse_cross_sections(
+        wet_corridor, goose_guide, step_m=25.0, corridor_width_m=800.0, solidify_envelope=False,
+    )
+    lb_prot, mom_cuts = pe.enforce_streamline_momentum_bankline(
+        lb_goose, goose_guide, max_throat_width_m=800.0, step1_water=[wet_corridor],
+    )
+    assert lb_prot.length >= 0.90 * lb_goose.length and len(mom_cuts) == 0
+
+
+def test_dynamic_metric_crs_eliminates_web_mercator_area_bias(tmp_path):
+    """Verify resolve_corridor_metric_crs removes Web Mercator 45 deg N +100% area inflation."""
+    from river_analysis.crs import compute_polygon_utm_area_m2, resolve_corridor_metric_crs
+    from shapely.ops import transform as shp_tf
+    import pyproj
+
+    # 45 deg N 10 km x 10 km square corridor (~100 km2 true metric vs ~200 km2 in EPSG:3857)
+    guide_wgs = LineString([(0.0, 45.0), (0.12, 45.0)])
+    spec_utm = resolve_corridor_metric_crs(guide_wgs, metric_crs_mode="dynamic_utm")
+    spec_3857 = resolve_corridor_metric_crs(guide_wgs, metric_crs_mode="epsg:3857")
+    assert spec_utm.epsg != 3857
+    assert spec_3857.epsg == 3857
+
+    poly_wgs = guide_wgs.buffer(0.01)
+    p_utm = shp_tf(pyproj.Transformer.from_crs("EPSG:4326", spec_utm.crs, always_xy=True).transform, poly_wgs)
+    p_3857 = shp_tf(pyproj.Transformer.from_crs("EPSG:4326", spec_3857.crs, always_xy=True).transform, poly_wgs)
+    # EPSG:3857 planar Euclidean area at 45 N is ~sec^2(45 deg) = 2x true area
+    assert p_3857.area > 1.85 * p_utm.area
+    # Geodesic / UTM helper recovers identical true area regardless of source CRS
+    a1 = compute_polygon_utm_area_m2(p_utm, from_crs=spec_utm.crs_str)
+    a2 = compute_polygon_utm_area_m2(p_3857, from_crs="EPSG:3857")
+    assert abs(a1 - a2) / max(a1, 1.0) < 0.015

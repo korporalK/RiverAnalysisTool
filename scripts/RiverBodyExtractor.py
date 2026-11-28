@@ -1534,7 +1534,10 @@ def tier2_reach_span_filter(
 
 def tier3_eradicate_holes(
     poly: Polygon,
-    max_island_area_m2: float = 1_000_000.0
+    max_island_area_m2: Union[float, Callable[[float], float]] = 1_000_000.0,
+    guide_line: Optional[LineString] = None,
+    config: Optional[Any] = None,
+    scale_ground: float = 1.0,
 ) -> Polygon:
     """
     Tier 3 Cleaning: Selective Interior Island & Sandbar Elimination.
@@ -1546,15 +1549,37 @@ def tier3_eradicate_holes(
     if poly.is_empty:
         return poly
     if isinstance(poly, MultiPolygon):
-        return MultiPolygon([tier3_eradicate_holes(g, max_island_area_m2) for g in poly.geoms])
+        return MultiPolygon([
+            tier3_eradicate_holes(
+                g,
+                max_island_area_m2=max_island_area_m2,
+                guide_line=guide_line,
+                config=config,
+                scale_ground=scale_ground,
+            )
+            for g in poly.geoms
+        ])
     if not poly.interiors:
         return poly
 
-    # Keep interior rings representing large dry mainland (> max_island_area_m2)
+    active_cfg = config if config is not None else _ACTIVE_RIVER_CONFIG
+    sg2 = float(scale_ground) * float(scale_ground)
+
+    # Keep interior rings representing large dry mainland (> reach/configured max_island_area_m2)
     large_holes = []
     for ring in poly.interiors:
         hole_poly = Polygon(ring)
-        if hole_poly.area > max_island_area_m2:
+        if guide_line is not None and not guide_line.is_empty:
+            s_h = float(guide_line.project(hole_poly.centroid))
+            if callable(max_island_area_m2):
+                thresh = float(max_island_area_m2(s_h))
+            elif active_cfg is not None:
+                thresh = float(get_reach_config_for_river(s_h, config=active_cfg).max_island_area_m2) * sg2
+            else:
+                thresh = float(max_island_area_m2)
+        else:
+            thresh = float(max_island_area_m2(0.0)) if callable(max_island_area_m2) else float(max_island_area_m2)
+        if hole_poly.area > thresh:
             large_holes.append(ring)
 
     return Polygon(poly.exterior, large_holes)
@@ -1669,11 +1694,7 @@ def bridge_channel_gaps(
             cand_s = float(guide_line.project(cand.centroid))
             curr_max_dist = max_braid_dist_from_guide_m(cand_s) if callable(max_braid_dist_from_guide_m) else float(max_braid_dist_from_guide_m)
             reach_cand = get_reach_config_for_river(cand_s)
-            active_river_meta = _cfg_field(_ACTIVE_RIVER_CONFIG, "river", None)
-            active_river_id = _cfg_field(active_river_meta, "id", None)
-            use_upper_narrow = (active_river_id is None or str(active_river_id).lower() == "ganga") and cand_s <= 300_000.0
-            if active_river_id is not None and str(active_river_id).lower() != "ganga":
-                use_upper_narrow = reach_cand.confinement_type in ("confined", "semi_confined")
+            use_upper_narrow = reach_cand.confinement_type in ("confined", "semi_confined")
             curr_min_area = 30_000.0 if use_upper_narrow else min_braid_area_m2
             curr_min_width = 25.0 if use_upper_narrow else min_braid_char_width_m
 
@@ -1711,8 +1732,18 @@ def bridge_channel_gaps(
                     if min_dist <= curr_max_gap and best_comp is not None:
                         p1, p2 = nearest_points(best_comp, cand_simp)
                         b_line = LineString([p1, p2])
+                        if mountain_barrier is not None and not mountain_barrier.is_empty:
+                            eff_bar = mountain_barrier.difference(guide_line.buffer(50.0))
+                            if b_line.intersects(eff_bar):
+                                continue
                         bw_lat = bridge_width_m(cand_s) if callable(bridge_width_m) else float(bridge_width_m)
                         b_poly = b_line.buffer(bw_lat / 2.0)
+                        if mountain_barrier is not None and not mountain_barrier.is_empty:
+                            eff_bar = mountain_barrier.difference(guide_line.buffer(50.0))
+                            b_diff = b_poly.difference(eff_bar)
+                            if b_diff.is_empty:
+                                continue
+                            b_poly = b_diff
                         lateral_connectors.append(b_poly)
                         connector_records.append({
                             "geom": b_poly,
@@ -2028,7 +2059,10 @@ def slice_distributary_mouths(
     reconvergence_lookahead_km: float = 15.0,
     min_branch_water_area_sqkm: float = 1.0,
     step_val: int = 4,
-    preserve_holes: bool = True
+    preserve_holes: bool = True,
+    min_mouth_width_m: float = 10.0,
+    min_branch_area_m2: float = 5000.0,
+    min_guide_intersect_m: float = 500.0,
 ) -> Union[Polygon, MultiPolygon]:
     """
     Slices narrow distributaries and irrigation canal offshoots branching off
@@ -2055,7 +2089,10 @@ def slice_distributary_mouths(
                 max_mouth_width_m, min_divergence_angle_deg,
                 min_branch_length_m, max_branch_length_m,
                 reconvergence_lookahead_km, min_branch_water_area_sqkm,
-                step_val, preserve_holes
+                step_val, preserve_holes,
+                min_mouth_width_m=min_mouth_width_m,
+                min_branch_area_m2=min_branch_area_m2,
+                min_guide_intersect_m=min_guide_intersect_m,
             )
             for g in poly.geoms
         ]
@@ -2091,7 +2128,7 @@ def slice_distributary_mouths(
     chords_to_cut = []
     for i in range(0, n, step_val):
         p1 = coords[i]
-        for j in range(i + 4, min(n - 1, i + 500), step_val):
+        for j in range(i + 4, n - 1, step_val):
             path_len = cum_lens[j] - cum_lens[i]
             if path_len < min_branch_length_m:
                 continue
@@ -2100,14 +2137,14 @@ def slice_distributary_mouths(
 
             p2 = coords[j]
             d = math.hypot(p2[0]-p1[0], p2[1]-p1[1])
-            if d > max_mouth_width_m or d < 10.0:
+            if d > max_mouth_width_m or d < float(min_mouth_width_m):
                 continue
 
             try:
                 b_poly = Polygon(coords[i:j+1] + [p1])
                 if not b_poly.is_valid:
                     b_poly = b_poly.buffer(0)
-                if b_poly.area < 5000.0:
+                if b_poly.area < float(min_branch_area_m2):
                     continue
 
                 mid_x = (p1[0] + p2[0]) / 2.0
@@ -2134,9 +2171,9 @@ def slice_distributary_mouths(
                 dist_m = float(guide_line.distance(Point(mid_x, mid_y)))
                 dist_cent = float(guide_line.distance(cent))
 
-                # Guide line check: branch should NOT be traversed longitudinally by the guide line (length < 500m)
+                # Guide line check: branch should NOT be traversed longitudinally by the guide line
                 inter_guide_len = guide_line.intersection(b_poly).length
-                if inter_guide_len >= 500.0:
+                if inter_guide_len >= float(min_guide_intersect_m):
                     continue
 
                 if angle_deg < min_divergence_angle_deg and dist_cent <= (dist_m + 30.0):
@@ -2244,29 +2281,25 @@ def close_channel_belt_envelope(
     max_corridor_width_m: Optional[Union[float, Polygon, MultiPolygon, Callable]] = None,
     simplify_tol: float = 15.0,
     mountain_barrier: Optional[Union[Polygon, MultiPolygon]] = None,
-    primary_water: Optional[Union[Polygon, MultiPolygon, List[Polygon], STRtree]] = None
-) -> Polygon:
+    primary_water: Optional[Union[Polygon, MultiPolygon, List[Polygon], STRtree]] = None,
+    config: Optional[Any] = None,
+    max_island_area_m2: Optional[Union[float, Callable[[float], float]]] = None,
+    scale_ground: float = 1.0,
+    slice_mouths: bool = True,
+    preserve_large_islands: bool = True,
+) -> Union[Polygon, MultiPolygon]:
     """
     Channel Belt Solidification & Envelope Closing (Step 5).
     Eliminates interior island U-turn loops and establishes a direct continuous outer envelope
     while preventing cross-floodplain fusion with distant oxbows and paleochannels.
-
-    Uses reach-adaptive morphological closing (buffer(+r).buffer(-r)) rather than transverse
-    straight-ray bridging, because straight transverse rays across sinuous meander bends
-    bridge cross-floodplain agricultural land between loops (+101% ballooning measured in Mirzapur).
-    Tight boundary adherence (<= 20m) is strictly enforced downstream by the wet-boundary snapper (Step 8/9).
-
-    Geomorphic reach-adaptive radii (station_start, station_end, r_longitudinal, r_lateral):
-      - Upper Ganga (0 - 450 km): 120.0 m longitudinal, 35.0 m lateral
-        (Prevents cross-embankment dilation to parallel irrigation canals while bridging barrages)
-      - Middle Ganga (450 - 1500 km): 180.0 m longitudinal, 40.0 m lateral
-        (Bridges dry sandbars and intra-braid channels without expanding across meander necks)
-      - Bihar Mega-Braidplain (1500 - 1930 km): 250.0 m longitudinal, 50.0 m lateral
-        (Unifies wide braided networks while preserving island geography)
-      - Delta / Farakka (1930 - 2010+ km): 150.0 m longitudinal, 40.0 m lateral
+    Preserves Step 3 large islands (> reach/configured ``max_island_area_m2``) in the output
+    polygon when ``preserve_large_islands=True``.
     """
     if poly is None or poly.is_empty:
         return Polygon()
+
+    active_cfg = config if config is not None else _ACTIVE_RIVER_CONFIG
+    sg2 = float(scale_ground) * float(scale_ground)
 
     # If guide_line is MultiLineString, stitch into continuous LineString
     if isinstance(guide_line, MultiLineString):
@@ -2275,7 +2308,23 @@ def close_channel_belt_envelope(
             coords.extend(list(part.coords))
         guide_line = LineString(coords)
 
-    # 1. Fill all interior holes in polygon components
+    preserved_islands: List[Polygon] = []
+    if preserve_large_islands:
+        src_geoms = list(poly.geoms) if isinstance(poly, MultiPolygon) else ([poly] if isinstance(poly, Polygon) else [])
+        for g in src_geoms:
+            for ring in getattr(g, "interiors", ()):
+                h_poly = Polygon(ring)
+                s_h = float(guide_line.project(h_poly.centroid))
+                if callable(max_island_area_m2):
+                    island_thresh = float(max_island_area_m2(s_h))
+                elif max_island_area_m2 is not None:
+                    island_thresh = float(max_island_area_m2) * sg2
+                else:
+                    island_thresh = float(get_reach_config_for_river(s_h, config=active_cfg).max_island_area_m2) * sg2
+                if h_poly.area > island_thresh:
+                    preserved_islands.append(h_poly)
+
+    # 1. Fill all interior holes on outer shells during closing
     if isinstance(poly, Polygon):
         filled = Polygon(poly.exterior)
     elif isinstance(poly, MultiPolygon):
@@ -2321,15 +2370,16 @@ def close_channel_belt_envelope(
     )
 
     if is_adaptive:
+        reach_list = _cfg_field(active_cfg, "reaches", None) or REACH_TABLE
         brackets = []
-        for idx, r in enumerate(REACH_TABLE):
-            s0 = r.station_start_m
-            r_end = max(r.station_end_m, guide_line.length) if idx == len(REACH_TABLE) - 1 else r.station_end_m
+        for idx, r in enumerate(reach_list):
+            s0 = float(r.station_start_m)
+            r_end = max(float(r.station_end_m), guide_line.length) if idx == len(reach_list) - 1 else float(r.station_end_m)
             s1 = min(guide_line.length + 50000.0, r_end)
             if s0 < guide_line.length:
-                brackets.append((s0, s1, r.closing_longitudinal_m, r.closing_lateral_m))
+                brackets.append((s0, s1, float(r.closing_longitudinal_m), float(r.closing_lateral_m), float(r.corridor_half_width_m)))
         reach_fills = []
-        for s0, s1, r_long, r_lat in brackets:
+        for s0, s1, r_long, r_lat, r_hw in brackets:
             if callable(closing_radius_m):
                 r_long = closing_radius_m((s0 + s1) / 2.0)
             if callable(lateral_closing_radius_m):
@@ -2338,7 +2388,8 @@ def close_channel_belt_envelope(
             sub_g = substring(guide_line, max(0.0, s0 - 2000.0), min(guide_line.length, s1 + 2000.0))
             if sub_g.is_empty:
                 continue
-            r_box = sub_g.buffer(25000.0)
+            r_box_dist = max(25_000.0, r_hw + 5000.0)
+            r_box = sub_g.buffer(r_box_dist)
             r_simp = simp_pre.intersection(r_box)
             if r_simp.is_empty:
                 continue
@@ -2431,11 +2482,20 @@ def close_channel_belt_envelope(
                 curr_reach = max(curr_reach, s_max)
         return unary_union(parts_list + conns)
 
+    def _within_corridor(geom):
+        if corridor_lim is not None and not corridor_lim.is_empty:
+            return geom.intersects(corridor_lim)
+        if isinstance(max_corridor_width_m, (int, float)) and max_corridor_width_m > 0:
+            return guide_line.distance(geom) <= float(max_corridor_width_m) * 1.05
+        s_g = float(guide_line.project(geom.centroid))
+        r_cfg = get_reach_config_for_river(s_g, config=active_cfg)
+        return guide_line.distance(geom) <= float(r_cfg.corridor_half_width_m) * 1.15
+
     # 5. Extract continuous mainstem channel belt
     if isinstance(unified, MultiPolygon):
         guide_parts = [g for g in unified.geoms if g.intersects(guide_line.buffer(800.0))]
-        # Keep all active corridor channel parts (area >= 30,000 m2)
-        corridor_parts = [g for g in unified.geoms if g.area >= 30_000.0 and guide_line.distance(g) <= 10_500.0]
+        # Keep all active corridor channel parts (area >= 30,000 m2) inside corridor envelope
+        corridor_parts = [g for g in unified.geoms if g.area >= 30_000.0 and _within_corridor(g)]
         main_geoms = list({id(g): g for g in (guide_parts + corridor_parts)}.values())
         if not main_geoms:
             main_geoms = [g for g in unified.geoms if g.area >= 10000.0]
@@ -2443,10 +2503,17 @@ def close_channel_belt_envelope(
     else:
         solid_main = unified
 
-    # 6. Extract pure outermost solid envelope across all braided branches (fill interior sandbars)
+    # 6. Extract outer channel envelope across braided branches (preserving Step 3 island thresholds)
+    default_island_thresh = max_island_area_m2 if max_island_area_m2 is not None else 1_000_000.0
     def extract_filled_polys(geom):
         if isinstance(geom, Polygon):
-            return [tier3_eradicate_holes(geom, max_island_area_m2=2_000_000.0)]
+            return [tier3_eradicate_holes(
+                geom,
+                max_island_area_m2=default_island_thresh,
+                guide_line=guide_line,
+                config=active_cfg if max_island_area_m2 is None else None,
+                scale_ground=scale_ground,
+            )]
         elif isinstance(geom, MultiPolygon):
             res = []
             for sub in geom.geoms:
@@ -2490,27 +2557,38 @@ def close_channel_belt_envelope(
     if isinstance(solid_envelope, MultiPolygon):
         candidates = [g for g in solid_envelope.geoms if not g.is_empty]
         if candidates:
-            major = [g for g in candidates if g.area >= 50_000.0 and guide_line.distance(g) <= 10_500.0]
+            major = [g for g in candidates if g.area >= 50_000.0 and _within_corridor(g)]
             if len(major) > 1:
                 solid_envelope = unary_union(major)
             else:
                 solid_envelope = max(candidates, key=lambda p: (p.intersection(guide_line).length, p.area))
 
+    if preserve_large_islands and preserved_islands:
+        try:
+            isl_union = unary_union(preserved_islands)
+            if not isl_union.is_empty and solid_envelope.intersects(isl_union):
+                solid_envelope = solid_envelope.difference(isl_union)
+                if not solid_envelope.is_valid:
+                    solid_envelope = shapely.make_valid(solid_envelope)
+        except Exception as e_isl:
+            log_msg(f"Preserved island restoration warning: {e_isl}", "WARNING")
+
     # Slice narrow distributaries and irrigation canal offshoots branching off the primary river corridor
-    try:
-        ref_water = primary_water if primary_water is not None else poly
-        solid_envelope = slice_distributary_mouths(
-            solid_envelope,
-            guide_line,
-            primary_water=ref_water,
-            max_mouth_width_m=250.0,
-            min_divergence_angle_deg=35.0,
-            reconvergence_lookahead_km=15.0,
-            min_branch_water_area_sqkm=1.0,
-            preserve_holes=True
-        )
-    except Exception as e:
-        log_msg(f"Distributary mouth slicing skipped: {e}", "DEBUG")
+    if slice_mouths:
+        try:
+            ref_water = primary_water if primary_water is not None else poly
+            solid_envelope = slice_distributary_mouths(
+                solid_envelope,
+                guide_line,
+                primary_water=ref_water,
+                max_mouth_width_m=250.0,
+                min_divergence_angle_deg=35.0,
+                reconvergence_lookahead_km=15.0,
+                min_branch_water_area_sqkm=1.0,
+                preserve_holes=True
+            )
+        except Exception as e:
+            log_msg(f"Distributary mouth slicing skipped: {e}", "DEBUG")
 
     return solid_envelope
 
@@ -2522,7 +2600,8 @@ def close_channel_belt_envelope(
 def derive_medial_axis_centerline(
     river_poly: Polygon,
     guide_line: LineString,
-    sample_spacing: float = 50.0
+    sample_spacing: Optional[float] = None,
+    cell_size_m: float = 10.0,
 ) -> LineString:
     """
     Derives the Medial Axis / Voronoi skeleton of the outer channel polygon using graph pathfinding.
@@ -2539,6 +2618,13 @@ def derive_medial_axis_centerline(
             return guide_line
 
     boundary = river_poly.exterior
+    if sample_spacing is None:
+        w_est = float(river_poly.area) / max(1.0, float(guide_line.length))
+        step_est = max(max(float(cell_size_m), 5.0), min(120.0, 0.25 * w_est))
+        sample_spacing = max(step_est, boundary.length / 80_000.0)
+    else:
+        sample_spacing = max(float(sample_spacing), boundary.length / 80_000.0)
+
     n_points = max(20, int(boundary.length / sample_spacing))
     pts = [boundary.interpolate(i * sample_spacing) for i in range(n_points)]
     coords = np.array([[p.x, p.y] for p in pts])
@@ -2676,8 +2762,18 @@ def split_banks_from_polygon(
     pe = Point(c_pts[-1])
     xsec_down = LineString([Point(pe.x + nxe * w, pe.y + nye * w), Point(pe.x - nxe * w, pe.y - nye * w)])
 
-    pts_up = extract_pts(boundary.intersection(xsec_up))
-    pts_down = extract_pts(boundary.intersection(xsec_down))
+    pts_up = []
+    pts_down = []
+    for scale in (1.0, 2.0, 4.0):
+        w_try = w * scale
+        if not pts_up:
+            xsec_up_try = LineString([Point(p0.x + nx0 * w_try, p0.y + ny0 * w_try), Point(p0.x - nx0 * w_try, p0.y - ny0 * w_try)])
+            pts_up = extract_pts(boundary.intersection(xsec_up_try))
+        if not pts_down:
+            xsec_down_try = LineString([Point(pe.x + nxe * w_try, pe.y + nye * w_try), Point(pe.x - nxe * w_try, pe.y - nye * w_try)])
+            pts_down = extract_pts(boundary.intersection(xsec_down_try))
+        if pts_up and pts_down:
+            break
 
     def get_arc(s_from, s_to, avoid_s):
         if s_from <= s_to:
@@ -2750,25 +2846,39 @@ def split_banks_from_polygon(
 def derive_banklines_transverse_cross_sections(
     river_poly: Polygon,
     guide_line: LineString,
-    step_m: float = 50.0,
+    step_m: Optional[float] = None,
     corridor_width_m: float = 8000.0,
     solidify_envelope: bool = True,
-    mountain_barrier: Optional[Union[Polygon, MultiPolygon]] = None
+    mountain_barrier: Optional[Union[Polygon, MultiPolygon]] = None,
+    cell_size_m: float = 10.0,
+    config: Optional[Any] = None,
 ) -> Tuple[LineString, LineString, LineString]:
     """
     Derives Left Bank, Right Bank, and Centerline from the outer channel polygon.
-    Uses Voronoi network medial axis extraction along the river guide line and splits
-    the outer boundary ring at the upstream entrance and downstream exit cross-sections.
-    
-    Guarantees:
-    - 0 self-intersections (is_simple = True) as banklines are sub-arcs of a simple Jordan curve.
-    - True continuous channel envelope tracking without meander ray-crossing spikes.
-    - Topographically constrained against cutting through mountain ridges.
     """
     if solidify_envelope and (isinstance(river_poly, MultiPolygon) or getattr(river_poly, "interiors", None) or mountain_barrier is not None):
-        river_poly = close_channel_belt_envelope(river_poly, guide_line, mountain_barrier=mountain_barrier)
-    centerline = derive_medial_axis_centerline(river_poly, guide_line, sample_spacing=step_m)
-    lb, rb = split_banks_from_polygon(river_poly, centerline, corridor_width=corridor_width_m)
+        river_poly = close_channel_belt_envelope(
+            river_poly,
+            guide_line,
+            mountain_barrier=mountain_barrier,
+            config=config,
+            preserve_large_islands=False,
+        )
+    split_poly = river_poly
+    if isinstance(split_poly, Polygon) and split_poly.interiors:
+        split_poly = Polygon(split_poly.exterior)
+    elif isinstance(split_poly, MultiPolygon):
+        candidates = [g for g in split_poly.geoms if not g.is_empty]
+        if candidates:
+            best = max(candidates, key=lambda p: (p.intersection(guide_line).length, p.area))
+            split_poly = Polygon(best.exterior)
+    centerline = derive_medial_axis_centerline(
+        split_poly,
+        guide_line,
+        sample_spacing=step_m,
+        cell_size_m=cell_size_m,
+    )
+    lb, rb = split_banks_from_polygon(split_poly, centerline, corridor_width=corridor_width_m)
     return (lb, rb, centerline)
 
 
@@ -3645,12 +3755,14 @@ def enforce_streamline_momentum_bankline(
     max_loop_length_m: float = 15000.0,
     chunk_size_m: float = 50000.0,
     overlap_m: float = 5000.0,
-    step_val: int = 2
+    step_val: int = 2,
+    step1_water: Optional[Any] = None,
+    min_water_density: float = 0.25,
 ) -> Tuple[LineString, List[Dict[str, Any]]]:
     """
     Enforces forward streamline momentum along river flow vector (t_bank · v_flow > 0).
     Slices inward U-turn tongues, sandbar wrap-around hooks, missing water pixel gap detours,
-    and backward fold-backs. Guarantees opposite bankline clearance (>= 15m) and zero self-intersections.
+    and backward fold-backs while protecting wet sinuous gooseneck bends.
     """
     if bankline is None or bankline.is_empty:
         return bankline, []
@@ -3662,6 +3774,21 @@ def enforce_streamline_momentum_bankline(
     if isinstance(guide_line, MultiLineString):
         guide_coords = [c for g in guide_line.geoms for c in g.coords]
         guide_line = LineString(guide_coords)
+
+    water_tree = None
+    water_geoms: List[Polygon] = []
+    if step1_water is not None:
+        if isinstance(step1_water, STRtree):
+            water_tree = step1_water
+            water_geoms = list(step1_water.geometries)
+        elif isinstance(step1_water, (list, tuple)):
+            water_geoms = [p for p in step1_water if hasattr(p, "area") and p.area > 0]
+            if water_geoms:
+                water_tree = STRtree(water_geoms)
+        elif isinstance(step1_water, (Polygon, MultiPolygon)):
+            water_geoms = [step1_water] if isinstance(step1_water, Polygon) else [g for g in step1_water.geoms if g.area > 0]
+            if water_geoms:
+                water_tree = STRtree(water_geoms)
 
     total_guide_len = guide_line.length
     curr_s = 0.0
@@ -3702,7 +3829,7 @@ def enforce_streamline_momentum_bankline(
         min_idx_gap = max(3, int(min_loop_length_m / (step_val * 15.0)))
         for i in range(0, n, step_val):
             ci = np.array(coords[i])
-            for j in range(i + min_idx_gap, min(n, i + 600), step_val):
+            for j in range(i + min_idx_gap, n, step_val):
                 path_len = cum_lens[j] - cum_lens[i]
                 if path_len < min_loop_length_m:
                     continue
@@ -3725,12 +3852,36 @@ def enforce_streamline_momentum_bankline(
 
                 if is_retrograde or is_inward_hook:
                     shortcut = LineString([coords[i], coords[j]])
+                    if guide_line.intersects(shortcut):
+                        continue
                     if opposite_bank is not None:
                         if shortcut.crosses(opposite_bank) or shortcut.intersects(opposite_bank):
                             continue
                         orig_d = min(opposite_bank.distance(Point(coords[i])), opposite_bank.distance(Point(coords[j])))
                         if shortcut.distance(opposite_bank) < min(15.0, orig_d * 0.5):
                             continue
+                    if water_tree is not None:
+                        wet_cut_len = 0.0
+                        for h_idx in water_tree.query(shortcut):
+                            wp = water_geoms[int(h_idx)] if water_geoms else water_tree.geometries[int(h_idx)]
+                            if shortcut.intersects(wp):
+                                wet_cut_len += float(shortcut.intersection(wp).length)
+                        if chord_dist > 0.0 and wet_cut_len > max(30.0, 0.35 * chord_dist):
+                            continue
+                        try:
+                            loop_poly = Polygon(coords[i:j+1] + [coords[i]])
+                            if not loop_poly.is_valid:
+                                loop_poly = loop_poly.buffer(0)
+                            if not loop_poly.is_empty and loop_poly.area > 0.0:
+                                w_area = 0.0
+                                for h_idx in water_tree.query(loop_poly):
+                                    wp = water_geoms[int(h_idx)] if water_geoms else water_tree.geometries[int(h_idx)]
+                                    if loop_poly.intersects(wp):
+                                        w_area += float(loop_poly.intersection(wp).area)
+                                if (w_area / loop_poly.area) >= float(min_water_density):
+                                    continue
+                        except Exception:
+                            pass
                     glob_s_i = b_s1 + cum_lens[i]
                     glob_s_j = b_s1 + cum_lens[j]
                     identified_cuts.append((glob_s_i, glob_s_j, path_len, chord_dist, delta_guide, xi, eta, coords[i], coords[j]))
@@ -3918,19 +4069,13 @@ def snap_bankline_to_outer_wet_boundary(
     tolerance_m: float = 20.0,
     max_search_dist_m: float = 800.0,
     densify_step_m: float = 10.0,
-    step1_water: Union[STRtree, List[Polygon], Polygon, MultiPolygon, None] = None
+    step1_water: Union[STRtree, List[Polygon], Polygon, MultiPolygon, None] = None,
+    min_opposite_clearance_m: float = 30.0,
+    max_longitudinal_drift_m: Optional[float] = None,
 ) -> Tuple[LineString, dict]:
     """
-    Anchors the bankline strictly to the outermost wet boundary of active channel polygons
-    (Step 2 filtered active water, free of off-channel ponds) within tolerance_m (20m, 1-2 pixels).
-    
-    1. Densifies bankline to <= densify_step_m (10m) spacing before snapping, preventing long dry chords.
-    2. If a vertex floats in dry land (> tolerance_m from water), casts a transverse normal ray from
-       the centerline up to max_search_dist_m (strict hard cap, zero slack).
-    3. Finds the outermost wet boundary of the active river channel and snaps the vertex directly to it.
-    4. Symmetrically enforces opposite bank clearance (>= 30m) against the pre-snap opposite bank.
-    5. Counts and logs each outcome: already within tolerance, snapped, kept because of opposite clearance,
-       kept because no ray hit, and kept because transect was ill-conditioned.
+    Anchors the bankline strictly to the outermost wet boundary (``best_poly.exterior``,
+    never interior island rings) of active channel polygons within ``tolerance_m``.
     """
     if water_ref is None and step1_water is not None:
         water_ref = step1_water
@@ -3958,7 +4103,7 @@ def snap_bankline_to_outer_wet_boundary(
 
     if isinstance(water_ref, STRtree):
         water_tree = water_ref
-        water_polys = water_ref.geometries
+        water_polys = list(water_ref.geometries)
     elif isinstance(water_ref, list):
         water_polys = water_ref
         water_tree = STRtree(water_ref)
@@ -3968,7 +4113,6 @@ def snap_bankline_to_outer_wet_boundary(
     else:
         return bankline, outcome_counts
 
-    # Densify bankline to <= densify_step_m (10m) spacing before snapping
     dense_coords = []
     if len(raw_coords) > 1:
         dx = np.diff(raw_coords[:, 0])
@@ -4000,13 +4144,36 @@ def snap_bankline_to_outer_wet_boundary(
     clearance_count = 0
     no_hit_count = 0
     ill_conditioned_count = 0
-    effective_max_dist = min(float(max_search_dist_m), 40.0)
+    effective_max_dist = max(0.0, float(max_search_dist_m))
+    long_drift_cap = (
+        float(max_longitudinal_drift_m)
+        if max_longitudinal_drift_m is not None
+        else max(80.0, 0.5 * effective_max_dist)
+    )
+    has_guide = guide_line is not None and not guide_line.is_empty and guide_line.length > 0.0
+    g_len = guide_line.length if has_guide else 0.0
+
+    def _extract_ray_points(geom):
+        pts = []
+        if geom.is_empty:
+            return pts
+        gt = geom.geom_type
+        if gt == "Point":
+            pts.append(geom)
+        elif gt == "MultiPoint":
+            pts.extend(list(geom.geoms))
+        elif gt == "LineString":
+            pts.append(Point(geom.coords[0]))
+            pts.append(Point(geom.coords[-1]))
+        elif gt in ("MultiLineString", "GeometryCollection"):
+            for sub in geom.geoms:
+                pts.extend(_extract_ray_points(sub))
+        return pts
 
     for i in range(n):
         p_curr = coords[i]
         pt = Point(p_curr)
 
-        # Spatial query for candidate water polygons within effective_max_dist
         cand_indices = water_tree.query(pt.buffer(effective_max_dist))
         if len(cand_indices) == 0:
             no_hit_count += 1
@@ -4014,41 +4181,82 @@ def snap_bankline_to_outer_wet_boundary(
             continue
 
         best_poly = None
-        min_d = 1e9
+        min_d_ext = float("inf")
+        cand_polys = []
         for idx in cand_indices:
             p = water_polys[int(idx)]
-            d = p.distance(pt)
-            if d < min_d:
-                min_d = d
+            if not hasattr(p, "exterior") or p.exterior is None:
+                continue
+            cand_polys.append(p)
+            d_ext = float(p.exterior.distance(pt))
+            if d_ext < min_d_ext:
+                min_d_ext = d_ext
                 best_poly = p
 
-        if min_d <= tolerance_m:
+        if min_d_ext <= tolerance_m:
             within_tol_count += 1
             new_coords.append(p_curr)
             continue
 
-        if min_d > effective_max_dist or best_poly is None:
+        if min_d_ext > effective_max_dist or best_poly is None:
             no_hit_count += 1
             new_coords.append(p_curr)
             continue
 
-        # Snap to nearest point on the outer boundary of this water polygon
-        from shapely.ops import nearest_points
-        _, p_near = nearest_points(pt, best_poly.boundary)
+        s_curr = float(guide_line.project(pt)) if has_guide else 0.0
+        if has_guide:
+            p_a = guide_line.interpolate(min(g_len, s_curr + 25.0))
+            p_b = guide_line.interpolate(max(0.0, s_curr - 25.0))
+            vx, vy = p_a.x - p_b.x, p_a.y - p_b.y
+        else:
+            p_a = coords[min(n - 1, i + 1)]
+            p_b = coords[max(0, i - 1)]
+            vx, vy = p_a[0] - p_b[0], p_a[1] - p_b[1]
+        v_norm = math.hypot(vx, vy)
+        p_near = None
 
-        # Clearance constraint against opposite bank
-        if opposite_bank is not None and opposite_bank.distance(p_near) < 30.0:
+        if v_norm > 1e-6:
+            nx, ny = -vy / v_norm, vx / v_norm
+            ray = LineString([
+                (p_curr[0] - nx * effective_max_dist, p_curr[1] - ny * effective_max_dist),
+                (p_curr[0] + nx * effective_max_dist, p_curr[1] + ny * effective_max_dist),
+            ])
+            ray_hits = []
+            for cp in cand_polys:
+                if ray.intersects(cp.exterior):
+                    for hp in _extract_ray_points(ray.intersection(cp.exterior)):
+                        d_hp = float(hp.distance(pt))
+                        if d_hp <= effective_max_dist:
+                            if has_guide and abs(float(guide_line.project(hp)) - s_curr) > long_drift_cap:
+                                continue
+                            ray_hits.append((d_hp, hp))
+            if ray_hits:
+                ray_hits.sort(key=lambda item: item[0])
+                p_near = ray_hits[0][1]
+
+        if p_near is None:
+            _, cand_near = nearest_points(pt, best_poly.exterior)
+            if cand_near.distance(pt) <= effective_max_dist:
+                if (not has_guide) or abs(float(guide_line.project(cand_near)) - s_curr) <= long_drift_cap:
+                    p_near = cand_near
+
+        if p_near is None:
+            no_hit_count += 1
+            new_coords.append(p_curr)
+            continue
+
+        if opposite_bank is not None and opposite_bank.distance(p_near) < float(min_opposite_clearance_m):
             clearance_count += 1
             new_coords.append(p_curr)
             continue
 
-        # Acute spike prevention: do not add a point that increases local path length excessively
         if i > 0 and i < n - 1:
             prev_pt = np.array(new_coords[-1])
             next_pt = np.array(coords[i+1])
             orig_chord = np.hypot(next_pt[0] - prev_pt[0], next_pt[1] - prev_pt[1])
             new_chord = np.hypot(p_near.x - prev_pt[0], p_near.y - prev_pt[1]) + np.hypot(next_pt[0] - p_near.x, next_pt[1] - p_near.y)
-            if new_chord > orig_chord + 1.5 * effective_max_dist:
+            d_move = float(pt.distance(p_near))
+            if new_chord > orig_chord + max(120.0, 2.2 * d_move + 25.0):
                 ill_conditioned_count += 1
                 new_coords.append(p_curr)
                 continue
@@ -4105,9 +4313,6 @@ def prune_macro_paleochannel_loops(
         return bankline, []
 
     active_cfg = config if config is not None else _ACTIVE_RIVER_CONFIG
-    river_meta = _cfg_field(active_cfg, "river", None)
-    river_id = _cfg_field(river_meta, "id", None)
-    is_ganga_default = (river_id is None or str(river_id).lower() == "ganga")
 
     if min_water_density is None:
         sf = _cfg_field(active_cfg, "spatial_filters", None)
@@ -4182,7 +4387,7 @@ def prune_macro_paleochannel_loops(
     for i in range(n):
         s_b, d, s_g, pt_c = departures[i]
         reach_g = get_reach_config_for_river(s_g, config=active_cfg)
-        if (is_ganga_default and guide_line.length >= 500_000.0 and s_g <= 80000.0) or reach_g.is_mountain_gorge:
+        if reach_g.is_mountain_gorge:
             if in_run:
                 in_run = False
                 macro_runs.append((run_start_idx, i - 1, max_d_run))
@@ -4230,10 +4435,7 @@ def prune_macro_paleochannel_loops(
         best_i_entry = i_entry
         s_g_entry_curr = departures[i_entry][2]
         curr_thresh_entry = departure_thresh(s_g_entry_curr) if callable(departure_thresh) else float(departure_thresh)
-        if is_ganga_default:
-            target_entry_d = min(2200.0, max(350.0, 0.7 * curr_thresh_entry))
-        else:
-            target_entry_d = max(350.0, 0.75 * curr_thresh_entry)
+        target_entry_d = max(350.0, 0.75 * curr_thresh_entry)
 
         while i_entry > 0:
             i_entry -= 1
@@ -4254,10 +4456,7 @@ def prune_macro_paleochannel_loops(
         best_i_exit = i_exit
         s_g_exit_curr = departures[i_exit][2]
         curr_thresh_exit = departure_thresh(s_g_exit_curr) if callable(departure_thresh) else float(departure_thresh)
-        if is_ganga_default:
-            target_exit_d = min(2200.0, max(350.0, 0.7 * curr_thresh_exit))
-        else:
-            target_exit_d = max(350.0, 0.75 * curr_thresh_exit)
+        target_exit_d = max(350.0, 0.75 * curr_thresh_exit)
 
         while i_exit < n - 1:
             i_exit += 1
@@ -4327,11 +4526,8 @@ def prune_macro_paleochannel_loops(
 
         # Build Curvilinear Corridor Resection Curve
         sg_mid_pre = 0.5 * (sg_min + sg_max)
-        if is_ganga_default:
-            w_cap_resect = 1800.0
-        else:
-            reach_pre = get_reach_config_for_river(sg_mid_pre, config=active_cfg)
-            w_cap_resect = max(1800.0, 0.85 * float(reach_pre.corridor_half_width_m))
+        reach_pre = get_reach_config_for_river(sg_mid_pre, config=active_cfg)
+        w_cap_resect = max(1800.0, 0.85 * float(reach_pre.corridor_half_width_m))
         w_entry = min(w_cap_resect, max(300.0, guide_line.distance(pt_entry)))
         w_exit = min(w_cap_resect, max(300.0, guide_line.distance(pt_exit)))
 
@@ -4456,10 +4652,10 @@ def prune_macro_paleochannel_loops(
                 log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: Resection curve would cross or intersect opposite bank. Resection REJECTED to maintain topological invariant LB ∩ RB = ∅.")
                 continue
 
-        # Active-Channel Non-Cutting Invariant (generalized multi-river mode):
+        # Active-Channel Non-Cutting Invariant (all rivers):
         # A paleochannel resection must cut across a dry neck/floodplain, NEVER slice
-        # straight across active river water in a wide mega-braidplain.
-        if (not is_ganga_default) and water_tree is not None and resect_curve.length > 0:
+        # straight across active river water in an active braided corridor.
+        if water_tree is not None and resect_curve.length > 0:
             wet_cut_len = 0.0
             for m_idx in water_tree.query(resect_curve):
                 m_poly = water_geoms[int(m_idx)] if water_geoms else water_tree.geometries[int(m_idx)]

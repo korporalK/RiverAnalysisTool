@@ -287,8 +287,10 @@ def _run_vector_cleaning_pipeline(
     with tempfile.TemporaryDirectory() as tmp_dir:
         water_tif = os.path.join(tmp_dir, "water_mask_u8.tif")
         _write_single_band_uint8_geotiff(water_tif, water_u8, gt, crs_epsg)
+        res_m = float(abs(gt[1])) if abs(gt[1]) > 0.1 else 10.0
+        eff_k = int(rbe.compute_sensor_scaled_params(res_m)["kernel_radius"])
         raw_polys = rbe.vectorize_water_mask_single_pass(
-            water_tif, min_area_m2=20000.0, kernel_radius=2
+            water_tif, min_area_m2=20000.0, kernel_radius=eff_k
         )
 
     if not raw_polys:
@@ -337,10 +339,12 @@ def _run_vector_cleaning_pipeline(
         max_corridor_width_m=1200.0 if is_gorge else rcfg.corridor_half_width_m,
         mountain_barrier=barrier,
         primary_water=raw_polys,
+        preserve_large_islands=True,
     )
 
+    split_belt = Polygon(belt_poly.exterior) if hasattr(belt_poly, "exterior") and belt_poly.exterior is not None else belt_poly
     lb_raw, rb_raw = rbe.split_banks_from_polygon(
-        belt_poly,
+        split_belt,
         guide_utm,
         corridor_width=max(6000.0, float(rcfg.corridor_half_width_m)),
     )

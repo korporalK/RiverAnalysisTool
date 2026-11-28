@@ -186,6 +186,7 @@ def _warp_local_raster_to_grid(
     grid: GridSpec,
     src_nodata: float = 0.0,
     dst_nodata: float = 0.0,
+    resample_alg: int = gdal.GRA_Bilinear,
 ) -> np.ndarray:
     gdal.UseExceptions()
     xmin, ymin, xmax, ymax = grid.bounds
@@ -197,7 +198,7 @@ def _warp_local_raster_to_grid(
         outputBounds=[xmin, ymin, xmax, ymax],
         width=int(grid.width),
         height=int(grid.height),
-        resampleAlg=gdal.GRA_NearestNeighbour,
+        resampleAlg=resample_alg,
         srcNodata=src_nodata,
         dstNodata=dst_nodata,
     )
@@ -215,14 +216,18 @@ def infill_voids_from_local_landsat(
     grid_10m: GridSpec,
     bbox_wgs84: Sequence[float],
     landsat_dir: str = "scratch/Landsat_Ganga_2022",
+    hls_harmonize: bool = True,
 ) -> Tuple[Dict[str, np.ndarray], np.ndarray, int]:
     """
     Fill remaining `n_obs == 0` void pixels using intersecting local Landsat C2 L2 scenes.
 
     Decodes `QA_PIXEL` via `mask_landsat_qa_pixel`, applies official Collection 2 L2 surface
-    reflectance scaling (`DN * 0.0000275 - 0.2`, clipped to `[0.0001, 1.0]`), warps to
-    `grid_10m`, and fills ONLY pixels where `n_obs == 0`.
+    reflectance scaling (`DN * 0.0000275 - 0.2`, clipped to `[0.0001, 1.0]`), optionally
+    applies Claverie et al. (2018) HLS OLI->MSI bandpass harmonization, warps optical bands
+    with bilinear resampling to `grid_10m`, and fills ONLY pixels where `n_obs == 0`.
     """
+    from river_analysis._stac_ingest import harmonize_landsat_to_s2
+
     _ = bbox_wgs84  # spatial intersection is checked directly against grid_10m bounds
     void_mask = n_obs == 0
     if not np.any(void_mask):
@@ -248,7 +253,11 @@ def infill_voids_from_local_landsat(
 
     for scene in intersecting:
         qa_warped = _warp_local_raster_to_grid(
-            scene["QA_PIXEL"], grid_10m, src_nodata=1.0, dst_nodata=1.0
+            scene["QA_PIXEL"],
+            grid_10m,
+            src_nodata=1.0,
+            dst_nodata=1.0,
+            resample_alg=gdal.GRA_NearestNeighbour,
         )
         qa_clear = mask_landsat_qa_pixel(qa_warped) & void_mask
         if not np.any(qa_clear):
@@ -256,16 +265,23 @@ def infill_voids_from_local_landsat(
 
         scene_bands: Dict[str, np.ndarray] = {}
         scene_valid = qa_clear.copy()
-        for _, s2_key, _ in _BAND_SPECS:
+        for stac_key, s2_key, _ in _BAND_SPECS:
             dn = _warp_local_raster_to_grid(
-                scene[s2_key], grid_10m, src_nodata=0.0, dst_nodata=0.0
+                scene[s2_key],
+                grid_10m,
+                src_nodata=0.0,
+                dst_nodata=0.0,
+                resample_alg=gdal.GRA_Bilinear,
             )
             dn_f = dn.astype(np.float32)
             scene_valid &= np.isfinite(dn_f) & (dn_f > 0.0)
             refl = np.full(dn_f.shape, np.nan, dtype=np.float32)
             mask_px = scene_valid
             if np.any(mask_px):
-                refl[mask_px] = np.clip(dn_f[mask_px] * 0.0000275 - 0.2, 0.0001, 1.0)
+                ls_refl = np.clip(dn_f[mask_px] * 0.0000275 - 0.2, 0.0001, 1.0)
+                if hls_harmonize:
+                    ls_refl = harmonize_landsat_to_s2(ls_refl, stac_key)
+                refl[mask_px] = ls_refl
             scene_bands[s2_key] = refl
 
         if not np.any(scene_valid):
