@@ -1,18 +1,18 @@
 # Multi-River Benchmark Compendium
 
-> **Purpose:** Authoritative technical reference cataloging all four continental rivers (`ganga`, `brahmaputra_jamuna`, `yangtze`, `ucayali`; `5,475.42 km` total configured ground datum at `d734b3a`), the packaged `sample_data` benchmark reach, the ML forecasting `Banklines.gdb` benchmark (`ghaghra_ayodhya`), and auxiliary test artifacts (`kulgam_osm`). Companion machine-readable inventory: [`river_inventory.yaml`](./river_inventory.yaml).
+> **Purpose:** Authoritative technical reference cataloging all four continental rivers (`ganga`, `brahmaputra_jamuna`, `yangtze`, `ucayali`; `5,390.12 km` total configured ground datum on `padawan`), the packaged `sample_data` benchmark reach, the ML forecasting `Banklines.gdb` benchmark (`ghaghra_ayodhya`), and auxiliary test artifacts (`kulgam_osm`). Companion machine-readable inventory: [`river_inventory.yaml`](./river_inventory.yaml).
 
 ---
 
-## 1. Continental River Summary Matrix (`d734b3a`)
+## 1. Continental River Summary Matrix (`padawan` / `688540c`)
 
 | River Key | Config File | Hemisphere / UTM EPSG | Configured Ground Datum (km) | Tile Grid | Primary Track(s) Verified | Bankline Lengths (km) | Boundary P50 Offset (m) | Topological QA |
 | :--- | :--- | :--- | ---: | :--- | :--- | :--- | :--- | :--- |
 | **`ganga`** | `rivers/ganga/config.yaml` | North / `32644`, `32645` | **1,770.80** *(full host geojson: `2,010.55 km`)* | 17 GEE tiles (2020) | GEE 2022 Golden + YAML Parity; GEE 2020; Track 1 No-GEE 4-reach | 2022: LB `2,087.87` / RB `2,004.45`; 2020: LB `1,985.68` / RB `1,912.89` | Track-1 4-reach P50: `1.64–18.27 m`; 2022 Parity: `0.0 m` (`Hausdorff=0.000000e+00`) | `0` tentacles / `0` crossings / `1` simple |
 | **`brahmaputra_jamuna`** | `rivers/brahmaputra_jamuna/config.yaml` | North / `32645`, `32646`, `32647` | **938.72** | 22 No-GEE / 7 GEE tiles | Dual-Track 9-Step (2022); GEE 2024 & 2022/2024 Migration | 2022 No-GEE: `1,180.19 / 1,204.89`; GEE: `1,197.77 / 1,208.55` | No-GEE `13.24 / 12.90`; GEE `13.48 / 13.39`; Cross-track `10.81 LB / 8.44 RB` | `0` tentacles / `0` crossings / `0` Majuli viol. |
-| **`yangtze`** *(HEAD `b9c129c`)* | `rivers/yangtze/config.yaml` | North / `32649`, `32650`, `32651` | **1,487.30** *(live `.lyrx` update: `1,402.00`)* | 27 No-GEE tiles (`60x6 km`) *(live: `26`)* | No-GEE 9-Step (`Yangtze_2022_NoGEE.gdb`) | LB `1,853.37` / RB `1,769.77` | `12.50 LB / 12.43 RB` (`82.83% / 83.28% <= 50 m`) | `0` tentacles / `0` crossings *(upstream Gezhouba `32.75 km²` disconnect `D6`)* |
+| **`yangtze`** | `rivers/yangtze/config.yaml` | North / `32649`, `32650`, `32651` | **1,402.00** | 27 No-GEE tiles (`60x6 km`) | No-GEE 9-Step (`Yangtze_2022_NoGEE.gdb`, `688540c`) | LB `1,745.85` / RB `1,597.17` | `12.11 LB / 12.30 RB` (`85.34% / 86.79% <= 50 m`) | `0` tentacles / `0` crossings / `0` neg-ctrl (Gezhouba welded) |
 | **`ucayali`** | `rivers/ucayali/config.yaml` | South / `32718` | **1,278.60** | 24 No-GEE tiles | No-GEE 9-Step (`Ucayali_2022_NoGEE.gdb`) | LB `1,764.67` / RB `1,737.41` | `11.57 LB / 11.71 RB` (`93.70% / 92.45% <= 50 m`) | `0` tentacles / `0` crossings / `0` neg-ctrl |
-| **Total (`d734b3a`)** | — | — | **5,475.42** | — | — | — | — | — |
+| **Total (`padawan`)** | — | — | **5,390.12** | — | — | — | — | — |
 
 ---
 
@@ -34,9 +34,9 @@
 - **2024 Extraction & 2022–2024 Migration (`outputs/brahmaputra_jamuna/2024/tables/full_corridor_joined_summary.csv`, `outputs/brahmaputra_jamuna/migration_2022_2024/migration_summary.json`):** 2024 GEE: `7` tiles (`0–938.72 km`), `LB 1,108.9 km` / `RB 1,159.01 km`. Across `1,878` transects, `1,832` (`97.55%`) yielded valid rates: mean EPR `+177.86 m/yr` LB (median `+33.11 m/yr`, P95 `2,123.6 m/yr`) and `+124.4 m/yr` RB (median `+23.66 m/yr`, P95 `2,498.82 m/yr`); mean width widened from `7,467.1 m` (2022) to `8,071.6 m` (2024; `+604.5 m` mean, `+184.2 m` median). *(Earlier Phase 7 per-tile polyline splice rejected by user prior to 9-step restoration.)*
 
 ### 2.3 Yangtze River (`yangtze`) — China
-- **Committed Baseline (`HEAD b9c129c / d734b3a`):** `YANGTZE_SPEC`, `reference_ground_length_km: 1487.30` across `utm_zones: [32649, 32650, 32651]`, `27` No-GEE tiles (`60x6 km`). Dijkstra pond-immunity settings (`closing_iterations=1, dry_land_cost=2000, belt_cost_scale=80`) plus a 4th Longgan Lake avoid-box prevented Dijkstra shortest-path shortcuts through Paizhouwan aquaculture grids.
-- **Committed QA (`outputs/yangtze/2022/tables/nogee_9step_qa_report.json`):** `Yangtze_2022_NoGEE.gdb` (24-layer schema, `2,241.51 s`) produced `LB = 1,853.37 km`, `RB = 1,769.77 km`, P50 boundary offsets `12.50 m LB / 12.43 m RB` (`82.83%` LB / `83.28%` RB within `50 m`), `64.35 m` min clearance, `0` tentacles, `0` crossings, and `0` negative-control violations.
-- **Known Defect (`D6`) & Active Datum Update:** Post-run audit logged a `32.75 km²` upstream disconnection at Gezhouba Dam / Xiling Gorge (`d734b3a`). In the active workspace (uncommitted relative to `HEAD`), `Yangtze_River_China.lyrx`-guided refinement shifts the static datum to `1,402.00 km` (`2,805` stations, `26` tiles).
+- **Configuration & Static Datum (`688540c`):** `YANGTZE_SPEC` (`reference_ground_length_km: 1402.00`, Three Gorges Dam -> Zhenjiang terminus across `utm_zones: [32649, 32650, 32651]`, `27` No-GEE tiles `60x6 km`). Guided by the ArcGIS `.lyrx` centerline (`rivers/yangtze/centerline/yangtze_arcgis_lyrx_middle_lower_wgs84.geojson`) with Dijkstra pond-immunity settings (`closing_iterations=1, dry_land_cost=2000, belt_cost_scale=80, corridor_radius_deg=0.09`) plus avoid-boxes for Dongting Lake, Honghu, Paizhouwan, Longgan Lake, and Tangxun/Liangzi Lakes south of Wuhan.
+- **Verified QA (`outputs/yangtze/2022/tables/nogee_9step_qa_report.json`):** `Yangtze_2022_NoGEE.gdb` (`2,386.5 s`, Step 1 `7,195.58 km²` -> Step 2 `3,644.12 km²` -> Step 5 `5,420.11 km²`) produced **`LB = 1,745.85 km`**, **`RB = 1,597.17 km`**, P50 boundary offsets **`12.11 m LB / 12.30 m RB`** (`P90: 95.22 / 79.12 m`; `85.34%` LB / `86.79%` RB within `50 m`), **`278.16 m`** min clearance, `0` tentacles, `0` crossings, and `0` negative-control violations.
+- **Gezhouba Dam Gap Weld (`688540c`):** Replaced the earlier `1,487.30 km` baseline (`b9c129c`) that suffered a `32.75 km²` upstream disconnection at Gezhouba Dam / Xiling Gorge (`D6`). Adding Section 5 mainstem component welding in `bridge_channel_gaps()` (`gap_d <= 1,500 m` spillway DEM bypass) welded the upstream Xiling Gorge reach cleanly into the continuous whole-corridor envelope.
 
 ### 2.4 Ucayali–Upper Amazon River (`ucayali`) — Peru
 - **Configuration & Static Datum:** `rivers/ucayali/config.yaml`, `UCAYALI_SPEC`, `reference_ground_length_km: 1278.60` in **Southern Hemisphere UTM Zone 18S (`EPSG:32718`)**, `24` No-GEE tiles. Chosen specifically to stress-test multi-oxbow high-sinuosity anabranching and Southern-Hemisphere UTM projection logic.

@@ -1,7 +1,7 @@
 schema_version: 1
-inventory_date: "2026-11-27"
-source_commit_head: "d734b3a"
-total_configured_corridor_km_d734b3a: 5475.42
+inventory_date: "2026-11-28"
+source_commit_head: "688540c"
+total_configured_corridor_km: 5390.12
 
 continental_rivers:
   - id: ganga
@@ -145,40 +145,54 @@ continental_rivers:
     name: "Middle-Lower Yangtze River"
     region: "China"
     config_path: "rivers/yangtze/config.yaml"
+    centerline_path: "rivers/yangtze/centerline/yangtze_centerline_wgs84.geojson"
+    stations_path: "rivers/yangtze/centerline/yangtze_stations_500m.geojson"
+    lyrx_guide_path: "rivers/yangtze/centerline/yangtze_arcgis_lyrx_middle_lower_wgs84.geojson"
     datum_spec_symbol: "YANGTZE_SPEC"
-    committed_head_benchmark:
-      commit: "b9c129c / d734b3a"
-      reference_ground_length_km: 1487.30
-      hemisphere: "north"
-      utm_epsg:
-        - 32649
-        - 32650
-        - 32651
-      tiles_nogee_count: 27
+    reference_ground_length_km: 1402.00
+    hemisphere: "north"
+    utm_epsg:
+      - 32649
+      - 32650
+      - 32651
+    tiles:
+      nogee_count: 27
       tile_size_km: "60x6"
-      dijkstra_tuning:
-        closing_iterations: 1
-        dry_land_cost: 2000
-        belt_cost_scale: 80
-        longgan_lake_avoid_boxes: 4
-      qa_json: "outputs/yangtze/2022/tables/nogee_9step_qa_report.json"
-      gdb_name: "Yangtze_2022_NoGEE.gdb"
-      left_bank_km: 1853.37
-      right_bank_km: 1769.77
-      lb_p50_m: 12.50
-      rb_p50_m: 12.43
-      lb_within_50m_pct: 82.83
-      rb_within_50m_pct: 83.28
-      min_clearance_m: 64.35
-      tentacles: 0
-      cross_bank_intersections: 0
-      neg_control_violations: 0
-      known_defect_d6: "Gezhouba Dam / Xiling Gorge 32.75 km2 upstream disconnection"
-    active_worktree_refinement:
-      status: "uncommitted_in_progress"
-      reference_ground_length_km: 1402.00
-      stations: 2805
-      expected_tiles: 26
+    dijkstra_tuning:
+      closing_iterations: 1
+      dry_land_cost: 2000
+      belt_cost_scale: 80
+      corridor_radius_deg: 0.09
+      avoid_boxes_count: 5
+    benchmarks:
+      nogee_9step_2022:
+        commit: "688540c"
+        qa_json: "outputs/yangtze/2022/tables/nogee_9step_qa_report.json"
+        gdb_name: "Yangtze_2022_NoGEE.gdb"
+        elapsed_seconds: 2386.5
+        step1_water_area_km2: 7195.58
+        step2_active_area_km2: 3644.12
+        step4_envelope_area_km2: 4598.27
+        step5_envelope_area_km2: 5420.11
+        left_bank_km: 1745.85
+        right_bank_km: 1597.17
+        lb_p50_m: 12.11
+        rb_p50_m: 12.30
+        lb_p90_m: 95.22
+        rb_p90_m: 79.12
+        lb_within_50m_pct: 85.34
+        rb_within_50m_pct: 86.79
+        min_clearance_m: 278.16
+        tentacles: 0
+        cross_bank_intersections: 0
+        neg_control_violations: 0
+        gezhouba_dam_weld: "Fixed via Section 5 bridge_channel_gaps() mainstem weld (<= 1500 m spillway DEM bypass)"
+      prior_baseline_b9c129c:
+        commit: "b9c129c / d734b3a"
+        reference_ground_length_km: 1487.30
+        left_bank_km: 1853.37
+        right_bank_km: 1769.77
+        note: "Superseded by 688540c ArcGIS .lyrx guide + Gezhouba Dam weld"
 
   - id: ucayali
     name: "Ucayali-Upper Amazon River"
