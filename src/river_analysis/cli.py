@@ -24,8 +24,46 @@ from river_analysis.morphometrics import compute_morphometrics
 from river_analysis.reporting import generate_insight_plots, generate_summary_statistics
 
 
-@click.group(help="River Analysis Open-Source CLI (ZERO ArcPy): Part 1 (1.1) -> Part 3 (3.2).")
-@click.version_option(version="1.1.0", prog_name="river-analysis")
+class GroupedCommandGroup(click.Group):
+    """Click group rendering commands cleanly grouped across Parts 1-3."""
+
+    _COMMAND_GROUPS = (
+        ("Part 1 (Extraction)", ("extract",)),
+        ("Part 2 (Change & Morphometrics)", ("change", "custom-period", "morphometrics", "dynamics")),
+        ("Part 3 (Forecasting & Reporting)", ("forecast", "summarize")),
+        ("Diagnostics", ("check-credentials",)),
+    )
+
+    def format_commands(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        commands = {name: self.get_command(ctx, name) for name in self.list_commands(ctx)}
+        commands = {k: v for k, v in commands.items() if v is not None and not v.hidden}
+        if not commands:
+            return
+        limit = formatter.width - 6 - max(len(cmd) for cmd in commands)
+        seen = set()
+        with formatter.section("Commands"):
+            for group_label, names in self._COMMAND_GROUPS:
+                rows = []
+                for name in names:
+                    cmd = commands.get(name)
+                    if cmd is not None:
+                        seen.add(name)
+                        rows.append((name, cmd.get_short_help_str(limit)))
+                if rows:
+                    formatter.write_text(f"[{group_label}]")
+                    formatter.write_dl(rows)
+            extra_rows = [
+                (name, cmd.get_short_help_str(limit))
+                for name, cmd in commands.items()
+                if name not in seen
+            ]
+            if extra_rows:
+                formatter.write_text("[Other]")
+                formatter.write_dl(extra_rows)
+
+
+@click.group(cls=GroupedCommandGroup, help="River Analysis Open-Source CLI (ZERO ArcPy): Part 1 (1.1) -> Part 3 (3.2).")
+@click.version_option(version="1.2.0", prog_name="river-analysis")
 def main() -> None:
     """Top-level `river-analysis` command group."""
 
@@ -243,7 +281,15 @@ def cmd_dynamics(transects: str, period_mode: str, out_transects: Optional[str])
 @click.option("--out-corridor", default=None, help="Output 95% CI uncertainty corridors vector path.")
 @click.option("--out-metrics", default=None, help="Output benchmark metrics table (.csv or .gpkg/.gdb).")
 @click.option("--out-figures-dir", default=None, help="Optional output folder for insight figures.")
-@click.option("--strict-causal", is_flag=True, help="Compute historical morphometrics strictly causally (<= t1).")
+@click.option("--min-width-m", default=100.0, type=float, show_default=True, help="Minimum predicted channel width floor in meters.")
+@click.option(
+    "--strict-causal-features",
+    "--strict-causal",
+    "strict_causal_features",
+    is_flag=True,
+    default=False,
+    help="Compute historical morphometrics strictly causally (<= t1).",
+)
 def cmd_forecast(
     transects: str,
     intersects: str,
@@ -257,8 +303,10 @@ def cmd_forecast(
     out_corridor: Optional[str],
     out_metrics: Optional[str],
     out_figures_dir: Optional[str],
-    strict_causal: bool,
+    min_width_m: float,
+    strict_causal_features: bool,
 ) -> None:
+    """Run Tool 3.1 comparative ML/KF benchmark and multi-horizon forecasting."""
     res = forecast_migration(
         transects=transects,
         intersects=intersects,
@@ -272,7 +320,8 @@ def cmd_forecast(
         out_hazard_corridor=out_corridor,
         out_metrics_table=out_metrics,
         out_figures_dir=out_figures_dir,
-        strict_causal_features=strict_causal,
+        strict_causal_features=strict_causal_features,
+        min_width_m=min_width_m,
     )
     click.echo(json.dumps({
         "model_family": res.model_family,

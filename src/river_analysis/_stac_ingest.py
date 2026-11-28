@@ -35,6 +35,9 @@ S2_BANDS = ("blue", "green", "red", "nir", "swir16", "scl")
 OPTICAL_BANDS = ("blue", "green", "red", "nir", "swir16")
 _SCL_INVALID_WITH_CIRRUS = (0, 1, 2, 3, 7, 8, 9, 10, 11)
 _SCL_INVALID_NO_CIRRUS = (0, 1, 2, 3, 7, 8, 9, 11)
+_CATEGORICAL_BAND_NAMES = frozenset({
+    "scl", "qa_pixel", "water", "veg", "bare", "built", "dw_bare", "dw_label", "n_obs", "mask", "label",
+})
 
 MASK_BAND_NAMES: Tuple[str, ...] = (
     "MNDWI", "NDVI", "BSI", "water", "veg", "bare", "built", "dw_bare", "dw_label", "n_obs",
@@ -190,8 +193,104 @@ def _search_s2_stac(
     }
 
 
-def _warp_cog_to_grid(href: str, grid: GridSpec, resample: int, src_nodata: float = 0.0) -> Optional[np.ndarray]:
+def _resample_alg_for_band(band_name: Optional[str] = None, is_categorical: bool = False) -> int:
+    """Use NearestNeighbour for categorical/mask/QA bands and Bilinear for continuous bands."""
+    if is_categorical:
+        return gdal.GRA_NearestNeighbour
+    if band_name and str(band_name).strip().lower() in _CATEGORICAL_BAND_NAMES:
+        return gdal.GRA_NearestNeighbour
+    return gdal.GRA_Bilinear
+
+
+def _extract_s2_scale_offset(
+    asset_meta: Optional[Dict[str, Any]] = None,
+    feat_props: Optional[Dict[str, Any]] = None,
+    dt_str: Optional[str] = None,
+) -> Tuple[float, float]:
+    """
+    Resolve effective (scale, offset) for Sentinel-2 L2A reflectance harmonization.
+
+    Guards against double-subtracting the `-0.1` (`-1000` DN) Processing Baseline
+    04.00+ BOA offset when `earthsearch:boa_offset_applied` is True.
+    """
+    meta = asset_meta or {}
+    props = feat_props or {}
+    raster_bands = meta.get("raster:bands")
+    band_info: Dict[str, Any] = {}
+    if isinstance(raster_bands, list) and raster_bands and isinstance(raster_bands[0], dict):
+        band_info = raster_bands[0]
+
+    scale = float(band_info.get("scale", 0.0001))
+    boa_applied = props.get("earthsearch:boa_offset_applied", None)
+
+    if boa_applied is True:
+        offset = 0.0
+    elif "offset" in band_info:
+        raw_off = float(band_info["offset"])
+        offset = raw_off * scale if abs(raw_off) > 10.0 else raw_off
+    elif boa_applied is False:
+        try:
+            pb_val = float(props.get("s2:processing_baseline", 0.0))
+        except (TypeError, ValueError):
+            pb_val = 0.0
+        if pb_val >= 4.0:
+            offset = -0.1
+        elif dt_str and len(dt_str) >= 7:
+            try:
+                offset = -0.1 if (int(dt_str[:4]), int(dt_str[5:7])) >= (2022, 1) else 0.0
+            except ValueError:
+                offset = 0.0
+        else:
+            offset = 0.0
+    else:
+        offset = 0.0
+    return scale, offset
+
+
+def harmonize_s2_reflectance(
+    raw_dn: np.ndarray,
+    asset_meta: Optional[Dict[str, Any]] = None,
+    feat_props: Optional[Dict[str, Any]] = None,
+    dt_str: Optional[str] = None,
+) -> np.ndarray:
+    """
+    Convert Sentinel-2 L2A raw DN or already-scaled reflectance to float32 in [0.0001, 1.0].
+
+    Guards against double-subtracting `-0.1` when `earthsearch:boa_offset_applied` is True
+    or when the input array already holds scaled reflectance floats in `(0, 2.0]`.
+    """
+    raw_arr = np.asarray(raw_dn)
+    raw_f = raw_arr.astype(np.float32)
+    valid = np.isfinite(raw_f) & (raw_f > 0.0)
+    out = np.full(raw_f.shape, np.nan, dtype=np.float32)
+    if not np.any(valid):
+        return out
+
+    max_pos = float(np.nanmax(raw_f[valid]))
+    # Already-scaled reflectance floats (e.g. [0.0, 1.0]) must not be divided by 10000 or offset again
+    if np.issubdtype(raw_arr.dtype, np.floating) and max_pos <= 2.0:
+        out[valid] = np.clip(raw_f[valid], 0.0001, 1.0)
+        return out
+
+    scale, offset = _extract_s2_scale_offset(asset_meta, feat_props, dt_str=dt_str)
+    out[valid] = np.clip(raw_f[valid] * scale + offset, 0.0001, 1.0)
+    return out
+
+
+def _warp_cog_to_grid(
+    href: str,
+    grid: GridSpec,
+    resample: Optional[int] = None,
+    src_nodata: float = 0.0,
+    band_name: Optional[str] = None,
+    is_categorical: bool = False,
+) -> Optional[np.ndarray]:
     configure_gdal_vsicurl()
+    eff_resample = (
+        gdal.GRA_NearestNeighbour
+        if (is_categorical or (band_name and band_name.strip().lower() in _CATEGORICAL_BAND_NAMES))
+        else (resample if resample is not None else _resample_alg_for_band(band_name, is_categorical=False))
+    )
     src = href if href.startswith("/vsicurl/") or os.path.exists(href) else f"/vsicurl/{href}"
     xmin, ymin, xmax, ymax = grid.bounds
     ds = gdal.Warp(
@@ -202,7 +301,7 @@ def _warp_cog_to_grid(href: str, grid: GridSpec, resample: int, src_nodata: floa
         outputBounds=[xmin, ymin, xmax, ymax],
         width=int(grid.width),
         height=int(grid.height),
-        resampleAlg=resample,
+        resampleAlg=eff_resample,
         srcNodata=src_nodata,
         dstNodata=src_nodata,
     )
@@ -280,6 +379,82 @@ def _write_10band_mask_tif(
     return out_tif_path
 
 
+def compute_water_seeded_otsu_mask(
+    mndwi: np.ndarray,
+    ndvi: np.ndarray,
+    b11: np.ndarray,
+    n_obs: np.ndarray,
+    grid: GridSpec,
+    guide_line_3857: Optional[LineString] = None,
+    rail_mndwi: Tuple[float, float] = (-0.08, 0.15),
+    water_offset: float = 0.0,
+    corridor_seed_radius_m: float = 6000.0,
+    seed_radius_m: float = 250.0,
+) -> Tuple[np.ndarray, float, float]:
+    """
+    Corridor-anchored water-seeded Otsu thresholding with 2-tier 8-connected hysteresis,
+    aligned with `stage03_adaptive_otsu_and_terrain.py`.
+    """
+    shape_2d = mndwi.shape
+    valid = (np.asarray(n_obs) > 0) & np.isfinite(mndwi) & np.isfinite(ndvi)
+    b11_ok = np.isfinite(b11)
+
+    corridor_mask = np.ones(shape_2d, dtype=bool)
+    if guide_line_3857 is not None and not guide_line_3857.is_empty:
+        tf_3857_to_utm = pyproj.Transformer.from_crs("EPSG:3857", grid.epsg_str, always_xy=True).transform
+        guide_utm = shp_transform(tf_3857_to_utm, guide_line_3857)
+        guide_px = np.zeros(shape_2d, dtype=bool)
+        if not guide_utm.is_empty and guide_utm.length > 0:
+            n_samp = max(20, int(guide_utm.length / 100.0))
+            for i in range(n_samp + 1):
+                pt = guide_utm.interpolate(guide_utm.length * i / n_samp)
+                px = int((pt.x - grid.gt[0]) / grid.gt[1])
+                py = int((pt.y - grid.gt[3]) / grid.gt[5])
+                if 0 <= px < grid.width and 0 <= py < grid.height:
+                    guide_px[py, px] = True
+        if np.any(guide_px):
+            corridor_mask = (distance_transform_edt(~guide_px) * grid.res_m) <= float(corridor_seed_radius_m)
+
+    base_seed = (ndvi < 0.15) & b11_ok & (b11 < 0.18) & valid
+    water_seed_core = (mndwi > 0.0) & base_seed & corridor_mask
+    if int(np.count_nonzero(water_seed_core)) < 200:
+        cand_fb = (mndwi > -0.05) & base_seed & corridor_mask
+        if int(np.count_nonzero(cand_fb)) >= 200:
+            water_seed_core = cand_fb
+        else:
+            global_core = (mndwi > 0.0) & base_seed
+            water_seed_core = global_core if int(np.count_nonzero(global_core)) >= 200 else ((mndwi > -0.05) & base_seed)
+
+    if np.any(water_seed_core):
+        seed_mask = ((distance_transform_edt(~water_seed_core) * grid.res_m) <= float(seed_radius_m)) & valid
+    else:
+        seed_mask = np.zeros(shape_2d, dtype=bool)
+
+    if int(np.count_nonzero(seed_mask)) > 200:
+        otsu_vals = mndwi[seed_mask]
+    elif np.any(corridor_mask & valid):
+        otsu_vals = mndwi[corridor_mask & valid]
+    else:
+        otsu_vals = mndwi[valid]
+
+    t_raw, t_clamped = _otsu_256(otsu_vals, rail_mndwi[0], rail_mndwi[1], fallback=0.0)
+    t_used = float(t_clamped + water_offset)
+
+    ndvi_clean = np.nan_to_num(ndvi, nan=0.0)
+    water_core = valid & (mndwi > t_used) & (ndvi_clean < 0.20)
+    t_low = max(float(rail_mndwi[0]), t_used - 0.05)
+    candidates = valid & (mndwi > t_low) & (ndvi_clean < 0.18) & b11_ok & (b11 < 0.20)
+
+    if np.any(water_core):
+        lbl_arr, _ = ndimage_label(candidates | water_core, structure=np.ones((3, 3), dtype=np.int8))
+        keep_lbls = np.unique(lbl_arr[water_core])
+        keep_lbls = keep_lbls[keep_lbls > 0]
+        water = (np.isin(lbl_arr, keep_lbls) & valid).astype(np.uint8)
+    else:
+        water = np.zeros(shape_2d, dtype=np.uint8)
+    return water, float(t_raw), float(t_used)
+
+
 def run_nogee_stac_tile(
     label: str,
     bbox_wgs84: Sequence[float],
@@ -317,33 +492,37 @@ def run_nogee_stac_tile(
         date_bands: Dict[str, List[np.ndarray]] = {b: [] for b in OPTICAL_BANDS}
         for feat in scenes:
             assets = feat.get("assets") or {}
-            scl = _warp_cog_to_grid(assets["scl"]["href"], grid, gdal.GRA_NearestNeighbour, src_nodata=0.0)
+            feat_props = feat.get("properties") or {}
+            scl = _warp_cog_to_grid(
+                assets["scl"]["href"],
+                grid,
+                gdal.GRA_NearestNeighbour,
+                src_nodata=0.0,
+                band_name="scl",
+                is_categorical=True,
+            )
             if scl is None:
                 continue
             clear = ~np.isin(scl, _SCL_INVALID_WITH_CIRRUS)
             if not np.any(clear):
                 continue
-            boa_off = 0.0
-            try:
-                yr_acq = int(dt_str[:4])
-                mo_acq = int(dt_str[5:7])
-                if (yr_acq, mo_acq) >= (2022, 1):
-                    boa_off = -1000.0
-            except Exception:
-                pass
 
             def _fetch_b(bname: str) -> Tuple[str, Optional[np.ndarray]]:
-                arr = _warp_cog_to_grid(assets[bname]["href"], grid, gdal.GRA_Bilinear, src_nodata=0.0)
+                alg = _resample_alg_for_band(bname, is_categorical=False)
+                arr = _warp_cog_to_grid(assets[bname]["href"], grid, alg, src_nodata=0.0, band_name=bname)
                 return bname, arr
 
             sc_arrs: Dict[str, np.ndarray] = {}
             with ThreadPoolExecutor(max_workers=min(len(OPTICAL_BANDS), max_workers)) as pool:
                 for bname, arr in pool.map(_fetch_b, OPTICAL_BANDS):
                     if arr is not None:
-                        dn = arr.astype(np.float32)
-                        valid = clear & np.isfinite(dn) & (dn > 0.0)
-                        refl = np.full(dn.shape, np.nan, dtype=np.float32)
-                        refl[valid] = np.clip((dn[valid] + boa_off) / 10000.0, 0.0001, 1.0)
+                        refl = harmonize_s2_reflectance(
+                            arr,
+                            asset_meta=assets.get(bname),
+                            feat_props=feat_props,
+                            dt_str=dt_str,
+                        )
+                        refl[~clear] = np.nan
                         sc_arrs[bname] = refl
             if len(sc_arrs) == len(OPTICAL_BANDS):
                 n_scenes += 1
@@ -427,33 +606,16 @@ def run_nogee_stac_tile(
         ndvi = (b8 - b4) / (b8 + b4)
         bsi = ((b11 + b4) - (b8 + b2)) / ((b11 + b4) + (b8 + b2))
 
-    # Guide corridor mask for water-seeded Otsu
-    tf_3857_to_utm = pyproj.Transformer.from_crs("EPSG:3857", grid.epsg_str, always_xy=True).transform
-    guide_utm = shp_transform(tf_3857_to_utm, guide_line_3857)
-    seed_mask = np.zeros(shape_2d, dtype=bool)
-    if not guide_utm.is_empty:
-        n_samp = max(20, int(guide_utm.length / 100.0))
-        for i in range(n_samp + 1):
-            pt = guide_utm.interpolate(guide_utm.length * i / n_samp)
-            px = int((pt.x - grid.gt[0]) / grid.gt[1])
-            py = int((pt.y - grid.gt[3]) / grid.gt[5])
-            if 0 <= px < grid.width and 0 <= py < grid.height:
-                seed_mask[py, px] = True
-    if np.any(seed_mask):
-        dist_m = distance_transform_edt(~seed_mask) * grid.res_m
-        otsu_zone = (dist_m <= 6000.0) & np.isfinite(mndwi)
-    else:
-        otsu_zone = np.isfinite(mndwi)
-
-    t_raw, t_used = _otsu_256(mndwi[otsu_zone], rail_mndwi[0], rail_mndwi[1], fallback=0.0)
-    t_used = float(t_used + water_offset)
-    strict_w = np.isfinite(mndwi) & (mndwi > t_used) & (np.nan_to_num(ndvi, nan=0.0) < 0.25)
-    loose_w = np.isfinite(mndwi) & (mndwi > (t_used - 0.05)) & (np.nan_to_num(ndvi, nan=0.0) < 0.25)
-
-    lbl_arr, _ = ndimage_label(loose_w)
-    keep_lbls = np.unique(lbl_arr[strict_w])
-    keep_lbls = keep_lbls[keep_lbls > 0]
-    water = np.isin(lbl_arr, keep_lbls).astype(np.uint8)
+    water, t_raw, t_used = compute_water_seeded_otsu_mask(
+        mndwi=mndwi,
+        ndvi=ndvi,
+        b11=b11,
+        n_obs=n_obs,
+        grid=grid,
+        guide_line_3857=guide_line_3857,
+        rail_mndwi=rail_mndwi,
+        water_offset=water_offset,
+    )
     veg = (np.isfinite(ndvi) & (ndvi >= 0.35) & (water == 0)).astype(np.uint8)
     bare = (np.isfinite(bsi) & (bsi >= 0.05) & (water == 0) & (veg == 0)).astype(np.uint8)
     built = np.zeros(shape_2d, dtype=np.uint8)

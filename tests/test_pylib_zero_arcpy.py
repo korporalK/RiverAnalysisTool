@@ -405,6 +405,7 @@ def test_cli_help_and_commands(tmp_path: Path) -> None:
     assert res.exit_code == 0, res.output
 
     assert "datum" not in res.output.split("Commands:")[-1]
+    assert "Part 1" in res.output and "Part 2" in res.output and "Part 3" in res.output
     subcommands = [
         "extract",
         "change",
@@ -418,6 +419,9 @@ def test_cli_help_and_commands(tmp_path: Path) -> None:
     for sub in subcommands:
         sub_res = runner.invoke(main, [sub, "--help"])
         assert sub_res.exit_code == 0, f"{sub} --help failed: {sub_res.output}"
+        if sub == "forecast":
+            assert "--min-width-m" in sub_res.output
+            assert "--strict-causal-features" in sub_res.output
 
     cred_res = runner.invoke(main, ["check-credentials"])
     assert cred_res.exit_code == 0
@@ -485,3 +489,246 @@ def test_cli_help_and_commands(tmp_path: Path) -> None:
     assert c4.exit_code == 0, c4.output
     assert (csv_dir / "Master_Executive_Summary_Statistics.csv").exists()
     assert len(list(fig_dir.glob("*.png"))) == 8
+
+
+# ---------------------------------------------------------------------------
+# 6. V1.2 Scientific Bugfix Unit Tests
+# ---------------------------------------------------------------------------
+
+
+def test_stac_ingest_v12_boa_resampling_and_otsu() -> None:
+    """Verify BOA -0.1 double-subtraction guard, NearestNeighbour mask resampling, and water-seeded Otsu."""
+    import numpy as np
+    from osgeo import gdal
+    from river_analysis._stac_ingest import (
+        GridSpec,
+        _resample_alg_for_band,
+        compute_water_seeded_otsu_mask,
+        harmonize_s2_reflectance,
+    )
+
+    dn = np.array([[0, 500, 2500, 12000]], dtype=np.uint16)
+    already_applied = harmonize_s2_reflectance(
+        dn,
+        asset_meta={"raster:bands": [{"scale": 0.0001, "offset": -0.1}]},
+        feat_props={"earthsearch:boa_offset_applied": True, "s2:processing_baseline": "04.00"},
+        dt_str="2023-10-20",
+    )
+    assert np.isnan(already_applied[0, 0])
+    assert np.isclose(already_applied[0, 1], 0.05, atol=1e-6)
+    assert np.isclose(already_applied[0, 2], 0.25, atol=1e-6)
+
+    unharmonized = harmonize_s2_reflectance(
+        dn,
+        asset_meta={"raster:bands": [{"scale": 0.0001, "offset": -0.1}]},
+        feat_props={"earthsearch:boa_offset_applied": False, "s2:processing_baseline": "04.00"},
+        dt_str="2023-10-20",
+    )
+    assert np.isclose(unharmonized[0, 1], 0.0001, atol=1e-6)
+    assert np.isclose(unharmonized[0, 2], 0.15, atol=1e-6)
+
+    scaled_floats = np.array([[0.0, 0.05, 0.25]], dtype=np.float32)
+    res_scaled = harmonize_s2_reflectance(
+        scaled_floats,
+        asset_meta={"raster:bands": [{"scale": 0.0001, "offset": -0.1}]},
+        feat_props={"earthsearch:boa_offset_applied": False, "s2:processing_baseline": "04.00"},
+    )
+    assert np.isnan(res_scaled[0, 0])
+    assert np.isclose(res_scaled[0, 1], 0.05, atol=1e-6)
+    assert np.isclose(res_scaled[0, 2], 0.25, atol=1e-6)
+
+    for cat_band in ("scl", "qa_pixel", "water", "dw_label"):
+        assert _resample_alg_for_band(cat_band) == gdal.GRA_NearestNeighbour
+    assert _resample_alg_for_band("green", is_categorical=False) == gdal.GRA_Bilinear
+    assert _resample_alg_for_band("green", is_categorical=True) == gdal.GRA_NearestNeighbour
+
+    h, w = 60, 60
+    grid = GridSpec(crs_epsg=32644, gt=(250000.0, 10.0, 0.0, 3330600.0, 0.0, -10.0), width=w, height=h, res_m=10.0)
+    mndwi = np.full((h, w), -0.25, dtype=np.float32)
+    ndvi = np.full((h, w), 0.45, dtype=np.float32)
+    b11 = np.full((h, w), 0.22, dtype=np.float32)
+    n_obs = np.full((h, w), 3, dtype=np.int16)
+    mndwi[:, 22:38] = 0.45
+    ndvi[:, 22:38] = -0.15
+    b11[:, 22:38] = 0.03
+
+    water, t_raw, t_used = compute_water_seeded_otsu_mask(mndwi, ndvi, b11, n_obs, grid=grid)
+    assert -0.08 <= t_used <= 0.15
+    assert np.all(water[:, 22:38] == 1)
+    assert np.all(water[:, :18] == 0)
+
+
+def test_v12_wlr_se_units() -> None:
+    """Verify WLR_SE matches OLS stderr in m/yr when uncertainties are uniform (no sigma inflation)."""
+    import datetime
+    from scipy.stats import linregress
+    from shapely.geometry import Point
+    from river_analysis.change import _compute_bank_rates
+
+    baseline = LineString([(0.0, 0.0), (0.0, 1000.0)])
+    dates = [datetime.date(2014, 1, 1), datetime.date(2016, 1, 1), datetime.date(2018, 1, 1), datetime.date(2020, 1, 1)]
+    dists = [100.0, 125.0, 130.0, 165.0]
+    intersections = [
+        {"date": d, "point": Point(dist, 500.0), "uncy": 10.0}
+        for d, dist in zip(dates, dists)
+    ]
+    res = _compute_bank_rates(intersections, "R", baseline, "NBM_2014_2020_R_m")
+    ols = linregress([d.toordinal() for d in dates], dists)
+    assert abs(res["WLR_R_SE"] - ols.stderr * 365.25) < 1e-9
+
+    # Scaling all uncertainties by a constant must leave WLR_SE invariant
+    intersections_scaled = [
+        {"date": d, "point": Point(dist, 500.0), "uncy": 50.0}
+        for d, dist in zip(dates, dists)
+    ]
+    res_scaled = _compute_bank_rates(intersections_scaled, "R", baseline, "NBM_2014_2020_R_m")
+    assert abs(res_scaled["WLR_R_SE"] - res["WLR_R_SE"]) < 1e-9
+
+
+def test_v12_morphometrics_asymmetry_2epoch_accel_and_mercator_warning(tmp_path: Path) -> None:
+    """Verify fixed Asymmetry_Ratio, NaN/None 2-epoch Accel_C_m_yr2, and EPSG:3857 warning."""
+    import numpy as np
+    from shapely.geometry import Point
+    from river_analysis.io import read_vector, write_vector
+    from river_analysis.morphometrics import compute_morphometrics
+
+    t_geoms = [LineString([(0.0, i * 100.0), (300.0, i * 100.0)]) for i in range(1, 5)]
+    t_recs = [{"TransectID": i} for i in range(1, 5)]
+    t_gpkg = tmp_path / "t_utm.gpkg"
+    write_vector(t_gpkg, t_geoms, t_recs, crs="EPSG:32644", layer="Transects")
+
+    # 2 epochs (2018 & 2022):
+    # TID 1: pure lateral shift left +20m (p_left: 120->140, p_right: 20->40) -> Asymmetry_Ratio == +1.0
+    # TID 2: pure symmetrical widening (p_left: 120->140, p_right: 20->0) -> Asymmetry_Ratio == 0.0
+    i_geoms = []
+    i_recs = []
+    for tid in range(1, 5):
+        y = tid * 100.0
+        if tid == 2:
+            coords = [(2018, "Left", 120.0), (2018, "Right", 20.0), (2022, "Left", 140.0), (2022, "Right", 0.0)]
+        else:
+            coords = [(2018, "Left", 120.0), (2018, "Right", 20.0), (2022, "Left", 140.0), (2022, "Right", 40.0)]
+        for yr, side, x in coords:
+            i_geoms.append(Point(x, y))
+            i_recs.append({"TransectID": tid, "Bank_Side": side, "DSAS_date": f"{yr}-10-15", "DSAS_uncy": 3.0})
+    write_vector(t_gpkg, i_geoms, i_recs, crs="EPSG:32644", layer="Intersects")
+
+    res = compute_morphometrics(
+        transects=t_gpkg,
+        intersects=t_gpkg,
+        date_field="DSAS_date",
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+    )
+    assert np.all(np.isnan(res["accel"]))
+    df = read_vector(t_gpkg, layer="Transects").to_dataframe(include_geometry=False).sort_values("TransectID")
+    assert df["Accel_C_m_yr2"].isna().all()
+    asym_vals = df["Asymmetry_Ratio"].to_numpy()
+    assert asym_vals[0] > 0.99
+    assert abs(asym_vals[1]) < 1e-3
+
+    # EPSG:3857 Web Mercator warning check
+    t_3857 = tmp_path / "t_3857.gpkg"
+    t_geoms_wm = [LineString([(8500000.0, 3000000.0 + i * 100.0), (8500500.0, 3000000.0 + i * 100.0)]) for i in range(1, 5)]
+    write_vector(t_3857, t_geoms_wm, t_recs, crs="EPSG:3857", layer="Transects")
+    i_geoms_wm = []
+    i_recs_wm = []
+    for tid in range(1, 5):
+        y = 3000000.0 + tid * 100.0
+        for yr, side, dx in ((2018, "Left", 120.0), (2018, "Right", 20.0), (2022, "Left", 140.0), (2022, "Right", 40.0)):
+            i_geoms_wm.append(Point(8500000.0 + dx, y))
+            i_recs_wm.append({"TransectID": tid, "Bank_Side": side, "DSAS_date": f"{yr}-10-15", "DSAS_uncy": 3.0})
+    write_vector(t_3857, i_geoms_wm, i_recs_wm, crs="EPSG:3857", layer="Intersects")
+
+    with pytest.warns(UserWarning, match="3857"):
+        res_wm = compute_morphometrics(
+            transects=t_3857,
+            intersects=t_3857,
+            date_field="DSAS_date",
+            transects_layer="Transects",
+            intersects_layer="Intersects",
+        )
+    df_wm = res_wm["records_df"]
+    assert (df_wm["Scale_Correction_k"] < 1.0).all()
+
+
+def test_v12_kalman_min_width_and_forecast_insight_plots(tmp_path: Path) -> None:
+    """Verify KF avoids double-counting measurements[1], configurable min_width_m, and ForecastResult insight plots."""
+    import math
+    import numpy as np
+    from river_analysis.change import analyze_bank_change
+    from river_analysis.forecasting import KinematicKalmanFilter, forecast_migration
+    from river_analysis.io import read_vector, write_vector
+
+    kf = KinematicKalmanFilter(q_var=4.0, r_var=400.0)
+    pos, vel, std = kf.filter_and_forecast([2016.0, 2020.0], [100.0, 140.0], forecast_dt=4.0)
+    assert abs(pos - 180.0) < 1e-9
+    assert abs(vel - 10.0) < 1e-9
+    # Verify P at t=2020 was not shrunk by assimilating measurements[1] twice
+    dt0 = 4.0
+    p0 = np.diag([400.0, max(50.0, 2.0 * 400.0 / (dt0 * dt0))])
+    f_fore = np.array([[1.0, 4.0], [0.0, 1.0]])
+    q_fore = 4.0 * np.array([[4.0 ** 3 / 3.0, 4.0 ** 2 / 2.0], [4.0 ** 2 / 2.0, 4.0]])
+    expected_std = math.sqrt((f_fore @ p0 @ f_fore.T + q_fore)[0, 0])
+    assert abs(std - expected_std) < 1e-9
+
+    # Narrow 25m synthetic river across 3 epochs to test min_width_m < 100.0 & ForecastResult plots
+    lb_geoms, lb_recs, rb_geoms, rb_recs = [], [], [], []
+    ys = np.linspace(0.0, 1000.0, 11)
+    for yr, shift in ((2016, 0.0), (2019, 6.0), (2022, 12.0)):
+        dsas = f"15/10/{yr}"
+        rb_geoms.append(LineString([(500.0 + shift, float(y)) for y in ys]))
+        rb_recs.append({"DSAS_date": dsas, "DSAS_uncy": 3.0})
+        lb_geoms.append(LineString([(525.0 + shift, float(y)) for y in ys]))
+        lb_recs.append({"DSAS_date": dsas, "DSAS_uncy": 3.0})
+
+    lb_path = tmp_path / "narrow_lb.gpkg"
+    rb_path = tmp_path / "narrow_rb.gpkg"
+    write_vector(lb_path, lb_geoms, lb_recs, crs="EPSG:32644", layer="LB")
+    write_vector(rb_path, rb_geoms, rb_recs, crs="EPSG:32644", layer="RB")
+
+    store = tmp_path / "narrow_run.gpkg"
+    analyze_bank_change(
+        left_bank=str(lb_path),
+        right_bank=str(rb_path),
+        left_layer="LB",
+        right_layer="RB",
+        transect_spacing=100.0,
+        out_transects=str(store),
+        out_baseline=str(store),
+        out_intersects=str(store),
+        transects_layer="Transects",
+        baseline_layer="Baseline",
+        intersects_layer="Intersects",
+    )
+
+    fig_dir = tmp_path / "narrow_figs"
+    fc_store = tmp_path / "narrow_fc.gpkg"
+    fc_res = forecast_migration(
+        transects=str(store),
+        intersects=str(store),
+        baseline=str(store),
+        date_field="DSAS_date",
+        forecast_horizons="2026;2040",
+        model_family="Gradient Boosting (HistGBR)",
+        out_forecast_banklines=str(fc_store),
+        out_forecast_centerlines=str(fc_store),
+        out_forecast_polygons=str(fc_store),
+        out_hazard_corridor=str(fc_store),
+        out_figures_dir=str(fig_dir),
+        strict_causal_features=True,
+        min_width_m=15.0,
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+        baseline_layer="Baseline",
+    )
+    assert fc_res.horizon_summary_df["Mean_Width_m"].max() < 100.0
+    assert (fc_res.horizon_summary_df["Mean_Width_m"] >= 15.0).all()
+    assert len(fc_res.train_scores) > 0 and all(s >= 0.0 for s in fc_res.train_scores)
+    assert len(fc_res.val_scores) > 0 and all(s >= 0.0 for s in fc_res.val_scores)
+    assert len(fc_res.figures) == 8
+
+    # Reconcile cumulative envelope RMSE with horizon RMSE (no 1.25 mismatch)
+    corr_df = read_vector(str(fc_store), layer="Forecast_Uncertainty_Corridors").to_dataframe(include_geometry=False)
+    cum_row = corr_df[corr_df["Hazard_Zone"].astype(str).str.contains("Cumulative")].iloc[0]
+    assert abs(float(cum_row["RMSE_m"]) - float(fc_res.horizon_summary_df["RMSE_m"].max())) < 0.2

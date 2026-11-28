@@ -566,8 +566,10 @@ def _compute_bank_rates(
             wlr_r2 = max(0.0, min(1.0, 1.0 - (ss_res_w / ss_tot_w))) if ss_tot_w > 1e-9 else 1.0
             n_pts = len(dates)
             if n_pts > 2:
-                s2 = ss_res_w / ((n_pts - 2) * (w_sum / n_pts))
-                wlr_se = math.sqrt(max(0.0, s2 / ss_xx_w)) * 365.25
+                # ss_res_w = sum(w_i * r_i^2) is dimensionless; dividing by (n - 2) avoids
+                # dividing by mean(w) a second time so wlr_se matches rate units (m/yr).
+                s2_w = ss_res_w / (n_pts - 2)
+                wlr_se = math.sqrt(max(0.0, s2_w / ss_xx_w)) * 365.25
             else:
                 dt_days = abs(dates[1] - dates[0])
                 wlr_se = (math.hypot(uncies[0], uncies[1]) / max(1.0, dt_days)) * 365.25

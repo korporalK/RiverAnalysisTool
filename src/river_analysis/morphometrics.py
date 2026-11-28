@@ -11,13 +11,17 @@ and `pivot_table(..., aggfunc=...)`.
 
 from __future__ import annotations
 
+import logging
 import math
+import warnings
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
 
 from river_analysis.io import parse_date_value, read_vector, write_vector
+
+logger = logging.getLogger(__name__)
 
 MORPHOMETRIC_FIELDS: List[Tuple[str, str, str]] = [
     ("C_curr_m", "DOUBLE", "Current Centerline Distance"),
@@ -220,8 +224,11 @@ def compute_morphometrics(
 
     # Family 1: Kinematics & Temporal Derivatives
     v_curr = (c_curr_arr - p_center[prev_yr].to_numpy(dtype=np.float64)) / dt_recent
-    v_prev = (p_center[prev_yr].to_numpy(dtype=np.float64) - p_center[prev2_yr].to_numpy(dtype=np.float64)) / dt_prev
-    accel = (v_curr - v_prev) / ((dt_recent + dt_prev) / 2.0)
+    if len(years) >= 3:
+        v_prev = (p_center[prev_yr].to_numpy(dtype=np.float64) - p_center[prev2_yr].to_numpy(dtype=np.float64)) / dt_prev
+        accel = (v_curr - v_prev) / ((dt_recent + dt_prev) / 2.0)
+    else:
+        accel = np.full(n_transects, np.nan, dtype=np.float64)
     w_exp = (w_curr_arr - p_width[prev_yr].to_numpy(dtype=np.float64)) / dt_recent
 
     volatility = np.zeros(n_transects, dtype=np.float64)
@@ -265,6 +272,15 @@ def compute_morphometrics(
 
     is_web_mercator = (t_vl.epsg == 3857) or ("mercator" in (t_vl.crs.name or "").lower())
     scale_k = 1.0 / np.cosh(np.clip(cy_curr / 6378137.0, -1.5, 1.5)) if is_web_mercator else np.ones(n_transects, dtype=np.float64)
+    if is_web_mercator:
+        mean_k = float(np.mean(scale_k)) if len(scale_k) else 1.0
+        warn_msg = (
+            "Input transects are in EPSG:3857 (Web Mercator); metric distances, widths, and "
+            f"curvatures suffer secant-latitude distortion (mean Scale_Correction_k={mean_k:.4f}). "
+            "Reproject inputs to a local UTM Projected Coordinate System for true metric units."
+        )
+        logger.warning(warn_msg)
+        warnings.warn(warn_msg, UserWarning, stacklevel=2)
 
     # Family 2: Menger Curvature & Hickin-Nanson Ratio
     curv_center = _compute_menger_curvature(cx_curr, cy_curr)
@@ -324,7 +340,7 @@ def compute_morphometrics(
     norm_width = w_curr_arr / max(mean_w, 1.0)
     delta_l = p_left[recent_yr].to_numpy(dtype=np.float64) - p_left[prev_yr].to_numpy(dtype=np.float64)
     delta_r = p_right[recent_yr].to_numpy(dtype=np.float64) - p_right[prev_yr].to_numpy(dtype=np.float64)
-    asymmetry_ratio = np.clip((delta_l - delta_r) / (np.abs(delta_l) + np.abs(delta_r) + 1e-3), -1.0, 1.0)
+    asymmetry_ratio = np.clip((delta_l + delta_r) / (np.abs(delta_l) + np.abs(delta_r) + 1e-3), -1.0, 1.0)
 
     # Family 6: Meander Neck Proximity & Neck-to-Width Ratio
     neck_dist = np.full(n_transects, 10000.0, dtype=np.float64)
@@ -385,7 +401,8 @@ def compute_morphometrics(
         if i is None:
             continue
         for fname, arr in arrays.items():
-            rec[fname] = float(arr[i])
+            val = float(arr[i])
+            rec[fname] = None if math.isnan(val) else val
 
     target = out_transects or transects
     out_lyr = transects_layer or t_vl.layer_name

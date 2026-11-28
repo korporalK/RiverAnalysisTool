@@ -54,6 +54,8 @@ class ForecastResult:
     out_metrics_table: Optional[str] = None
     figures: Dict[str, str] = field(default_factory=dict)
     forecast_outputs: Dict[int, Dict[str, Any]] = field(default_factory=dict, repr=False)
+    train_scores: List[float] = field(default_factory=list, repr=False)
+    val_scores: List[float] = field(default_factory=list, repr=False)
 
     @property
     def horizon_years(self) -> List[int]:
@@ -99,10 +101,13 @@ class KinematicKalmanFilter:
             return float(measurements[-1]), 0.0, 100.0
 
         dt0 = max(float(times[1] - times[0]), 0.5)
-        x = np.array([float(measurements[0]), (float(measurements[1]) - float(measurements[0])) / dt0], dtype=np.float64)
-        P = np.diag([self.r_var, 50.0])
+        v0 = (float(measurements[1]) - float(measurements[0])) / dt0
+        x = np.array([float(measurements[1]), v0], dtype=np.float64)
+        vel_var0 = max(50.0, 2.0 * self.r_var / (dt0 * dt0))
+        P = np.diag([self.r_var, vel_var0])
 
-        for k in range(1, n):
+        # Start assimilation at index 2 so measurements[1] is never double-counted.
+        for k in range(2, n):
             dt = float(times[k] - times[k - 1])
             F = np.array([[1.0, dt], [0.0, 1.0]], dtype=np.float64)
             Q = self.q_var * np.array([[dt ** 3 / 3.0, dt ** 2 / 2.0], [dt ** 2 / 2.0, dt]], dtype=np.float64)
@@ -195,7 +200,7 @@ def _compute_causal_morph_features(
     norm_w = w_arr / mean_w
     dl = l_arr - p_l[yr_prev].to_numpy(dtype=np.float64)
     dr = r_arr - p_r[yr_prev].to_numpy(dtype=np.float64)
-    asym = np.clip((dl - dr) / (np.abs(dl) + np.abs(dr) + 1e-3), -1.0, 1.0)
+    asym = np.clip((dl + dr) / (np.abs(dl) + np.abs(dr) + 1e-3), -1.0, 1.0)
 
     neck_d = np.full(n_t, 10000.0)
     neck_r = np.full(n_t, 50.0)
@@ -309,9 +314,15 @@ def train_and_benchmark(
     df_samples: pd.DataFrame,
     morph_data_res: Dict[str, Any],
     chosen_model_name: str = "Gradient Boosting (HistGBR)",
+    *,
+    min_width_m: float = 100.0,
 ) -> Dict[str, Any]:
     """Executes the 6-model comparative hindcast benchmark and fits production model."""
+    w_floor = float(min_width_m)
+    if w_floor < 0.0:
+        raise ValueError(f"min_width_m must be >= 0.0, got {min_width_m}")
     try:
+        from sklearn.compose import TransformedTargetRegressor
         from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
         from sklearn.linear_model import Ridge
         from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
@@ -366,7 +377,7 @@ def train_and_benchmark(
     models: Dict[str, Dict[str, Any]] = {
         "Persistence (Velocity Extrapolation)": {
             "type": "baseline",
-            "predict": lambda X, c_init, dt: (c_init + X[:, 2] * dt, np.maximum(100.0, X[:, 1] + X[:, 3] * dt)),
+            "predict": lambda X, c_init, dt: (c_init + X[:, 2] * dt, np.maximum(w_floor, X[:, 1] + X[:, 3] * dt)),
         },
         "Ridge Regression": {
             "type": "sklearn",
@@ -395,8 +406,24 @@ def train_and_benchmark(
         "Kinematic Kalman Filter (KF)": {"type": "kalman"},
         "Multi-Layer Perceptron (MLP)": {
             "type": "sklearn",
-            "model_c": MLPRegressor(hidden_layer_sizes=(64, 32), max_iter=250, early_stopping=len(X_train) >= 20, random_state=42),
-            "model_w": MLPRegressor(hidden_layer_sizes=(64, 32), max_iter=250, early_stopping=len(X_train) >= 20, random_state=42),
+            "model_c": TransformedTargetRegressor(
+                regressor=MLPRegressor(
+                    hidden_layer_sizes=(64, 32),
+                    max_iter=250,
+                    early_stopping=len(X_train) >= 20,
+                    random_state=42,
+                ),
+                transformer=StandardScaler(),
+            ),
+            "model_w": TransformedTargetRegressor(
+                regressor=MLPRegressor(
+                    hidden_layer_sizes=(64, 32),
+                    max_iter=250,
+                    early_stopping=len(X_train) >= 20,
+                    random_state=42,
+                ),
+                transformer=StandardScaler(),
+            ),
             "use_scaled": True,
         },
     }
@@ -404,6 +431,9 @@ def train_and_benchmark(
     benchmark_results: List[Dict[str, Any]] = []
     tids = df_test["TransectID"].to_numpy()
     t_data = morph_data_res["transects_data"]
+    y_c_test_resid = c_true_test - c_init_test
+    train_scores: List[float] = []
+    val_scores: List[float] = []
 
     for name, cfg in models.items():
         t0 = time.time()
@@ -423,7 +453,7 @@ def train_and_benchmark(
                 cp, _, _ = kf_c.filter_and_forecast(hist_years, meas_c, float(dt_test[j]))
                 wp, _, _ = kf_w.filter_and_forecast(hist_years, meas_w, float(dt_test[j]))
                 c_pred[j] = cp
-                w_pred[j] = max(100.0, wp)
+                w_pred[j] = max(w_floor, wp)
             train_time = time.time() - t0
             epochs = 1
         else:
@@ -433,8 +463,12 @@ def train_and_benchmark(
             cfg["model_w"].fit(X_tr, y_w_train)
             train_time = time.time() - t0
             c_pred = c_init_test + cfg["model_c"].predict(X_te)
-            w_pred = np.maximum(100.0, w_init_test + cfg["model_w"].predict(X_te))
-            epochs = int(getattr(cfg["model_c"], "n_iter_", 1) or 1)
+            w_pred = np.maximum(w_floor, w_init_test + cfg["model_w"].predict(X_te))
+            reg_c = getattr(cfg["model_c"], "regressor_", cfg["model_c"])
+            epochs = int(getattr(reg_c, "n_iter_", 1) or 1)
+            if hasattr(reg_c, "staged_predict") and (name == chosen_model_name or not train_scores):
+                train_scores = [float(np.mean((y_c_train - p) ** 2)) for p in reg_c.staged_predict(X_tr)]
+                val_scores = [float(np.mean((y_c_test_resid - p) ** 2)) for p in reg_c.staged_predict(X_te)]
 
         rmse_c = math.sqrt(mean_squared_error(c_true_test, c_pred))
         mae_c = float(mean_absolute_error(c_true_test, c_pred))
@@ -503,6 +537,8 @@ def train_and_benchmark(
         "use_scaled": use_scaled,
         "is_kalman": is_kalman,
         "best_rmse_c": best_rmse_val,
+        "train_scores": train_scores,
+        "val_scores": val_scores,
     }
 
 
@@ -530,6 +566,7 @@ def forecast_migration(
     out_figures_dir: Optional[str] = None,
     *,
     strict_causal_features: bool = False,
+    min_width_m: float = 100.0,
     transects_layer: Optional[str] = None,
     intersects_layer: Optional[str] = None,
     baseline_layer: Optional[str] = None,
@@ -537,6 +574,9 @@ def forecast_migration(
     """
     Tool 5: Pure-Python River Channel Migration Forecaster.
     """
+    w_floor = float(min_width_m)
+    if w_floor < 0.0:
+        raise ValueError(f"min_width_m must be >= 0.0, got {min_width_m}")
     def _target_for(path: Optional[Union[str, os.PathLike]], default_layer: str) -> Optional[str]:
         if not path:
             return None
@@ -580,7 +620,7 @@ def forecast_migration(
     recent_yr = years[-1]
 
     df_samples = build_training_matrix(morph_res, records_df, strict_causal_features=strict_causal_features)
-    fit_res = train_and_benchmark(df_samples, morph_res, chosen_model_name=model_family)
+    fit_res = train_and_benchmark(df_samples, morph_res, chosen_model_name=model_family, min_width_m=w_floor)
     df_benchmark = fit_res["benchmark_df"]
 
     metrics_written: Optional[str] = None
@@ -600,8 +640,14 @@ def forecast_migration(
     v_curr_arr = morph_res["v_curr"]
     prev_yr = years[-2] if len(years) > 1 else recent_yr
 
+    def _safe_float(val: Any) -> float:
+        if val is None:
+            return 0.0
+        fval = float(val)
+        return fval if math.isfinite(fval) else 0.0
+
     static_morph = {
-        int(row["TransectID"]): [float(row.get(f, 0.0) or 0.0) for f in MORPH_FIELDS]
+        int(row["TransectID"]): [_safe_float(row.get(f)) for f in MORPH_FIELDS]
         for _, row in records_df.iterrows()
     }
 
@@ -632,12 +678,12 @@ def forecast_migration(
                 cp, _, _ = kf_c.filter_and_forecast(years, [float(morph_res["p_center"].loc[tid, yr]) for yr in years], dt_fut)
                 wp, _, _ = kf_w.filter_and_forecast(years, [float(morph_res["p_width"].loc[tid, yr]) for yr in years], dt_fut)
                 c_future[i] = cp
-                w_future[i] = max(100.0, wp)
+                w_future[i] = max(w_floor, wp)
         else:
             X_arr = np.array(X_pred, dtype=np.float64)
             X_eval = fit_res["scaler"].transform(X_arr) if fit_res["use_scaled"] else X_arr
             c_future = c_curr_arr + fit_res["prod_model_c"].predict(X_eval)
-            w_future = np.maximum(100.0, w_curr_arr + fit_res["prod_model_w"].predict(X_eval))
+            w_future = np.maximum(w_floor, w_curr_arr + fit_res["prod_model_w"].predict(X_eval))
 
         pts_c, pts_lb, pts_rb = [], [], []
         for i, tid in enumerate(sorted_tids):
@@ -724,13 +770,16 @@ def forecast_migration(
         if all_bufs:
             master_env = unary_union(all_bufs)
             h_geoms.append(master_env)
+            max_yr_env = max(forecast_outputs.keys())
+            max_rmse_env = max(float(d["rmse_h"]) for d in forecast_outputs.values())
+            max_buf_env = max(float(d["buf_dist"]) for d in forecast_outputs.values())
             h_recs.append({
-                "Year": int(max(forecast_outputs.keys())),
-                "Horizon_dt": float(max(forecast_outputs.keys()) - recent_yr),
-                "RMSE_m": round(base_rmse * 1.25, 1),
-                "Buffer_m": round(1.96 * base_rmse * 1.25, 1),
+                "Year": int(max_yr_env),
+                "Horizon_dt": float(max_yr_env - recent_yr),
+                "RMSE_m": round(max_rmse_env, 1),
+                "Buffer_m": round(max_buf_env, 1),
                 "Area_sqkm": round(float(master_env.area) / 1e6, 2),
-                "Hazard_Zone": f"Cumulative Maximum Setback Envelope ({min(forecast_outputs.keys())}-{max(forecast_outputs.keys())})",
+                "Hazard_Zone": f"Cumulative Maximum Setback Envelope ({min(forecast_outputs.keys())}-{max_yr_env})",
             })
         haz_written = write_vector(out_hazard_corridor, h_geoms, h_recs, crs=crs)
 
@@ -753,18 +802,7 @@ def forecast_migration(
             crs=crs,
         )
 
-    figures_dict: Dict[str, str] = {}
-    if out_figures_dir:
-        from river_analysis.reporting import generate_insight_plots
-
-        figures_dict = generate_insight_plots(
-            out_figures_dir=out_figures_dir,
-            benchmark_df=df_benchmark,
-            forecast_result=None,
-            transects_df=records_df,
-        )
-
-    return ForecastResult(
+    result = ForecastResult(
         benchmark_df=df_benchmark,
         horizon_summary_df=pd.DataFrame(horizon_rows),
         horizons=horizons,
@@ -776,6 +814,22 @@ def forecast_migration(
         out_hazard_corridor=haz_written,
         out_risk_zoning=risk_written,
         out_metrics_table=metrics_written,
-        figures=figures_dict,
+        figures={},
         forecast_outputs=forecast_outputs,
+        train_scores=list(fit_res.get("train_scores") or []),
+        val_scores=list(fit_res.get("val_scores") or []),
     )
+
+    if out_figures_dir:
+        from river_analysis.reporting import generate_insight_plots
+
+        result.figures = generate_insight_plots(
+            out_figures_dir=out_figures_dir,
+            benchmark_df=df_benchmark,
+            forecast_result=result,
+            transects_df=records_df,
+            train_scores=result.train_scores or None,
+            val_scores=result.val_scores or None,
+        )
+
+    return result
