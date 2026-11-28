@@ -529,35 +529,35 @@ The toolkit treats **native ArcGIS File Geodatabase Standalone Tables** as the p
 Whenever Tool 5 or Tool 6 runs, 8 analytical figures are rendered automatically at **300 DPI** using Matplotlib's non-interactive `Agg` backend. These figures provide executive-level forensic diagnostic proof of model convergence, kinematic accuracy, uncertainty bounds, and explainable AI rankings:
 
 #### Figure 1: Model Training & Validation Loss Convergence
-![Figure 1: Model Training & Validation Loss Convergence](figures/01_model_training_loss_curves.png)
+![Figure 1: Model Training & Validation Loss Convergence](../figures/01_model_training_loss_curves.png)
 *Figure 1: Training ($L_2$ deviance) vs. validation loss across 250 boosting iterations, illustrating monotonic convergence with zero overfitting.*
 
 #### Figure 2: 9-Model Architecture Comparative Benchmark
-![Figure 2: 9-Model Architecture Comparative Benchmark](figures/02_model_comparative_benchmark.png)
+![Figure 2: 9-Model Architecture Comparative Benchmark](../figures/02_model_comparative_benchmark.png)
 *Figure 2: Grouped bar chart comparing 9 architectures on Centerline RMSE, Width RMSE, Mean Bank Error, and 95th Percentile Hausdorff Distance.*
 
 #### Figure 3: Observed vs. Predicted Centerline Displacement & Width Regression
-![Figure 3: Observed vs. Predicted Centerline Displacement & Width Regression](figures/03_observed_vs_predicted_regression.png)
+![Figure 3: Observed vs. Predicted Centerline Displacement & Width Regression](../figures/03_observed_vs_predicted_regression.png)
 *Figure 3: 1:1 regression scatter plot and zero-mean residual error histogram for both Centerline Displacement ($\Delta C$) and Channel Width ($W$).*
 
 #### Figure 4: Multi-Horizon Sub-Linear Error Scaling Profile
-![Figure 4: Multi-Horizon Sub-Linear Error Scaling Profile](figures/04_multi_horizon_error_scaling_profile.png)
+![Figure 4: Multi-Horizon Sub-Linear Error Scaling Profile](../figures/04_multi_horizon_error_scaling_profile.png)
 *Figure 4: Empirical sub-linear scaling curve ($\Delta t^{0.22}$) contrasted against Brownian diffusion ($\Delta t^{0.5}$) and linear compounding ($\Delta t^{1.0}$).*
 
 #### Figure 5: Explainable AI Permutation Feature Importance Ranking
-![Figure 5: Explainable AI Permutation Feature Importance Ranking](figures/05_xai_feature_importance_ranking.png)
+![Figure 5: Explainable AI Permutation Feature Importance Ranking](../figures/05_xai_feature_importance_ranking.png)
 *Figure 5: Permutation feature importance ranking of the top 15 physical predictors with 95% bootstrap confidence intervals.*
 
 #### Figure 6: Fluvial Dynamics & Hickin-Nanson Curvature Scaling Discovery
-![Figure 6: Fluvial Dynamics & Hickin-Nanson Curvature Scaling Discovery](figures/06_hickin_nanson_fluid_dynamics_discovery.png)
+![Figure 6: Fluvial Dynamics & Hickin-Nanson Curvature Scaling Discovery](../figures/06_hickin_nanson_fluid_dynamics_discovery.png)
 *Figure 6: Partial dependence curve demonstrating the autonomous recovery of the classic Hickin-Nanson (1984) hydrodynamic law peaking at $R_c / W \approx 2.5$.*
 
 #### Figure 7: Longitudinal Spatial Transect Error Distribution
-![Figure 7: Longitudinal Spatial Transect Error Distribution](figures/07_spatial_reach_error_distribution.png)
+![Figure 7: Longitudinal Spatial Transect Error Distribution](../figures/07_spatial_reach_error_distribution.png)
 *Figure 7: Along-channel longitudinal error profile across all 668 transects showing spatially uniform predictive performance.*
 
 #### Figure 8: Spatial Context Reach Window Ablation Benchmark
-![Figure 8: Spatial Context Reach Window Ablation Benchmark](figures/08_spatial_context_reach_ablation.png)
+![Figure 8: Spatial Context Reach Window Ablation Benchmark](../figures/08_spatial_context_reach_ablation.png)
 *Figure 8: Comparative evaluation of 5 upstream/downstream reach context windows ($0\text{ m}$ to $1,000\text{ m}$) demonstrating the predictive power of multi-scale fluvial momentum.*
 
 ---
