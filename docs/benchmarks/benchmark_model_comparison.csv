@@ -1,6 +1,7 @@
-Model,Train_Time_s,Epochs,Centerline_RMSE_m,Centerline_MAE_m,Centerline_R2,Width_RMSE_m,Width_MAE_m,Width_R2,Bankline_Mean_Error_m,Hausdorff_Distance_m
-Persistence (Velocity Extrapolation),0.001,1,1528.21,1177.98,-2.6703,1842.19,1375.34,-1.3365,1342.42,4084.46
-Ridge Regression,0.029,1,729.68,574.0,0.1632,1008.46,754.71,0.2998,730.76,2953.07
-Random Forest,7.251,1,632.95,509.95,0.3704,979.55,754.6,0.3394,671.27,2000.12
-Gradient Boosting (HistGBR),2.949,150,591.15,480.85,0.4508,963.14,721.33,0.3613,614.91,1929.05
-Multi-Layer Perceptron (MLP),56.274,250,599.56,451.21,0.4351,1176.2,902.84,0.0475,654.22,2018.14
+Model,Train_Time_s,Epochs,Centerline_RMSE_m,Centerline_MAE_m,Centerline_R2,Width_RMSE_m,Width_MAE_m,Width_R2,Bankline_Mean_Error_m,Left_Bank_RMSE_m,Right_Bank_RMSE_m,Hausdorff_Distance_m,Modified_Hausdorff_m,Polygon_IoU
+Persistence (Velocity Extrapolation),0.001,1,931.73,629.54,-0.3643,1112.03,854.76,0.1486,807.63,1130.03,1038.06,3174.23,702.94,0.4905
+Ridge Regression,0.094,1,455.89,374.24,0.6734,1054.4,801.57,0.2346,568.4,708.6,685.15,1772.46,504.9,0.4249
+Random Forest,5.133,1,447.62,366.74,0.6851,946.76,741.62,0.3829,537.36,641.32,661.52,1525.79,464.93,0.4639
+Gradient Boosting (HistGBR),9.9,250,453.68,376.29,0.6765,905.87,713.63,0.435,522.29,559.53,713.36,1941.56,454.59,0.4793
+Kinematic Kalman Filter (KF),0.737,1,516.68,408.78,0.5804,1030.26,788.29,0.2692,569.18,798.06,654.02,2008.38,515.94,0.4953
+Multi-Layer Perceptron (MLP),14.842,88,487.01,394.2,0.6272,960.4,729.73,0.365,554.98,616.25,745.51,2038.97,482.41,0.4613

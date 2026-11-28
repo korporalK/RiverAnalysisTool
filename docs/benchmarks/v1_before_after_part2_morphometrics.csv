@@ -1,37 +1,38 @@
 Case,Metric,Before_70b18a1,After_V1,Delta
-"Yamuna Sample (4-Epoch, UTM 43N)",n_transects,442.0,,pending
-"Yamuna Sample (4-Epoch, UTM 43N)",mean_width_m,226.14,,pending
-"Yamuna Sample (4-Epoch, UTM 43N)",wlr_se_l_mean_m_yr,23.763,,pending
-"Yamuna Sample (4-Epoch, UTM 43N)",wlr_se_l_max_m_yr,67.01,,pending
-"Yamuna Sample (4-Epoch, UTM 43N)",quarter_std_threshold_m,125.91,,pending
-"Yamuna Sample (4-Epoch, UTM 43N)",dynamics_lod_supported,0.0,,pending
-"Yamuna Sample (4-Epoch, UTM 43N)",narrowing_high_crit_hazard_pct,37.5,,pending
-"Yamuna Sample (4-Epoch, UTM 43N)",legacy_incision_label_present,0.0,,pending
-"Yamuna Sample (4-Epoch, UTM 43N)",has_normal_width_field,0.0,,pending
-"Yamuna Sample (4-Epoch, UTM 43N)",has_curv_grad_field,1.0,,pending
-"Yamuna Sample (4-Epoch, UTM 43N)",curv_grad_median,0.000649,,pending
-Narrow River (40 m Width),opt_offset_m,1500.0,,pending
-Narrow River (40 m Width),opt_b_smooth_m,4000.0,,pending
-Narrow River (40 m Width),opt_t_smooth_m,15000.0,,pending
-Narrow River (40 m Width),n_transects,81.0,,pending
-Narrow River (40 m Width),true_width_m,40.0,,pending
-Narrow River (40 m Width),measured_mean_width_m,40.15,,pending
-Narrow River (40 m Width),width_error_pct,0.38,,pending
-Narrow River (40 m Width),tight_40m_bend_succeeded,0.0,,pending
-Narrow River (40 m Width),tight_40m_bend_transects,0.0,,pending
-High-Latitude 45N Web Mercator,true_width_m,200.0,,pending
-High-Latitude 45N Web Mercator,reported_width_m,283.44,,pending
-High-Latitude 45N Web Mercator,width_bias_pct,41.72,,pending
-High-Latitude 45N Web Mercator,true_shift_m,50.0,,pending
-High-Latitude 45N Web Mercator,reported_shift_m,70.86,,pending
-High-Latitude 45N Web Mercator,shift_bias_pct,41.72,,pending
-High-Latitude 45N Web Mercator,output_epsg,3857.0,,pending
-High-Latitude 45N Web Mercator,scale_correction_k_mean,0.7071,,pending
-High-Latitude 45N Web Mercator,reprojected_from_3857,0.0,,pending
-2-Epoch / Fractional Date / Omega,true_fractional_epr_m_yr,37.46,,pending
-2-Epoch / Fractional Date / Omega,measured_epr_m_yr,49.97,,pending
-2-Epoch / Fractional Date / Omega,fractional_epr_bias_pct,33.38,,pending
-2-Epoch / Fractional Date / Omega,two_epoch_accel_nan_pct,100.0,,pending
-2-Epoch / Fractional Date / Omega,two_epoch_lrr_r2_nan_pct,0.0,,pending
-2-Epoch / Fractional Date / Omega,asymmetry_pure_shift,1.0,,pending
-2-Epoch / Fractional Date / Omega,omega_tool21_vs_22_max_diff_m,147.01,,pending
+"Yamuna Sample (4-Epoch, UTM 43N)",n_transects,442.0,483.0,+41.000 (+9.3%)
+"Yamuna Sample (4-Epoch, UTM 43N)",mean_width_m,226.14,207.89,-18.250 (-8.1%)
+"Yamuna Sample (4-Epoch, UTM 43N)",wlr_se_l_mean_m_yr,23.763,22.485,-1.278 (-5.4%)
+"Yamuna Sample (4-Epoch, UTM 43N)",wlr_se_l_max_m_yr,67.01,60.322,-6.688 (-10.0%)
+"Yamuna Sample (4-Epoch, UTM 43N)",quarter_std_threshold_m,125.91,120.88,-5.030 (-4.0%)
+"Yamuna Sample (4-Epoch, UTM 43N)",dynamics_lod_supported,0.0,1.0,+1.000 (+0.0%)
+"Yamuna Sample (4-Epoch, UTM 43N)",narrowing_high_crit_hazard_pct,37.5,9.8,-27.700 (-73.9%)
+"Yamuna Sample (4-Epoch, UTM 43N)",legacy_incision_label_present,0.0,0.0,+0.000 (+0.0%)
+"Yamuna Sample (4-Epoch, UTM 43N)",has_normal_width_field,0.0,1.0,+1.000 (+0.0%)
+"Yamuna Sample (4-Epoch, UTM 43N)",has_curv_grad_field,1.0,1.0,+0.000 (+0.0%)
+"Yamuna Sample (4-Epoch, UTM 43N)",curv_grad_median,0.000649,3e-06,-0.001 (-99.5%)
+"Yamuna Sample (4-Epoch, UTM 43N)",lod_2013_2022_m,,4.243,N/A
+Narrow River (40 m Width),opt_offset_m,1500.0,49.5,-1450.500 (-96.7%)
+Narrow River (40 m Width),opt_b_smooth_m,4000.0,146.8,-3853.200 (-96.3%)
+Narrow River (40 m Width),opt_t_smooth_m,15000.0,550.6,-14449.400 (-96.3%)
+Narrow River (40 m Width),n_transects,81.0,85.0,+4.000 (+4.9%)
+Narrow River (40 m Width),true_width_m,40.0,40.0,+0.000 (+0.0%)
+Narrow River (40 m Width),measured_mean_width_m,40.15,37.87,-2.280 (-5.7%)
+Narrow River (40 m Width),width_error_pct,0.38,5.33,+4.950 (+1302.6%)
+Narrow River (40 m Width),tight_40m_bend_succeeded,0.0,1.0,+1.000 (+0.0%)
+Narrow River (40 m Width),tight_40m_bend_transects,0.0,86.0,+86.000 (+0.0%)
+High-Latitude 45N Web Mercator,true_width_m,200.0,200.0,+0.000 (+0.0%)
+High-Latitude 45N Web Mercator,reported_width_m,283.44,200.0,-83.440 (-29.4%)
+High-Latitude 45N Web Mercator,width_bias_pct,41.72,0.0,-41.720 (-100.0%)
+High-Latitude 45N Web Mercator,true_shift_m,50.0,50.0,+0.000 (+0.0%)
+High-Latitude 45N Web Mercator,reported_shift_m,70.86,50.0,-20.860 (-29.4%)
+High-Latitude 45N Web Mercator,shift_bias_pct,41.72,-0.0,-41.720 (-100.0%)
+High-Latitude 45N Web Mercator,output_epsg,3857.0,32632.0,+28775.000 (+746.0%)
+High-Latitude 45N Web Mercator,scale_correction_k_mean,0.7071,1.0,+0.293 (+41.4%)
+High-Latitude 45N Web Mercator,reprojected_from_3857,0.0,0.0,+0.000 (+0.0%)
+2-Epoch / Fractional Date / Omega,true_fractional_epr_m_yr,37.46,37.46,+0.000 (+0.0%)
+2-Epoch / Fractional Date / Omega,measured_epr_m_yr,49.97,37.46,-12.510 (-25.0%)
+2-Epoch / Fractional Date / Omega,fractional_epr_bias_pct,33.38,0.0,-33.380 (-100.0%)
+2-Epoch / Fractional Date / Omega,two_epoch_accel_nan_pct,100.0,100.0,+0.000 (+0.0%)
+2-Epoch / Fractional Date / Omega,two_epoch_lrr_r2_nan_pct,0.0,100.0,+100.000 (+0.0%)
+2-Epoch / Fractional Date / Omega,asymmetry_pure_shift,1.0,1.0,+0.000 (+0.0%)
+2-Epoch / Fractional Date / Omega,omega_tool21_vs_22_max_diff_m,147.01,0.0,-147.010 (-100.0%)

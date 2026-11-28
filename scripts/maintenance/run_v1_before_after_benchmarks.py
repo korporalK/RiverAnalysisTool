@@ -340,10 +340,14 @@ def run_part1_benchmarks() -> Dict[str, Any]:
             lb_rep = rep["left_bank"]
             rb_rep = rep["right_bank"]
             cl_rep = rep["centerline"]
-            work_epsg = int(rep.get("work_epsg") or s5_epsg or 3857)
+            mc_raw = rep.get("metric_crs")
+            if mc_raw and ":" in str(mc_raw):
+                work_epsg = int(str(mc_raw).split(":")[-1])
+            else:
+                work_epsg = int(rep.get("work_epsg") or s5_epsg or 3857)
 
             # Reported planar area/length vs true UTM area/length
-            reported_area_km2 = float(poly_rep.area) / 1e6
+            reported_area_km2 = float(rep["area_utm_km2"]) if "area_utm_km2" in rep else float(poly_rep.area) / 1e6
             true_area_km2, _ = _true_utm_area_and_length_from_geom(poly_rep, work_epsg, tile_utm_epsg)
             area_bias_pct = ((reported_area_km2 - true_area_km2) / max(1e-6, true_area_km2)) * 100.0
 
@@ -562,6 +566,7 @@ def run_part1_benchmarks() -> Dict[str, Any]:
                 "corridor_half_width_m": 22000.0,
                 "max_island_area_m2": 50_000_000.0,
                 "config": cfg_wide,
+                "preserve_large_islands": True,
             },
         )
         closed_wide = pe.close_channel_belt_envelope(**belt_kw)
@@ -670,6 +675,7 @@ def run_part2_benchmarks() -> Dict[str, Any]:
             "wlr_se_l_max_m_yr": round(float(wlr_se_l.max()), 3) if len(wlr_se_l) else float("nan"),
             "quarter_std_threshold_m": round(obs_quarter_sd, 2),
             "dynamics_lod_supported": int("lod" in str(dyn).lower() or "lod_m" in dyn),
+            "lod_2013_2022_m": round(float((dyn.get("lod_by_period_m") or {}).get("2013_2022", float("nan"))), 3),
             "narrowing_high_crit_hazard_pct": round(narrow_high_pct, 2),
             "legacy_incision_label_present": has_incision_label,
             "has_normal_width_field": int("Normal_Width_m" in t_df.columns),
@@ -890,6 +896,7 @@ def _compute_ghaghra_scaling_curves(
     """Computes 25%/50%/75%/100% training data scaling curves on Ghaghra."""
     from sklearn.ensemble import HistGradientBoostingRegressor
     from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+    import river_analysis.forecasting as fc_mod
 
     sorted_years = sorted(morph_res["years"])
     t_test_end = sorted_years[-1]
@@ -899,12 +906,17 @@ def _compute_ghaghra_scaling_curves(
     if test_df.empty:
         test_df = df_samples[df_samples["t2"] == t_test_end]
 
-    X_test = np.array(list(test_df["X"]), dtype=np.float64)
+    X_test = np.nan_to_num(np.array(list(test_df["X"]), dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
     c_true = test_df["c2"].to_numpy(dtype=np.float64)
     w_true = test_df["w2"].to_numpy(dtype=np.float64)
     c_init = test_df["c1"].to_numpy(dtype=np.float64)
     w_init = test_df["w1"].to_numpy(dtype=np.float64)
     w_floor = max(1.0, 0.10 * float(np.nanpercentile(morph_res["w_curr_arr"], 5)))
+    use_log_w = "y_log_w" in train_df.columns
+    w_col = "y_log_w" if use_log_w else "y_w"
+    compute_sw = getattr(fc_mod, "_compute_sample_weights", None)
+    reconstruct_w = getattr(fc_mod, "_reconstruct_width", None)
+    fit_w = getattr(fc_mod, "_fit_with_optional_weight", None)
 
     rng = np.random.default_rng(42)
     perm = rng.permutation(len(train_df))
@@ -912,10 +924,11 @@ def _compute_ghaghra_scaling_curves(
     for pct in (25, 50, 75, 100):
         n_sub = max(10, int(round(len(train_df) * pct / 100.0)))
         sub = train_df.iloc[perm[:n_sub]]
-        X_tr = np.array(list(sub["X"]), dtype=np.float64)
+        X_tr = np.nan_to_num(np.array(list(sub["X"]), dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
         yc_tr = sub["y_c"].to_numpy(dtype=np.float64)
-        yw_tr = sub["y_w"].to_numpy(dtype=np.float64)
-        min_leaf = min(50, max(5, len(X_tr) // 4))
+        yw_tr = sub[w_col].to_numpy(dtype=np.float64)
+        sw = compute_sw(sub, "inverse_dt_overlap") if compute_sw else None
+        min_leaf = min(30, max(2, len(X_tr) // 8))
         t0 = time.perf_counter()
         mc = HistGradientBoostingRegressor(
             learning_rate=0.06, max_iter=250, max_leaf_nodes=15,
@@ -925,11 +938,18 @@ def _compute_ghaghra_scaling_curves(
             learning_rate=0.06, max_iter=250, max_leaf_nodes=15,
             min_samples_leaf=min_leaf, l2_regularization=10.0, random_state=42,
         )
-        mc.fit(X_tr, yc_tr)
-        mw.fit(X_tr, yw_tr)
+        if fit_w is not None:
+            fit_w(mc, X_tr, yc_tr, sw)
+            fit_w(mw, X_tr, yw_tr, sw)
+        else:
+            mc.fit(X_tr, yc_tr)
+            mw.fit(X_tr, yw_tr)
         dt_s = time.perf_counter() - t0
         c_pred = c_init + mc.predict(X_test)
-        w_pred = np.maximum(w_floor, w_init + mw.predict(X_test))
+        if reconstruct_w is not None:
+            w_pred = reconstruct_w(w_init, mw.predict(X_test), w_floor, use_log_w)
+        else:
+            w_pred = np.maximum(w_floor, w_init + mw.predict(X_test))
         rows.append(
             {
                 "Training_Data_Pct": f"{pct}%",
@@ -1005,17 +1025,15 @@ def run_part3_benchmarks() -> Dict[str, Any]:
             # Extract HistGBR & Spatial CV stats
             hg = bdf[bdf["Model"].str.contains("HistGBR", na=False)].iloc[0]
             spatial_cv_df = getattr(res_g, "spatial_cv_df", None)
-            sp_cv_rmse = (
-                round(float(spatial_cv_df.loc[spatial_cv_df["Model"].str.contains("HistGBR", na=False), "Centerline_RMSE_m"].mean()), 2)
-                if isinstance(spatial_cv_df, pd.DataFrame) and not spatial_cv_df.empty and "Centerline_RMSE_m" in spatial_cv_df.columns
-                else float("nan")
-            )
             val_summary = getattr(res_g, "validation_summary", None) or {}
-            if not np.isfinite(sp_cv_rmse) and isinstance(val_summary, dict):
-                for k_cand in ("spatial_cv_rmse_m", "spatial_block_rmse_m", "histgbr_spatial_cv_rmse_m"):
-                    if k_cand in val_summary:
-                        sp_cv_rmse = round(float(val_summary[k_cand]), 2)
-                        break
+            sp_cv_rmse = float("nan")
+            if isinstance(val_summary, dict) and "spatial_block_cv_rmse_c" in val_summary:
+                sp_cv_rmse = round(float(val_summary["spatial_block_cv_rmse_c"]), 2)
+            elif isinstance(spatial_cv_df, pd.DataFrame) and not spatial_cv_df.empty and "Centerline_RMSE_m" in spatial_cv_df.columns:
+                if "CV_Axis" in spatial_cv_df.columns:
+                    sub_sp = spatial_cv_df[spatial_cv_df["CV_Axis"] == "Spatial_Block_CV"]
+                    if not sub_sp.empty:
+                        sp_cv_rmse = round(float(sub_sp["Centerline_RMSE_m"].mean()), 2)
 
             r_2030 = h_map.get(2030, {})
             r_2040 = h_map.get(2040, {})
@@ -1030,7 +1048,10 @@ def run_part3_benchmarks() -> Dict[str, Any]:
                 "histgbr_width_rmse_m": float(hg["Width_RMSE_m"]),
                 "histgbr_width_r2": float(hg["Width_R2"]),
                 "histgbr_bank_mean_err_m": float(hg["Bankline_Mean_Error_m"]),
+                "histgbr_left_bank_rmse_m": float(hg["Left_Bank_RMSE_m"]) if "Left_Bank_RMSE_m" in hg else float("nan"),
+                "histgbr_right_bank_rmse_m": float(hg["Right_Bank_RMSE_m"]) if "Right_Bank_RMSE_m" in hg else float("nan"),
                 "histgbr_hausdorff_m": float(hg["Hausdorff_Distance_m"]),
+                "histgbr_polygon_iou": float(hg["Polygon_IoU"]) if "Polygon_IoU" in hg else float("nan"),
                 "has_right_bank_eval": int(any("right" in c.lower() or "bilateral" in c.lower() or "iou" in c.lower() for c in bdf.columns)),
                 "rmse_2030_m": float(r_2030.get("RMSE_m", float("nan"))),
                 "rmse_2040_m": float(r_2040.get("RMSE_m", float("nan"))),
@@ -1040,6 +1061,11 @@ def run_part3_benchmarks() -> Dict[str, Any]:
                 "buf95_2050_m": float(r_2050.get("Buf_95_m", float("nan"))),
                 "uncertainty_2040_2050_delta_m": round(buf_delta_40_50, 2),
                 "spatial_cv_rmse_m": sp_cv_rmse,
+                "rolling_temporal_cv_rmse_m": round(float(val_summary.get("rolling_temporal_cv_rmse_c", float("nan"))), 2),
+                "spatiotemporal_cv_rmse_m": round(float(val_summary.get("spatiotemporal_block_cv_rmse_c", float("nan"))), 2),
+                "cqr_empirical_cov95_pct": round(float(val_summary.get("cqr_empirical_coverage_95", float("nan"))) * 100.0, 2),
+                "cqr_empirical_cov68_pct": round(float(val_summary.get("cqr_empirical_coverage_68", float("nan"))) * 100.0, 2),
+                "min_width_used_m": float(getattr(res_g, "min_width_used_m", float("nan"))),
                 "benchmark_records": bdf.to_dict(orient="records"),
                 "horizon_records": hdf.to_dict(orient="records"),
                 "scaling_records": scaling_df.to_dict(orient="records"),
@@ -1071,6 +1097,7 @@ def run_part3_benchmarks() -> Dict[str, Any]:
         none_fig_dir = Path(tmp) / "none_figs"
         none_figs = generate_insight_plots(str(none_fig_dir))
 
+        val_y = getattr(fc_y, "validation_summary", None) or {}
         results["yamuna_sample"] = {
             "histgbr_centerline_rmse_m": float(hg_y["Centerline_RMSE_m"]),
             "histgbr_centerline_r2": float(hg_y["Centerline_R2"]),
@@ -1080,6 +1107,10 @@ def run_part3_benchmarks() -> Dict[str, Any]:
             "buf95_2040_m": float(hy[2040]["Buf_95_m"]),
             "buf95_2050_m": float(hy[2050]["Buf_95_m"]),
             "uncertainty_2040_2050_delta_m": round(float(hy[2050]["Buf_95_m"]) - float(hy[2040]["Buf_95_m"]), 2),
+            "spatial_cv_rmse_m": round(float(val_y.get("spatial_block_cv_rmse_c", float("nan"))), 2),
+            "cqr_empirical_cov95_pct": round(float(val_y.get("cqr_empirical_coverage_95", float("nan"))) * 100.0, 2),
+            "min_width_used_m": float(getattr(fc_y, "min_width_used_m", float("nan"))),
+            "has_real_holdout_arrays": int(len(getattr(fc_y, "holdout_y_true", []) or []) > 0),
             "train_scores_len": int(len(getattr(fc_y, "train_scores", []) or [])),
             "none_figs_generated": int(len(none_figs)),
         }
@@ -1164,12 +1195,14 @@ def run_part3_benchmarks() -> Dict[str, Any]:
         hg_n = fc_n.benchmark_df[fc_n.benchmark_df["Model"].str.contains("HistGBR", na=False)].iloc[0]
         results["narrow_river_40m_forecast"] = {
             "true_width_m": 40.0,
+            "min_width_used_m": float(getattr(fc_n, "min_width_used_m", 100.0)),
             "pred_mean_width_2030_m": round(w_2030, 2),
             "width_inflation_pct": round((w_2030 - 40.0) / 40.0 * 100.0, 2),
             "histgbr_width_rmse_m": float(hg_n["Width_RMSE_m"]),
             "buf95_2030_m": round(buf95_2030, 2),
             "buf95_2040_m": round(buf95_2040, 2),
             "buf95_2050_m": round(buf95_2050, 2),
+            "uncertainty_2040_2050_delta_m": round(buf95_2050 - buf95_2040, 2),
         }
 
     return results
@@ -1260,7 +1293,9 @@ def _build_comparison_rows_part2(before: Dict[str, Any], after: Optional[Dict[st
     for skey, slbl in sections:
         bsec = before.get(skey, {})
         asec = (after or {}).get(skey, {})
-        for k, bv in bsec.items():
+        keys = list(bsec.keys()) + [k for k in asec.keys() if k not in bsec]
+        for k in keys:
+            bv = bsec.get(k, np.nan)
             av = asec.get(k, np.nan) if after else np.nan
             rows.append(
                 {
@@ -1286,9 +1321,11 @@ def _build_comparison_rows_part3(before: Dict[str, Any], after: Optional[Dict[st
     for skey, slbl in sections:
         bsec = before.get(skey, {})
         asec = (after or {}).get(skey, {})
-        for k, bv in bsec.items():
-            if k in skip_keys:
-                continue
+        keys = [k for k in bsec.keys() if k not in skip_keys] + [
+            k for k in asec.keys() if k not in bsec and k not in skip_keys
+        ]
+        for k in keys:
+            bv = bsec.get(k, np.nan)
             av = asec.get(k, np.nan) if after else np.nan
             rows.append(
                 {
@@ -1327,41 +1364,50 @@ def generate_before_after_figures(before: Dict[str, Any], after: Dict[str, Any])
     axes[0].set_xticks(x)
     axes[0].set_xticklabels(t_lbls)
     axes[0].set_ylabel("Polygon Area Bias vs. True UTM (%)")
+    axes[0].set_ylim(0, max(b_bias) * 1.24)
     axes[0].set_title("A. Web Mercator Area Distortion Eliminated")
-    axes[0].legend(frameon=False, fontsize=7.5)
+    axes[0].legend(frameon=False, fontsize=7.5, loc="upper left")
     for bar in list(b1) + list(a1):
         v = bar.get_height()
-        axes[0].text(bar.get_x() + bar.get_width() / 2, v + 0.8, f"{v:+.1f}%", ha="center", va="bottom", fontsize=7.5)
+        axes[0].text(bar.get_x() + bar.get_width() / 2, v + 0.8, f"{abs(v):.1f}%", ha="center", va="bottom", fontsize=7.5)
 
-    # Panel B: Preserved Islands & 120 m Wet-Edge Snap Gap
-    b_isl = [p1_b["tiles"][k]["preserved_island_count"] for k in t_keys]
-    a_isl = [p1_a["tiles"][k]["preserved_island_count"] for k in t_keys]
-    axes[1].bar(x - w / 2, b_isl, w, label="Before (Polygon(exterior))", color="#f97316")
-    axes[1].bar(x + w / 2, a_isl, w, label="After (V1 Preserved Islands)", color="#0284c7")
+    # Panel B: Wet-Edge <= 50 m Capture (%) across real continental tiles
+    b_cap = [p1_b["tiles"][k]["wet_pct_le_50m"] for k in t_keys]
+    a_cap = [p1_a["tiles"][k]["wet_pct_le_50m"] for k in t_keys]
+    axes[1].bar(x - w / 2, b_cap, w, label="Before (70b18a1 40 m Cap)", color="#f97316")
+    axes[1].bar(x + w / 2, a_cap, w, label="After (V1 Uncapped Wet Snap)", color="#0284c7")
     axes[1].set_xticks(x)
     axes[1].set_xticklabels(t_lbls)
-    axes[1].set_ylabel("Preserved Interior Island Rings (count)")
-    axes[1].set_title("B. Step 3 Island Preservation Restored")
-    axes[1].legend(frameon=False, fontsize=7.5)
-    for xi, (bv, av) in enumerate(zip(b_isl, a_isl)):
-        axes[1].text(xi - w / 2, bv + 0.2, f"{bv}", ha="center", fontsize=7.5)
-        axes[1].text(xi + w / 2, av + 0.2, f"{av}", ha="center", fontsize=7.5)
+    axes[1].set_ylabel("Vertices Within 50 m of Water (%)")
+    axes[1].set_ylim(55, 108)
+    axes[1].set_title("B. Wet-Edge Capture Within 50 m (%)")
+    axes[1].legend(frameon=False, fontsize=7.5, loc="lower right")
+    for xi, (bv, av) in enumerate(zip(b_cap, a_cap)):
+        axes[1].text(xi - w / 2, bv + 0.8, f"{bv:.1f}%", ha="center", fontsize=7.3)
+        axes[1].text(xi + w / 2, av + 0.8, f"{av:.1f}%", ha="center", fontsize=7.3)
 
-    # Panel C: Wet-Edge P90 Offset (m) & 120 m Snap Probe
-    b_p90 = [max(p1_b["tiles"][k]["wet_lb_p90_m"], p1_b["tiles"][k]["wet_rb_p90_m"]) for k in t_keys]
-    a_p90 = [max(p1_a["tiles"][k]["wet_lb_p90_m"], p1_a["tiles"][k]["wet_rb_p90_m"]) for k in t_keys]
-    axes[2].bar(x - w / 2, b_p90, w, label="Before (40 m Snap Cap)", color="#dc2626")
-    axes[2].bar(x + w / 2, a_p90, w, label="After (V1 Uncapped Wet Snap)", color="#059669")
-    axes[2].set_xticks(x)
-    axes[2].set_xticklabels(t_lbls)
-    axes[2].set_ylabel("Worst-Bank Wet-Edge P90 Offset (m)")
-    axes[2].set_title("C. Wet-Edge P90 Adherence (True UTM m)")
-    axes[2].legend(frameon=False, fontsize=7.5)
+    # Panel C: Wet-Edge P90 Offset (m) + 120 m Snap Probe
+    b_p90 = [max(p1_b["tiles"][k]["wet_lb_p90_m"], p1_b["tiles"][k]["wet_rb_p90_m"]) for k in t_keys] + [
+        float(p1_b["unit_probes"]["snap_120m_gap_remaining_m"])
+    ]
+    a_p90 = [max(p1_a["tiles"][k]["wet_lb_p90_m"], p1_a["tiles"][k]["wet_rb_p90_m"]) for k in t_keys] + [
+        float(p1_a["unit_probes"]["snap_120m_gap_remaining_m"])
+    ]
+    xc_p1 = np.arange(len(t_lbls) + 1)
+    c_lbls = t_lbls + ["120 m Snap\nProbe"]
+    axes[2].bar(xc_p1 - w / 2, b_p90, w, label="Before (40 m Snap Cap)", color="#dc2626")
+    axes[2].bar(xc_p1 + w / 2, a_p90, w, label="After (V1 Uncapped Wet Snap)", color="#059669")
+    axes[2].set_xticks(xc_p1)
+    axes[2].set_xticklabels(c_lbls)
+    axes[2].set_ylabel("Worst-Bank P90 / Remaining Gap (m)")
+    axes[2].set_ylim(0, max(b_p90) * 1.24)
+    axes[2].set_title("C. Wet-Edge P90 Adherence & Snap Closure")
+    axes[2].legend(frameon=False, fontsize=7.5, loc="upper right")
     for xi, (bv, av) in enumerate(zip(b_p90, a_p90)):
-        axes[2].text(xi - w / 2, bv + 2.0, f"{bv:.1f}", ha="center", fontsize=7.5)
-        axes[2].text(xi + w / 2, av + 2.0, f"{av:.1f}", ha="center", fontsize=7.5)
+        axes[2].text(xi - w / 2, bv + 3.0, f"{bv:.1f}", ha="center", fontsize=7.3)
+        axes[2].text(xi + w / 2, av + 3.0, f"{av:.1f}", ha="center", fontsize=7.3)
 
-    fig.suptitle("Version 1 Proof (Part 1 Extraction): CRS Bias, Island Preservation & Wet-Edge Adherence", fontsize=11.5, fontweight="bold", y=1.02)
+    fig.suptitle("Version 1 Proof (Part 1 Extraction): CRS Bias, Wet-Edge Capture & Snap Adherence", fontsize=11.5, fontweight="bold", y=1.02)
     fig.tight_layout()
     f1 = FIG_DIR / "v1_before_after_part1_extraction.png"
     fig.savefig(f1, dpi=300, bbox_inches="tight")
@@ -1453,12 +1499,13 @@ def generate_before_after_figures(before: Dict[str, Any], after: Dict[str, Any])
         axes[1].plot(yrs_h, hb, "o--", lw=2.0, color="#dc2626", label="Before (Frozen >=13.2 yr @ 1.30)")
         axes[1].plot(yrs_h, ha, "s-", lw=2.2, color="#059669", label="After (V1 Adaptive Horizon Uncertainty)")
         axes[1].set_xticks(yrs_h)
+        axes[1].set_ylim(min(hb) * 0.90, max(ha) * 1.12)
         axes[1].set_ylabel("95% CI Setback Buffer (m)")
         axes[1].set_title("B. Multi-Decadal Uncertainty Growth (2030–2050)")
-        axes[1].legend(frameon=False, fontsize=7.5)
+        axes[1].legend(frameon=False, fontsize=7.5, loc="upper left")
         for yr, v1, v2 in zip(yrs_h, hb, ha):
-            axes[1].text(yr, v1 - 45, f"{v1:.0f}m", ha="center", fontsize=7.5, color="#991b1b")
-            axes[1].text(yr, v2 + 30, f"{v2:.0f}m", ha="center", fontsize=7.5, color="#065f46")
+            axes[1].text(yr, v1 - 48, f"{v1:.0f}m", ha="center", fontsize=7.5, color="#991b1b")
+            axes[1].text(yr, v2 + 28, f"{v2:.0f}m", ha="center", fontsize=7.5, color="#065f46")
 
     # Panel C: Narrow 40 m River 100 m Floor Inflation Eliminated
     bnf = p3_b["narrow_river_40m_forecast"]
@@ -1482,6 +1529,58 @@ def generate_before_after_figures(before: Dict[str, Any], after: Dict[str, Any])
     fig.savefig(f3, dpi=300, bbox_inches="tight")
     plt.close(fig)
     generated.append(f3)
+
+    # ---- Figure 4: Regenerated V1 Strict-Causal Ghaghra 6-Model Benchmark & Scaling ----
+    if ag.get("benchmark_records") and ag.get("scaling_records"):
+        df_b = pd.DataFrame(ag["benchmark_records"])
+        df_s = pd.DataFrame(ag["scaling_records"])
+        fig, axes = plt.subplots(1, 2, figsize=(14.5, 4.9), dpi=300)
+
+        short_m = [
+            m.replace("Persistence (Velocity Extrapolation)", "Persistence")
+            .replace("Ridge Regression", "Ridge")
+            .replace("Gradient Boosting (HistGBR)", "HistGBR")
+            .replace("Kinematic Kalman Filter (KF)", "Kalman Filter")
+            .replace("Multi-Layer Perceptron (MLP)", "MLP")
+            for m in df_b["Model"]
+        ]
+        xm = np.arange(len(short_m))
+        wm = 0.25
+        bc = axes[0].bar(xm - wm, df_b["Centerline_RMSE_m"], wm, label="Centerline RMSE (m)", color="#2563eb")
+        bw = axes[0].bar(xm, df_b["Width_RMSE_m"], wm, label="Width RMSE (m)", color="#f97316")
+        bh = axes[0].bar(xm + wm, df_b["Hausdorff_Distance_m"], wm, label="Hausdorff Distance (m)", color="#7c3aed")
+        if np.isfinite(ag.get("spatial_cv_rmse_m", float("nan"))):
+            axes[0].axhline(ag["spatial_cv_rmse_m"], color="#059669", ls="--", lw=1.6, label=f"HistGBR Spatial-Block CV ({ag['spatial_cv_rmse_m']:.1f} m)")
+        axes[0].set_xticks(xm)
+        axes[0].set_xticklabels(short_m, fontsize=8.3, rotation=12, ha="right")
+        axes[0].set_ylabel("Error (m)")
+        axes[0].set_title("A. V1 Strict-Causal Ghaghra Holdout & Spatial CV")
+        axes[0].set_ylim(0, float(df_b["Hausdorff_Distance_m"].max()) * 1.18)
+        axes[0].legend(frameon=False, fontsize=7.5, loc="upper right")
+        for bars in (bc, bw, bh):
+            for bar in bars:
+                axes[0].text(bar.get_x() + bar.get_width() / 2, bar.get_height() + 30, f"{bar.get_height():.0f}", ha="center", va="bottom", fontsize=6.6)
+
+        samp_k = df_s["Sample_Count"].to_numpy(dtype=float) / 1000.0
+        l1 = axes[1].plot(samp_k, df_s["Centerline_RMSE_m"], "o-", lw=2.2, color="#2563eb", label="Centerline RMSE (m)")
+        l2 = axes[1].plot(samp_k, df_s["Width_RMSE_m"], "s-", lw=2.2, color="#f97316", label="Width RMSE (m)")
+        axes[1].set_xlabel("Training Sample Count (thousands, causal transitions)")
+        axes[1].set_ylabel("RMSE (m)")
+        axes[1].set_title("B. V1 Strict-Causal Ghaghra Data Scaling Curve (25%–100%)")
+        axr = axes[1].twinx()
+        axr.spines["top"].set_visible(False)
+        l3 = axr.plot(samp_k, df_s["Centerline_R2"], "^--", lw=1.8, color="#059669", label="Centerline R2")
+        axr.set_ylabel("Centerline R2", color="#059669")
+        axr.grid(False)
+        lines = l1 + l2 + l3
+        axes[1].legend(lines, [ln.get_label() for ln in lines], frameon=False, fontsize=7.5, loc="center right")
+
+        fig.suptitle("Version 1 Regenerated Ghaghra Causal ML Benchmark (668 Transects, 13 Epochs 2000–2024)", fontsize=11.5, fontweight="bold", y=1.02)
+        fig.tight_layout()
+        f4 = FIG_DIR / "v1_before_after_ghaghra_ml_and_scaling.png"
+        fig.savefig(f4, dpi=300, bbox_inches="tight")
+        plt.close(fig)
+        generated.append(f4)
 
     return generated
 
