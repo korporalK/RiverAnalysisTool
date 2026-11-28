@@ -56,8 +56,7 @@ from scripts.extract_corridor_full_9step import (
     load_negative_control_polygons,
     run_full_9step_corridor,
 )
-from scripts.gee_river_exporter import compute_season_window
-from scripts.generate_gee_script import generate_corridor_tiles
+from scripts.utils_corridor import compute_season_window, generate_corridor_tiles
 from scripts.nogee_pipeline import GridSpec
 from scripts.nogee_pipeline.stage01_ingest_and_snap import (
     compute_snapped_utm_grid,

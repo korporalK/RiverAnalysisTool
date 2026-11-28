@@ -9,8 +9,8 @@
     <ModDate>20261127</ModDate>
     <ModTime>180000</ModTime>
   </Esri>
-  <tool name="RiverSummaryStatistics" displayname="6. River Summary Statistics &amp; Visual Insights Generator" toolboxalias="RiverAnalysisTools">
-    <summary>&lt;div&gt;&lt;p&gt;&lt;b&gt;6. River Summary Statistics &amp;amp; Visual Insights Generator&lt;/b&gt; compiles 5 native geodatabase standalone summary tables (plus CSV exports) and optionally renders 8 high-resolution 300 DPI forensic analytical charts.&lt;/p&gt;&lt;/div&gt;</summary>
+  <tool name="RiverSummaryStatistics" displayname="3.2 Summary Statistics &amp; Visual Insights" toolboxalias="RiverAnalysisTools">
+    <summary>&lt;div&gt;&lt;p&gt;&lt;b&gt;3.2 Summary Statistics &amp;amp; Visual Insights&lt;/b&gt; compiles 5 native geodatabase standalone summary tables (plus CSV exports) and optionally renders 8 high-resolution 300 DPI analytical charts.&lt;/p&gt;&lt;/div&gt;</summary>
     <parameters>
       <param name="in_transects" displayname="Input Enriched Transects Feature Class" type="Required" direction="Input" datatype="GPFeatureLayer">
         <dialogReference>&lt;div&gt;&lt;p&gt;Enriched transects feature class containing historical rates, morphometrics, regimes, and/or forecast fields.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Valid Types / Units / Range:&lt;/b&gt; GPFeatureLayer (Polyline, Projected CRS).&lt;br/&gt;&lt;b&gt;Default:&lt;/b&gt; Required input&lt;/p&gt;&lt;p&gt;&lt;b&gt;Effect on Results:&lt;/b&gt; Provides all transect-level measurements aggregated into the 5 summary tables.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Example:&lt;/b&gt; &lt;code&gt;in_transects=&amp;#x27;River.gdb/river_transects_morphometrics&amp;#x27;&lt;/code&gt;&lt;/p&gt;&lt;/div&gt;</dialogReference>

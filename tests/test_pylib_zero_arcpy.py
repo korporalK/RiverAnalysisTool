@@ -149,21 +149,27 @@ def test_credentials_precedence_and_redaction(
 # ---------------------------------------------------------------------------
 
 
-def test_config_crs_datum_and_io_helpers() -> None:
+def test_config_crs_tiling_and_io_helpers() -> None:
+    import inspect
+    from river_analysis._tiling import generate_corridor_tiles
     from river_analysis.config import RiverConfig, load_river_config
     from river_analysis.crs import DynamicUTMTransformer
-    from river_analysis.datum import RIVER_SPECS
+    from river_analysis.extraction import extract_banklines
     from river_analysis.io import parse_date_value, parse_linear_unit
 
-    assert "brahmaputra_jamuna" in RIVER_SPECS
-    assert "yangtze" in RIVER_SPECS
-    assert "ucayali" in RIVER_SPECS
+    sig = inspect.signature(extract_banklines)
+    assert sig.parameters["use_dem_barrier"].default is False
+    assert sig.parameters["out_polygon"].default == "Annual_River_Polygons"
+    with pytest.raises(ValueError, match="archived"):
+        extract_banklines(guide_polyline="dummy.shp", source_mode="gee")
 
     cfg_path = REPO_ROOT / "rivers" / "brahmaputra_jamuna" / "config.yaml"
     if cfg_path.exists():
         cfg = load_river_config(str(cfg_path))
         assert isinstance(cfg, RiverConfig)
         assert cfg.river.id == "brahmaputra_jamuna"
+        tiles = generate_corridor_tiles(cfg, tile_length_km=150.0, overlap_km=15.0)
+        assert len(tiles) == 7
 
     utm = DynamicUTMTransformer("EPSG:4326")
     assert utm.get_zone_and_epsg(75.0, 30.0) == (43, 32643)
@@ -398,8 +404,8 @@ def test_cli_help_and_commands(tmp_path: Path) -> None:
     res = runner.invoke(main, ["--help"])
     assert res.exit_code == 0, res.output
 
+    assert "datum" not in res.output.split("Commands:")[-1]
     subcommands = [
-        "datum",
         "extract",
         "change",
         "custom-period",

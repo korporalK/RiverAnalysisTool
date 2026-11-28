@@ -2,18 +2,17 @@
 # ---------------------------------------------------------------------------
 # RiverAnalysisTools.pyt
 #
-# Master ArcGIS Pro Python Toolbox for RiverAnalysisTool:
-#   Category 1: Data Acquisition & Bankline Extraction
-#     0a. Build River Static Reference Datum (RiverStaticDatumBuilder)
-#     0b. Automated River Bankline Extractor (9-Step Engine) (RiverBodyExtractor)
-#   Category 2: Historical Change & Morphodynamics
-#     1. River Bank Change Analysis (RiverBankChangeAnalysis)
-#     2. Custom Period Change Calculator (CustomPeriodChangeCalculator)
-#     3. Bankline Morphometrics & Kinematics Calculator (BanklineMorphometricsCalculator)
-#     4. Fluvial Regime & Channel Dynamics Classifier (ChannelDynamicsCalculator)
-#   Category 3: Forecasting & Reporting
-#     5. River Channel Migration Forecaster (RiverMigrationForecaster)
-#     6. River Summary Statistics & Visual Insights Generator (RiverSummaryStatistics)
+# Master ArcGIS Pro Python Toolbox for RiverAnalysisTool (3 Parts / 7 Tools):
+#   Part 1 - River Bankline & Polygon Extraction:
+#     1.1 Automated River Bankline, Polygon & Centerline Extractor (RiverBodyExtractor)
+#   Part 2 - Historical Change & Morphometric Analysis:
+#     2.1 River Bank Change Analysis (RiverBankChangeAnalysis)
+#     2.2 Custom Period Change Calculator (CustomPeriodChangeCalculator)
+#     2.3 Bankline Morphometrics & Kinematics (BanklineMorphometricsCalculator)
+#     2.4 Fluvial Regime & Channel Dynamics (ChannelDynamicsCalculator)
+#   Part 3 - Channel Migration Forecasting & Reporting:
+#     3.1 River Channel Migration Forecaster (RiverMigrationForecaster)
+#     3.2 Summary Statistics & Visual Insights (RiverSummaryStatistics)
 #
 # Compatible with Python 3.9 - 3.13, ArcGIS Pro 3.x+, and headless execution
 # via the open-source `river_analysis` library + `utils_arcpy_shim`.
@@ -155,14 +154,13 @@ except ImportError:
 # ---------------------------------------------------------------------------
 # Shared Toolbox Constants, Security Redaction & Path / Credential Helpers
 # ---------------------------------------------------------------------------
-CAT_ACQUISITION = "1. Data Acquisition & Bankline Extraction"
-CAT_MORPHODYNAMICS = "2. Historical Change & Morphodynamics"
-CAT_FORECASTING = "3. Forecasting & Reporting"
+CAT_PART1 = "Part 1 - River Bankline & Polygon Extraction"
+CAT_PART2 = "Part 2 - Historical Change & Morphometric Analysis"
+CAT_PART3 = "Part 3 - Channel Migration Forecasting & Reporting"
 
 EXTRACTION_MODES = [
-    "Zero-GEE Cloud STAC (Recommended - No Token Required)",
+    "Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required)",
     "Direct Download (Copernicus CDSE + USGS M2M)",
-    "Google Earth Engine (GEE Cloud)",
     "Local Pre-Downloaded Imagery Folder",
 ]
 
@@ -178,14 +176,6 @@ WATER_INDEX_CHOICES = [
     "AWEIsh (Shadow-Penetrating Multi-Band)",
     "AWEInsh (Non-Shadow Multi-Band)",
     "NDWI (Green - NIR) / (Green + NIR)",
-]
-
-DATUM_PRESET_CHOICES = [
-    "Custom (Guide Polyline / Config YAML)",
-    "brahmaputra_jamuna",
-    "yangtze",
-    "ucayali",
-    "ganga",
 ]
 
 SECRET_PARAM_NAMES = frozenset({
@@ -214,8 +204,7 @@ def _param_text(param: Any) -> str:
 EXTRACTION_MODE_TO_SOURCE_MODE = {
     EXTRACTION_MODES[0]: "nogee_stac",
     EXTRACTION_MODES[1]: "m2m_download",
-    EXTRACTION_MODES[2]: "gee",
-    EXTRACTION_MODES[3]: "local_tiles",
+    EXTRACTION_MODES[2]: "local_tiles",
 }
 
 
@@ -334,7 +323,6 @@ def resolve_credentials(
     usgs_username: Optional[str] = None,
     usgs_app_token: Optional[str] = None,
     pc_subscription_key: Optional[str] = None,
-    gee_project_id: Optional[str] = None,
 ) -> Dict[str, Dict[str, str]]:
     """
     Resolves satellite API credentials with precedence:
@@ -349,7 +337,6 @@ def resolve_credentials(
     cdse_file = file_data.get("copernicus_cdse", {}) if isinstance(file_data.get("copernicus_cdse"), dict) else {}
     usgs_file = file_data.get("usgs_m2m", {}) if isinstance(file_data.get("usgs_m2m"), dict) else {}
     pc_file = file_data.get("planetary_computer", {}) if isinstance(file_data.get("planetary_computer"), dict) else {}
-    gee_file = file_data.get("gee", {}) if isinstance(file_data.get("gee"), dict) else {}
 
     def _pick(*candidates: Optional[str]) -> str:
         for c in candidates:
@@ -381,16 +368,6 @@ def resolve_credentials(
                 pc_file.get("subscription_key"),
                 os.environ.get("PC_SDK_SUBSCRIPTION_KEY"),
                 os.environ.get("PC_SUBSCRIPTION_KEY"),
-            ),
-        },
-        "gee": {
-            "project_id": _pick(
-                gee_project_id,
-                gee_file.get("project_id"),
-                file_data.get("gee_project_id"),
-                os.environ.get("GEE_PROJECT_ID"),
-                os.environ.get("EARTHENGINE_PROJECT"),
-                os.environ.get("GOOGLE_CLOUD_PROJECT"),
             ),
         },
     }
@@ -1507,14 +1484,13 @@ class Toolbox(object):
         self.label = "River Analysis Toolset"
         self.alias = "RiverAnalysisTools"
         self.description = (
-            "Comprehensive ArcGIS Pro Python Toolbox & open-source `river_analysis` adapter for "
-            "static river datum generation, 9-step Polygon-First satellite bankline extraction "
-            "(Zero-GEE Cloud STAC, Direct CDSE/USGS M2M, GEE Cloud, Local), DSAS bank change rates, "
-            "29-field fluvial morphometrics & kinematics, regime classification, coupled ML migration "
-            "forecasting, and automated summary reporting."
+            "Unified 3-Part ArcGIS Pro Python Toolbox and open-source `river_analysis` adapter: "
+            "Part 1 extracts river polygons, left/right banklines, and centerlines from Sentinel-2 & Landsat "
+            "using a user-supplied guide polyline; Part 2 quantifies historical bank change and 29-field "
+            "morphometrics & fluvial regimes; Part 3 performs coupled ML channel migration forecasting "
+            "and publication reporting."
         )
         self.tools = [
-            RiverStaticDatumBuilder,
             RiverBodyExtractor,
             RiverBankChangeAnalysis,
             CustomPeriodChangeCalculator,
@@ -1525,401 +1501,21 @@ class Toolbox(object):
         ]
 
 
-# =============================================================================
-# TOOL 0a: Build River Static Reference Datum
-# =============================================================================
-
-class RiverStaticDatumBuilder(object):
-    def __init__(self) -> None:
-        self.label = "0a. Build River Static Reference Datum"
-        self.category = CAT_ACQUISITION
-        self.description = (
-            "Builds a hydrographically grounded, upstream-to-downstream static river reference datum "
-            "using ESA WorldCover v200 permanent water Dijkstra routing, Copernicus GLO-30 DEM slope "
-            "orientation verification, uniform 500 m longitudinal stations, and corridor tile plans."
-        )
-        self.canRunInBackground = False
-
-    def getParameterInfo(self) -> List[Any]:
-        p_preset = arcpy.Parameter(
-            displayName="River Preset or Custom Mode",
-            name="river_preset",
-            datatype="GPString",
-            parameterType="Required",
-            direction="Input",
-            category="River & Datum Selection",
-        )
-        p_preset.filter.type = "ValueList"
-        p_preset.filter.list = DATUM_PRESET_CHOICES
-        p_preset.value = DATUM_PRESET_CHOICES[0]
-
-        p_river_id = arcpy.Parameter(
-            displayName="River Identifier (Slug)",
-            name="river_id",
-            datatype="GPString",
-            parameterType="Required",
-            direction="Input",
-            category="River & Datum Selection",
-        )
-        p_river_id.value = "custom_river"
-
-        p_yaml = arcpy.Parameter(
-            displayName="River Configuration YAML (Optional)",
-            name="river_config_yaml",
-            datatype="DEFile",
-            parameterType="Optional",
-            direction="Input",
-            category="River & Datum Selection",
-        )
-        p_yaml.filter.list = ["yaml", "yml"]
-
-        p_guide = arcpy.Parameter(
-            displayName="Input River Guide Polyline (Optional)",
-            name="in_guide_polyline",
-            datatype="GPFeatureLayer",
-            parameterType="Optional",
-            direction="Input",
-            category="Input Geometry & Bounds",
-        )
-        p_guide.filter.list = ["Polyline"]
-
-        p_start = arcpy.Parameter(
-            displayName="Origin Coordinates (WGS84 lon, lat)",
-            name="start_lonlat",
-            datatype="GPString",
-            parameterType="Optional",
-            direction="Input",
-            category="Input Geometry & Bounds",
-        )
-
-        p_end = arcpy.Parameter(
-            displayName="Terminus Coordinates (WGS84 lon, lat)",
-            name="end_lonlat",
-            datatype="GPString",
-            parameterType="Optional",
-            direction="Input",
-            category="Input Geometry & Bounds",
-        )
-
-        p_bounds = arcpy.Parameter(
-            displayName="Corridor Bounding Box WGS84 (min_lon, min_lat, max_lon, max_lat)",
-            name="bounds_wgs84",
-            datatype="GPString",
-            parameterType="Optional",
-            direction="Input",
-            category="Input Geometry & Bounds",
-        )
-
-        p_flow_deg = arcpy.Parameter(
-            displayName="Expected Bulk Flow Bearing (Degrees, 0=N, 90=E)",
-            name="expected_flow_direction_deg",
-            datatype="GPDouble",
-            parameterType="Optional",
-            direction="Input",
-            category="Hydrographic Routing",
-        )
-        p_flow_deg.value = 90.0
-
-        p_station_m = arcpy.Parameter(
-            displayName="Station Point Spacing (m)",
-            name="station_spacing_m",
-            datatype="GPDouble",
-            parameterType="Optional",
-            direction="Input",
-            category="Corridor & Tile Geometry",
-        )
-        p_station_m.value = 500.0
-
-        p_tile_km = arcpy.Parameter(
-            displayName="Corridor Tile Length (km)",
-            name="tile_length_km",
-            datatype="GPDouble",
-            parameterType="Optional",
-            direction="Input",
-            category="Corridor & Tile Geometry",
-        )
-        p_tile_km.value = 60.0
-
-        p_overlap_km = arcpy.Parameter(
-            displayName="Tile Seam Overlap (km)",
-            name="overlap_km",
-            datatype="GPDouble",
-            parameterType="Optional",
-            direction="Input",
-            category="Corridor & Tile Geometry",
-        )
-        p_overlap_km.value = 6.0
-
-        p_closing = arcpy.Parameter(
-            displayName="WorldCover Morphological Closing Iterations",
-            name="closing_iterations",
-            datatype="GPLong",
-            parameterType="Optional",
-            direction="Input",
-            category="Hydrographic Routing",
-        )
-        p_closing.value = 4
-
-        p_dry_cost = arcpy.Parameter(
-            displayName="Dijkstra Dry Land Traversal Cost",
-            name="dry_land_cost",
-            datatype="GPDouble",
-            parameterType="Optional",
-            direction="Input",
-            category="Hydrographic Routing",
-        )
-        p_dry_cost.value = 150.0
-
-        p_belt_scale = arcpy.Parameter(
-            displayName="Dijkstra Braid-Belt Cost Scale",
-            name="belt_cost_scale",
-            datatype="GPDouble",
-            parameterType="Optional",
-            direction="Input",
-            category="Hydrographic Routing",
-        )
-        p_belt_scale.value = 2.5
-
-        p_out_dir = arcpy.Parameter(
-            displayName="Output Datum Assets Folder (Optional)",
-            name="out_datum_dir",
-            datatype="DEFolder",
-            parameterType="Optional",
-            direction="Input",
-            category="Outputs",
-        )
-
-        p_out_cl = arcpy.Parameter(
-            displayName="Output Centerline Feature Class (Optional)",
-            name="out_centerline",
-            datatype="DEFeatureClass",
-            parameterType="Optional",
-            direction="Output",
-            category="Outputs",
-        )
-
-        p_out_st = arcpy.Parameter(
-            displayName="Output Stations Feature Class (Optional)",
-            name="out_stations",
-            datatype="DEFeatureClass",
-            parameterType="Optional",
-            direction="Output",
-            category="Outputs",
-        )
-
-        p_out_dem = arcpy.Parameter(
-            displayName="Output DEM Mosaic VRT (Optional)",
-            name="out_dem_vrt",
-            datatype="DEFile",
-            parameterType="Optional",
-            direction="Output",
-            category="Outputs",
-        )
-
-        return [
-            p_preset, p_river_id, p_yaml,
-            p_guide, p_start, p_end, p_bounds,
-            p_flow_deg, p_station_m, p_tile_km, p_overlap_km,
-            p_closing, p_dry_cost, p_belt_scale,
-            p_out_dir, p_out_cl, p_out_st, p_out_dem,
-        ]
-
-    def isLicensed(self) -> bool:
-        return True
-
-    def updateParameters(self, parameters: List[Any]) -> None:
-        pm = _param_map(parameters)
-        preset = _param_text(pm.get("river_preset"))
-        is_custom = not preset or preset == DATUM_PRESET_CHOICES[0]
-
-        if not is_custom and getattr(pm["river_preset"], "altered", False):
-            pm["river_id"].value = preset
-
-        for coord_key in ("start_lonlat", "end_lonlat", "bounds_wgs84", "expected_flow_direction_deg"):
-            if coord_key in pm:
-                pm[coord_key].enabled = is_custom
-
-    def updateMessages(self, parameters: List[Any]) -> None:
-        pm = _param_map(parameters)
-        for p in parameters:
-            p.clearMessage()
-
-        preset = _param_text(pm.get("river_preset"))
-        is_custom = not preset or preset == DATUM_PRESET_CHOICES[0]
-        river_id = _param_text(pm.get("river_id"))
-        yaml_path = _param_text(pm.get("river_config_yaml"))
-        guide_val = _param_text(pm.get("in_guide_polyline"))
-        start_txt = _param_text(pm.get("start_lonlat"))
-        end_txt = _param_text(pm.get("end_lonlat"))
-        bounds_txt = _param_text(pm.get("bounds_wgs84"))
-
-        if not river_id:
-            pm["river_id"].setErrorMessage("River Identifier (slug) must be a non-empty string.")
-
-        if yaml_path:
-            if not yaml_path.lower().endswith((".yaml", ".yml")):
-                pm["river_config_yaml"].setErrorMessage("River Configuration file must have a .yaml or .yml extension.")
-            elif not os.path.isfile(yaml_path):
-                pm["river_config_yaml"].setErrorMessage(f"Configuration file not found: {yaml_path}")
-
-        if is_custom and not yaml_path and not guide_val and not (start_txt and end_txt):
-            pm["in_guide_polyline"].setErrorMessage(
-                "Custom mode requires at least one of: River Configuration YAML, Input River Guide Polyline, "
-                "or both Origin and Terminus Coordinates."
-            )
-
-        if start_txt:
-            try:
-                _parse_lonlat_pair(start_txt, "start_lonlat")
-            except ValueError as exc:
-                pm["start_lonlat"].setErrorMessage(str(exc))
-
-        if end_txt:
-            try:
-                _parse_lonlat_pair(end_txt, "end_lonlat")
-            except ValueError as exc:
-                pm["end_lonlat"].setErrorMessage(str(exc))
-
-        if bounds_txt:
-            try:
-                _parse_bounds_wgs84(bounds_txt)
-            except ValueError as exc:
-                pm["bounds_wgs84"].setErrorMessage(str(exc))
-
-        if pm["station_spacing_m"].value is not None and float(pm["station_spacing_m"].value) <= 0:
-            pm["station_spacing_m"].setErrorMessage("Station Point Spacing must be greater than 0 meters.")
-
-        tile_km = pm["tile_length_km"].value
-        overlap_km = pm["overlap_km"].value
-        if tile_km is not None and float(tile_km) <= 0:
-            pm["tile_length_km"].setErrorMessage("Corridor Tile Length must be greater than 0 km.")
-        if overlap_km is not None:
-            if float(overlap_km) < 0:
-                pm["overlap_km"].setErrorMessage("Tile Seam Overlap cannot be negative.")
-            elif tile_km is not None and float(overlap_km) >= float(tile_km):
-                pm["overlap_km"].setErrorMessage("Tile Seam Overlap must be strictly less than Corridor Tile Length.")
-
-        if pm["closing_iterations"].value is not None and int(pm["closing_iterations"].value) < 0:
-            pm["closing_iterations"].setErrorMessage("Morphological Closing Iterations cannot be negative.")
-        if pm["dry_land_cost"].value is not None and float(pm["dry_land_cost"].value) <= 0:
-            pm["dry_land_cost"].setErrorMessage("Dry Land Traversal Cost must be greater than 0.")
-        if pm["belt_cost_scale"].value is not None and float(pm["belt_cost_scale"].value) <= 0:
-            pm["belt_cost_scale"].setErrorMessage("Braid-Belt Cost Scale must be greater than 0.")
-
-    def execute(self, parameters: List[Any], messages: Any) -> Dict[str, Any]:
-        pm = _param_map(parameters)
-        preset = _param_text(pm["river_preset"])
-        river_id = _param_text(pm["river_id"]) or "custom_river"
-        yaml_path = _param_text(pm["river_config_yaml"]) or None
-        guide_fc = _resolve_arcgis_dataset_path(_param_text(pm["in_guide_polyline"]) or None)
-        start_txt = _param_text(pm["start_lonlat"])
-        end_txt = _param_text(pm["end_lonlat"])
-        bounds_txt = _param_text(pm["bounds_wgs84"])
-        flow_deg = float(pm["expected_flow_direction_deg"].value) if pm["expected_flow_direction_deg"].value is not None else 90.0
-        station_spacing_m = float(pm["station_spacing_m"].value) if pm["station_spacing_m"].value is not None else 500.0
-        tile_length_km = float(pm["tile_length_km"].value) if pm["tile_length_km"].value is not None else 60.0
-        overlap_km = float(pm["overlap_km"].value) if pm["overlap_km"].value is not None else 6.0
-        closing_iters = int(pm["closing_iterations"].value) if pm["closing_iterations"].value is not None else 4
-        dry_land_cost = float(pm["dry_land_cost"].value) if pm["dry_land_cost"].value is not None else 150.0
-        belt_cost_scale = float(pm["belt_cost_scale"].value) if pm["belt_cost_scale"].value is not None else 2.5
-        out_dir = _param_text(pm["out_datum_dir"]) or os.path.join(_TOOLBOX_DIR, "rivers", river_id)
-        out_cl = _resolve_arcgis_output_path(_param_text(pm["out_centerline"]) or None)
-        out_st = _resolve_arcgis_output_path(_param_text(pm["out_stations"]) or None)
-        out_dem = _param_text(pm["out_dem_vrt"]) or None
-
-        arcpy.AddMessage(f"Building static reference datum for '{river_id}' (preset={preset})...")
-
-        ra = _try_import_river_analysis()
-        if ra is not None:
-            import river_analysis.datum as _datum_mod  # type: ignore
-            from river_analysis.datum import build_static_datum  # type: ignore
-
-            target_river_id = None if preset == DATUM_PRESET_CHOICES[0] and not river_id else (
-                preset if preset != DATUM_PRESET_CHOICES[0] else river_id
-            )
-            custom_spec = None
-            if preset == DATUM_PRESET_CHOICES[0] and (start_txt or end_txt or bounds_txt):
-                spec_cls = getattr(_datum_mod, "RiverDatumSpec", None)
-                if spec_cls is not None:
-                    s_pt = _parse_lonlat_pair(start_txt, "start_lonlat") if start_txt else (0.0, 0.0)
-                    e_pt = _parse_lonlat_pair(end_txt, "end_lonlat") if end_txt else (0.0, 0.0)
-                    if bounds_txt:
-                        b_box = _parse_bounds_wgs84(bounds_txt)
-                    else:
-                        b_box = (
-                            min(s_pt[0], e_pt[0]) - 0.25,
-                            min(s_pt[1], e_pt[1]) - 0.25,
-                            max(s_pt[0], e_pt[0]) + 0.25,
-                            max(s_pt[1], e_pt[1]) + 0.25,
-                        )
-                    flow_rad = math.radians(flow_deg)
-                    spec_kwargs: Dict[str, Any] = {
-                        "river_id": river_id,
-                        "river_name": river_id.replace("_", " ").title(),
-                        "start_lonlat": s_pt,
-                        "end_lonlat": e_pt,
-                        "bounds_wgs84": b_box,
-                        "waypoints_lonlat": [s_pt, e_pt] if (start_txt and end_txt) else [],
-                        "expected_flow_vector": (round(math.sin(flow_rad), 4), round(math.cos(flow_rad), 4)),
-                        "expected_flow_direction_deg": flow_deg,
-                        "closing_iterations": closing_iters,
-                        "dry_land_cost": dry_land_cost,
-                        "belt_cost_scale": belt_cost_scale,
-                    }
-                    dc_fields = getattr(spec_cls, "__dataclass_fields__", None)
-                    if dc_fields:
-                        spec_kwargs = {k: v for k, v in spec_kwargs.items() if k in dc_fields}
-                    custom_spec = spec_cls(**spec_kwargs)
-            res = build_static_datum(
-                river_id=target_river_id,
-                spec=custom_spec,
-                output_dir=out_dir,
-                station_spacing_m=station_spacing_m,
-                tile_length_km=tile_length_km,
-                overlap_km=overlap_km,
-                dem_vrt_path=out_dem,
-                config_yaml_path=yaml_path,
-            )
-            if out_cl and isinstance(res, dict) and res.get("centerline_geojson"):
-                _export_geojson_to_fc(res["centerline_geojson"], out_cl)
-                _notify_output_parameter(15, out_cl)
-            if out_st and isinstance(res, dict) and res.get("stations_geojson"):
-                _export_geojson_to_fc(res["stations_geojson"], out_st)
-                _notify_output_parameter(16, out_st)
-            if out_dem and isinstance(res, dict) and res.get("dem_vrt"):
-                _notify_output_parameter(17, res.get("dem_vrt"))
-            return res
-
-        from scripts.generate_river_static_datum import RIVER_SPECS, build_river_static_assets
-
-        target_id = preset if preset in RIVER_SPECS else river_id
-        if target_id in RIVER_SPECS:
-            return build_river_static_assets(
-                river_id=target_id,
-                repo_root=_TOOLBOX_DIR,
-                tile_length_km=tile_length_km,
-                overlap_km=overlap_km,
-            )
-        raise RuntimeError(
-            f"Custom datum '{river_id}' requires the `river_analysis` static datum engine or a registered "
-            f"preset ({sorted(RIVER_SPECS.keys())})."
-        )
-
 
 # =============================================================================
-# TOOL 0b: Automated River Bankline Extractor (9-Step Engine)
+# TOOL 1.1: Automated River Bankline, Polygon & Centerline Extractor
 # =============================================================================
 
 class RiverBodyExtractor(object):
     def __init__(self) -> None:
-        self.label = "0b. Automated River Bankline Extractor (9-Step Engine)"
-        self.category = CAT_ACQUISITION
+        self.label = "1.1 Automated River Bankline, Polygon & Centerline Extractor"
+        self.category = CAT_PART1
         self.description = (
-            "Extracts clean annual outer banklines (Left and Right Banks), medial-axis centerlines, "
-            "and 24-layer auditable envelopes using the 9-Step Polygon-First Whole-Corridor Engine. "
-            "Supports Zero-GEE Cloud STAC (Element84 Sentinel-2 L2A + Planetary Computer Landsat 8/9 infill), "
-            "Direct Download (Copernicus CDSE + USGS M2M), Google Earth Engine (GEE Cloud), or Local Imagery. "
-            "Note: Sentinel-1 SAR all-weather fusion is scheduled for Version 2.0."
+            "Part 1 (Article 1): From a user-supplied river guide polyline and Sentinel-2 / Landsat imagery, "
+            "extracts clean annual River Polygons, Left Banks, Right Banks, and Centerlines via the "
+            "9-Step Polygon-First Engine. Supports Cloud STAC (no token required), Direct Download "
+            "(Copernicus CDSE + USGS M2M), and Local Pre-Downloaded Imagery, plus an optional DEM "
+            "valley-wall barrier (off by default) for confined mountain/gorge reaches."
         )
         self.canRunInBackground = False
 
@@ -2066,18 +1662,18 @@ class RiverBodyExtractor(object):
             datatype=["DEFile", "GPRasterLayer"],
             parameterType="Optional",
             direction="Input",
-            category="Topographic Constraints",
+            category="Topographic Constraints (Optional)",
         )
 
         p_use_barrier = arcpy.Parameter(
-            displayName="Enforce 3D Topographic Barrier",
+            displayName="Enforce Optional 3D DEM Valley-Wall Barrier (Off by Default)",
             name="use_dem_barrier",
             datatype="GPBoolean",
             parameterType="Optional",
             direction="Input",
-            category="Topographic Constraints",
+            category="Topographic Constraints (Optional)",
         )
-        p_use_barrier.value = True
+        p_use_barrier.value = False
 
         p_relief = arcpy.Parameter(
             displayName="Barrier Relative Relief Threshold (m)",
@@ -2085,7 +1681,7 @@ class RiverBodyExtractor(object):
             datatype="GPDouble",
             parameterType="Optional",
             direction="Input",
-            category="Topographic Constraints",
+            category="Topographic Constraints (Optional)",
         )
         p_relief.value = 30.0
 
@@ -2117,6 +1713,26 @@ class RiverBodyExtractor(object):
             category="Outputs",
         )
         p_out_rb.value = "Annual_Right_Banks"
+
+        p_out_poly = arcpy.Parameter(
+            displayName="Output Annual River Polygon Name (Optional)",
+            name="out_polygon",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="Outputs",
+        )
+        p_out_poly.value = "Annual_River_Polygons"
+
+        p_out_cl = arcpy.Parameter(
+            displayName="Output Annual Centerline Name (Optional)",
+            name="out_centerline",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="Outputs",
+        )
+        p_out_cl.value = "Annual_Centerlines"
 
         p_save_monthly = arcpy.Parameter(
             displayName="Save Monthly Streamlines and Dry Segments",
@@ -2219,16 +1835,6 @@ class RiverBodyExtractor(object):
         )
         p_pc_key.enabled = True
 
-        p_gee_proj = arcpy.Parameter(
-            displayName="Google Earth Engine Cloud Project ID (Optional)",
-            name="gee_project_id",
-            datatype="GPString",
-            parameterType="Optional",
-            direction="Input",
-            category="API Credentials & Authentication",
-        )
-        p_gee_proj.enabled = False
-
         return [
             p_guide,
             p_yaml,
@@ -2249,6 +1855,8 @@ class RiverBodyExtractor(object):
             p_out_gdb,
             p_out_lb,
             p_out_rb,
+            p_out_poly,
+            p_out_cl,
             p_save_monthly,
             p_cores,
             p_creds_json,
@@ -2259,7 +1867,6 @@ class RiverBodyExtractor(object):
             p_usgs_user,
             p_usgs_tok,
             p_pc_key,
-            p_gee_proj,
         ]
 
     def isLicensed(self) -> bool:
@@ -2271,10 +1878,9 @@ class RiverBodyExtractor(object):
 
         is_stac = mode == EXTRACTION_MODES[0]
         is_direct = mode == EXTRACTION_MODES[1]
-        is_gee = mode == EXTRACTION_MODES[2]
-        is_local = mode == EXTRACTION_MODES[3]
+        is_local = mode == EXTRACTION_MODES[2]
 
-        pm["imagery_source"].enabled = is_direct or is_local or is_gee
+        pm["imagery_source"].enabled = is_direct or is_local
         pm["credentials_json_file"].enabled = not is_local
         pm["cdse_client_id"].enabled = is_direct
         pm["cdse_client_secret"].enabled = is_direct
@@ -2283,10 +1889,9 @@ class RiverBodyExtractor(object):
         pm["usgs_username"].enabled = is_direct
         pm["usgs_app_token"].enabled = is_direct
         pm["pc_subscription_key"].enabled = is_stac
-        pm["gee_project_id"].enabled = is_gee
 
         use_barrier = pm["use_dem_barrier"].value
-        pm["barrier_relief_m"].enabled = True if use_barrier is None else bool(use_barrier)
+        pm["barrier_relief_m"].enabled = bool(use_barrier) if use_barrier is not None else False
 
     def updateMessages(self, parameters: List[Any]) -> None:
         pm = _param_map(parameters)
@@ -2357,10 +1962,9 @@ class RiverBodyExtractor(object):
             usgs_username=_param_text(pm.get("usgs_username")),
             usgs_app_token=_param_text(pm.get("usgs_app_token")),
             pc_subscription_key=_param_text(pm.get("pc_subscription_key")),
-            gee_project_id=_param_text(pm.get("gee_project_id")),
         )
 
-        if mode == EXTRACTION_MODES[3]:  # Local Pre-Downloaded Imagery Folder
+        if mode == EXTRACTION_MODES[2]:  # Local Pre-Downloaded Imagery Folder
             if not imagery_val:
                 pm["imagery_source"].setErrorMessage(
                     "Local Pre-Downloaded Imagery Folder mode requires 'Input Imagery Source'."
@@ -2393,12 +1997,6 @@ class RiverBodyExtractor(object):
                 pm["usgs_username"].setWarningMessage(
                     "USGS M2M credentials not provided; Landsat cloud infill will be skipped during Direct Download."
                 )
-        elif mode == EXTRACTION_MODES[2]:  # Google Earth Engine
-            if not creds["gee"]["project_id"]:
-                pm["gee_project_id"].setErrorMessage(
-                    "Google Earth Engine mode requires a GEE Cloud Project ID via parameter, Credentials JSON, "
-                    "or GEE_PROJECT_ID / EARTHENGINE_PROJECT environment variable."
-                )
 
     def execute(self, parameters: List[Any], messages: Any) -> Dict[str, Any]:
         pm = _param_map(parameters)
@@ -2416,11 +2014,13 @@ class RiverBodyExtractor(object):
         min_area_ha = float(pm["min_area_ha"].value) if pm["min_area_ha"].value is not None else 2.0
         water_index_method = _param_text(pm["water_index_method"]) or WATER_INDEX_CHOICES[0]
         dem_path = _resolve_arcgis_dataset_path(_param_text(pm["dem_path"]) or None)
-        use_dem_barrier = bool(pm["use_dem_barrier"].value) if pm["use_dem_barrier"].value is not None else True
+        use_dem_barrier = bool(pm["use_dem_barrier"].value) if pm["use_dem_barrier"].value is not None else False
         barrier_relief_m = float(pm["barrier_relief_m"].value) if pm["barrier_relief_m"].value is not None else 30.0
         out_gdb = _param_text(pm["out_gdb"]) or None
         out_lb = _param_text(pm["out_left_bank"]) or "Annual_Left_Banks"
         out_rb = _param_text(pm["out_right_bank"]) or "Annual_Right_Banks"
+        out_poly = _param_text(pm.get("out_polygon")) or "Annual_River_Polygons"
+        out_cl = _param_text(pm.get("out_centerline")) or "Annual_Centerlines"
         save_monthly = bool(pm["save_monthly"].value) if pm["save_monthly"].value is not None else True
         parallel_cores = int(pm["parallel_cores"].value) if pm["parallel_cores"].value is not None else -1
 
@@ -2433,7 +2033,6 @@ class RiverBodyExtractor(object):
             usgs_username=_param_text(pm["usgs_username"]),
             usgs_app_token=_param_text(pm["usgs_app_token"]),
             pc_subscription_key=_param_text(pm["pc_subscription_key"]),
-            gee_project_id=_param_text(pm["gee_project_id"]),
         )
         ra = _try_import_river_analysis()
         if ra is not None:
@@ -2448,7 +2047,6 @@ class RiverBodyExtractor(object):
                 usgs_username=_param_text(pm["usgs_username"]) or None,
                 usgs_token=_param_text(pm["usgs_app_token"]) or None,
                 pc_subscription_key=_param_text(pm["pc_subscription_key"]) or None,
-                gee_project=_param_text(pm["gee_project_id"]) or None,
                 credentials_file=_param_text(pm["credentials_json_file"]) or None,
             )
             arcpy.AddMessage(
@@ -2469,6 +2067,8 @@ class RiverBodyExtractor(object):
                 out_path=out_gdb,
                 out_left_bank=out_lb,
                 out_right_bank=out_rb,
+                out_centerline=out_cl,
+                out_polygon=out_poly,
                 tiles_dir=imagery_source or None,
                 dem_path=dem_path,
                 use_dem_barrier=use_dem_barrier,
@@ -2527,8 +2127,8 @@ class RiverBodyExtractor(object):
 
 class RiverBankChangeAnalysis(object):
     def __init__(self) -> None:
-        self.label = "1. River Bank Change Analysis"
-        self.category = CAT_MORPHODYNAMICS
+        self.label = "2.1 River Bank Change Analysis"
+        self.category = CAT_PART2
         self.description = (
             "Calculates riverbank migration rates (NBM, EPR, LRR, WLR) and annual channel widths "
             "automatically using multi-temporal morphometric optimization and strictly non-crossing orthogonal transects."
@@ -2774,8 +2374,8 @@ def _get_tid_field_helper(fc: str) -> str:
 
 class CustomPeriodChangeCalculator(object):
     def __init__(self) -> None:
-        self.label = "2. Custom Period Change Calculator"
-        self.category = CAT_MORPHODYNAMICS
+        self.label = "2.2 Custom Period Change Calculator"
+        self.category = CAT_PART2
         self.description = (
             "Calculates Net Bankline Movement (NBM) and End Point Rate (EPR) for multiple "
             "user-selected or preset historical sub-period combinations."
@@ -3063,8 +2663,8 @@ class CustomPeriodChangeCalculator(object):
 
 class BanklineMorphometricsCalculator(object):
     def __init__(self) -> None:
-        self.label = "3. Bankline Morphometrics & Kinematics Calculator"
-        self.category = CAT_MORPHODYNAMICS
+        self.label = "2.3 Bankline Morphometrics & Kinematics"
+        self.category = CAT_PART2
         self.description = (
             "Calculates 29 physical, hydrodynamic, and kinematic parameters (Curvature, "
             "Hickin-Nanson Rc/W ratio, Velocity, Acceleration, Spatial Upstream Lags, "
@@ -3169,8 +2769,8 @@ class BanklineMorphometricsCalculator(object):
 
 class ChannelDynamicsCalculator(object):
     def __init__(self) -> None:
-        self.label = "4. Fluvial Regime & Channel Dynamics Classifier"
-        self.category = CAT_MORPHODYNAMICS
+        self.label = "2.4 Fluvial Regime & Channel Dynamics"
+        self.category = CAT_PART2
         self.description = (
             "Classifies geomorphic channel dynamics, bank stability hazards, and 14 advanced fluvial regimes "
             "(Hickin-Nanson meander attack, cutoff threats, accelerating bend hotspots) from multi-period NBM rates "
@@ -3309,8 +2909,8 @@ class ChannelDynamicsCalculator(object):
 
 class RiverMigrationForecaster(object):
     def __init__(self) -> None:
-        self.label = "5. River Channel Migration Forecaster"
-        self.category = CAT_FORECASTING
+        self.label = "3.1 River Channel Migration Forecaster"
+        self.category = CAT_PART3
         self.description = (
             "Forecasts future river channel migration, bankline retreat, and active channel corridors "
             "using Machine Learning Ensembles (HistGBR, Kinematic Kalman Filter, Random Forest, MLP, Ridge) "
@@ -3518,8 +3118,8 @@ class RiverMigrationForecaster(object):
 
 class RiverSummaryStatistics(object):
     def __init__(self) -> None:
-        self.label = "6. River Summary Statistics & Visual Insights Generator"
-        self.category = CAT_FORECASTING
+        self.label = "3.2 Summary Statistics & Visual Insights"
+        self.category = CAT_PART3
         self.description = (
             "Generates 5 publication-ready summary statistics tables (Historical Rates & Widths, "
             "Morphometrics & Kinematics, Regimes & Stability Hazards, Multi-Horizon Forecasts, "

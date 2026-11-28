@@ -3,10 +3,11 @@
 river_analysis.extraction
 =========================
 
-Tool 0: Pure-Python (ZERO ArcPy) River Body & Bankline Extraction Engine.
-Supports four acquisition modes (`"nogee_stac"`, `"m2m_download"`, `"gee"`,
-and `"local_tiles"`), runs the full 9-Step Polygon-First Whole-Corridor Engine,
-and writes clean vector outputs to `.gpkg` or `.gdb` via `river_analysis.io`.
+Tool 1.1: Pure-Python (ZERO ArcPy) River Bankline, Polygon & Centerline
+Extraction Engine. Supports three Sentinel-2 + Landsat acquisition modes
+(`"nogee_stac"`, `"m2m_download"`, and `"local_tiles"`), runs the full 9-Step
+Polygon-First Whole-Corridor Engine, and writes clean vector outputs to
+`.gpkg` or `.gdb` via `river_analysis.io`.
 """
 
 from __future__ import annotations
@@ -65,7 +66,7 @@ from river_analysis.config import (
 )
 from river_analysis.credentials import CredentialsConfig
 from river_analysis.crs import DynamicUTMTransformer
-from river_analysis.datum import generate_corridor_tiles
+from river_analysis._tiling import generate_corridor_tiles
 from river_analysis.io import read_vector, write_vector
 
 gdal.UseExceptions()
@@ -88,9 +89,16 @@ class ExtractionResult:
     left_bank_layer: str
     right_bank_layer: str
     centerline_layer: str
+    polygon_layer: str = "Annual_River_Polygons"
     qa_reports: Dict[int, Dict[str, Any]] = field(default_factory=dict)
     tiles_dir: Optional[str] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def polygon_path(self) -> str:
+        if os.path.isdir(self.output_path) or self.output_path.lower().endswith((".gpkg", ".gdb")):
+            return f"{self.output_path}/{self.polygon_layer}"
+        return self.polygon_layer
 
     @property
     def left_bank_path(self) -> str:
@@ -707,7 +715,7 @@ def run_9step_corridor_pure_python(
     tiles_dir: str,
     out_path: str,
     dem_path: Optional[str] = None,
-    use_dem_barrier: bool = True,
+    use_dem_barrier: bool = False,
     barrier_relief_m: float = 30.0,
     min_area_m2: float = 15_000.0,
     kernel_radius: int = 2,
@@ -936,6 +944,7 @@ def run_9step_corridor_pure_python(
         "year": int(year),
         "source_tag": source_tag,
         "elapsed_seconds": round(time.perf_counter() - t0, 2),
+        "polygon": clean_poly,
         "left_bank": lb_final,
         "right_bank": rb_final,
         "centerline": c_final,
@@ -962,9 +971,10 @@ def extract_banklines(
     out_left_bank: str = "Annual_Left_Banks",
     out_right_bank: str = "Annual_Right_Banks",
     out_centerline: str = "Annual_Centerlines",
+    out_polygon: str = "Annual_River_Polygons",
     tiles_dir: Optional[str] = None,
     dem_path: Optional[str] = None,
-    use_dem_barrier: bool = True,
+    use_dem_barrier: bool = False,
     barrier_relief_m: float = 30.0,
     enable_landsat_infill: bool = True,
     water_index_method: str = "Ensemble Consensus (MNDWI + AWEI + NDWI)",
@@ -977,15 +987,20 @@ def extract_banklines(
     write_intermediate_layers: bool = True,
 ) -> ExtractionResult:
     """
-    Tool 0: Extracts clean multi-year Left/Right banklines & centerlines using the
-    9-Step Polygon-First Whole-Corridor Engine (ZERO ArcPy).
+    Tool 1.1: Extracts clean multi-year River Polygons, Left/Right banklines,
+    and centerlines using the 9-Step Polygon-First Whole-Corridor Engine (ZERO ArcPy).
     """
     mode_aliases = {
         "direct_download": "m2m_download",
         "local": "local_tiles",
     }
     mode = mode_aliases.get(str(source_mode).strip().lower(), str(source_mode).strip().lower())
-    valid_modes = {"nogee_stac", "m2m_download", "gee", "local_tiles"}
+    if mode == "gee":
+        raise ValueError(
+            "source_mode='gee' was archived to experiments/legacy/gee_comparison/ as a reference comparison track. "
+            "Supported active Sentinel-2 / Landsat modes are: ['local_tiles', 'm2m_download', 'nogee_stac']."
+        )
+    valid_modes = {"nogee_stac", "m2m_download", "local_tiles"}
     if mode not in valid_modes:
         raise ValueError(f"Unsupported source_mode {source_mode!r}; expected one of {sorted(valid_modes)}")
 
@@ -1011,6 +1026,8 @@ def extract_banklines(
     target_out = os.path.abspath(out_path or os.path.join(os.getcwd(), f"{cfg.river.id}_banklines.gpkg"))
     years = list(range(int(start_year), int(end_year) + 1))
 
+    poly_geoms: List[Polygon] = []
+    poly_recs: List[Dict[str, Any]] = []
     lb_geoms: List[LineString] = []
     lb_recs: List[Dict[str, Any]] = []
     rb_geoms: List[LineString] = []
@@ -1069,16 +1086,6 @@ def extract_banklines(
                 if scenes:
                     usgs.download_bands(scenes[0].get("entityId", ""), os.path.join(yr_tiles_dir, "landsat_bands"))
                 usgs.logout()
-        elif mode == "gee":
-            try:
-                import ee  # noqa: F401
-            except ImportError as exc:
-                raise ImportError("source_mode='gee' requires `pip install river-analysis[gee]`.") from exc
-            if not glob.glob(os.path.join(yr_tiles_dir, "*.tif")):
-                raise RuntimeError(
-                    f"GEE authenticated (project={creds.gee_project!r}), but no pre-exported GEE GeoTIFF tiles "
-                    f"were found in {yr_tiles_dir}. Export tiles via GEE batch task or pass `tiles_dir`."
-                )
         elif mode == "local_tiles":
             if not os.path.isdir(yr_tiles_dir):
                 raise FileNotFoundError(f"local_tiles directory not found: {yr_tiles_dir}")
@@ -1104,9 +1111,15 @@ def extract_banklines(
             kernel_radius=kernel_radius,
             write_intermediate_layers=write_intermediate_layers,
         )
-        qa_reports[yr] = {k: v for k, v in rep.items() if k not in ("left_bank", "right_bank", "centerline")}
+        qa_reports[yr] = {k: v for k, v in rep.items() if k not in ("polygon", "left_bank", "right_bank", "centerline")}
 
         dsas_date = f"15/10/{yr}"
+        poly_geom = rep["polygon"]
+        poly_geoms.append(poly_geom)
+        poly_recs.append({
+            "Year": yr, "DSAS_date": dsas_date, "River_ID": cfg.river.id,
+            "Source_Mode": mode, "Area_km2": round(poly_geom.area / 1e6, 4),
+        })
         lb_geoms.append(rep["left_bank"])
         lb_recs.append({
             "Year": yr, "Bank_Side": "Left", "DSAS_date": dsas_date, "DSAS_uncy": 3.0 if yr >= 2016 else 10.0,
@@ -1118,8 +1131,9 @@ def extract_banklines(
             "Length_UTM_km": rep["qa_right"]["utm_len_km"], "Source_Mode": mode,
         })
         cl_geoms.append(rep["centerline"])
-        cl_recs.append({"Year": yr, "Length_km": round(rep["centerline"].length / 1000.0, 3), "Source_Mode": mode})
+        cl_recs.append({"Year": yr, "DSAS_date": dsas_date, "Length_km": round(rep["centerline"].length / 1000.0, 3), "Source_Mode": mode})
 
+    write_vector(target_out, poly_geoms, poly_recs, crs="EPSG:3857", layer=out_polygon)
     write_vector(target_out, lb_geoms, lb_recs, crs="EPSG:3857", layer=out_left_bank)
     write_vector(target_out, rb_geoms, rb_recs, crs="EPSG:3857", layer=out_right_bank)
     write_vector(target_out, cl_geoms, cl_recs, crs="EPSG:3857", layer=out_centerline)
@@ -1132,6 +1146,7 @@ def extract_banklines(
         left_bank_layer=out_left_bank,
         right_bank_layer=out_right_bank,
         centerline_layer=out_centerline,
+        polygon_layer=out_polygon,
         qa_reports=qa_reports,
         tiles_dir=tiles_dir,
         metadata={"sensor_type": sensor_type, "water_index_method": water_index_method, "trim_km": trim_km},

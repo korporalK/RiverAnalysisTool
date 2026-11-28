@@ -3,15 +3,11 @@
 scripts/update_toolbox_metadata.py
 ==================================
 Synchronizes and enriches the ArcGIS Pro metadata XML files for `RiverAnalysisTools.pyt`
-and ALL 8 tools:
-  - RiverStaticDatumBuilder (0a)
-  - RiverBodyExtractor (0b)
-  - RiverBankChangeAnalysis (1)
-  - CustomPeriodChangeCalculator (2)
-  - BanklineMorphometricsCalculator (3)
-  - ChannelDynamicsCalculator (4)
-  - RiverMigrationForecaster (5)
-  - RiverSummaryStatistics (6)
+and ALL 7 tools across 3 Parts:
+  - Part 1: RiverBodyExtractor (1.1)
+  - Part 2: RiverBankChangeAnalysis (2.1), CustomPeriodChangeCalculator (2.2),
+            BanklineMorphometricsCalculator (2.3), ChannelDynamicsCalculator (2.4)
+  - Part 3: RiverMigrationForecaster (3.1), RiverSummaryStatistics (3.2)
 
 Loads `RiverAnalysisTools.pyt` directly and asserts 100% 1-to-1 correspondence on
 parameter `name`, `displayname`, `type`, `direction`, and `datatype`, while writing
@@ -88,192 +84,54 @@ def _make_doc(
 # =============================================================================
 
 TOOL_SUMMARIES: Dict[str, str] = {
-    "RiverStaticDatumBuilder": (
-        "<div><p><b>0a. Build River Static Reference Datum</b> constructs a permanent, "
-        "upstream-to-downstream reference datum for any global river using ESA WorldCover v200 "
-        "permanent water Dijkstra routing, Copernicus GLO-30 DEM slope verification, uniform "
-        "500 m longitudinal stations, negative-control exclusion masks, and corridor tile plans.</p>"
-        "<p><b>Outputs:</b> Centerline GeoJSON/FeatureClass, 500 m Stations GeoJSON/FeatureClass, "
-        "Copernicus GLO-30 DEM Mosaic VRT, Negative-Control GeoJSON, and synced YAML config.</p></div>"
-    ),
     "RiverBodyExtractor": (
-        "<div><p><b>0b. Automated River Bankline Extractor (9-Step Engine)</b> delineates clean, "
-        "topologically simple (<code>is_simple == True</code>), non-crossing annual Left and Right "
-        "river banklines, medial-axis centerlines, and 24-layer auditable FileGDBs using the "
-        "<b>9-Step Polygon-First Whole-Corridor Engine</b>.</p>"
-        "<p><b>Supported Acquisition Modes:</b><ul>"
-        "<li><b>Zero-GEE Cloud STAC (Recommended - No Token Required):</b> Streams Sentinel-2 L2A (10 m) "
-        "from AWS Earth Search + automatic Landsat 8/9 C2 L2 (30 m) void-infill from Microsoft Planetary Computer + Copernicus GLO-30 DEM.</li>"
+        "<div><p><b>1.1 Automated River Bankline, Polygon &amp; Centerline Extractor</b> delineates clean, "
+        "topologically simple (<code>is_simple == True</code>), non-crossing annual River Polygons, "
+        "Left and Right river banklines, and medial-axis centerlines from a user-supplied guide polyline "
+        "using the <b>9-Step Polygon-First Engine</b> (Article 1).</p>"
+        "<p><b>Supported Acquisition Modes (Sentinel-2 &amp; Landsat):</b><ul>"
+        "<li><b>Cloud STAC - Sentinel-2 &amp; Landsat (Recommended - No Token Required):</b> Streams Sentinel-2 L2A (10 m) "
+        "from AWS Earth Search + automatic Landsat 8/9 C2 L2 (30 m) void-infill from Microsoft Planetary Computer.</li>"
         "<li><b>Direct Download (Copernicus CDSE + USGS M2M):</b> Selective band download using user CDSE &amp; USGS credentials.</li>"
-        "<li><b>Google Earth Engine (GEE Cloud):</b> Headless cloud sub-tile export using user GEE Cloud Project ID.</li>"
         "<li><b>Local Pre-Downloaded Imagery Folder:</b> Offline compositing and 9-step extraction from local GeoTIFFs.</li>"
         "</ul></p>"
-        "<p><b>Roadmap Note:</b> Optical Sentinel-2 (10 m) and Landsat 8/9 (30 m) are active in V1.0. "
-        "All-weather <b>Sentinel-1 SAR (10 m)</b> fusion is scheduled for <b>Version 2.0</b>.</p></div>"
+        "<p><b>Optional Terrain Constraint:</b> 3D DEM Valley-Wall Barrier is off by default for floodplain rivers and can be enabled for steep mountain/gorge reaches.</p></div>"
     ),
     "RiverBankChangeAnalysis": (
-        "<div><p><b>1. River Bank Change Analysis</b> quantifies multi-decadal historical riverbank "
-        "migration rates, erosion/accretion dynamics, and annual channel widths from multi-temporal polyline banklines.</p>"
+        "<div><p><b>2.1 River Bank Change Analysis</b> quantifies multi-decadal historical riverbank "
+        "migration rates, erosion/accretion dynamics, and annual channel widths directly from Part 1 banklines (Article 2, Part A).</p>"
         "<p><b>Key Capabilities:</b> Auto-morphometry baseline &amp; ray sizing, strictly non-crossing orthogonal "
         "transects, NBM (m), EPR (m/yr), LRR (m/yr, R2), inverse-variance WLR (m/yr, R2, SE), and Width timeseries.</p></div>"
     ),
     "CustomPeriodChangeCalculator": (
-        "<div><p><b>2. Custom Period Change Calculator</b> computes Net Bankline Movement (NBM, m) and "
+        "<div><p><b>2.2 Custom Period Change Calculator</b> computes Net Bankline Movement (NBM, m) and "
         "End Point Rate (EPR, m/yr) across user-selected or preset historical epoch pairs without "
         "regenerating baseline or transect geometries.</p></div>"
     ),
     "BanklineMorphometricsCalculator": (
-        "<div><p><b>3. Bankline Morphometrics &amp; Kinematics Calculator</b> enriches transects with "
+        "<div><p><b>2.3 Bankline Morphometrics &amp; Kinematics</b> enriches transects with "
         "29 physical, hydrodynamic, and kinematic fields across 7 families: Centerline/Bank Curvatures, "
         "Radius of Curvature (Rc), Hickin-Nanson Rc/W ratio, Velocity, Acceleration, Upstream Phase Lags (1-5), "
         "Local Sinuosity, Asymmetry Ratio, Meander Neck Proximity, and Spatial Variability.</p></div>"
     ),
     "ChannelDynamicsCalculator": (
-        "<div><p><b>4. Fluvial Regime &amp; Channel Dynamics Classifier</b> classifies 14 geomorphic fluvial "
+        "<div><p><b>2.4 Fluvial Regime &amp; Channel Dynamics</b> classifies 14 geomorphic fluvial "
         "regimes, 5-tier Bank Stability Hazard scores, Hickin-Nanson outer-bank attack zones (Rc/W in 2.0-3.2), "
         "cutoff threats, and dominant bank activity processes across NBM periods.</p></div>"
     ),
     "RiverMigrationForecaster": (
-        "<div><p><b>5. River Channel Migration Forecaster</b> forecasts future river banklines, centerlines, "
+        "<div><p><b>3.1 River Channel Migration Forecaster</b> forecasts future river banklines, centerlines, "
         "wetted polygons, and dynamic 95% CI setback corridors (scaling with dt^0.22) using the coupled "
-        "Centerline + Width formulation (guaranteeing zero bankline inversions) across 6 ML/state-space models.</p></div>"
+        "Centerline + Width formulation (guaranteeing zero bankline inversions) across ML/state-space models (Article 2, Part B).</p></div>"
     ),
     "RiverSummaryStatistics": (
-        "<div><p><b>6. River Summary Statistics &amp; Visual Insights Generator</b> compiles 5 native "
+        "<div><p><b>3.2 Summary Statistics &amp; Visual Insights</b> compiles 5 native "
         "geodatabase standalone summary tables (plus CSV exports) and optionally renders 8 high-resolution "
-        "300 DPI forensic analytical charts.</p></div>"
+        "300 DPI analytical charts.</p></div>"
     ),
 }
 
 PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
-    "RiverStaticDatumBuilder": {
-        "river_preset": _make_doc(
-            "Selects either a built-in continental river preset (ganga, brahmaputra_jamuna, yangtze, ucayali) or Custom mode.",
-            "ValueList string: Custom (Guide Polyline / Config YAML) | brahmaputra_jamuna | yangtze | ucayali | ganga.",
-            "Custom (Guide Polyline / Config YAML)",
-            "Presets auto-populate verified hydrographic waypoints, avoid-boxes, and flow vectors; Custom mode reads your YAML config, guide polyline, or coordinates.",
-            "river_preset='brahmaputra_jamuna'",
-        ),
-        "river_id": _make_doc(
-            "Short lowercase slug identifying the river and output folder under rivers/<river_id>/.",
-            "GPString (alphanumeric and underscores, non-empty).",
-            "custom_river",
-            "Determines output filenames (<river_id>_centerline_wgs84.geojson, <river_id>_stations_500m.geojson) and config lookup.",
-            "river_id='kosi_bihar'",
-        ),
-        "river_config_yaml": _make_doc(
-            "Optional declarative YAML specification defining datum CRS, geomorphic regimes, and spatial filters.",
-            "DEFile (.yaml or .yml).",
-            "None (optional)",
-            "When provided, regime corridor widths and UTM zones are loaded from YAML and validated by utils_config.",
-            "river_config_yaml='rivers/yangtze/config.yaml'",
-        ),
-        "in_guide_polyline": _make_doc(
-            "Optional guide polyline approximating the river course in Custom mode.",
-            "GPFeatureLayer (Polyline).",
-            "None (optional)",
-            "Constrains the Dijkstra search corridor and stationing geometry when no preset or coordinate pair is supplied.",
-            "in_guide_polyline='data/kosi_guide.shp'",
-        ),
-        "start_lonlat": _make_doc(
-            "Upstream origin point in WGS84 decimal degrees (lon, lat) for Custom Dijkstra routing.",
-            "GPString 'lon, lat' with lon in [-180, 180], lat in [-90, 90].",
-            "None (optional)",
-            "Anchors station 0.0 km at the upstream headwater inlet.",
-            "start_lonlat='95.35, 28.05'",
-        ),
-        "end_lonlat": _make_doc(
-            "Downstream terminus point in WGS84 decimal degrees (lon, lat) for Custom Dijkstra routing.",
-            "GPString 'lon, lat' with lon in [-180, 180], lat in [-90, 90].",
-            "None (optional)",
-            "Anchors the downstream outlet of the hydrographic mainstem centerline.",
-            "end_lonlat='89.75, 23.82'",
-        ),
-        "bounds_wgs84": _make_doc(
-            "WGS84 bounding box (min_lon, min_lat, max_lon, max_lat) used to stream ESA WorldCover water tiles.",
-            "GPString of 4 comma-separated floats in WGS84 degrees.",
-            "None (derived from guide/preset if omitted)",
-            "Defines the spatial domain of the WorldCover mosaic; overly tight bounds clip meander bends while huge bounds increase tile I/O.",
-            "bounds_wgs84='89.40, 23.60, 95.70, 28.30'",
-        ),
-        "expected_flow_direction_deg": _make_doc(
-            "Expected bulk downstream compass bearing in degrees (0=North, 90=East, 180=South, 270=West).",
-            "GPDouble in [-360, 360] degrees.",
-            "90.0",
-            "Used as the fallback flow-orientation check if Copernicus GLO-30 DEM slope trend is flatter than 5 m.",
-            "expected_flow_direction_deg=225.0",
-        ),
-        "station_spacing_m": _make_doc(
-            "Uniform longitudinal distance interval between static reference station points in local UTM meters.",
-            "GPDouble > 0 meters (recommended 250-1000 m).",
-            "500.0",
-            "Smaller spacing increases cross-section density for downstream migration kinematics; larger spacing reduces output size.",
-            "station_spacing_m=500.0",
-        ),
-        "tile_length_km": _make_doc(
-            "Target along-river length of each processing tile in kilometers.",
-            "GPDouble > 0 km (recommended 50-120 km).",
-            "60.0",
-            "Shorter tiles keep peak RAM low and align tighter to local UTM zones; longer tiles reduce tile count.",
-            "tile_length_km=60.0",
-        ),
-        "overlap_km": _make_doc(
-            "Longitudinal overlap between adjacent corridor tiles in kilometers.",
-            "GPDouble >= 0 and < tile_length_km (recommended 5-10 km).",
-            "6.0",
-            "Ensures seamless polygon dissolution across tile seams and eliminates edge cloud gaps.",
-            "overlap_km=6.0",
-        ),
-        "closing_iterations": _make_doc(
-            "Number of 4-connected morphological closing steps applied to the 100 m WorldCover water mask before Dijkstra routing.",
-            "GPLong >= 0 (1 for pond-dense corridors like Yangtze, 4 for braided/bridged corridors).",
-            "4",
-            "Higher values bridge narrow dams/weirs during routing; lower values prevent jumping across narrow pond levees.",
-            "closing_iterations=1",
-        ),
-        "dry_land_cost": _make_doc(
-            "Dijkstra pixel traversal cost penalty for crossing dry land outside the water/braid belt.",
-            "GPDouble > 0 (150.0 default; 2000.0 for pond-dense floodplains).",
-            "150.0",
-            "Higher dry land cost forces routing strictly along permanent water even around tortuous meanders.",
-            "dry_land_cost=2000.0",
-        ),
-        "belt_cost_scale": _make_doc(
-            "Cost multiplier applied to non-water pixels inside the dilated braid belt during Dijkstra routing.",
-            "GPDouble > 0 (2.5 default; 80.0 for strict channel-stay).",
-            "2.5",
-            "Increasing belt_cost_scale discourages shortcuts across emergent sandbars or floodplain lakes.",
-            "belt_cost_scale=80.0",
-        ),
-        "out_datum_dir": _make_doc(
-            "Target directory where datum GeoJSONs and verification plots are saved.",
-            "DEFolder path.",
-            "rivers/<river_id>/",
-            "Controls where persistent static datum assets are stored for reuse across multiple extraction years.",
-            "out_datum_dir='rivers/brahmaputra_jamuna'",
-        ),
-        "out_centerline": _make_doc(
-            "Optional ArcGIS feature class destination for the extracted upstream-to-downstream centerline.",
-            "DEFeatureClass (Polyline).",
-            "None (optional)",
-            "Exports the static centerline directly into a FileGDB for immediate visualization in ArcGIS Pro.",
-            "out_centerline='River.gdb/Static_Centerline'",
-        ),
-        "out_stations": _make_doc(
-            "Optional ArcGIS feature class destination for the uniform longitudinal station points.",
-            "DEFeatureClass (Point).",
-            "None (optional)",
-            "Exports the 500 m station datum into a FileGDB for GIS inspection and transect anchoring.",
-            "out_stations='River.gdb/Stations_500m'",
-        ),
-        "out_dem_vrt": _make_doc(
-            "Optional output path for the mosaicked Copernicus GLO-30 30 m DEM Virtual Raster (VRT).",
-            "DEFile (.vrt).",
-            "DEM_Cache/<river_id>_dem_mosaic.vrt",
-            "Provides a local-first DEM cache that speeds up subsequent Tool 0b runs and valley-barrier carving.",
-            "out_dem_vrt='DEM_Cache/yangtze_dem_mosaic.vrt'",
-        ),
-    },
     "RiverBodyExtractor": {
         "in_guide_polyline": _make_doc(
             "Polyline feature layer tracing the approximate upstream-to-downstream river course for quick ad-hoc runs.",
@@ -290,17 +148,17 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "river_config_yaml='rivers/ganga/config.yaml'",
         ),
         "extraction_mode": _make_doc(
-            "Selects the imagery acquisition and processing backend.",
-            "ValueList GPString: Zero-GEE Cloud STAC (Recommended - No Token Required) | Direct Download (Copernicus CDSE + USGS M2M) | Google Earth Engine (GEE Cloud) | Local Pre-Downloaded Imagery Folder.",
-            "Zero-GEE Cloud STAC (Recommended - No Token Required)",
-            "Zero-GEE STAC streams Sentinel-2/Landsat/GLO-30 COGs with zero credentials; Direct Download uses CDSE/USGS tokens; GEE uses cloud export; Local reads an offline folder.",
-            "extraction_mode='Zero-GEE Cloud STAC (Recommended - No Token Required)'",
+            "Selects the Sentinel-2 & Landsat imagery acquisition backend.",
+            "ValueList GPString: Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required) | Direct Download (Copernicus CDSE + USGS M2M) | Local Pre-Downloaded Imagery Folder.",
+            "Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required)",
+            "Cloud STAC streams Sentinel-2 L2A and Landsat C2 L2 COGs without tokens; Direct Download uses CDSE/USGS credentials; Local reads pre-downloaded GeoTIFFs.",
+            "extraction_mode='Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required)'",
         ),
         "imagery_source": _make_doc(
-            "Folder containing pre-downloaded imagery (<Year>/<Month>/...) or local staging folder for Direct Download / GEE modes.",
-            "DEFolder;GPRasterLayer;DEFile (enabled for Local, Direct Download, and GEE modes).",
-            "None (disabled in Zero-GEE STAC mode)",
-            "Supplies offline raster inputs in Local mode or acts as the local download cache directory in Direct Download / GEE modes.",
+            "Folder containing pre-downloaded Sentinel-2/Landsat imagery or local staging folder for Direct Download mode.",
+            "DEFolder;GPRasterLayer;DEFile (enabled for Local and Direct Download modes).",
+            "None (disabled in Cloud STAC mode)",
+            "Supplies offline raster inputs in Local mode or acts as the local download cache directory in Direct Download mode.",
             "imagery_source='D:/Satellite_Archive/Ganga'",
         ),
         "start_year": _make_doc(
@@ -374,11 +232,11 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "dem_path='DEM_Cache/yangtze_dem_mosaic.vrt'",
         ),
         "use_dem_barrier": _make_doc(
-            "Enables 3D DEM relative-relief valley confinement barriers (Step 4b) carved by observed active water.",
+            "Optional 3D DEM relative-relief valley confinement barrier (Step 4b) carved by observed active water.",
             "GPBoolean (True / False).",
-            "True",
-            "Prevents braid bridging or channel closing from jumping over bedrock walls or alluvial terraces without pinching observed gorge water.",
-            "use_dem_barrier=True",
+            "False (off by default; enable for incised mountain/gorge reaches)",
+            "When enabled, prevents braid bridging or closing from crossing steep valley walls or terraces; leave False for unconfined alluvial floodplains.",
+            "use_dem_barrier=False",
         ),
         "barrier_relief_m": _make_doc(
             "Relative elevation height (meters above local riverbed talweg) treated as an impenetrable valley wall.",
@@ -405,8 +263,22 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "Output feature class name for extracted annual Right Bank polylines.",
             "GPString (valid FileGDB feature class name).",
             "Annual_Right_Banks",
-            "Names the right-bank layer consumed directly by Tool 1 (River Bank Change Analysis).",
+            "Names the right-bank layer consumed directly by Tool 2.1 (River Bank Change Analysis).",
             "out_right_bank='Annual_Right_Banks'",
+        ),
+        "out_polygon": _make_doc(
+            "Optional output feature class name for extracted annual active River Polygons (Step 5 belt envelope).",
+            "GPString (valid FileGDB / GeoPackage feature class name).",
+            "Annual_River_Polygons",
+            "Writes the closed polygon representation of the active river channel per year alongside banklines.",
+            "out_polygon='Annual_River_Polygons'",
+        ),
+        "out_centerline": _make_doc(
+            "Optional output feature class name for extracted annual medial-axis Centerlines (Step 9 smoothed).",
+            "GPString (valid FileGDB / GeoPackage feature class name).",
+            "Annual_Centerlines",
+            "Writes the derived centerlines computed symmetrically between the extracted Left and Right banks.",
+            "out_centerline='Annual_Centerlines'",
         ),
         "save_monthly": _make_doc(
             "Saves per-epoch dry-reach stationing segments and intermediate diagnostics when enabled.",
@@ -472,18 +344,11 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "usgs_app_token='***REDACTED***'",
         ),
         "pc_subscription_key": _make_doc(
-            "Optional Microsoft Planetary Computer subscription key for higher STAC SAS rate limits in Zero-GEE mode.",
-            "GPStringHidden (optional; Zero-GEE works anonymously without a key).",
+            "Optional Microsoft Planetary Computer subscription key for higher STAC SAS rate limits in Cloud STAC mode.",
+            "GPStringHidden (optional; Cloud STAC works anonymously without a key).",
             "None",
-            "Reduces throttling on very large continental runs; Zero-GEE STAC succeeds without it.",
+            "Reduces throttling on very large continental runs; Cloud STAC succeeds without it.",
             "pc_subscription_key='***REDACTED***'",
-        ),
-        "gee_project_id": _make_doc(
-            "Google Earth Engine Cloud Project ID required when Extraction Mode is Google Earth Engine (GEE Cloud).",
-            "GPString (optional; or set GEE_PROJECT_ID / EARTHENGINE_PROJECT env var).",
-            "None",
-            "Bills and authorizes GEE REST/batch sub-tile exports under your Earth Engine Cloud project.",
-            "gee_project_id='ee-my-river-project'",
         ),
     },
     "RiverBankChangeAnalysis": {
@@ -760,7 +625,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
 }
 
 
-def build_master_toolbox_xml(tool_count: int = 8) -> str:
+def build_master_toolbox_xml(tool_count: int = 7) -> str:
     """Builds the master `RiverAnalysisTools.pyt.xml` metadata file."""
     root = ET.Element("metadata", {"xml:lang": "en"})
 
@@ -780,27 +645,26 @@ def build_master_toolbox_xml(tool_count: int = 8) -> str:
     data_id_info = ET.SubElement(root, "dataIdInfo")
     id_citation = ET.SubElement(data_id_info, "idCitation")
     ET.SubElement(id_citation, "resTitle").text = (
-        "RiverAnalysisTools: Static Datum, 9-Step Satellite Bankline Extraction, Morphodynamics & ML Forecasting Pipeline"
+        "RiverAnalysisTools: 3-Part River Extraction, Morphometric Analysis & Migration Forecasting Toolbox"
     )
     ET.SubElement(data_id_info, "idPurp").text = (
-        "A production-grade, open-source geospatial and machine learning engineering pipeline "
-        "compatible with ArcGIS Pro 3.x+, headless CLI, and the `river_analysis` Python library for "
-        "static river datum generation, 9-step Polygon-First satellite bankline extraction, DSAS change detection, "
-        "29-field morphodynamics, regime classification, and multi-horizon channel migration forecasting."
+        "Unified ArcGIS Pro 3.x+ toolbox, headless CLI, and zero-ArcPy `river_analysis` Python library organized "
+        "into 3 Parts and 7 Tools: Part 1 extracts river polygons, banklines, and centerlines from Sentinel-2 & Landsat "
+        "using a user guide polyline; Part 2 quantifies historical bank change and 29-field morphometrics; "
+        "Part 3 forecasts future channel migration and compiles publication summaries."
     )
     ET.SubElement(data_id_info, "idAbs").text = (
-        f"RiverAnalysisTools comprises {tool_count} interconnected geoprocessing tools organized into 3 toolsets:\n"
-        "1. Data Acquisition & Bankline Extraction:\n"
-        "   - 0a. Build River Static Reference Datum (RiverStaticDatumBuilder)\n"
-        "   - 0b. Automated River Bankline Extractor (9-Step Engine) (RiverBodyExtractor)\n"
-        "2. Historical Change & Morphodynamics:\n"
-        "   - 1. River Bank Change Analysis (RiverBankChangeAnalysis)\n"
-        "   - 2. Custom Period Change Calculator (CustomPeriodChangeCalculator)\n"
-        "   - 3. Bankline Morphometrics & Kinematics Calculator (BanklineMorphometricsCalculator)\n"
-        "   - 4. Fluvial Regime & Channel Dynamics Classifier (ChannelDynamicsCalculator)\n"
-        "3. Forecasting & Reporting:\n"
-        "   - 5. River Channel Migration Forecaster (RiverMigrationForecaster)\n"
-        "   - 6. River Summary Statistics & Visual Insights Generator (RiverSummaryStatistics)\n\n"
+        f"RiverAnalysisTools comprises {tool_count} interconnected geoprocessing tools organized into 3 Parts:\n"
+        "Part 1 - River Bankline & Polygon Extraction:\n"
+        "   - 1.1 Automated River Bankline, Polygon & Centerline Extractor (RiverBodyExtractor)\n"
+        "Part 2 - Historical Change & Morphometric Analysis:\n"
+        "   - 2.1 River Bank Change Analysis (RiverBankChangeAnalysis)\n"
+        "   - 2.2 Custom Period Change Calculator (CustomPeriodChangeCalculator)\n"
+        "   - 2.3 Bankline Morphometrics & Kinematics (BanklineMorphometricsCalculator)\n"
+        "   - 2.4 Fluvial Regime & Channel Dynamics (ChannelDynamicsCalculator)\n"
+        "Part 3 - Channel Migration Forecasting & Reporting:\n"
+        "   - 3.1 River Channel Migration Forecaster (RiverMigrationForecaster)\n"
+        "   - 3.2 Summary Statistics & Visual Insights (RiverSummaryStatistics)\n\n"
         "Author: Raihan Ahmad Khan (raihanahmadkhan@gmail.com)"
     )
 
@@ -894,9 +758,9 @@ def build_tool_xml_from_instance(tool_cls: Any) -> str:
 
 
 def generate_all_metadata() -> List[str]:
-    """Generates synchronized metadata XMLs for the master toolbox and all 8 tools."""
+    """Generates synchronized metadata XMLs for the master toolbox and all 7 tools."""
     print("=" * 75)
-    print("  UPDATING RIVER ANALYSIS TOOLS METADATA XML SPECIFICATIONS (8 TOOLS)")
+    print("  UPDATING RIVER ANALYSIS TOOLS METADATA XML SPECIFICATIONS (7 TOOLS)")
     print("=" * 75)
 
     pyt_mod = _load_pyt_module(PYT_PATH)

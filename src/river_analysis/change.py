@@ -3,9 +3,8 @@
 river_analysis.change
 =====================
 
-Tools 1 & 2: Pure-Python (ZERO ArcPy) River Bank Change Analysis (`analyze_bank_change`),
-Custom Period Change Calculator (`calculate_custom_period_change`), and Fixed-Datum
-500 m Station Migration (`compute_fixed_datum_migration`).
+Tools 2.1 & 2.2: Pure-Python (ZERO ArcPy) River Bank Change Analysis (`analyze_bank_change`)
+and Custom Period Change Calculator (`calculate_custom_period_change`).
 """
 
 from __future__ import annotations
@@ -852,85 +851,3 @@ def calculate_custom_period_change(
         "fields_added": created_fields,
         "n_transects": len(t_vl),
     }
-
-
-def compute_fixed_datum_migration(
-    stations_geojson: str,
-    left_bank_year1: str,
-    right_bank_year1: str,
-    left_bank_year2: str,
-    right_bank_year2: str,
-    *,
-    year1: int = 2020,
-    year2: int = 2022,
-    search_radius_m: float = 25000.0,
-) -> pd.DataFrame:
-    """
-    Computes fixed-datum perpendicular channel width and bankline migration across
-    500 m static datum stations between `year1` and `year2`.
-    """
-    with open(stations_geojson, "r", encoding="utf-8") as f:
-        st_gj = json.load(f)
-
-    lb1 = _merge_lines_to_single([g for g in read_vector(left_bank_year1, target_crs="EPSG:4326").geometries if g is not None])
-    rb1 = _merge_lines_to_single([g for g in read_vector(right_bank_year1, target_crs="EPSG:4326").geometries if g is not None])
-    lb2 = _merge_lines_to_single([g for g in read_vector(left_bank_year2, target_crs="EPSG:4326").geometries if g is not None])
-    rb2 = _merge_lines_to_single([g for g in read_vector(right_bank_year2, target_crs="EPSG:4326").geometries if g is not None])
-
-    if None in (lb1, rb1, lb2, rb2):
-        raise ValueError("All four bankline inputs must contain valid line geometries.")
-
-    utm = DynamicUTMTransformer("EPSG:4326")
-    feats = st_gj.get("features", [])
-    rows: List[Dict[str, Any]] = []
-    dt_yr = max(1e-6, float(year2 - year1))
-
-    for i, feat in enumerate(feats):
-        props = feat.get("properties") or {}
-        lon, lat = feat["geometry"]["coordinates"][:2]
-        prev_c = feats[max(0, i - 1)]["geometry"]["coordinates"][:2]
-        next_c = feats[min(len(feats) - 1, i + 1)]["geometry"]["coordinates"][:2]
-
-        tf = utm.get_forward_transform(lon, lat)
-        px, py = tf(lon, lat)
-        p0x, p0y = tf(prev_c[0], prev_c[1])
-        p1x, p1y = tf(next_c[0], next_c[1])
-        dx, dy = p1x - p0x, p1y - p0y
-        norm = math.hypot(dx, dy) or 1.0
-        # Left normal = (-dy/norm, dx/norm)
-        nx_l, ny_l = -dy / norm, dx / norm
-
-        transect_utm = LineString([
-            (px - search_radius_m * nx_l, py - search_radius_m * ny_l),
-            (px + search_radius_m * nx_l, py + search_radius_m * ny_l),
-        ])
-
-        def _offset_along_normal(bank_wgs: LineString) -> float:
-            bank_utm = utm.project_geometry_to_local_utm(bank_wgs, lon, lat)
-            pts = _extract_intersection_points(transect_utm, bank_utm)
-            if not pts:
-                return float("nan")
-            best = min(pts, key=lambda q: math.hypot(q.x - px, q.y - py))
-            return float((best.x - px) * nx_l + (best.y - py) * ny_l)
-
-        off_l1 = _offset_along_normal(lb1)
-        off_r1 = _offset_along_normal(rb1)
-        off_l2 = _offset_along_normal(lb2)
-        off_r2 = _offset_along_normal(rb2)
-
-        w1 = abs(off_l1 - off_r1) if np.isfinite(off_l1) and np.isfinite(off_r1) else float("nan")
-        w2 = abs(off_l2 - off_r2) if np.isfinite(off_l2) and np.isfinite(off_r2) else float("nan")
-        c1 = 0.5 * (off_l1 + off_r1) if np.isfinite(off_l1) and np.isfinite(off_r1) else float("nan")
-        c2 = 0.5 * (off_l2 + off_r2) if np.isfinite(off_l2) and np.isfinite(off_r2) else float("nan")
-
-        rows.append({
-            "station_id": props.get("station_id", i),
-            "station_km": props.get("station_km", i * 0.5),
-            f"Width_{year1}_m": round(w1, 2) if np.isfinite(w1) else np.nan,
-            f"Width_{year2}_m": round(w2, 2) if np.isfinite(w2) else np.nan,
-            "Width_Change_m": round(w2 - w1, 2) if np.isfinite(w1) and np.isfinite(w2) else np.nan,
-            "Centerline_Shift_m": round(c2 - c1, 2) if np.isfinite(c1) and np.isfinite(c2) else np.nan,
-            "Centerline_Rate_m_yr": round((c2 - c1) / dt_yr, 2) if np.isfinite(c1) and np.isfinite(c2) else np.nan,
-        })
-
-    return pd.DataFrame(rows)

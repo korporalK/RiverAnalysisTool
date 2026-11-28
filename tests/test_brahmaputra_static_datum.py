@@ -13,10 +13,13 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
-from generate_gee_script import generate_corridor_tiles
-from generate_river_static_datum import BRAHMAPUTRA_SPEC, validate_centerline_qa
-from utils_config import load_river_config
-from utils_crs import enforce_upstream_to_downstream
+from experiments.legacy.stage0_worldcover_datum.generate_river_static_datum import (
+    BRAHMAPUTRA_SPEC,
+    validate_centerline_qa,
+)
+from scripts.utils_config import load_river_config
+from scripts.utils_corridor import generate_corridor_tiles
+from scripts.utils_crs import enforce_upstream_to_downstream
 
 
 def _open_vrt_bounds(vrt_path: str):
@@ -53,7 +56,7 @@ def test_ganga_2020_dem_vrt_and_gee_script():
         assert vmin_lon <= tmin_lon and tmax_lon <= vmax_lon, f"{tile['label']} X outside VRT bounds"
         assert vmin_lat <= tmin_lat and tmax_lat <= vmax_lat, f"{tile['label']} Y outside VRT bounds"
 
-    js_path = os.path.join(REPO_ROOT, "scripts", "RiverInputExport_ganga.js")
+    js_path = os.path.join(REPO_ROOT, "experiments", "legacy", "gee_comparison", "RiverInputExport_ganga.js")
     assert os.path.exists(js_path)
     with open(js_path, "r", encoding="utf-8") as f:
         js_text = f.read()
@@ -152,7 +155,7 @@ def test_brahmaputra_stations_and_dem_vrts():
 
 def test_brahmaputra_option_a_gee_script():
     """Verify generated Option A GEE script for Brahmaputra-Jamuna 2022 & 2024 requires zero manual edits."""
-    js_path = os.path.join(REPO_ROOT, "scripts", "RiverInputExport_brahmaputra_jamuna.js")
+    js_path = os.path.join(REPO_ROOT, "experiments", "legacy", "gee_comparison", "RiverInputExport_brahmaputra_jamuna.js")
     assert os.path.exists(js_path)
     with open(js_path, "r", encoding="utf-8") as f:
         js_text = f.read()

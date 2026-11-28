@@ -3,7 +3,7 @@
 river_analysis.pipeline
 =======================
 
-High-level `RiverPipeline` facade tying Stage 0 through Tool 6 together cleanly.
+High-level `RiverPipeline` facade tying Part 1 (Tool 1.1) through Part 3 (Tool 3.2) together cleanly.
 """
 
 from __future__ import annotations
@@ -15,11 +15,9 @@ from river_analysis.change import (
     BankChangeResult,
     analyze_bank_change,
     calculate_custom_period_change,
-    compute_fixed_datum_migration,
 )
 from river_analysis.config import RiverConfig, load_river_config
 from river_analysis.credentials import CredentialsConfig
-from river_analysis.datum import build_static_datum
 from river_analysis.dynamics import classify_channel_dynamics
 from river_analysis.extraction import ExtractionResult, extract_banklines
 from river_analysis.forecasting import ForecastResult, forecast_migration
@@ -30,7 +28,7 @@ from river_analysis.reporting import generate_insight_plots, generate_summary_st
 class RiverPipeline:
     """
     Unified high-level orchestrator for the 100% open-source, zero-ArcPy
-    River Analysis pipeline (Stage 0 -> Tool 6).
+    River Analysis pipeline (Part 1 Tool 1.1 -> Part 2 Tools 2.1-2.4 -> Part 3 Tools 3.1-3.2).
     """
 
     def __init__(
@@ -55,13 +53,6 @@ class RiverPipeline:
         self.credentials = credentials or CredentialsConfig.resolve()
         self.default_container = os.path.join(self.workspace_dir, f"river_analysis.{self.output_format}")
 
-    def build_datum(self, river_id: Optional[str] = None, **kwargs: Any) -> Dict[str, Any]:
-        return build_static_datum(
-            river_id=river_id or (self.config.river.id if self.config else None),
-            output_dir=kwargs.pop("output_dir", self.workspace_dir),
-            **kwargs,
-        )
-
     def extract(
         self,
         guide_polyline: Optional[str] = None,
@@ -69,6 +60,7 @@ class RiverPipeline:
         source_mode: str = "nogee_stac",
         start_year: int = 2022,
         end_year: Optional[int] = None,
+        use_dem_barrier: bool = False,
         out_path: Optional[str] = None,
         **kwargs: Any,
     ) -> ExtractionResult:
@@ -78,6 +70,7 @@ class RiverPipeline:
             source_mode=source_mode,
             start_year=start_year,
             end_year=end_year,
+            use_dem_barrier=use_dem_barrier,
             out_path=out_path or self.default_container,
             credentials=self.credentials,
             **kwargs,
@@ -226,7 +219,7 @@ class RiverPipeline:
         out_csv_dir: Optional[str] = None,
         out_figures_dir: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Runs Tools 1 -> 2 -> 3 -> 4 -> 5 -> 6 end-to-end on banklines."""
+        """Runs Part 2 -> Part 3 (Tools 2.1 -> 2.2 -> 2.3 -> 2.4 -> 3.1 -> 3.2) end-to-end on banklines."""
         change_res = self.analyze_change(
             left_bank=left_bank,
             right_bank=right_bank,

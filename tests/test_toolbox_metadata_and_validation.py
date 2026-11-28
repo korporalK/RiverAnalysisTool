@@ -101,17 +101,17 @@ def test_toolbox_categories_and_backward_compatible_class_names(monkeypatch: pyt
     tb = pyt.Toolbox()
 
     assert tb.alias == "RiverAnalysisTools"
-    assert len(tb.tools) == 8
+    assert len(tb.tools) == 7
+    assert not os.path.exists(os.path.join(REPO_ROOT, "RiverAnalysisTools.RiverStaticDatumBuilder.pyt.xml"))
 
     expected = [
-        ("RiverStaticDatumBuilder", "0a. Build River Static Reference Datum", "1. Data Acquisition & Bankline Extraction"),
-        ("RiverBodyExtractor", "0b. Automated River Bankline Extractor (9-Step Engine)", "1. Data Acquisition & Bankline Extraction"),
-        ("RiverBankChangeAnalysis", "1. River Bank Change Analysis", "2. Historical Change & Morphodynamics"),
-        ("CustomPeriodChangeCalculator", "2. Custom Period Change Calculator", "2. Historical Change & Morphodynamics"),
-        ("BanklineMorphometricsCalculator", "3. Bankline Morphometrics & Kinematics Calculator", "2. Historical Change & Morphodynamics"),
-        ("ChannelDynamicsCalculator", "4. Fluvial Regime & Channel Dynamics Classifier", "2. Historical Change & Morphodynamics"),
-        ("RiverMigrationForecaster", "5. River Channel Migration Forecaster", "3. Forecasting & Reporting"),
-        ("RiverSummaryStatistics", "6. River Summary Statistics & Visual Insights Generator", "3. Forecasting & Reporting"),
+        ("RiverBodyExtractor", "1.1 Automated River Bankline, Polygon & Centerline Extractor", "Part 1 - River Bankline & Polygon Extraction"),
+        ("RiverBankChangeAnalysis", "2.1 River Bank Change Analysis", "Part 2 - Historical Change & Morphometric Analysis"),
+        ("CustomPeriodChangeCalculator", "2.2 Custom Period Change Calculator", "Part 2 - Historical Change & Morphometric Analysis"),
+        ("BanklineMorphometricsCalculator", "2.3 Bankline Morphometrics & Kinematics", "Part 2 - Historical Change & Morphometric Analysis"),
+        ("ChannelDynamicsCalculator", "2.4 Fluvial Regime & Channel Dynamics", "Part 2 - Historical Change & Morphometric Analysis"),
+        ("RiverMigrationForecaster", "3.1 River Channel Migration Forecaster", "Part 3 - Channel Migration Forecasting & Reporting"),
+        ("RiverSummaryStatistics", "3.2 Summary Statistics & Visual Insights", "Part 3 - Channel Migration Forecasting & Reporting"),
     ]
     actual = [(cls.__name__, cls().label, cls().category) for cls in tb.tools]
     assert actual == expected
@@ -157,7 +157,7 @@ def test_all_xml_metadata_100_percent_parameter_correspondence(monkeypatch: pyte
             assert len(cref.strip()) > 20, f"{tool_name}.{p.name}: commandReference too short"
 
 
-def test_tool0b_secret_parameters_use_gpstringhidden_and_sar_removed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tool1_1_secret_parameters_use_gpstringhidden_and_sar_and_gee_removed(monkeypatch: pytest.MonkeyPatch) -> None:
     _install_mock_arcpy(monkeypatch)
     pyt = _load_pyt()
     tool = pyt.RiverBodyExtractor()
@@ -168,9 +168,14 @@ def test_tool0b_secret_parameters_use_gpstringhidden_and_sar_removed(monkeypatch
         assert pm[secret_name].datatype == "GPStringHidden"
         assert pm[secret_name].category == "API Credentials & Authentication"
 
-    for non_secret in ("credentials_json_file", "cdse_client_id", "cdse_username", "usgs_username", "gee_project_id"):
+    for non_secret in ("credentials_json_file", "cdse_client_id", "cdse_username", "usgs_username"):
         assert non_secret in pm
         assert pm[non_secret].category == "API Credentials & Authentication"
+
+    assert "gee_project_id" not in pm
+    assert "out_polygon" in pm and pm["out_polygon"].value == "Annual_River_Polygons"
+    assert "out_centerline" in pm and pm["out_centerline"].value == "Annual_Centerlines"
+    assert pm["use_dem_barrier"].value is False
 
     # Sentinel-1 SAR must not be in the active V1 sensor dropdown
     sensor_choices = pm["sensor_type"].filter.list
@@ -197,11 +202,10 @@ def test_tool0b_secret_parameters_use_gpstringhidden_and_sar_removed(monkeypatch
     assert "***REDACTED***" in dumped
 
 
-def test_tool0b_update_parameters_and_messages_modes_and_credentials(
+def test_tool1_1_update_parameters_and_messages_modes_and_credentials(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
     _install_mock_arcpy(monkeypatch)
-    # Clear any ambient credential env vars for deterministic testing
     for var in (
         "RIVER_ANALYSIS_CREDS",
         "CDSE_CLIENT_ID",
@@ -214,9 +218,6 @@ def test_tool0b_update_parameters_and_messages_modes_and_credentials(
         "USGS_TOKEN",
         "PC_SDK_SUBSCRIPTION_KEY",
         "PC_SUBSCRIPTION_KEY",
-        "GEE_PROJECT_ID",
-        "EARTHENGINE_PROJECT",
-        "GOOGLE_CLOUD_PROJECT",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -225,16 +226,16 @@ def test_tool0b_update_parameters_and_messages_modes_and_credentials(
     params = tool.getParameterInfo()
     pm = {p.name: p for p in params}
 
-    # 1. Zero-GEE STAC mode: requires no credentials; works with river_config_yaml alone
+    # 1. Cloud STAC mode: requires no credentials; DEM barrier relief disabled when off by default
     yaml_file = tmp_path / "river.yaml"
     yaml_file.write_text("river:\n  id: test\n", encoding="utf-8")
     pm["river_config_yaml"].value = str(yaml_file)
-    pm["extraction_mode"].value = "Zero-GEE Cloud STAC (Recommended - No Token Required)"
+    pm["extraction_mode"].value = "Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required)"
     tool.updateParameters(params)
     assert pm["imagery_source"].enabled is False
     assert pm["cdse_client_secret"].enabled is False
-    assert pm["gee_project_id"].enabled is False
     assert pm["pc_subscription_key"].enabled is True
+    assert pm["barrier_relief_m"].enabled is False
     tool.updateMessages(params)
     assert not any(p.hasError() for p in params)
 
@@ -262,7 +263,6 @@ def test_tool0b_update_parameters_and_messages_modes_and_credentials(
     assert pm["imagery_source"].enabled is True
     assert pm["cdse_client_secret"].enabled is True
     assert pm["usgs_app_token"].enabled is True
-    assert pm["gee_project_id"].enabled is False
     tool.updateMessages(params)
     assert pm["cdse_client_id"].hasError()
     assert pm["usgs_username"].hasError()
@@ -283,20 +283,7 @@ def test_tool0b_update_parameters_and_messages_modes_and_credentials(
     assert not pm["cdse_client_id"].hasError()
     assert not pm["usgs_username"].hasError()
 
-    # 5. GEE mode requires gee_project_id (explicit, JSON, or env var)
-    pm["credentials_json_file"].value = None
-    pm["extraction_mode"].value = "Google Earth Engine (GEE Cloud)"
-    tool.updateParameters(params)
-    assert pm["gee_project_id"].enabled is True
-    assert pm["cdse_client_id"].enabled is False
-    tool.updateMessages(params)
-    assert pm["gee_project_id"].hasError()
-
-    monkeypatch.setenv("GEE_PROJECT_ID", "ee-test-project")
-    tool.updateMessages(params)
-    assert not pm["gee_project_id"].hasError()
-
-    # 6. Local mode requires imagery_source and disables all credential fields
+    # 5. Local mode requires imagery_source and disables all credential fields
     pm["extraction_mode"].value = "Local Pre-Downloaded Imagery Folder"
     tool.updateParameters(params)
     assert pm["imagery_source"].enabled is True
@@ -313,6 +300,7 @@ def test_tool0b_update_parameters_and_messages_modes_and_credentials(
     pm["buffer_km"].value = -5.0
     pm["trim_km"].value = -1.0
     pm["min_area_ha"].value = 0.0
+    pm["use_dem_barrier"].value = True
     pm["barrier_relief_m"].value = -10.0
     tool.updateMessages(params)
     assert pm["start_year"].hasError()
@@ -322,25 +310,11 @@ def test_tool0b_update_parameters_and_messages_modes_and_credentials(
     assert pm["barrier_relief_m"].hasError()
 
 
-def test_tool0a_and_tools1_to_6_validation_and_updates(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tools_2_1_to_3_2_validation_and_updates(monkeypatch: pytest.MonkeyPatch) -> None:
     _install_mock_arcpy(monkeypatch)
     pyt = _load_pyt()
 
-    # Tool 0a: RiverStaticDatumBuilder
-    t0a = pyt.RiverStaticDatumBuilder()
-    p0a = t0a.getParameterInfo()
-    pm0a = {p.name: p for p in p0a}
-    pm0a["river_preset"].value = "brahmaputra_jamuna"
-    pm0a["river_preset"].altered = True
-    t0a.updateParameters(p0a)
-    assert pm0a["river_id"].value == "brahmaputra_jamuna"
-    assert pm0a["start_lonlat"].enabled is False
-    pm0a["overlap_km"].value = 80.0
-    pm0a["tile_length_km"].value = 60.0
-    t0a.updateMessages(p0a)
-    assert pm0a["overlap_km"].hasError()
-
-    # Tool 1: RiverBankChangeAnalysis
+    # Tool 2.1: RiverBankChangeAnalysis
     t1 = pyt.RiverBankChangeAnalysis()
     p1 = t1.getParameterInfo()
     p1[1].value = "right_bank.shp"
@@ -388,10 +362,10 @@ def test_cli_help_and_validate_only(tmp_path: Any) -> None:
 
     res_list = subprocess.run([sys.executable, cli_path, "--list-tools"], capture_output=True, text=True, check=False)
     assert res_list.returncode == 0
-    assert "RiverStaticDatumBuilder" in res_list.stdout
+    assert "RiverStaticDatumBuilder" not in res_list.stdout
     assert "RiverBodyExtractor" in res_list.stdout
 
-    for subcmd in ("static-datum", "extract", "bank-change", "custom-period", "morphometrics", "dynamics", "forecast", "summary"):
+    for subcmd in ("extract", "bank-change", "custom-period", "morphometrics", "dynamics", "forecast", "summary"):
         res_sub = subprocess.run([sys.executable, cli_path, subcmd, "--help"], capture_output=True, text=True, check=False)
         assert res_sub.returncode == 0, f"{subcmd} --help failed: {res_sub.stderr}"
 
@@ -407,7 +381,7 @@ def test_cli_help_and_validate_only(tmp_path: Any) -> None:
             "--river-config-yaml",
             str(yaml_file),
             "--extraction-mode",
-            "Zero-GEE Cloud STAC (Recommended - No Token Required)",
+            "Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required)",
             "--start-year",
             "2022",
             "--end-year",
@@ -421,8 +395,8 @@ def test_cli_help_and_validate_only(tmp_path: Any) -> None:
     assert "[OK] RiverBodyExtractor" in res_val.stdout
 
 
-def test_all_8_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
-    """Verifies thin adapter execute() across all 8 tools against exact river_analysis signatures."""
+def test_all_7_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    """Verifies thin adapter execute() across all 7 tools against exact river_analysis signatures."""
     _install_mock_arcpy(monkeypatch)
     calls: Dict[str, Dict[str, Any]] = {}
 
@@ -445,28 +419,9 @@ def test_all_8_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
             return ret if ret is not None else {"ok": name}
         return _fn
 
-    from dataclasses import dataclass
-
-    @dataclass(frozen=True)
-    class _FakeRiverDatumSpec:
-        river_id: str
-        river_name: str
-        start_lonlat: Any
-        end_lonlat: Any
-        bounds_wgs84: Any
-        waypoints_lonlat: Any
-        expected_flow_vector: Any
-        expected_flow_direction_deg: float
-        closing_iterations: int = 4
-        dry_land_cost: float = 150.0
-        belt_cost_scale: float = 2.5
-
     ra_pkg = types.ModuleType("river_analysis")
     ra_creds = types.ModuleType("river_analysis.credentials")
     ra_creds.CredentialsConfig = _FakeCredsCls
-    ra_datum = types.ModuleType("river_analysis.datum")
-    ra_datum.RiverDatumSpec = _FakeRiverDatumSpec
-    ra_datum.build_static_datum = _rec("build_static_datum", {"centerline_geojson": str(tmp_path / "cl.geojson")})
     ra_ext = types.ModuleType("river_analysis.extraction")
     ra_ext.extract_banklines = _rec(
         "extract_banklines",
@@ -500,7 +455,6 @@ def test_all_8_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
     for mod_name, mod_obj in (
         ("river_analysis", ra_pkg),
         ("river_analysis.credentials", ra_creds),
-        ("river_analysis.datum", ra_datum),
         ("river_analysis.extraction", ra_ext),
         ("river_analysis.change", ra_chg),
         ("river_analysis.morphometrics", ra_morph),
@@ -512,38 +466,21 @@ def test_all_8_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
 
     pyt = _load_pyt()
 
-    # 0a preset & custom RiverDatumSpec check
-    t0a = pyt.RiverStaticDatumBuilder()
-    p0a = t0a.getParameterInfo()
-    p0a[0].value = "brahmaputra_jamuna"
-    p0a[1].value = "brahmaputra_jamuna"
-    t0a.execute(p0a, None)
-    assert calls["build_static_datum"]["kwargs"]["river_id"] == "brahmaputra_jamuna"
-    assert calls["build_static_datum"]["kwargs"]["station_spacing_m"] == 500.0
-
-    p0a_c = t0a.getParameterInfo()
-    pm0a_c = {p.name: p for p in p0a_c}
-    pm0a_c["river_id"].value = "custom_test"
-    pm0a_c["start_lonlat"].value = "80.0, 25.0"
-    pm0a_c["end_lonlat"].value = "82.0, 24.5"
-    t0a.execute(p0a_c, None)
-    assert isinstance(calls["build_static_datum"]["kwargs"]["spec"], _FakeRiverDatumSpec)
-    assert calls["build_static_datum"]["kwargs"]["spec"].river_id == "custom_test"
-
-    # 0b source_mode mapping check
-    assert set(pyt.EXTRACTION_MODE_TO_SOURCE_MODE.values()) == {"nogee_stac", "m2m_download", "gee", "local_tiles"}
-    t0b = pyt.RiverBodyExtractor()
-    p0b = t0b.getParameterInfo()
-    pm0b = {p.name: p for p in p0b}
-    pm0b["in_guide_polyline"].value = "guide.shp"
-    pm0b["extraction_mode"].value = pyt.EXTRACTION_MODES[1]
-    pm0b["usgs_app_token"].value = "secret-tok"
-    pm0b["gee_project_id"].value = "ee-proj"
-    t0b.execute(p0b, None)
+    # Tool 1.1 source_mode, outputs & optional DEM barrier check
+    assert set(pyt.EXTRACTION_MODE_TO_SOURCE_MODE.values()) == {"nogee_stac", "m2m_download", "local_tiles"}
+    t11 = pyt.RiverBodyExtractor()
+    p11 = t11.getParameterInfo()
+    pm11 = {p.name: p for p in p11}
+    pm11["in_guide_polyline"].value = "guide.shp"
+    pm11["extraction_mode"].value = pyt.EXTRACTION_MODES[1]
+    pm11["usgs_app_token"].value = "secret-tok"
+    t11.execute(p11, None)
     assert calls["CredentialsConfig.resolve"]["usgs_token"] == "secret-tok"
-    assert calls["CredentialsConfig.resolve"]["gee_project"] == "ee-proj"
     assert calls["extract_banklines"]["kwargs"]["source_mode"] == "m2m_download"
     assert calls["extract_banklines"]["kwargs"]["guide_polyline"] == "guide.shp"
+    assert calls["extract_banklines"]["kwargs"]["use_dem_barrier"] is False
+    assert calls["extract_banklines"]["kwargs"]["out_polygon"] == "Annual_River_Polygons"
+    assert calls["extract_banklines"]["kwargs"]["out_centerline"] == "Annual_Centerlines"
 
     # 1
     t1 = pyt.RiverBankChangeAnalysis()

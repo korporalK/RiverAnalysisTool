@@ -21,13 +21,14 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from scripts.RiverBodyExtractor import REACH_TABLE
-from scripts.generate_gee_script import generate_corridor_tiles, generate_gee_script, render_gee_javascript
-from scripts.gee_river_exporter import (
+from experiments.legacy.gee_comparison.generate_gee_script import generate_gee_script, render_gee_javascript
+from experiments.legacy.gee_comparison.gee_river_exporter import (
     CANONICAL_MASK_BANDS,
     main as exporter_cli_main,
     merge_geotiff_chunks,
     plan_utm_subtile_chunks,
 )
+from scripts.utils_corridor import generate_corridor_tiles
 from scripts.utils_config import (
     RiverConfig,
     load_river_config,

@@ -9,8 +9,8 @@
     <ModDate>20261127</ModDate>
     <ModTime>180000</ModTime>
   </Esri>
-  <tool name="RiverMigrationForecaster" displayname="5. River Channel Migration Forecaster" toolboxalias="RiverAnalysisTools">
-    <summary>&lt;div&gt;&lt;p&gt;&lt;b&gt;5. River Channel Migration Forecaster&lt;/b&gt; forecasts future river banklines, centerlines, wetted polygons, and dynamic 95% CI setback corridors (scaling with dt^0.22) using the coupled Centerline + Width formulation (guaranteeing zero bankline inversions) across 6 ML/state-space models.&lt;/p&gt;&lt;/div&gt;</summary>
+  <tool name="RiverMigrationForecaster" displayname="3.1 River Channel Migration Forecaster" toolboxalias="RiverAnalysisTools">
+    <summary>&lt;div&gt;&lt;p&gt;&lt;b&gt;3.1 River Channel Migration Forecaster&lt;/b&gt; forecasts future river banklines, centerlines, wetted polygons, and dynamic 95% CI setback corridors (scaling with dt^0.22) using the coupled Centerline + Width formulation (guaranteeing zero bankline inversions) across ML/state-space models (Article 2, Part B).&lt;/p&gt;&lt;/div&gt;</summary>
     <parameters>
       <param name="in_transects" displayname="Input Transects Feature Class" type="Required" direction="Input" datatype="GPFeatureLayer">
         <dialogReference>&lt;div&gt;&lt;p&gt;Morphometrically enriched transects feature class from Tool 3.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Valid Types / Units / Range:&lt;/b&gt; GPFeatureLayer (Polyline, Projected CRS).&lt;br/&gt;&lt;b&gt;Default:&lt;/b&gt; Required input&lt;/p&gt;&lt;p&gt;&lt;b&gt;Effect on Results:&lt;/b&gt; Supplies the physical predictors (curvature, Hickin Rc/W, spatial lags, neck ratio) for ML training.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Example:&lt;/b&gt; &lt;code&gt;in_transects=&amp;#x27;River.gdb/river_transects_morphometrics&amp;#x27;&lt;/code&gt;&lt;/p&gt;&lt;/div&gt;</dialogReference>

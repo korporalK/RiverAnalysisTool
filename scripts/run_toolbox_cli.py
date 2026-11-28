@@ -34,34 +34,36 @@ for _p in (SRC_DIR, SCRIPTS_DIR, REPO_ROOT):
 
 
 TOOL_ALIASES: Dict[str, str] = {
-    "0a": "RiverStaticDatumBuilder",
-    "static-datum": "RiverStaticDatumBuilder",
-    "RiverStaticDatumBuilder": "RiverStaticDatumBuilder",
-    "0b": "RiverBodyExtractor",
+    "1.1": "RiverBodyExtractor",
     "extract": "RiverBodyExtractor",
     "RiverBodyExtractor": "RiverBodyExtractor",
+    "2.1": "RiverBankChangeAnalysis",
     "1": "RiverBankChangeAnalysis",
     "bank-change": "RiverBankChangeAnalysis",
     "RiverBankChangeAnalysis": "RiverBankChangeAnalysis",
+    "2.2": "CustomPeriodChangeCalculator",
     "2": "CustomPeriodChangeCalculator",
     "custom-period": "CustomPeriodChangeCalculator",
     "CustomPeriodChangeCalculator": "CustomPeriodChangeCalculator",
+    "2.3": "BanklineMorphometricsCalculator",
     "3": "BanklineMorphometricsCalculator",
     "morphometrics": "BanklineMorphometricsCalculator",
     "BanklineMorphometricsCalculator": "BanklineMorphometricsCalculator",
+    "2.4": "ChannelDynamicsCalculator",
     "4": "ChannelDynamicsCalculator",
     "dynamics": "ChannelDynamicsCalculator",
     "ChannelDynamicsCalculator": "ChannelDynamicsCalculator",
+    "3.1": "RiverMigrationForecaster",
     "5": "RiverMigrationForecaster",
     "forecast": "RiverMigrationForecaster",
     "RiverMigrationForecaster": "RiverMigrationForecaster",
+    "3.2": "RiverSummaryStatistics",
     "6": "RiverSummaryStatistics",
     "summary": "RiverSummaryStatistics",
     "RiverSummaryStatistics": "RiverSummaryStatistics",
 }
 
 TOOL_PRIMARY_COMMAND: Dict[str, str] = {
-    "RiverStaticDatumBuilder": "static-datum",
     "RiverBodyExtractor": "extract",
     "RiverBankChangeAnalysis": "bank-change",
     "CustomPeriodChangeCalculator": "custom-period",
@@ -138,14 +140,14 @@ class _CLIMessages:
 
 
 def build_parser(pyt_mod: Any) -> Tuple[argparse.ArgumentParser, Dict[str, Any]]:
-    """Builds the top-level CLI parser with subcommands for all 8 tools."""
+    """Builds the top-level CLI parser with subcommands for all 7 tools."""
     tb = pyt_mod.Toolbox()
     tool_classes: Dict[str, Any] = {cls.__name__: cls for cls in tb.tools}
 
     parser = argparse.ArgumentParser(
         prog="run_toolbox_cli.py",
         description=(
-            "RiverAnalysisTools CLI: Run any of the 8 ArcGIS Pro Toolbox tools from the command line "
+            "RiverAnalysisTools CLI: Run any of the 7 ArcGIS Pro Toolbox tools from the command line "
             "(uses ArcPy when licensed, or delegates seamlessly to `river_analysis` / `utils_arcpy_shim`)."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -153,7 +155,7 @@ def build_parser(pyt_mod: Any) -> Tuple[argparse.ArgumentParser, Dict[str, Any]]
     parser.add_argument(
         "--list-tools",
         action="store_true",
-        help="List all 8 toolbox tools, categories, and CLI subcommands, then exit.",
+        help="List all 7 toolbox tools, categories, and CLI subcommands, then exit.",
     )
 
     subparsers = parser.add_subparsers(dest="command", metavar="<tool>")
@@ -261,7 +263,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if getattr(args, "list_tools", False) or not getattr(args, "command", None):
         tb = pyt_mod.Toolbox()
         if getattr(args, "list_tools", False):
-            print("RiverAnalysisTools (8 Tools):")
+            print("RiverAnalysisTools (3 Parts / 7 Tools):")
             for cls in tb.tools:
                 inst = cls()
                 cmd = TOOL_PRIMARY_COMMAND[cls.__name__]

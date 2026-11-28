@@ -61,7 +61,7 @@ if SCRIPTS_DIR not in sys.path:
 
 import scripts.join_full_corridor_banklines as join_mod
 import scripts.RiverBodyExtractor as rbe
-from scripts.generate_gee_script import generate_corridor_tiles
+from scripts.utils_corridor import generate_corridor_tiles
 from scripts.TopographicConstraint import (
     build_topographic_barrier_polygon,
     detect_valley_confinement,

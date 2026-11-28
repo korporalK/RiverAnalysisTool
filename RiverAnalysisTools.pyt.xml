@@ -15,21 +15,20 @@
   </toolbox>
   <dataIdInfo>
     <idCitation>
-      <resTitle>RiverAnalysisTools: Static Datum, 9-Step Satellite Bankline Extraction, Morphodynamics &amp; ML Forecasting Pipeline</resTitle>
+      <resTitle>RiverAnalysisTools: 3-Part River Extraction, Morphometric Analysis &amp; Migration Forecasting Toolbox</resTitle>
     </idCitation>
-    <idPurp>A production-grade, open-source geospatial and machine learning engineering pipeline compatible with ArcGIS Pro 3.x+, headless CLI, and the `river_analysis` Python library for static river datum generation, 9-step Polygon-First satellite bankline extraction, DSAS change detection, 29-field morphodynamics, regime classification, and multi-horizon channel migration forecasting.</idPurp>
-    <idAbs>RiverAnalysisTools comprises 8 interconnected geoprocessing tools organized into 3 toolsets:
-1. Data Acquisition &amp; Bankline Extraction:
-   - 0a. Build River Static Reference Datum (RiverStaticDatumBuilder)
-   - 0b. Automated River Bankline Extractor (9-Step Engine) (RiverBodyExtractor)
-2. Historical Change &amp; Morphodynamics:
-   - 1. River Bank Change Analysis (RiverBankChangeAnalysis)
-   - 2. Custom Period Change Calculator (CustomPeriodChangeCalculator)
-   - 3. Bankline Morphometrics &amp; Kinematics Calculator (BanklineMorphometricsCalculator)
-   - 4. Fluvial Regime &amp; Channel Dynamics Classifier (ChannelDynamicsCalculator)
-3. Forecasting &amp; Reporting:
-   - 5. River Channel Migration Forecaster (RiverMigrationForecaster)
-   - 6. River Summary Statistics &amp; Visual Insights Generator (RiverSummaryStatistics)
+    <idPurp>Unified ArcGIS Pro 3.x+ toolbox, headless CLI, and zero-ArcPy `river_analysis` Python library organized into 3 Parts and 7 Tools: Part 1 extracts river polygons, banklines, and centerlines from Sentinel-2 &amp; Landsat using a user guide polyline; Part 2 quantifies historical bank change and 29-field morphometrics; Part 3 forecasts future channel migration and compiles publication summaries.</idPurp>
+    <idAbs>RiverAnalysisTools comprises 7 interconnected geoprocessing tools organized into 3 Parts:
+Part 1 - River Bankline &amp; Polygon Extraction:
+   - 1.1 Automated River Bankline, Polygon &amp; Centerline Extractor (RiverBodyExtractor)
+Part 2 - Historical Change &amp; Morphometric Analysis:
+   - 2.1 River Bank Change Analysis (RiverBankChangeAnalysis)
+   - 2.2 Custom Period Change Calculator (CustomPeriodChangeCalculator)
+   - 2.3 Bankline Morphometrics &amp; Kinematics (BanklineMorphometricsCalculator)
+   - 2.4 Fluvial Regime &amp; Channel Dynamics (ChannelDynamicsCalculator)
+Part 3 - Channel Migration Forecasting &amp; Reporting:
+   - 3.1 River Channel Migration Forecaster (RiverMigrationForecaster)
+   - 3.2 Summary Statistics &amp; Visual Insights (RiverSummaryStatistics)
 
 Author: Raihan Ahmad Khan (raihanahmadkhan@gmail.com)</idAbs>
     <searchKeys>

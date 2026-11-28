@@ -9,8 +9,8 @@
     <ModDate>20261127</ModDate>
     <ModTime>180000</ModTime>
   </Esri>
-  <tool name="ChannelDynamicsCalculator" displayname="4. Fluvial Regime &amp; Channel Dynamics Classifier" toolboxalias="RiverAnalysisTools">
-    <summary>&lt;div&gt;&lt;p&gt;&lt;b&gt;4. Fluvial Regime &amp;amp; Channel Dynamics Classifier&lt;/b&gt; classifies 14 geomorphic fluvial regimes, 5-tier Bank Stability Hazard scores, Hickin-Nanson outer-bank attack zones (Rc/W in 2.0-3.2), cutoff threats, and dominant bank activity processes across NBM periods.&lt;/p&gt;&lt;/div&gt;</summary>
+  <tool name="ChannelDynamicsCalculator" displayname="2.4 Fluvial Regime &amp; Channel Dynamics" toolboxalias="RiverAnalysisTools">
+    <summary>&lt;div&gt;&lt;p&gt;&lt;b&gt;2.4 Fluvial Regime &amp;amp; Channel Dynamics&lt;/b&gt; classifies 14 geomorphic fluvial regimes, 5-tier Bank Stability Hazard scores, Hickin-Nanson outer-bank attack zones (Rc/W in 2.0-3.2), cutoff threats, and dominant bank activity processes across NBM periods.&lt;/p&gt;&lt;/div&gt;</summary>
     <parameters>
       <param name="in_transects" displayname="Input Transects with NBM Statistics" type="Required" direction="Input" datatype="GPFeatureLayer">
         <dialogReference>&lt;div&gt;&lt;p&gt;Transects feature class containing NBM_&amp;lt;period&amp;gt;_L_m / R_m fields (and optionally Tool 3 morphometrics).&lt;/p&gt;&lt;p&gt;&lt;b&gt;Valid Types / Units / Range:&lt;/b&gt; GPFeatureLayer (Polyline).&lt;br/&gt;&lt;b&gt;Default:&lt;/b&gt; Required input&lt;/p&gt;&lt;p&gt;&lt;b&gt;Effect on Results:&lt;/b&gt; Receives appended Width_Change, Migration, Dominant_Activity, Fluvial_Regime, Stability_Hazard, and Planform_Mech fields.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Example:&lt;/b&gt; &lt;code&gt;in_transects=&amp;#x27;River.gdb/river_transects_morphometrics&amp;#x27;&lt;/code&gt;&lt;/p&gt;&lt;/div&gt;</dialogReference>

@@ -22,7 +22,7 @@ from shapely.ops import transform as shp_transform
 
 import scripts.RiverBodyExtractor as rbe
 import scripts.join_full_corridor_banklines as join_mod
-from scripts.generate_river_static_datum import RIVER_SPECS, validate_centerline_qa
+from experiments.legacy.stage0_worldcover_datum.generate_river_static_datum import RIVER_SPECS, validate_centerline_qa
 from scripts.utils_config import load_river_config
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
