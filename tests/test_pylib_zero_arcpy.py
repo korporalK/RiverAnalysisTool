@@ -651,7 +651,7 @@ def test_v12_morphometrics_asymmetry_2epoch_accel_and_mercator_warning(tmp_path:
     df_wm = res_wm["records_df"]
     if res_wm.get("reprojected_from_3857"):
         assert (df_wm["Scale_Correction_k"] == 1.0).all()
-        assert (res_wm["pre_reprojection_scale_k"] < 1.0).all()
+        assert res_wm["pre_reprojection_scale_k"] < 1.0
     else:
         assert (df_wm["Scale_Correction_k"] < 1.0).all()
 
