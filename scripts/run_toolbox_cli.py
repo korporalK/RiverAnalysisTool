@@ -2,7 +2,7 @@
 """
 scripts/run_toolbox_cli.py
 ==========================
-Headless & ArcPy-compatible Command-Line Interface for ALL 8 tools in
+Headless & ArcPy-compatible Command-Line Interface for ALL 7 tools in
 `RiverAnalysisTools.pyt`.
 
 Automatically reflects every tool's `getParameterInfo()` into clean CLI flags,
@@ -218,12 +218,25 @@ def run_tool_from_namespace(
     """Binds CLI args onto `Parameter` objects, validates, and optionally executes."""
     tool = tool_cls()
     params = tool.getParameterInfo()
+    initial_enabled = {p.name: bool(getattr(p, "enabled", True)) for p in params}
+    show_adv_param = next((p for p in params if p.name == "show_advanced_options"), None)
 
+    advanced_flag_passed = False
     for p in params:
         cli_val = getattr(args, p.name, None)
         if cli_val is not None:
             p.value = _coerce_param_value(p, cli_val)
             p.altered = True
+            if not initial_enabled[p.name] and p.name not in ("imagery_source", "period_combinations"):
+                advanced_flag_passed = True
+
+    if (
+        show_adv_param is not None
+        and getattr(args, "show_advanced_options", None) is None
+        and advanced_flag_passed
+    ):
+        show_adv_param.value = True
+        show_adv_param.altered = True
 
     tool.updateParameters(params)
     tool.updateMessages(params)

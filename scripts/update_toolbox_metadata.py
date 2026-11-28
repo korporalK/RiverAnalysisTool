@@ -80,54 +80,45 @@ def _make_doc(
 
 
 # =============================================================================
-# TOOL SUMMARIES & EXHAUSTIVE PARAMETER DOCUMENTATION (ALL 8 TOOLS)
+# TOOL SUMMARIES & CONCISE PARAMETER DOCUMENTATION (ALL 7 TOOLS)
 # =============================================================================
 
 TOOL_SUMMARIES: Dict[str, str] = {
     "RiverBodyExtractor": (
         "<div><p><b>1.1 Automated River Bankline, Polygon &amp; Centerline Extractor</b> delineates clean, "
         "topologically simple (<code>is_simple == True</code>), non-crossing annual River Polygons, "
-        "Left and Right river banklines, and medial-axis centerlines from a user-supplied guide polyline "
+        "Left and Right banklines, and medial-axis centerlines from a guide polyline or YAML config "
         "using the <b>9-Step Polygon-First Engine</b> (Article 1).</p>"
-        "<p><b>Supported Acquisition Modes (Sentinel-2 &amp; Landsat):</b><ul>"
-        "<li><b>Cloud STAC - Sentinel-2 &amp; Landsat (Recommended - No Token Required):</b> Streams Sentinel-2 L2A (10 m) "
-        "from AWS Earth Search + automatic Landsat 8/9 C2 L2 (30 m) void-infill from Microsoft Planetary Computer.</li>"
-        "<li><b>Direct Download (Copernicus CDSE + USGS M2M):</b> Selective band download using user CDSE &amp; USGS credentials.</li>"
-        "<li><b>Local Pre-Downloaded Imagery Folder:</b> Offline compositing and 9-step extraction from local GeoTIFFs.</li>"
-        "</ul></p>"
-        "<p><b>Optional Terrain Constraint:</b> 3D DEM Valley-Wall Barrier is off by default for floodplain rivers and can be enabled for steep mountain/gorge reaches.</p></div>"
+        "<p><b>Modes:</b> Cloud STAC (Sentinel-2 + Landsat infill, no token required), Direct Download "
+        "(CDSE + USGS M2M), or Local Imagery Folder. Enable <b>Show Advanced Options</b> for thresholds, "
+        "optional 3D DEM valley barrier, parallelism, and credentials.</p></div>"
     ),
     "RiverBankChangeAnalysis": (
-        "<div><p><b>2.1 River Bank Change Analysis</b> quantifies multi-decadal historical riverbank "
-        "migration rates, erosion/accretion dynamics, and annual channel widths directly from Part 1 banklines (Article 2, Part A).</p>"
-        "<p><b>Key Capabilities:</b> Auto-morphometry baseline &amp; ray sizing, strictly non-crossing orthogonal "
-        "transects, NBM (m), EPR (m/yr), LRR (m/yr, R2), inverse-variance WLR (m/yr, R2, SE), and Width timeseries.</p></div>"
+        "<div><p><b>2.1 River Bank Change Analysis</b> computes auto-sized orthogonal transects, "
+        "NBM (m), EPR (m/yr), LRR (m/yr, R2), inverse-variance WLR (m/yr, R2, SE), and annual channel widths "
+        "from Part 1 banklines (Article 2, Part A).</p></div>"
     ),
     "CustomPeriodChangeCalculator": (
-        "<div><p><b>2.2 Custom Period Change Calculator</b> computes Net Bankline Movement (NBM, m) and "
-        "End Point Rate (EPR, m/yr) across user-selected or preset historical epoch pairs without "
-        "regenerating baseline or transect geometries.</p></div>"
+        "<div><p><b>2.2 Custom Period Change Calculator</b> computes NBM (m) and EPR (m/yr) across "
+        "preset or custom epoch pairs without regenerating baseline or transect geometries.</p></div>"
     ),
     "BanklineMorphometricsCalculator": (
-        "<div><p><b>2.3 Bankline Morphometrics &amp; Kinematics</b> enriches transects with "
-        "29 physical, hydrodynamic, and kinematic fields across 7 families: Centerline/Bank Curvatures, "
-        "Radius of Curvature (Rc), Hickin-Nanson Rc/W ratio, Velocity, Acceleration, Upstream Phase Lags (1-5), "
-        "Local Sinuosity, Asymmetry Ratio, Meander Neck Proximity, and Spatial Variability.</p></div>"
+        "<div><p><b>2.3 Bankline Morphometrics &amp; Kinematics</b> populates 29 physical and kinematic "
+        "fields across 7 families (curvature, Hickin-Nanson Rc/W, velocity, acceleration, upstream lags, "
+        "sinuosity, asymmetry, and meander neck proximity).</p></div>"
     ),
     "ChannelDynamicsCalculator": (
-        "<div><p><b>2.4 Fluvial Regime &amp; Channel Dynamics</b> classifies 14 geomorphic fluvial "
-        "regimes, 5-tier Bank Stability Hazard scores, Hickin-Nanson outer-bank attack zones (Rc/W in 2.0-3.2), "
-        "cutoff threats, and dominant bank activity processes across NBM periods.</p></div>"
+        "<div><p><b>2.4 Fluvial Regime &amp; Channel Dynamics</b> classifies 14 fluvial regimes, "
+        "5-tier Bank Stability Hazards, outer-bank attack zones (Rc/W in 2.0-3.2), and cutoff threats.</p></div>"
     ),
     "RiverMigrationForecaster": (
-        "<div><p><b>3.1 River Channel Migration Forecaster</b> forecasts future river banklines, centerlines, "
-        "wetted polygons, and dynamic 95% CI setback corridors (scaling with dt^0.22) using the coupled "
-        "Centerline + Width formulation (guaranteeing zero bankline inversions) across ML/state-space models (Article 2, Part B).</p></div>"
+        "<div><p><b>3.1 River Channel Migration Forecaster</b> forecasts future banklines, centerlines, "
+        "wetted polygons, and dt^0.22 95% CI corridors via coupled Centerline + Width modeling (zero bankline "
+        "inversions; Article 2, Part B). Enable <b>Show Advanced Options</b> for strict causal features and width floor.</p></div>"
     ),
     "RiverSummaryStatistics": (
-        "<div><p><b>3.2 Summary Statistics &amp; Visual Insights</b> compiles 5 native "
-        "geodatabase standalone summary tables (plus CSV exports) and optionally renders 8 high-resolution "
-        "300 DPI analytical charts.</p></div>"
+        "<div><p><b>3.2 Summary Statistics &amp; Visual Insights</b> writes 5 summary tables "
+        "(native geodatabase/GeoPackage + optional CSVs) and optionally renders 8 300-DPI charts.</p></div>"
     ),
 }
 
@@ -281,11 +272,18 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "out_centerline='Annual_Centerlines'",
         ),
         "save_monthly": _make_doc(
-            "Saves per-epoch dry-reach stationing segments and intermediate diagnostics when enabled.",
+            "Saves intermediate Step 1-9 diagnostic layers (including per-epoch dry-reach segments) to the output workspace.",
             "GPBoolean (True / False).",
             "True",
-            "Enables deeper QA auditing of seasonal dry gaps at minor extra storage/runtime cost.",
+            "Enables step-by-step QA auditing of masks, bridges, and dry gaps at minor extra storage/runtime cost.",
             "save_monthly=True",
+        ),
+        "show_advanced_options": _make_doc(
+            "Reveals advanced corridor geometry, Otsu threshold, 3D DEM barrier, parallelism, and API credential parameters.",
+            "GPBoolean (True / False).",
+            "False",
+            "Keeps the default GUI focused on core inputs/outputs; enable only when overriding defaults or entering credentials.",
+            "show_advanced_options=False",
         ),
         "parallel_cores": _make_doc(
             "Number of CPU worker processes/threads (-1 uses all available logical cores).",
@@ -590,6 +588,27 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "None (optional)",
             "Saves publication-ready figures illustrating training curves, error scaling, and feature importance.",
             "out_figures_dir='outputs/figures/forecast'",
+        ),
+        "show_advanced_options": _make_doc(
+            "Reveals advanced modeling controls for strict causal feature computation and channel width floor clamping.",
+            "GPBoolean (True / False).",
+            "False",
+            "Keeps standard forecast runs uncluttered; enable to customize causal predictor isolation or minimum width floor.",
+            "show_advanced_options=False",
+        ),
+        "strict_causal_features": _make_doc(
+            "Recomputes morphometric predictors strictly up to t1 for every (t1 -> t2) training interval.",
+            "GPBoolean (True / False, enabled when show_advanced_options is True).",
+            "False",
+            "Eliminates temporal look-ahead leakage in multi-epoch hindcasts at a modest preprocessing cost.",
+            "strict_causal_features=True",
+        ),
+        "min_width_m": _make_doc(
+            "Minimum forecasted channel width floor (meters) enforced on predicted widths.",
+            "GPDouble >= 0.0 meters (enabled when show_advanced_options is True).",
+            "100.0",
+            "Prevents unrealistic channel collapse or degenerate polygons; reduce (e.g., 20 m) for narrow headwater streams.",
+            "min_width_m=100.0",
         ),
     },
     "RiverSummaryStatistics": {

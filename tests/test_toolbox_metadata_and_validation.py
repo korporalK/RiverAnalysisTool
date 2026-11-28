@@ -176,6 +176,9 @@ def test_tool1_1_secret_parameters_use_gpstringhidden_and_sar_and_gee_removed(mo
     assert "out_polygon" in pm and pm["out_polygon"].value == "Annual_River_Polygons"
     assert "out_centerline" in pm and pm["out_centerline"].value == "Annual_Centerlines"
     assert pm["use_dem_barrier"].value is False
+    assert pm["show_advanced_options"].value is False
+    assert pm["save_monthly"].name == "save_monthly"
+    assert pm["save_monthly"].displayName == "Save Intermediate 9-Step Diagnostic Layers"
 
     # Sentinel-1 SAR must not be in the active V1 sensor dropdown
     sensor_choices = pm["sensor_type"].filter.list
@@ -226,18 +229,48 @@ def test_tool1_1_update_parameters_and_messages_modes_and_credentials(
     params = tool.getParameterInfo()
     pm = {p.name: p for p in params}
 
-    # 1. Cloud STAC mode: requires no credentials; DEM barrier relief disabled when off by default
+    # 1. Cloud STAC mode with show_advanced_options=False: all advanced & credential fields disabled
     yaml_file = tmp_path / "river.yaml"
     yaml_file.write_text("river:\n  id: test\n", encoding="utf-8")
     pm["river_config_yaml"].value = str(yaml_file)
     pm["extraction_mode"].value = "Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required)"
     tool.updateParameters(params)
     assert pm["imagery_source"].enabled is False
-    assert pm["cdse_client_secret"].enabled is False
-    assert pm["pc_subscription_key"].enabled is True
+    assert pm["buffer_km"].enabled is False
+    assert pm["use_dem_barrier"].enabled is False
+    assert pm["dem_path"].enabled is False
     assert pm["barrier_relief_m"].enabled is False
+    assert pm["cdse_client_secret"].enabled is False
+    assert pm["pc_subscription_key"].enabled is False
     tool.updateMessages(params)
     assert not any(p.hasError() for p in params)
+
+    # Nested DEM gating stays disabled when show_advanced_options=False even if use_dem_barrier=True
+    pm["use_dem_barrier"].value = True
+    tool.updateParameters(params)
+    assert pm["dem_path"].enabled is False
+    assert pm["barrier_relief_m"].enabled is False
+    pm["use_dem_barrier"].value = False
+
+    # Enabling show_advanced_options unlocks algorithmic overrides & STAC PC key, keeping DEM nested
+    pm["show_advanced_options"].value = True
+    tool.updateParameters(params)
+    assert pm["buffer_km"].enabled is True
+    assert pm["water_index_method"].enabled is True
+    assert pm["use_dem_barrier"].enabled is True
+    assert pm["parallel_cores"].enabled is True
+    assert pm["credentials_json_file"].enabled is True
+    assert pm["pc_subscription_key"].enabled is True
+    assert pm["cdse_client_secret"].enabled is False
+    assert pm["dem_path"].enabled is False
+    assert pm["barrier_relief_m"].enabled is False
+
+    # Nested DEM gating unlocks dem_path and barrier_relief_m when both flags are True
+    pm["use_dem_barrier"].value = True
+    tool.updateParameters(params)
+    assert pm["dem_path"].enabled is True
+    assert pm["barrier_relief_m"].enabled is True
+    pm["use_dem_barrier"].value = False
 
     # 2. Missing both guide and YAML -> error
     pm["river_config_yaml"].value = None
@@ -331,27 +364,55 @@ def test_tools_2_1_to_3_2_validation_and_updates(monkeypatch: pytest.MonkeyPatch
     t1_yr.updateParameters(p1_yr)
     assert p1_yr[2].value == "Year"
 
-    # Tool 2: CustomPeriodChangeCalculator
+    # Tool 2.2: CustomPeriodChangeCalculator + conditional period_combinations gating
     t2 = pyt.CustomPeriodChangeCalculator()
     p2 = t2.getParameterInfo()
+    assert p2[5].enabled is True  # initial mode is Custom Selection
     p2[0].value = "transects.shp"
     p2[1].value = "intersects.shp"
     p2[4].value = "All Consecutive Periods (Step-by-Step)"
     p2[4].altered = True
     t2.updateParameters(p2)
+    assert p2[5].enabled is False
     assert p2[5].values == [["2000", "2012"], ["2012", "2024"]]
     t2.updateMessages(p2)
     assert not p2[5].hasError()
+    p2[4].value = "Custom Selection (Specify in Table Below)"
+    t2.updateParameters(p2)
+    assert p2[5].enabled is True
     p2[5].values = [["2024", "2000"]]
     t2.updateMessages(p2)
     assert p2[5].hasError()
 
-    # Tool 5: RiverMigrationForecaster invalid horizon
+    # Tool 2.4: ChannelDynamicsCalculator conditional period_combinations gating
+    t4 = pyt.ChannelDynamicsCalculator()
+    p4 = t4.getParameterInfo()
+    assert p4[2].enabled is False  # initial mode is All Available NBM Periods
+    p4[1].value = "Custom Selection (Specify in Table Below)"
+    t4.updateParameters(p4)
+    assert p4[2].enabled is True
+    p4[1].value = "All Available NBM Periods (from layer)"
+    t4.updateParameters(p4)
+    assert p4[2].enabled is False
+
+    # Tool 3.1: RiverMigrationForecaster invalid horizon & advanced params gating
     t5 = pyt.RiverMigrationForecaster()
     p5 = t5.getParameterInfo()
+    pm5 = {p.name: p for p in p5}
+    assert pm5["show_advanced_options"].value is False
+    assert pm5["strict_causal_features"].value is False
+    assert pm5["strict_causal_features"].enabled is False
+    assert pm5["min_width_m"].value == 100.0
+    assert pm5["min_width_m"].enabled is False
+    pm5["show_advanced_options"].value = True
+    t5.updateParameters(p5)
+    assert pm5["strict_causal_features"].enabled is True
+    assert pm5["min_width_m"].enabled is True
     p5[4].value = "1800;2050"
+    pm5["min_width_m"].value = -5.0
     t5.updateMessages(p5)
     assert p5[4].hasError()
+    assert pm5["min_width_m"].hasError()
 
 
 def test_cli_help_and_validate_only(tmp_path: Any) -> None:
@@ -525,14 +586,19 @@ def test_all_7_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
     # 5
     t5 = pyt.RiverMigrationForecaster()
     p5 = t5.getParameterInfo()
+    pm5 = {p.name: p for p in p5}
     p5[0].value = "tr.gpkg"
     p5[1].value = "int.gpkg"
     p5[2].value = "bl.gpkg"
     p5[3].value = "Year"
     p5[6].value = "fb.gpkg"
+    pm5["strict_causal_features"].value = True
+    pm5["min_width_m"].value = 75.0
     t5.execute(p5, None)
     assert calls["forecast_migration"]["kwargs"]["forecast_horizons"] == "2026;2030;2035;2040;2050"
     assert calls["forecast_migration"]["kwargs"]["out_forecast_banklines"] == "fb.gpkg"
+    assert calls["forecast_migration"]["kwargs"]["strict_causal_features"] is True
+    assert calls["forecast_migration"]["kwargs"]["min_width_m"] == 75.0
 
     # 6
     t6 = pyt.RiverSummaryStatistics()
@@ -543,4 +609,145 @@ def test_all_7_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
     t6.execute(p6, None)
     assert calls["generate_summary_statistics"]["kwargs"]["out_tables_path"] == "tr.gpkg"
     assert calls["generate_insight_plots"]["kwargs"]["out_figures_dir"] == str(tmp_path / "figs")
+
+
+def test_initial_enabled_parity_across_all_7_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Initial Parameter.enabled in getParameterInfo() must match updateParameters() on defaults."""
+    _install_mock_arcpy(monkeypatch)
+    pyt = _load_pyt()
+    tb = pyt.Toolbox()
+
+    for tool_cls in tb.tools:
+        tool = tool_cls()
+        params = tool.getParameterInfo()
+        initial_enabled = {p.name: bool(p.enabled) for p in params}
+        tool.updateParameters(params)
+        after_enabled = {p.name: bool(p.enabled) for p in params}
+        assert after_enabled == initial_enabled, (
+            f"{tool_cls.__name__} initial enabled state mismatch: {initial_enabled} vs {after_enabled}"
+        )
+
+
+def test_tool3_1_inspect_signature_forwarding_pre_and_post_v12(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tool 3.1 forwards strict_causal_features & min_width_m safely for both pre- and post-v12 signatures."""
+    _install_mock_arcpy(monkeypatch)
+    pyt = _load_pyt()
+    captured: Dict[str, Dict[str, Any]] = {}
+
+    def _fm_pre_v12(
+        transects,
+        intersects,
+        baseline=None,
+        date_field="DSAS_date",
+        forecast_horizons="2026;2030",
+        model_family="Gradient Boosting (HistGBR)",
+        out_forecast_banklines=None,
+        out_forecast_centerlines=None,
+        out_forecast_polygons=None,
+        out_hazard_corridor=None,
+        out_metrics_table=None,
+        out_figures_dir=None,
+        *,
+        strict_causal_features=False,
+    ):
+        captured["pre"] = {"strict_causal_features": strict_causal_features}
+        return types.SimpleNamespace(banklines_path=out_forecast_banklines)
+
+    def _fm_post_v12(
+        transects,
+        intersects,
+        baseline=None,
+        date_field="DSAS_date",
+        forecast_horizons="2026;2030",
+        model_family="Gradient Boosting (HistGBR)",
+        out_forecast_banklines=None,
+        out_forecast_centerlines=None,
+        out_forecast_polygons=None,
+        out_hazard_corridor=None,
+        out_metrics_table=None,
+        out_figures_dir=None,
+        *,
+        strict_causal_features=False,
+        min_width_m=100.0,
+    ):
+        captured["post"] = {"strict_causal_features": strict_causal_features, "min_width_m": min_width_m}
+        return types.SimpleNamespace(banklines_path=out_forecast_banklines)
+
+    ra_pkg = types.ModuleType("river_analysis")
+    ra_fc = types.ModuleType("river_analysis.forecasting")
+    ra_fc.forecast_migration = _fm_pre_v12
+    monkeypatch.setitem(sys.modules, "river_analysis", ra_pkg)
+    monkeypatch.setitem(sys.modules, "river_analysis.forecasting", ra_fc)
+
+    t5 = pyt.RiverMigrationForecaster()
+    p5 = t5.getParameterInfo()
+    pm5 = {p.name: p for p in p5}
+    pm5["in_transects"].value = "tr.gpkg"
+    pm5["in_intersects"].value = "int.gpkg"
+    pm5["in_baseline"].value = "bl.gpkg"
+    pm5["out_forecast_banklines"].value = "fb.gpkg"
+    pm5["strict_causal_features"].value = True
+    pm5["min_width_m"].value = 50.0
+    t5.execute(p5, None)
+    assert captured["pre"] == {"strict_causal_features": True}
+
+    ra_fc.forecast_migration = _fm_post_v12
+    t5.execute(p5, None)
+    assert captured["post"] == {"strict_causal_features": True, "min_width_m": 50.0}
+
+
+def test_cli_auto_enables_show_advanced_options(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    """Passing advanced CLI flags automatically enables show_advanced_options in run_toolbox_cli."""
+    _install_mock_arcpy(monkeypatch)
+    from scripts import run_toolbox_cli
+
+    pyt = _load_pyt()
+    seen_params: List[Dict[str, Any]] = []
+
+    class _SpyExtractor(pyt.RiverBodyExtractor):
+        def updateParameters(self, parameters):
+            super().updateParameters(parameters)
+            seen_params.append({p.name: (p.value, p.enabled) for p in parameters})
+
+    class _SpyForecaster(pyt.RiverMigrationForecaster):
+        def updateParameters(self, parameters):
+            super().updateParameters(parameters)
+            seen_params.append({p.name: (p.value, p.enabled) for p in parameters})
+
+    yaml_file = tmp_path / "river.yaml"
+    yaml_file.write_text("river:\n  id: test\n", encoding="utf-8")
+
+    parser, _ = run_toolbox_cli.build_parser(pyt)
+    args_ext = parser.parse_args(
+        ["extract", "--use-headless", "--validate-only", "--river-config-yaml", str(yaml_file), "--buffer-km", "15"]
+    )
+    rc_ext = run_toolbox_cli.run_tool_from_namespace(pyt, _SpyExtractor, args_ext)
+    assert rc_ext == 0
+    assert seen_params[-1]["show_advanced_options"][0] is True
+    assert seen_params[-1]["buffer_km"] == (15.0, True)
+
+    args_fc = parser.parse_args(
+        [
+            "forecast",
+            "--use-headless",
+            "--validate-only",
+            "--in-transects",
+            "tr.gpkg",
+            "--in-intersects",
+            "int.gpkg",
+            "--in-baseline",
+            "bl.gpkg",
+            "--out-forecast-banklines",
+            "fb.gpkg",
+            "--strict-causal-features",
+            "true",
+            "--min-width-m",
+            "80",
+        ]
+    )
+    rc_fc = run_toolbox_cli.run_tool_from_namespace(pyt, _SpyForecaster, args_fc)
+    assert rc_fc == 0
+    assert seen_params[-1]["show_advanced_options"][0] is True
+    assert seen_params[-1]["strict_causal_features"] == (True, True)
+    assert seen_params[-1]["min_width_m"] == (80.0, True)
 

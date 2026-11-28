@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 import datetime
+import inspect
 import json
 import math
 import os
@@ -1594,97 +1595,6 @@ class RiverBodyExtractor(object):
         p_sensor.filter.list = SENSOR_CHOICES
         p_sensor.value = SENSOR_CHOICES[0]
 
-        p_infill = arcpy.Parameter(
-            displayName="Enable Landsat Cloud/Void Infill (for Sentinel-2 >=2016)",
-            name="enable_landsat_infill",
-            datatype="GPBoolean",
-            parameterType="Optional",
-            direction="Input",
-            category="Satellite Data Source",
-        )
-        p_infill.value = True
-
-        p_buffer = arcpy.Parameter(
-            displayName="Corridor Buffer Distance (km)",
-            name="buffer_km",
-            datatype="GPDouble",
-            parameterType="Required",
-            direction="Input",
-            category="Corridor Geometry",
-        )
-        p_buffer.value = 10.0
-
-        p_trim = arcpy.Parameter(
-            displayName="Start/End Trim Distance (km)",
-            name="trim_km",
-            datatype="GPDouble",
-            parameterType="Required",
-            direction="Input",
-            category="Corridor Geometry",
-        )
-        p_trim.value = 1.0
-
-        p_offset = arcpy.Parameter(
-            displayName="Water Index Sensitivity Offset",
-            name="water_offset",
-            datatype="GPDouble",
-            parameterType="Optional",
-            direction="Input",
-            category="Extraction Thresholds",
-        )
-        p_offset.value = 0.0
-
-        p_min_area = arcpy.Parameter(
-            displayName="Minimum Water Body Area (Hectares)",
-            name="min_area_ha",
-            datatype="GPDouble",
-            parameterType="Optional",
-            direction="Input",
-            category="Extraction Thresholds",
-        )
-        p_min_area.value = 2.0
-
-        p_water_index = arcpy.Parameter(
-            displayName="Water Index Extraction Method",
-            name="water_index_method",
-            datatype="GPString",
-            parameterType="Optional",
-            direction="Input",
-            category="Extraction Thresholds",
-        )
-        p_water_index.filter.type = "ValueList"
-        p_water_index.filter.list = WATER_INDEX_CHOICES
-        p_water_index.value = WATER_INDEX_CHOICES[0]
-
-        p_dem = arcpy.Parameter(
-            displayName="Digital Elevation Model (DEM) Raster (Optional)",
-            name="dem_path",
-            datatype=["DEFile", "GPRasterLayer"],
-            parameterType="Optional",
-            direction="Input",
-            category="Topographic Constraints (Optional)",
-        )
-
-        p_use_barrier = arcpy.Parameter(
-            displayName="Enforce Optional 3D DEM Valley-Wall Barrier (Off by Default)",
-            name="use_dem_barrier",
-            datatype="GPBoolean",
-            parameterType="Optional",
-            direction="Input",
-            category="Topographic Constraints (Optional)",
-        )
-        p_use_barrier.value = False
-
-        p_relief = arcpy.Parameter(
-            displayName="Barrier Relative Relief Threshold (m)",
-            name="barrier_relief_m",
-            datatype="GPDouble",
-            parameterType="Optional",
-            direction="Input",
-            category="Topographic Constraints (Optional)",
-        )
-        p_relief.value = 30.0
-
         p_out_gdb = arcpy.Parameter(
             displayName="Output Geodatabase (Optional)",
             name="out_gdb",
@@ -1735,7 +1645,7 @@ class RiverBodyExtractor(object):
         p_out_cl.value = "Annual_Centerlines"
 
         p_save_monthly = arcpy.Parameter(
-            displayName="Save Monthly Streamlines and Dry Segments",
+            displayName="Save Intermediate 9-Step Diagnostic Layers",
             name="save_monthly",
             datatype="GPBoolean",
             parameterType="Optional",
@@ -1743,6 +1653,116 @@ class RiverBodyExtractor(object):
             category="Outputs",
         )
         p_save_monthly.value = True
+
+        p_show_adv = arcpy.Parameter(
+            displayName="Show Advanced Options (Thresholds, DEM, Parallelism & Credentials)",
+            name="show_advanced_options",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_show_adv.value = False
+
+        p_infill = arcpy.Parameter(
+            displayName="Enable Landsat Cloud/Void Infill (for Sentinel-2 >=2016)",
+            name="enable_landsat_infill",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_infill.value = True
+        p_infill.enabled = False
+
+        p_buffer = arcpy.Parameter(
+            displayName="Corridor Buffer Distance (km)",
+            name="buffer_km",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Corridor Geometry",
+        )
+        p_buffer.value = 10.0
+        p_buffer.enabled = False
+
+        p_trim = arcpy.Parameter(
+            displayName="Start/End Trim Distance (km)",
+            name="trim_km",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Corridor Geometry",
+        )
+        p_trim.value = 1.0
+        p_trim.enabled = False
+
+        p_offset = arcpy.Parameter(
+            displayName="Water Index Sensitivity Offset",
+            name="water_offset",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Extraction Thresholds",
+        )
+        p_offset.value = 0.0
+        p_offset.enabled = False
+
+        p_min_area = arcpy.Parameter(
+            displayName="Minimum Water Body Area (Hectares)",
+            name="min_area_ha",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Extraction Thresholds",
+        )
+        p_min_area.value = 2.0
+        p_min_area.enabled = False
+
+        p_water_index = arcpy.Parameter(
+            displayName="Water Index Extraction Method",
+            name="water_index_method",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="Extraction Thresholds",
+        )
+        p_water_index.filter.type = "ValueList"
+        p_water_index.filter.list = WATER_INDEX_CHOICES
+        p_water_index.value = WATER_INDEX_CHOICES[0]
+        p_water_index.enabled = False
+
+        p_use_barrier = arcpy.Parameter(
+            displayName="Enforce Optional 3D DEM Valley-Wall Barrier (Off by Default)",
+            name="use_dem_barrier",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Topographic Constraints (Optional)",
+        )
+        p_use_barrier.value = False
+        p_use_barrier.enabled = False
+
+        p_dem = arcpy.Parameter(
+            displayName="Digital Elevation Model (DEM) Raster (Optional)",
+            name="dem_path",
+            datatype=["DEFile", "GPRasterLayer"],
+            parameterType="Optional",
+            direction="Input",
+            category="Topographic Constraints (Optional)",
+        )
+        p_dem.enabled = False
+
+        p_relief = arcpy.Parameter(
+            displayName="Barrier Relative Relief Threshold (m)",
+            name="barrier_relief_m",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Topographic Constraints (Optional)",
+        )
+        p_relief.value = 30.0
+        p_relief.enabled = False
 
         p_cores = arcpy.Parameter(
             displayName="Parallel Processing (CPU Cores)",
@@ -1753,6 +1773,7 @@ class RiverBodyExtractor(object):
             category="Performance and Parallelism",
         )
         p_cores.value = -1
+        p_cores.enabled = False
 
         # API Credentials & Authentication (All secrets MUST use GPStringHidden)
         p_creds_json = arcpy.Parameter(
@@ -1764,6 +1785,7 @@ class RiverBodyExtractor(object):
             category="API Credentials & Authentication",
         )
         p_creds_json.filter.list = ["json"]
+        p_creds_json.enabled = False
 
         p_cdse_cid = arcpy.Parameter(
             displayName="Copernicus CDSE OAuth Client ID (Optional)",
@@ -1833,7 +1855,7 @@ class RiverBodyExtractor(object):
             direction="Input",
             category="API Credentials & Authentication",
         )
-        p_pc_key.enabled = True
+        p_pc_key.enabled = False
 
         return [
             p_guide,
@@ -1843,21 +1865,22 @@ class RiverBodyExtractor(object):
             p_start_year,
             p_end_year,
             p_sensor,
-            p_infill,
-            p_buffer,
-            p_trim,
-            p_offset,
-            p_min_area,
-            p_water_index,
-            p_dem,
-            p_use_barrier,
-            p_relief,
             p_out_gdb,
             p_out_lb,
             p_out_rb,
             p_out_poly,
             p_out_cl,
             p_save_monthly,
+            p_show_adv,
+            p_infill,
+            p_buffer,
+            p_trim,
+            p_offset,
+            p_min_area,
+            p_water_index,
+            p_use_barrier,
+            p_dem,
+            p_relief,
             p_cores,
             p_creds_json,
             p_cdse_cid,
@@ -1880,18 +1903,34 @@ class RiverBodyExtractor(object):
         is_direct = mode == EXTRACTION_MODES[1]
         is_local = mode == EXTRACTION_MODES[2]
 
-        pm["imagery_source"].enabled = is_direct or is_local
-        pm["credentials_json_file"].enabled = not is_local
-        pm["cdse_client_id"].enabled = is_direct
-        pm["cdse_client_secret"].enabled = is_direct
-        pm["cdse_username"].enabled = is_direct
-        pm["cdse_password"].enabled = is_direct
-        pm["usgs_username"].enabled = is_direct
-        pm["usgs_app_token"].enabled = is_direct
-        pm["pc_subscription_key"].enabled = is_stac
+        show_adv = bool(pm["show_advanced_options"].value) if "show_advanced_options" in pm and pm["show_advanced_options"].value is not None else False
+        use_barrier = bool(pm["use_dem_barrier"].value) if "use_dem_barrier" in pm and pm["use_dem_barrier"].value is not None else False
 
-        use_barrier = pm["use_dem_barrier"].value
-        pm["barrier_relief_m"].enabled = bool(use_barrier) if use_barrier is not None else False
+        pm["imagery_source"].enabled = is_direct or is_local
+        for adv_name in (
+            "enable_landsat_infill",
+            "buffer_km",
+            "trim_km",
+            "water_offset",
+            "min_area_ha",
+            "water_index_method",
+            "use_dem_barrier",
+            "parallel_cores",
+        ):
+            if adv_name in pm:
+                pm[adv_name].enabled = show_adv
+
+        pm["dem_path"].enabled = bool(show_adv and use_barrier)
+        pm["barrier_relief_m"].enabled = bool(show_adv and use_barrier)
+
+        pm["credentials_json_file"].enabled = bool(show_adv and (not is_local))
+        pm["cdse_client_id"].enabled = bool(show_adv and is_direct)
+        pm["cdse_client_secret"].enabled = bool(show_adv and is_direct)
+        pm["cdse_username"].enabled = bool(show_adv and is_direct)
+        pm["cdse_password"].enabled = bool(show_adv and is_direct)
+        pm["usgs_username"].enabled = bool(show_adv and is_direct)
+        pm["usgs_app_token"].enabled = bool(show_adv and is_direct)
+        pm["pc_subscription_key"].enabled = bool(show_adv and is_stac)
 
     def updateMessages(self, parameters: List[Any]) -> None:
         pm = _param_map(parameters)
@@ -2008,8 +2047,8 @@ class RiverBodyExtractor(object):
         end_year = int(pm["end_year"].value)
         sensor_type = _param_text(pm["sensor_type"]) or SENSOR_CHOICES[0]
         enable_infill = bool(pm["enable_landsat_infill"].value) if pm["enable_landsat_infill"].value is not None else True
-        buffer_km = float(pm["buffer_km"].value)
-        trim_km = float(pm["trim_km"].value)
+        buffer_km = float(pm["buffer_km"].value) if pm["buffer_km"].value is not None else 10.0
+        trim_km = float(pm["trim_km"].value) if pm["trim_km"].value is not None else 1.0
         water_offset = float(pm["water_offset"].value) if pm["water_offset"].value is not None else 0.0
         min_area_ha = float(pm["min_area_ha"].value) if pm["min_area_ha"].value is not None else 2.0
         water_index_method = _param_text(pm["water_index_method"]) or WATER_INDEX_CHOICES[0]
@@ -2450,6 +2489,7 @@ class CustomPeriodChangeCalculator(object):
         ]
         p_periods.filters[0].type = "ValueList"
         p_periods.filters[1].type = "ValueList"
+        p_periods.enabled = True
 
         return [p_transects, p_intersects, p_baseline, p_date, p_mode, p_periods]
 
@@ -2461,6 +2501,9 @@ class CustomPeriodChangeCalculator(object):
         p_date = parameters[3]
         p_mode = parameters[4]
         p_periods = parameters[5]
+
+        mode_str = _param_text(p_mode) or "Custom Selection (Specify in Table Below)"
+        p_periods.enabled = "custom" in mode_str.lower()
 
         if not p_periods.columns or len(p_periods.columns) < 2:
             p_periods.columns = [
@@ -2818,6 +2861,7 @@ class ChannelDynamicsCalculator(object):
         ]
         p_periods.filters[0].type = "ValueList"
         p_periods.filters[1].type = "ValueList"
+        p_periods.enabled = False
 
         return [p_transects, p_mode, p_periods]
 
@@ -2825,7 +2869,9 @@ class ChannelDynamicsCalculator(object):
         return True
 
     def updateParameters(self, parameters: List[Any]) -> None:
-        p_transects, _, p_periods = parameters
+        p_transects, p_mode, p_periods = parameters
+        mode_str = _param_text(p_mode) or "All Available NBM Periods (from layer)"
+        p_periods.enabled = "custom" in mode_str.lower()
         if p_transects.value:
             try:
                 fields = [f.name for f in arcpy.ListFields(p_transects.valueAsText)]
@@ -3031,22 +3077,64 @@ class RiverMigrationForecaster(object):
             direction="Output",
         )
 
+        p_show_adv = arcpy.Parameter(
+            displayName="Show Advanced Modeling Options",
+            name="show_advanced_options",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_show_adv.value = False
+
+        p_strict_causal = arcpy.Parameter(
+            displayName="Strict Causal Features (Recompute Predictors per t1)",
+            name="strict_causal_features",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_strict_causal.value = False
+        p_strict_causal.enabled = False
+
+        p_min_width = arcpy.Parameter(
+            displayName="Minimum Forecast Channel Width Floor (m)",
+            name="min_width_m",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_min_width.value = 100.0
+        p_min_width.enabled = False
+
         return [
             p_transects, p_intersects, p_baseline, p_date_field,
             p_horizons, p_model,
             p_out_banklines, p_out_centerlines, p_out_polygons,
             p_out_corridor, p_out_metrics, p_out_figures,
+            p_show_adv, p_strict_causal, p_min_width,
         ]
 
     def isLicensed(self) -> bool:
         return True
 
     def updateParameters(self, parameters: List[Any]) -> None:
+        pm = _param_map(parameters)
         _populate_date_field_choices(parameters[1], parameters[3])
+        show_adv = bool(pm["show_advanced_options"].value) if "show_advanced_options" in pm and pm["show_advanced_options"].value is not None else False
+        if "strict_causal_features" in pm:
+            pm["strict_causal_features"].enabled = show_adv
+        if "min_width_m" in pm:
+            pm["min_width_m"].enabled = show_adv
 
     def updateMessages(self, parameters: List[Any]) -> None:
+        pm = _param_map(parameters)
         parameters[0].clearMessage()
         parameters[4].clearMessage()
+        if "min_width_m" in pm:
+            pm["min_width_m"].clearMessage()
         _validate_projected_crs(parameters[0], "Input Transects Feature Class")
         horizons_txt = _param_text(parameters[4])
         if horizons_txt:
@@ -3054,8 +3142,12 @@ class RiverMigrationForecaster(object):
                 _parse_horizons(horizons_txt)
             except ValueError as exc:
                 parameters[4].setErrorMessage(str(exc))
+        if "min_width_m" in pm and pm["min_width_m"].value is not None:
+            if float(pm["min_width_m"].value) < 0:
+                pm["min_width_m"].setErrorMessage("Minimum Forecast Channel Width Floor cannot be negative.")
 
     def execute(self, parameters: List[Any], messages: Any) -> Any:
+        pm = _param_map(parameters)
         in_transects = _resolve_arcgis_dataset_path(_param_text(parameters[0]))
         in_intersects = _resolve_arcgis_dataset_path(_param_text(parameters[1]))
         in_baseline = _resolve_arcgis_dataset_path(_param_text(parameters[2]))
@@ -3068,25 +3160,35 @@ class RiverMigrationForecaster(object):
         out_corridor = _resolve_arcgis_output_path(_param_text(parameters[9]))
         out_metrics = _resolve_arcgis_output_path(_param_text(parameters[10]))
         out_figures = _param_text(parameters[11]) or None
+        strict_causal = bool(pm["strict_causal_features"].value) if "strict_causal_features" in pm and pm["strict_causal_features"].value is not None else False
+        min_width_m = float(pm["min_width_m"].value) if "min_width_m" in pm and pm["min_width_m"].value is not None else 100.0
 
         ra = _try_import_river_analysis()
         if ra is not None:
             from river_analysis.forecasting import forecast_migration  # type: ignore
 
-            res = forecast_migration(
-                transects=in_transects,
-                intersects=in_intersects,
-                baseline=in_baseline,
-                date_field=date_field,
-                forecast_horizons=forecast_horizons,
-                model_family=model_family,
-                out_forecast_banklines=out_banklines,
-                out_forecast_centerlines=out_centerlines,
-                out_forecast_polygons=out_polygons,
-                out_hazard_corridor=out_corridor,
-                out_metrics_table=out_metrics,
-                out_figures_dir=out_figures,
-            )
+            fm_kwargs: Dict[str, Any] = {
+                "transects": in_transects,
+                "intersects": in_intersects,
+                "baseline": in_baseline,
+                "date_field": date_field,
+                "forecast_horizons": forecast_horizons,
+                "model_family": model_family,
+                "out_forecast_banklines": out_banklines,
+                "out_forecast_centerlines": out_centerlines,
+                "out_forecast_polygons": out_polygons,
+                "out_hazard_corridor": out_corridor,
+                "out_metrics_table": out_metrics,
+                "out_figures_dir": out_figures,
+            }
+            fm_sig = inspect.signature(forecast_migration)
+            has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in fm_sig.parameters.values())
+            if has_var_kw or "strict_causal_features" in fm_sig.parameters:
+                fm_kwargs["strict_causal_features"] = strict_causal
+            if has_var_kw or "min_width_m" in fm_sig.parameters:
+                fm_kwargs["min_width_m"] = min_width_m
+
+            res = forecast_migration(**fm_kwargs)
             _notify_output_parameter(6, getattr(res, "banklines_path", getattr(res, "out_forecast_banklines", out_banklines)))
             _notify_output_parameter(7, getattr(res, "centerlines_path", getattr(res, "out_forecast_centerlines", out_centerlines)))
             _notify_output_parameter(8, getattr(res, "polygons_path", getattr(res, "out_forecast_polygons", out_polygons)))
