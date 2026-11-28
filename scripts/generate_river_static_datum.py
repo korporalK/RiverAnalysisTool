@@ -149,38 +149,56 @@ BRAHMAPUTRA_SPEC = RiverDatumSpec(
 )
 
 
+def _load_guide_waypoints(rel_path: str, fallback: Sequence[Tuple[float, float]]) -> List[Tuple[float, float]]:
+    """Loads ordered polyline coordinates from a GeoJSON guide file relative to REPO_ROOT."""
+    full_path = os.path.join(REPO_ROOT, rel_path)
+    if not os.path.exists(full_path):
+        return list(fallback)
+    with open(full_path, "r", encoding="utf-8") as f:
+        gj = json.load(f)
+    geom = gj["features"][0]["geometry"]
+    if geom["type"] == "LineString":
+        return [(float(c[0]), float(c[1])) for c in geom["coordinates"]]
+    if geom["type"] == "MultiLineString":
+        return [(float(c[0]), float(c[1])) for part in geom["coordinates"] for c in part]
+    return list(fallback)
+
+
 YANGTZE_SPEC = RiverDatumSpec(
     river_id="yangtze",
     river_name="Middle-Lower Yangtze River",
     start_lonlat=(111.0030, 30.8230),  # Three Gorges Dam / Yichang gorge exit
-    end_lonlat=(120.2700, 31.9450),    # Jiangyin Yangtze Bridge (pre-estuary narrows)
-    bounds_wgs84=(110.80, 29.10, 120.60, 32.60),
-    waypoints_lonlat=[
-        (111.003, 30.823),  # Three Gorges Dam / Sandouping
-        (111.278, 30.720),  # Gezhouba / Yichang
-        (111.500, 30.310),  # Zhicheng transition
-        (112.230, 30.300),  # Jingzhou / Shashi
-        (112.400, 29.730),  # Shishou upper Jingjiang bends
-        (112.900, 29.820),  # Jianli lower Jingjiang bends
-        (113.130, 29.430),  # Chenglingji / Dongting Lake outlet
-        (113.750, 29.960),  # Xintankou / Paizhouwan entry
-        (114.080, 30.110),  # Paizhouwan / Jiayu outer bend apex
-        (113.900, 30.200),  # Paizhouwan exit / Hannan
-        (114.280, 30.550),  # Wuhan
-        (115.200, 30.220),  # Huangshi / Qichun
-        (116.000, 29.740),  # Jiujiang
-        (116.220, 29.750),  # Hukou / Poyang Lake outlet
-        (117.050, 30.500),  # Anqing
-        (117.780, 30.920),  # Tongling
-        (118.350, 31.340),  # Wuhu
-        (118.730, 32.080),  # Nanjing
-        (119.450, 32.220),  # Zhenjiang / Yangzhou
-        (119.950, 32.180),  # Taizhou / Changzhou
-        (120.270, 31.945),  # Jiangyin Terminus
-    ],
+    end_lonlat=(119.5062, 32.2286),    # Zhenjiang / Yangzhou terminus (ArcGIS .lyrx east end)
+    bounds_wgs84=(110.80, 29.10, 119.85, 32.55),
+    waypoints_lonlat=_load_guide_waypoints(
+        "rivers/yangtze/centerline/yangtze_arcgis_lyrx_middle_lower_wgs84.geojson",
+        fallback=[
+            (111.003, 30.823),  # Three Gorges Dam / Sandouping
+            (111.278, 30.720),  # Gezhouba / Yichang
+            (111.500, 30.310),  # Zhicheng transition
+            (112.230, 30.300),  # Jingzhou / Shashi
+            (112.400, 29.730),  # Shishou upper Jingjiang bends
+            (112.900, 29.820),  # Jianli lower Jingjiang bends
+            (113.130, 29.430),  # Chenglingji / Dongting Lake outlet
+            (113.750, 29.960),  # Xintankou / Paizhouwan entry
+            (114.080, 30.110),  # Paizhouwan / Jiayu outer bend apex
+            (113.900, 30.200),  # Paizhouwan exit / Hannan
+            (114.304, 30.589),  # Wuhan mainstem
+            (114.567, 30.595),  # Yangluo
+            (114.834, 30.439),  # Ezhou / Huanggang
+            (115.200, 30.220),  # Huangshi / Qichun
+            (116.000, 29.740),  # Jiujiang
+            (116.220, 29.750),  # Hukou / Poyang Lake outlet
+            (117.050, 30.500),  # Anqing
+            (117.780, 30.920),  # Tongling
+            (118.350, 31.340),  # Wuhu
+            (118.730, 32.080),  # Nanjing
+            (119.5062, 32.2286),  # Zhenjiang Terminus
+        ],
+    ),
     expected_flow_vector=(0.9781, 0.2079),
     expected_flow_direction_deg=78.0,
-    corridor_radius_deg=0.18,
+    corridor_radius_deg=0.09,
     avoid_boxes_wgs84=[
         # Exclude Dongting Lake interior south of Chenglingji mouth
         (111.95, 28.70, 113.12, 29.36),
@@ -190,6 +208,8 @@ YANGTZE_SPEC = RiverDatumSpec(
         (113.20, 29.86, 113.55, 30.12),
         # Exclude Longgan / Huayang off-channel lake north of Jiujiang-Wangjiang reach
         (116.25, 29.940, 116.540, 30.18),
+        # Exclude Tangxun Lake & Liangzi Lake south of Wuhan urban Yangtze mainstem
+        (114.28, 30.12, 114.77, 30.48),
     ],
     centerline_out_rel="rivers/yangtze/centerline/yangtze_centerline_wgs84.geojson",
     stations_out_rel="rivers/yangtze/centerline/yangtze_stations_500m.geojson",
@@ -198,9 +218,9 @@ YANGTZE_SPEC = RiverDatumSpec(
     config_yaml_rel="rivers/yangtze/config.yaml",
     proof_zooms=[
         ("Zoom 1: Three Gorges & Yichang", (110.95, 30.15, 111.65, 30.90), (111.003, 30.823), "Three Gorges"),
-        ("Zoom 2: Jingjiang Meander Cutoffs", (112.20, 29.40, 113.18, 29.95), (112.40, 29.73), "Jingjiang"),
-        ("Zoom 3: Wuhan & Poyang Mouth", (115.70, 29.55, 116.55, 30.10), (116.22, 29.75), "Hukou / Poyang"),
-        ("Zoom 4: Nanjing-Jiangyin Terminus", (118.65, 31.80, 120.40, 32.35), (120.27, 31.945), "Jiangyin Terminus"),
+        ("Zoom 2: Wuhan Urban Mainstem", (114.15, 30.32, 114.95, 30.72), (114.304, 30.589), "Wuhan"),
+        ("Zoom 3: Jiujiang & Poyang Mouth", (115.70, 29.55, 116.55, 30.10), (116.22, 29.75), "Hukou / Poyang"),
+        ("Zoom 4: Nanjing-Zhenjiang Terminus", (118.60, 31.82, 119.65, 32.35), (119.5062, 32.2286), "Zhenjiang Terminus"),
     ],
     closing_iterations=1,
     dry_land_cost=2000.0,
@@ -473,8 +493,9 @@ def extract_hydrographic_mainstem_centerline(
 
     # Build corridor mask relative to rough valley waypoints polyline
     wp_line = LineString(spec.waypoints_lonlat)
+    n_wp_samp = max(1200, len(spec.waypoints_lonlat) * 4)
     wp_coords = np.asarray(
-        [tuple(wp_line.interpolate(d, normalized=True).coords[0]) for d in np.linspace(0.0, 1.0, 400)],
+        [tuple(wp_line.interpolate(d, normalized=True).coords[0]) for d in np.linspace(0.0, 1.0, n_wp_samp)],
         dtype=np.float64,
     )
     from scipy.spatial import cKDTree

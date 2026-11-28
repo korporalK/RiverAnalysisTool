@@ -5,7 +5,7 @@ tests/test_international_rivers_9step.py
 Automated QA & regression verification for continental-scale (>1,000 km)
 International Benchmark Rivers extracted on Track 1 (Zero-GEE STAC Sentinel-2
 + USGS Landsat void-infill + Copernicus GLO-30 DEM + Approved 9-Step 24-Layer Engine):
-  - Middle-Lower Yangtze River (Three Gorges Dam -> Jiangyin, ~1,438 km)
+  - Middle-Lower Yangtze River (Three Gorges Dam -> Zhenjiang, ~1,402 km, ArcGIS .lyrx guide)
   - Ucayali-Upper Amazon River (Atalaya -> Iquitos, ~1,279 km, Southern Hemisphere UTM 18S)
 """
 
@@ -17,9 +17,10 @@ import os
 import pyproj
 import pytest
 from osgeo import ogr
-from shapely.geometry import Point, shape
+from shapely.geometry import LineString, Point, Polygon, box, shape
 from shapely.ops import transform as shp_transform
 
+import scripts.RiverBodyExtractor as rbe
 import scripts.join_full_corridor_banklines as join_mod
 from scripts.generate_river_static_datum import RIVER_SPECS, validate_centerline_qa
 from scripts.utils_config import load_river_config
@@ -168,3 +169,49 @@ def test_international_river_2022_full_9step_auditable_gdb(
         nc_3857 = shp_transform(TF_4326_TO_3857, shape(feat["geometry"]))
         assert not lb.intersects(nc_3857), f"{river_id} Left bank penetrated negative-control mask"
         assert not rb.intersects(nc_3857), f"{river_id} Right bank penetrated negative-control mask"
+
+
+def test_bridge_channel_gaps_welds_offset_dam_gap():
+    """
+    Verify bridge_channel_gaps() welds two guide-intersecting mainstem reaches
+    separated by a ~100 m dam whose nearest water tips are laterally offset from
+    the guide centerline even if a 30 m DEM dam crest sits on the gap.
+    """
+    guide = LineString([(0.0, 0.0), (5000.0, 0.0)])
+    # Upstream reservoir crosses guide at x=0..1800 and bends to y=120m tip at x=2000
+    up_reservoir = Polygon([
+        (0.0, -150.0),
+        (1800.0, -150.0),
+        (2000.0, 60.0),
+        (2000.0, 200.0),
+        (1600.0, 200.0),
+        (0.0, 150.0),
+    ])
+    # Downstream river starts at x=2100, y=120m tip (100m dam gap, laterally 120m off guide!)
+    # and rejoins guide at x=2400..5000 (spanning > 2000m s-overlap if needed, >= 100m gap)
+    dn_channel = Polygon([
+        (2100.0, 60.0),
+        (2400.0, -150.0),
+        (5000.0, -150.0),
+        (5000.0, 150.0),
+        (2400.0, 150.0),
+        (2100.0, 200.0),
+    ])
+    # Simulate a narrow 30m DEM dam wall across the spillway (x=2025..2075)
+    dam_barrier = box(2025.0, -300.0, 2075.0, 300.0)
+
+    unified, connectors, records = rbe.bridge_channel_gaps(
+        channel_polygons=[up_reservoir, dn_channel],
+        guide_line=guide,
+        bridge_width_m=80.0,
+        welding_buffer_m=15.0,
+        max_bridge_gap_m=35_000.0,
+        max_island_area_m2=1_000_000.0,
+        max_braid_gap_m=0.0,  # Force downstream Stage 3/4/5 longitudinal + dam weld path
+        return_records=True,
+        mountain_barrier=dam_barrier,
+    )
+    assert isinstance(unified, Polygon), f"Expected single welded Polygon, got {unified.geom_type}"
+    assert unified.intersects(Point(100.0, 0.0))
+    assert unified.intersects(Point(4900.0, 0.0))
+    assert len(connectors) >= 1 and len(records) >= 1

@@ -151,6 +151,42 @@
           ]
         ]
       }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "mask_id": "yangtze_excl_5",
+        "name": "Middle-Lower Yangtze River Off-Channel Exclusion Zone 5",
+        "area_km2": 1882.24,
+        "exclude_water": true
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              114.28,
+              30.12
+            ],
+            [
+              114.28,
+              30.48
+            ],
+            [
+              114.77,
+              30.48
+            ],
+            [
+              114.77,
+              30.12
+            ],
+            [
+              114.28,
+              30.12
+            ]
+          ]
+        ]
+      }
     }
   ]
 }

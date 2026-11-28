@@ -13,7 +13,7 @@ datum:
   centerline_geojson: "rivers/yangtze/centerline/yangtze_centerline_wgs84.geojson"
   stations_500m_geojson: "rivers/yangtze/centerline/yangtze_stations_500m.geojson"
   dem_mosaic_vrt: "DEM_Cache/yangtze_dem_mosaic.vrt"
-  reference_ground_length_km: 1487.3
+  reference_ground_length_km: 1402.0
   coordinate_systems:
     base_geographic_epsg: 4326
     planar_work_epsg: 3857
@@ -68,7 +68,7 @@ geomorphic_regimes:
     step2_max_prox_m: 1000.0
     is_mountain_gorge: false
 
-  - name: "Lower Yangtze Anabranching & Multi-Island Reach (Anqing-Nanjing-Jiangyin)"
+  - name: "Lower Yangtze Anabranching & Multi-Island Reach (Anqing-Nanjing-Zhenjiang)"
     station_start_km: 960.0
     station_end_km: 1900.0
     confinement_type: "braided"
@@ -102,7 +102,7 @@ verification_proof_windows:
     lon_min: 111.00
     lat_min: 30.15
     lon_max: 111.65
-    lat_max: 30.85
+    lat_max: 30.88
     description: "Three Gorges Dam exit through Yichang-Zhicheng confined transition"
   - label: "Jingjiang_Meander_Reach"
     lon_min: 112.25
@@ -110,12 +110,12 @@ verification_proof_windows:
     lon_max: 113.15
     lat_max: 29.92
     description: "Shishou-Jianli high-sinuosity Jingjiang meandering bends and cutoffs"
-  - label: "Chenglingji_Dongting_Mouth"
-    lon_min: 113.00
-    lat_min: 29.38
-    lon_max: 113.75
-    lat_max: 29.95
-    description: "Dongting Lake confluence junction excluded by negative control mask"
+  - label: "Wuhan_Urban_Mainstem"
+    lon_min: 114.15
+    lat_min: 30.35
+    lon_max: 114.95
+    lat_max: 30.75
+    description: "Wuhan urban mainstem and Yangluo bend guided by ArcGIS .lyrx centerline"
   - label: "Wuhan_Jiujiang_Poyang"
     lon_min: 115.75
     lat_min: 29.65
@@ -125,6 +125,6 @@ verification_proof_windows:
   - label: "Nanjing_Zhenjiang_Anabranch"
     lon_min: 118.55
     lat_min: 31.85
-    lon_max: 119.65
+    lon_max: 119.60
     lat_max: 32.32
-    description: "Lower Yangtze multi-island anabranching belt"
+    description: "Lower Yangtze multi-island anabranching belt ending at Zhenjiang"

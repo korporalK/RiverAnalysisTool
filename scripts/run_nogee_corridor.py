@@ -483,11 +483,11 @@ def _get_proof_windows(cfg: RiverConfig) -> List[Tuple[str, Tuple[float, float, 
         ]
     if cfg.river.id == "yangtze":
         return [
-            ("Three Gorges Exit & Yichang-Zhicheng", (111.00, 30.15, 111.65, 30.85)),
+            ("Three Gorges Exit & Yichang-Zhicheng", (111.00, 30.15, 111.65, 30.88)),
             ("Jingjiang Meander Cutoffs (Shishou-Jianli)", (112.25, 29.42, 113.15, 29.92)),
-            ("Chenglingji / Dongting Lake Junction", (113.00, 29.38, 113.75, 29.95)),
+            ("Wuhan Urban Mainstem & Yangluo", (114.15, 30.35, 114.95, 30.75)),
             ("Wuhan-Jiujiang & Poyang Lake Mouth", (115.75, 29.65, 116.55, 30.08)),
-            ("Nanjing-Zhenjiang Multi-Island Anabranch", (118.55, 31.85, 119.65, 32.32)),
+            ("Nanjing-Zhenjiang Multi-Island Anabranch", (118.55, 31.85, 119.60, 32.32)),
         ]
     if cfg.river.id == "ucayali":
         return [

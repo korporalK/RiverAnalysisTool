@@ -1853,6 +1853,63 @@ def bridge_channel_gaps(
         elif comps:
             unified = comps[0]
 
+    # 5. Generalized Mainstem Component Weld (Dam / Barrage / Offset-Tip Fail-Safe):
+    # Ensures separated guide-line-intersecting mainstem reaches (e.g. Gezhouba Dam,
+    # where overlapping s-spans or narrow offset dam spillways leave a MultiPolygon)
+    # are deterministically welded across their nearest channel endpoints before
+    # downstream largest-polygon selection can drop upstream reaches.
+    if isinstance(unified, MultiPolygon):
+        guide_comps = sorted(
+            [g for g in unified.geoms if g.area >= 50_000.0 and g.intersects(guide_line)],
+            key=lambda g: g.area,
+            reverse=True,
+        )
+        other_comps = [g for g in unified.geoms if not (g.area >= 50_000.0 and g.intersects(guide_line))]
+        if len(guide_comps) > 1:
+            merged_main = guide_comps[0]
+            remaining = list(guide_comps[1:])
+            welded_dam_connectors = []
+            progressed = True
+            while progressed and remaining:
+                progressed = False
+                remaining.sort(key=lambda c: merged_main.distance(c))
+                next_remaining = []
+                for comp in remaining:
+                    p1, p2 = nearest_points(merged_main, comp)
+                    gap_d = float(p1.distance(p2))
+                    if gap_d <= max_bridge_gap_m:
+                        s_mid = float(guide_line.project(p1))
+                        bw_local = bridge_width_m(s_mid) if callable(bridge_width_m) else float(bridge_width_m)
+                        weld_poly = LineString([p1, p2]).buffer(max(bw_local * 0.5, 40.0))
+                        # Only carve mountain barriers across multi-km dry gaps; short dam/barrage
+                        # spillways (<= 1.5 km) must not be blocked by 30 m DEM dam-crest elevation.
+                        if gap_d > 1500.0 and mountain_barrier is not None and not mountain_barrier.is_empty:
+                            eff_barrier = mountain_barrier.difference(guide_line.buffer(35.0))
+                            w_diff = weld_poly.difference(eff_barrier)
+                            if w_diff.is_empty or w_diff.distance(merged_main) > 1.0 or w_diff.distance(comp) > 1.0:
+                                next_remaining.append(comp)
+                                continue
+                            weld_poly = w_diff
+                        welded_dam_connectors.append(weld_poly)
+                        all_connectors.append(weld_poly)
+                        connector_records.append({
+                            "geom": weld_poly,
+                            "is_synthetic": 1,
+                            "connector_type": "Mainstem_Dam_Weld",
+                            "station_start_m": round(float(guide_line.project(Point(p1))), 2),
+                            "station_end_m": round(float(guide_line.project(Point(p2))), 2),
+                            "gap_length_m": round(gap_d, 2),
+                            "area_m2": round(float(weld_poly.area), 2),
+                        })
+                        merged_main = unary_union([merged_main, comp, weld_poly])
+                        progressed = True
+                        log_msg(f"Welded severed mainstem component ({comp.area/1e6:.2f} km2, gap: {gap_d:.1f} m at stn {s_mid/1000:.2f} km)")
+                    else:
+                        next_remaining.append(comp)
+                remaining = next_remaining
+            if welded_dam_connectors:
+                unified = unary_union([merged_main] + remaining + other_comps)
+
     if return_records:
         return (unified, all_connectors, connector_records)
     return (unified, all_connectors)
