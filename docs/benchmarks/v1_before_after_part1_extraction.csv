@@ -1,0 +1,37 @@
+Case,Metric,Before_70b18a1,After_V1,Delta
+"Brahmaputra Tile 06 (Majuli Braidplain, 26.8N)",Area CRS Bias vs UTM (%),26.15,,pending
+"Brahmaputra Tile 06 (Majuli Braidplain, 26.8N)",Length CRS Bias vs UTM (%),12.13,,pending
+"Brahmaputra Tile 06 (Majuli Braidplain, 26.8N)",Preserved Islands (count),0.0,,pending
+"Brahmaputra Tile 06 (Majuli Braidplain, 26.8N)",Preserved Island Area (km2),0.0,,pending
+"Brahmaputra Tile 06 (Majuli Braidplain, 26.8N)",Step 5 Envelope Area (UTM km2),655.56,,pending
+"Brahmaputra Tile 06 (Majuli Braidplain, 26.8N)",LB Wet-Edge P50 (m),13.1,,pending
+"Brahmaputra Tile 06 (Majuli Braidplain, 26.8N)",LB Wet-Edge P90 (m),198.69,,pending
+"Brahmaputra Tile 06 (Majuli Braidplain, 26.8N)",RB Wet-Edge P90 (m),182.67,,pending
+"Brahmaputra Tile 06 (Majuli Braidplain, 26.8N)",Vertices <= 50 m of Water (%),74.51,,pending
+"Yangtze Tile 01 (Three Gorges Exit, 30.7N)",Area CRS Bias vs UTM (%),35.88,,pending
+"Yangtze Tile 01 (Three Gorges Exit, 30.7N)",Length CRS Bias vs UTM (%),16.56,,pending
+"Yangtze Tile 01 (Three Gorges Exit, 30.7N)",Preserved Islands (count),0.0,,pending
+"Yangtze Tile 01 (Three Gorges Exit, 30.7N)",Preserved Island Area (km2),0.0,,pending
+"Yangtze Tile 01 (Three Gorges Exit, 30.7N)",Step 5 Envelope Area (UTM km2),61.62,,pending
+"Yangtze Tile 01 (Three Gorges Exit, 30.7N)",LB Wet-Edge P50 (m),8.81,,pending
+"Yangtze Tile 01 (Three Gorges Exit, 30.7N)",LB Wet-Edge P90 (m),29.16,,pending
+"Yangtze Tile 01 (Three Gorges Exit, 30.7N)",RB Wet-Edge P90 (m),21.08,,pending
+"Yangtze Tile 01 (Three Gorges Exit, 30.7N)",Vertices <= 50 m of Water (%),95.07,,pending
+"Yangtze Tile 01 (Three Gorges Exit, 30.7N)",DEM Barrier Area (UTM km2),1779.02,,pending
+"Yangtze Tile 01 (Three Gorges Exit, 30.7N)",DEM-Guided Step 5 Area (UTM km2),61.27,,pending
+"Ucayali Tile 12 (Amazon Meander Belt, 6.5S)",Area CRS Bias vs UTM (%),2.33,,pending
+"Ucayali Tile 12 (Amazon Meander Belt, 6.5S)",Length CRS Bias vs UTM (%),1.1,,pending
+"Ucayali Tile 12 (Amazon Meander Belt, 6.5S)",Preserved Islands (count),0.0,,pending
+"Ucayali Tile 12 (Amazon Meander Belt, 6.5S)",Preserved Island Area (km2),0.0,,pending
+"Ucayali Tile 12 (Amazon Meander Belt, 6.5S)",Step 5 Envelope Area (UTM km2),129.73,,pending
+"Ucayali Tile 12 (Amazon Meander Belt, 6.5S)",LB Wet-Edge P50 (m),11.45,,pending
+"Ucayali Tile 12 (Amazon Meander Belt, 6.5S)",LB Wet-Edge P90 (m),24.62,,pending
+"Ucayali Tile 12 (Amazon Meander Belt, 6.5S)",RB Wet-Edge P90 (m),51.93,,pending
+"Ucayali Tile 12 (Amazon Meander Belt, 6.5S)",Vertices <= 50 m of Water (%),91.11,,pending
+"Ucayali Tile 12 (Amazon Meander Belt, 6.5S)",trim_km=5 km Trimmed LB Delta (km),0.0,,pending
+Unit / Invariant Probe,Snap 120 m Gap Remaining Offset (m),120.0,,pending
+Unit / Invariant Probe,13 km Braid Branch Retained (0/1),1.0,,pending
+Unit / Invariant Probe,4.5 km2 Island Holes Retained (count),0.0,,pending
+Unit / Invariant Probe,Landsat 30 m Opening Kernel Radius (px),1.0,,pending
+Unit / Invariant Probe,S2 Water Reflectance (BOA Applied=True),0.15,,pending
+Unit / Invariant Probe,STAC Ingestion Wires water_index_method (0/1),0.0,,pending

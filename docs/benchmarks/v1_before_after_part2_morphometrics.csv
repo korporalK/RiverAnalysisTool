@@ -1,0 +1,37 @@
+Case,Metric,Before_70b18a1,After_V1,Delta
+"Yamuna Sample (4-Epoch, UTM 43N)",n_transects,442.0,,pending
+"Yamuna Sample (4-Epoch, UTM 43N)",mean_width_m,226.14,,pending
+"Yamuna Sample (4-Epoch, UTM 43N)",wlr_se_l_mean_m_yr,23.763,,pending
+"Yamuna Sample (4-Epoch, UTM 43N)",wlr_se_l_max_m_yr,67.01,,pending
+"Yamuna Sample (4-Epoch, UTM 43N)",quarter_std_threshold_m,125.91,,pending
+"Yamuna Sample (4-Epoch, UTM 43N)",dynamics_lod_supported,0.0,,pending
+"Yamuna Sample (4-Epoch, UTM 43N)",narrowing_high_crit_hazard_pct,37.5,,pending
+"Yamuna Sample (4-Epoch, UTM 43N)",legacy_incision_label_present,0.0,,pending
+"Yamuna Sample (4-Epoch, UTM 43N)",has_normal_width_field,0.0,,pending
+"Yamuna Sample (4-Epoch, UTM 43N)",has_curv_grad_field,1.0,,pending
+"Yamuna Sample (4-Epoch, UTM 43N)",curv_grad_median,0.000649,,pending
+Narrow River (40 m Width),opt_offset_m,1500.0,,pending
+Narrow River (40 m Width),opt_b_smooth_m,4000.0,,pending
+Narrow River (40 m Width),opt_t_smooth_m,15000.0,,pending
+Narrow River (40 m Width),n_transects,81.0,,pending
+Narrow River (40 m Width),true_width_m,40.0,,pending
+Narrow River (40 m Width),measured_mean_width_m,40.15,,pending
+Narrow River (40 m Width),width_error_pct,0.38,,pending
+Narrow River (40 m Width),tight_40m_bend_succeeded,0.0,,pending
+Narrow River (40 m Width),tight_40m_bend_transects,0.0,,pending
+High-Latitude 45N Web Mercator,true_width_m,200.0,,pending
+High-Latitude 45N Web Mercator,reported_width_m,283.44,,pending
+High-Latitude 45N Web Mercator,width_bias_pct,41.72,,pending
+High-Latitude 45N Web Mercator,true_shift_m,50.0,,pending
+High-Latitude 45N Web Mercator,reported_shift_m,70.86,,pending
+High-Latitude 45N Web Mercator,shift_bias_pct,41.72,,pending
+High-Latitude 45N Web Mercator,output_epsg,3857.0,,pending
+High-Latitude 45N Web Mercator,scale_correction_k_mean,0.7071,,pending
+High-Latitude 45N Web Mercator,reprojected_from_3857,0.0,,pending
+2-Epoch / Fractional Date / Omega,true_fractional_epr_m_yr,37.46,,pending
+2-Epoch / Fractional Date / Omega,measured_epr_m_yr,49.97,,pending
+2-Epoch / Fractional Date / Omega,fractional_epr_bias_pct,33.38,,pending
+2-Epoch / Fractional Date / Omega,two_epoch_accel_nan_pct,100.0,,pending
+2-Epoch / Fractional Date / Omega,two_epoch_lrr_r2_nan_pct,0.0,,pending
+2-Epoch / Fractional Date / Omega,asymmetry_pure_shift,1.0,,pending
+2-Epoch / Fractional Date / Omega,omega_tool21_vs_22_max_diff_m,147.01,,pending

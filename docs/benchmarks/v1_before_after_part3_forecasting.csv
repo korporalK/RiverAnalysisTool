@@ -1,0 +1,39 @@
+Case,Metric,Before_70b18a1,After_V1,Delta
+API Defaults & Capabilities,strict_causal_features,False,,pending
+API Defaults & Capabilities,min_width_m,100.0,,pending
+API Defaults & Capabilities,has_uncertainty_method,False,,pending
+API Defaults & Capabilities,has_spatial_cv,False,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",default_strict_causal,False,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",n_training_rows,52104,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",histgbr_centerline_rmse_m,504.46,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",histgbr_centerline_r2,0.6001,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",histgbr_width_rmse_m,866.42,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",histgbr_width_r2,0.4832,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",histgbr_bank_mean_err_m,481.6,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",histgbr_hausdorff_m,1358.87,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",has_right_bank_eval,0,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",rmse_2030_m,551.5,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",rmse_2040_m,655.8,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",rmse_2050_m,655.8,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",buf95_2030_m,1081.0,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",buf95_2040_m,1285.4,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",buf95_2050_m,1285.4,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",uncertainty_2040_2050_delta_m,0.0,,pending
+"Ghaghra Ayodhya (668 Transects, 13 Epochs)",spatial_cv_rmse_m,,,pending
+"Yamuna Sample (442 Transects, 4 Epochs)",histgbr_centerline_rmse_m,221.96,,pending
+"Yamuna Sample (442 Transects, 4 Epochs)",histgbr_centerline_r2,0.6048,,pending
+"Yamuna Sample (442 Transects, 4 Epochs)",histgbr_width_rmse_m,264.98,,pending
+"Yamuna Sample (442 Transects, 4 Epochs)",histgbr_hausdorff_m,625.08,,pending
+"Yamuna Sample (442 Transects, 4 Epochs)",buf95_2030_m,506.7,,pending
+"Yamuna Sample (442 Transects, 4 Epochs)",buf95_2040_m,565.6,,pending
+"Yamuna Sample (442 Transects, 4 Epochs)",buf95_2050_m,565.6,,pending
+"Yamuna Sample (442 Transects, 4 Epochs)",uncertainty_2040_2050_delta_m,0.0,,pending
+"Yamuna Sample (442 Transects, 4 Epochs)",train_scores_len,250,,pending
+"Yamuna Sample (442 Transects, 4 Epochs)",none_figs_generated,8,,pending
+"Narrow River Forecast (40 m Width, 6 Epochs)",true_width_m,40.0,,pending
+"Narrow River Forecast (40 m Width, 6 Epochs)",pred_mean_width_2030_m,100.0,,pending
+"Narrow River Forecast (40 m Width, 6 Epochs)",width_inflation_pct,150.0,,pending
+"Narrow River Forecast (40 m Width, 6 Epochs)",histgbr_width_rmse_m,60.0,,pending
+"Narrow River Forecast (40 m Width, 6 Epochs)",buf95_2030_m,300.0,,pending
+"Narrow River Forecast (40 m Width, 6 Epochs)",buf95_2040_m,300.0,,pending
+"Narrow River Forecast (40 m Width, 6 Epochs)",buf95_2050_m,300.0,,pending
