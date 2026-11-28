@@ -325,19 +325,21 @@ def test_pylib_gpkg_vs_toolbox_gdb_full_parity(
     bench_a = pd.read_csv(metrics_a)
     bench_b = pd.read_csv(metrics_b)
     assert bench_a["Model"].tolist() == bench_b["Model"].tolist()
+    non_rf_mask = bench_a["Model"].astype(str) != "Random Forest"
     for col in bench_a.select_dtypes(include=[np.number]).columns:
         if col == "Train_Time_s":
             assert (bench_a[col] >= 0).all() and (bench_b[col] >= 0).all()
             continue
-        # OpenFileGDB 0.1 mm XY quantization can flip a tree threshold in Random Forest (~0.6%);
-        # deterministic models (Persistence, Ridge, HistGBR, KF, MLP) match exactly.
+        va = bench_a[col].to_numpy(dtype=np.float64)
+        vb = bench_b[col].to_numpy(dtype=np.float64)
+        # Deterministic/smooth models must match strictly (< 1e-2 / 1e-4);
+        # Random Forest axis-aligned splits can flip a single worst-case point under 0.1 mm FileGDB XY quantization.
         assert np.allclose(
-            bench_a[col].to_numpy(dtype=np.float64),
-            bench_b[col].to_numpy(dtype=np.float64),
-            atol=1e-2,
-            rtol=0.02,
-            equal_nan=True,
-        ), f"Benchmark metric mismatch in {col}"
+            va[non_rf_mask], vb[non_rf_mask], atol=1e-2, rtol=1e-4, equal_nan=True
+        ), f"Deterministic benchmark metric mismatch in {col}"
+        assert np.allclose(
+            va[~non_rf_mask], vb[~non_rf_mask], atol=1e-2, rtol=0.05, equal_nan=True
+        ), f"Random Forest benchmark metric mismatch in {col}"
 
     # 5. Summary tables (CSV & DB) + 8 insight plots parity
     expected_csvs = [
