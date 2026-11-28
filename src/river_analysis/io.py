@@ -477,7 +477,7 @@ def write_vector(
                     feat.SetGeometry(og)
             for fn in all_fields:
                 val = rec.get(fn)
-                if val is None or (isinstance(val, float) and math.isnan(val)):
+                if val is None or (isinstance(val, (float, np.floating)) and not math.isfinite(float(val))):
                     continue
                 out_fn = actual_field_names[fn]
                 idx = feat.GetFieldIndex(out_fn)

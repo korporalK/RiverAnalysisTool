@@ -5,14 +5,15 @@ river_analysis.reporting
 
 Tool 6: Pure-Python (ZERO ArcPy) Summary Statistics & Visual Insights Engine.
 Dynamically discovers all `NBM_*`, `Width_*`, `Stability_Hazard_*`, `Fluvial_Regime_*`,
-`Planform_Mech_*`, and forecast columns on ANY river and ANY survey epochs (fixing
-the hardcoded 2000-2024 / literal KPI values in legacy scripts), outputting all 5
-summary tables (CSV + GPKG/GDB layers) and 8 300-DPI publication charts.
+`Planform_Mech_*`, and forecast columns on ANY river and ANY survey epochs, outputting
+all 5 summary tables (CSV + GPKG/GDB layers) and 8 300-DPI publication charts
+without any synthetic/mocked fallbacks.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -23,8 +24,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from scipy import stats
+from shapely.geometry import LineString, Point
 
-from river_analysis.io import list_layers, read_table, read_vector, write_table
+from river_analysis.io import list_layers, read_vector, write_table
 
 plt.rcParams["font.family"] = "sans-serif"
 plt.rcParams["font.size"] = 10
@@ -35,6 +37,13 @@ plt.rcParams["ytick.labelsize"] = 9
 plt.rcParams["legend.fontsize"] = 9
 plt.rcParams["figure.titlesize"] = 13
 plt.rcParams["figure.dpi"] = 300
+
+_CENSOR_CAPS: Dict[str, float] = {
+    "Radius_Rc_m": 50000.0,
+    "Hickin_Rc_W": 50.0,
+    "Neck_Width_Ratio": 50.0,
+    "Neck_Dist_m": 10000.0,
+}
 
 
 def compute_distribution_metrics(
@@ -48,7 +57,7 @@ def compute_distribution_metrics(
             "Metric_Field": metric_field, "Display_Label": display_label, "Category": category, "Unit": unit,
             "Count_N": 0, "Mean_Val": 0.0, "Std_Dev": 0.0, "Variance": 0.0,
             "Median_Val": 0.0, "IQR_Val": 0.0, "Min_Val": 0.0, "Max_Val": 0.0,
-            "Range_Span": 0.0, "Skewness": 0.0,
+            "Range_Span": 0.0, "Skewness": 0.0, "Uncapped_Share_Pct": 0.0,
         }
     mean_val = float(np.mean(clean_vals))
     std_val = float(np.std(clean_vals, ddof=1)) if n > 1 else 0.0
@@ -57,6 +66,8 @@ def compute_distribution_metrics(
     q75, q25 = np.percentile(clean_vals, [75, 25])
     min_val, max_val = float(np.min(clean_vals)), float(np.max(clean_vals))
     skew_val = float(stats.skew(clean_vals)) if n > 2 and std_val > 1e-12 else 0.0
+    cap = _CENSOR_CAPS.get(metric_field)
+    uncapped_pct = float(100.0 * np.mean(clean_vals < (cap - 1e-6))) if cap is not None else 100.0
     return {
         "Metric_Field": metric_field,
         "Display_Label": display_label,
@@ -72,6 +83,7 @@ def compute_distribution_metrics(
         "Max_Val": round(max_val, 3),
         "Range_Span": round(max_val - min_val, 3),
         "Skewness": round(skew_val, 3),
+        "Uncapped_Share_Pct": round(uncapped_pct, 2),
     }
 
 
@@ -119,6 +131,127 @@ def _save_summary_table(df: pd.DataFrame, tbl_name: str, out_tables_path: Option
         df.to_csv(os.path.join(out_csv_dir, f"{tbl_name}.csv"), index=False)
     if out_tables_path:
         write_table(df, out_tables_path, layer=tbl_name)
+
+
+def _reconstruct_forecast_disk_stats(
+    out_tables_path: str,
+    transects_vl: Any,
+    df_transects: pd.DataFrame,
+) -> List[Dict[str, Any]]:
+    """Reconstructs Table 4 metrics from saved vector layers without silent 0.0 placeholders."""
+    avail_layers = list_layers(out_tables_path)
+    corridor_lyr = next((l for l in avail_layers if "Uncertainty_Corridors" in l or "Hazard_Corridor" in l), None)
+    poly_lyr = next((l for l in avail_layers if "Forecast_River_Polygons" in l or "Forecast_Polygons" in l), None)
+    bank_lyr = next((l for l in avail_layers if "Forecast_Banklines" in l), None)
+    center_lyr = next((l for l in avail_layers if "Forecast_Centerlines" in l), None)
+
+    corr_map: Dict[int, Dict[str, Any]] = {}
+    if corridor_lyr:
+        cvl = read_vector(out_tables_path, layer=corridor_lyr)
+        for r in cvl.records:
+            hz = str(r.get("Hazard_Zone", ""))
+            if "Cumulative" in hz:
+                continue
+            yr = int(r["Year"])
+            corr_map[yr] = {
+                "Year": yr,
+                "Horizon_dt": float(r.get("Horizon_dt", 0.0) or 0.0),
+                "RMSE_m": float(r.get("RMSE_m", 0.0) or 0.0),
+                "Buf_95_m": float(r.get("Buffer_m", 0.0) or 0.0),
+                "Corr_Area_sqkm": float(r.get("Area_sqkm", 0.0) or 0.0),
+            }
+
+    poly_map: Dict[int, float] = {}
+    if poly_lyr:
+        pvl = read_vector(out_tables_path, layer=poly_lyr)
+        for r in pvl.records:
+            poly_map[int(r["Year"])] = float(r.get("Area_sqkm", 0.0) or 0.0)
+
+    bank_map: Dict[int, Dict[str, Any]] = {}
+    if bank_lyr:
+        bvl = read_vector(out_tables_path, layer=bank_lyr)
+        for g, r in zip(bvl.geometries, bvl.records):
+            if g is None or g.is_empty:
+                continue
+            yr = int(r["Year"])
+            side = str(r.get("Bank_Side", "")).strip().lower()
+            line = g if isinstance(g, LineString) else LineString([pt for part in getattr(g, "geoms", []) for pt in part.coords])
+            bank_map.setdefault(yr, {})[side] = line
+
+    center_map: Dict[int, LineString] = {}
+    if center_lyr:
+        clvl = read_vector(out_tables_path, layer=center_lyr)
+        for g, r in zip(clvl.geometries, clvl.records):
+            if g is None or g.is_empty:
+                continue
+            line = g if isinstance(g, LineString) else LineString([pt for part in getattr(g, "geoms", []) for pt in part.coords])
+            center_map[int(r["Year"])] = line
+
+    # Build current centerline points from transects + C_curr_m if available
+    curr_center_line: Optional[LineString] = None
+    if "C_curr_m" in df_transects.columns and getattr(transects_vl, "geometries", None):
+        pts_curr = []
+        for g, (_, rec) in zip(transects_vl.geometries, df_transects.iterrows()):
+            if g is None or g.is_empty:
+                continue
+            c_val = pd.to_numeric(rec.get("C_curr_m"), errors="coerce")
+            if not math.isfinite(float(c_val)):
+                continue
+            g_line = g if isinstance(g, LineString) else (g.geoms[0] if getattr(g, "geoms", None) else None)
+            if g_line is None:
+                continue
+            coords = list(g_line.coords)
+            if len(coords) >= 2:
+                ox, oy = coords[0][0], coords[0][1]
+                dx, dy = coords[-1][0] - ox, coords[-1][1] - oy
+                ln = math.hypot(dx, dy)
+                if ln > 0:
+                    pts_curr.append((ox + float(c_val) * (dx / ln), oy + float(c_val) * (dy / ln)))
+        if len(pts_curr) >= 2:
+            curr_center_line = LineString(pts_curr)
+
+    rows: List[Dict[str, Any]] = []
+    for yr in sorted(set(corr_map.keys()) | set(poly_map.keys()) | set(bank_map.keys()) | set(center_map.keys())):
+        cm = corr_map.get(yr, {})
+        mean_w, std_w = np.nan, np.nan
+        if yr in bank_map and "left" in bank_map[yr] and "right" in bank_map[yr]:
+            lb = bank_map[yr]["left"]
+            rb = bank_map[yr]["right"]
+            l_coords = list(lb.coords)
+            r_coords = list(rb.coords)
+            if len(l_coords) == len(r_coords) and len(l_coords) >= 2:
+                ws = [math.hypot(lx - rx, ly - ry) for (lx, ly), (rx, ry) in zip(l_coords, r_coords)]
+            else:
+                ws = [float(lb.interpolate(f, normalized=True).distance(rb)) for f in np.linspace(0.0, 1.0, 50)]
+            mean_w = round(float(np.mean(ws)), 2)
+            std_w = round(float(np.std(ws)), 2)
+
+        mean_sh, max_sh = np.nan, np.nan
+        if yr in center_map and curr_center_line is not None:
+            fut_cl = center_map[yr]
+            f_coords = list(fut_cl.coords)
+            c_coords = list(curr_center_line.coords)
+            if len(f_coords) == len(c_coords) and len(f_coords) >= 2:
+                shifts = [math.hypot(fx - cx, fy - cy) for (fx, fy), (cx, cy) in zip(f_coords, c_coords)]
+            else:
+                shifts = [float(Point(pt).distance(curr_center_line)) for pt in f_coords]
+            if shifts:
+                mean_sh = round(float(np.mean(shifts)), 2)
+                max_sh = round(float(np.max(shifts)), 2)
+
+        rows.append({
+            "Year": yr,
+            "Horizon_dt": cm.get("Horizon_dt", np.nan),
+            "Mean_Width_m": mean_w,
+            "Std_Width_m": std_w,
+            "Mean_Shift_m": mean_sh,
+            "Max_Shift_m": max_sh,
+            "Chan_Area_sqkm": round(poly_map[yr], 2) if yr in poly_map else np.nan,
+            "RMSE_m": round(cm["RMSE_m"], 1) if "RMSE_m" in cm else np.nan,
+            "Buf_95_m": round(cm["Buf_95_m"], 1) if "Buf_95_m" in cm else np.nan,
+            "Corr_Area_sqkm": round(cm["Corr_Area_sqkm"], 2) if "Corr_Area_sqkm" in cm else np.nan,
+        })
+    return rows
 
 
 def generate_summary_statistics(
@@ -201,12 +334,11 @@ def generate_summary_statistics(
     t2 = pd.DataFrame(t2_rows)
     _save_summary_table(t2, "Summary_Stats_Morphometrics_Kinematics", out_tables_path, out_csv_dir)
 
-    # 3. Geomorphic Regimes & Stability Hazards (dynamically discovered!)
+    # 3. Geomorphic Regimes & Stability Hazards (dynamically discovered)
     t3_rows: List[Dict[str, Any]] = []
     total_n = max(1, len(df))
     primary_period = _select_primary_period(cols)
     for col in sorted(cols):
-        fam = None
         if col.startswith("Stability_Hazard_"):
             fam = "Bank Stability Hazard Index"
             p_lbl = col[len("Stability_Hazard_"):]
@@ -240,60 +372,24 @@ def generate_summary_statistics(
     t3 = pd.DataFrame(t3_rows)
     _save_summary_table(t3, "Summary_Stats_Regimes_and_Hazards", out_tables_path, out_csv_dir)
 
-    # 4. Multi-Horizon Forecast Projections Summary (from real forecast_result or layers!)
+    # 4. Multi-Horizon Forecast Projections Summary (from real forecast_result or reconstructed layers)
     forecast_rows: List[Dict[str, Any]] = []
     if forecast_result is not None and not getattr(forecast_result, "horizon_summary_df", pd.DataFrame()).empty:
         forecast_rows = forecast_result.horizon_summary_df.to_dict(orient="records")
     elif out_tables_path:
         try:
-            avail_layers = list_layers(out_tables_path)
-            corridor_lyr = next((l for l in avail_layers if "Uncertainty_Corridors" in l or "Hazard_Corridor" in l), None)
-            poly_lyr = next((l for l in avail_layers if "Forecast_River_Polygons" in l or "Forecast_Polygons" in l), None)
-            corr_map: Dict[int, Dict[str, Any]] = {}
-            if corridor_lyr:
-                cvl = read_vector(out_tables_path, layer=corridor_lyr)
-                for r in cvl.records:
-                    hz = str(r.get("Hazard_Zone", ""))
-                    if "Cumulative" in hz:
-                        continue
-                    yr = int(r["Year"])
-                    corr_map[yr] = {
-                        "Year": yr,
-                        "Horizon_dt": float(r.get("Horizon_dt", 0.0) or 0.0),
-                        "RMSE_m": float(r.get("RMSE_m", 0.0) or 0.0),
-                        "Buf_95_m": float(r.get("Buffer_m", 0.0) or 0.0),
-                        "Corr_Area_sqkm": float(r.get("Area_sqkm", 0.0) or 0.0),
-                    }
-            poly_map: Dict[int, float] = {}
-            if poly_lyr:
-                pvl = read_vector(out_tables_path, layer=poly_lyr)
-                for r in pvl.records:
-                    poly_map[int(r["Year"])] = float(r.get("Area_sqkm", 0.0) or 0.0)
-            for yr in sorted(set(corr_map.keys()) | set(poly_map.keys())):
-                cm = corr_map.get(yr, {})
-                forecast_rows.append({
-                    "Year": yr,
-                    "Horizon_dt": cm.get("Horizon_dt", 0.0),
-                    "Mean_Width_m": 0.0,
-                    "Std_Width_m": 0.0,
-                    "Mean_Shift_m": 0.0,
-                    "Max_Shift_m": 0.0,
-                    "Chan_Area_sqkm": round(poly_map.get(yr, 0.0), 2),
-                    "RMSE_m": round(cm.get("RMSE_m", 0.0), 1),
-                    "Buf_95_m": round(cm.get("Buf_95_m", 0.0), 1),
-                    "Corr_Area_sqkm": round(cm.get("Corr_Area_sqkm", 0.0), 2),
-                })
+            forecast_rows = _reconstruct_forecast_disk_stats(out_tables_path, vl, df)
         except Exception:
-            pass
+            forecast_rows = []
 
     t4 = pd.DataFrame(forecast_rows)
     _save_summary_table(t4, "Summary_Stats_Forecast_Projections", out_tables_path, out_csv_dir)
 
-    # 5. Master Executive Summary (100% dynamic KPIs!)
+    # 5. Master Executive Summary (clean, non-overloaded schema!)
     master_rows: List[Dict[str, Any]] = []
     if "EPR_L_m_yr" in df.columns:
         master_rows.append({
-            "Tool_Source": "Tool 1: River Bank Change Analysis",
+            "Tool_Source": "Tool 2.1: River Bank Change Analysis",
             "Metric_Family": "Historical Bankline Dynamics",
             "Key_Indicator": "Left Bankline Mean Migration Rate (EPR)",
             "Value_Mean_or_Total": round(float(df["EPR_L_m_yr"].mean()), 2),
@@ -304,7 +400,7 @@ def generate_summary_statistics(
         })
     if "EPR_R_m_yr" in df.columns:
         master_rows.append({
-            "Tool_Source": "Tool 1: River Bank Change Analysis",
+            "Tool_Source": "Tool 2.1: River Bank Change Analysis",
             "Metric_Family": "Historical Bankline Dynamics",
             "Key_Indicator": "Right Bankline Mean Migration Rate (EPR)",
             "Value_Mean_or_Total": round(float(df["EPR_R_m_yr"].mean()), 2),
@@ -318,38 +414,40 @@ def generate_summary_statistics(
     if w_cols:
         yr_latest, col_latest = w_cols[-1]
         master_rows.append({
-            "Tool_Source": "Tool 1: River Bank Change Analysis",
+            "Tool_Source": "Tool 2.1: River Bank Change Analysis",
             "Metric_Family": "Channel Geometry Evolution",
             "Key_Indicator": f"Active Channel Width (Year {yr_latest})",
             "Value_Mean_or_Total": round(float(df[col_latest].mean()), 1),
             "Value_Std_Dev": round(float(df[col_latest].std()), 1),
             "Min_or_LowerBound": round(float(df[col_latest].min()), 1),
             "Max_or_UpperBound": round(float(df[col_latest].max()), 1),
-            "Unit": "meters",
+            "Unit": "m",
         })
 
     if primary_period and f"Migration_{primary_period}_m" in df.columns:
         mcol = f"Migration_{primary_period}_m"
         master_rows.append({
-            "Tool_Source": "Tool 2/4: Channel Migration",
+            "Tool_Source": "Tool 2.2/2.4: Channel Migration",
             "Metric_Family": "Total Historical Displacement",
             "Key_Indicator": f"Net Centerline Migration ({primary_period.replace('_', '-')})",
             "Value_Mean_or_Total": round(float(df[mcol].mean()), 1),
             "Value_Std_Dev": round(float(df[mcol].std()), 1),
             "Min_or_LowerBound": round(float(df[mcol].min()), 1),
             "Max_or_UpperBound": round(float(df[mcol].max()), 1),
-            "Unit": "meters",
+            "Unit": "m",
         })
 
     if "Hickin_Rc_W" in df.columns:
+        rc_s = pd.to_numeric(df["Hickin_Rc_W"], errors="coerce").dropna()
+        q25, q75 = np.percentile(rc_s, [25, 75]) if len(rc_s) else (0.0, 0.0)
         master_rows.append({
-            "Tool_Source": "Tool 3: Bankline Morphometrics",
+            "Tool_Source": "Tool 2.3: Bankline Morphometrics",
             "Metric_Family": "Fluid Dynamic Scaling",
-            "Key_Indicator": "Reach Mean Hickin-Nanson Ratio (Rc / W)",
-            "Value_Mean_or_Total": round(float(df["Hickin_Rc_W"].mean()), 2),
-            "Value_Std_Dev": round(float(df["Hickin_Rc_W"].std()), 2),
-            "Min_or_LowerBound": round(float(df["Hickin_Rc_W"].min()), 2),
-            "Max_or_UpperBound": round(float(df["Hickin_Rc_W"].max()), 2),
+            "Key_Indicator": "Reach Median Hickin-Nanson Ratio (Rc / W, IQR bounds)",
+            "Value_Mean_or_Total": round(float(rc_s.median()), 2) if len(rc_s) else 0.0,
+            "Value_Std_Dev": round(float(q75 - q25), 2),
+            "Min_or_LowerBound": round(float(q25), 2),
+            "Max_or_UpperBound": round(float(q75), 2),
             "Unit": "dimensionless",
         })
 
@@ -357,11 +455,11 @@ def generate_summary_statistics(
         hcol = f"Stability_Hazard_{primary_period}"
         hc_pct = round(100.0 * df[hcol].astype(str).str.contains("High|Critical", case=False, na=False).sum() / float(total_n), 1)
         master_rows.append({
-            "Tool_Source": "Tool 4: Fluvial Regime Classifier",
+            "Tool_Source": "Tool 2.4: Fluvial Regime Classifier",
             "Metric_Family": "Infrastructure Hazard Zoning",
             "Key_Indicator": f"High & Critical Stability Hazard Share ({primary_period.replace('_', '-')})",
             "Value_Mean_or_Total": hc_pct,
-            "Value_Std_Dev": 0.0,
+            "Value_Std_Dev": None,
             "Min_or_LowerBound": 0.0,
             "Max_or_UpperBound": 100.0,
             "Unit": "% of reach",
@@ -371,28 +469,69 @@ def generate_summary_statistics(
         rcol = f"Fluvial_Regime_{primary_period}"
         co_pct = round(100.0 * df[rcol].astype(str).str.contains("Cut-off", case=False, na=False).sum() / float(total_n), 1)
         master_rows.append({
-            "Tool_Source": "Tool 4: Fluvial Regime Classifier",
+            "Tool_Source": "Tool 2.4: Fluvial Regime Classifier",
             "Metric_Family": "Geomorphic Threat Delineation",
             "Key_Indicator": f"Meander Cut-off & Avulsion Threat Share ({primary_period.replace('_', '-')})",
             "Value_Mean_or_Total": co_pct,
-            "Value_Std_Dev": 0.0,
+            "Value_Std_Dev": None,
             "Min_or_LowerBound": 0.0,
             "Max_or_UpperBound": 100.0,
             "Unit": "% of reach",
         })
 
+    # Clean, non-overloaded rows per forecast horizon (separate units & bounds!)
     for _, f_row in t4.iterrows():
         yr = int(f_row["Year"])
-        master_rows.append({
-            "Tool_Source": "Tool 5: River Migration Forecaster",
-            "Metric_Family": "Multi-Horizon Forecasting",
-            "Key_Indicator": f"Forecast Calibrated RMSE & 95% Buffer ({yr})",
-            "Value_Mean_or_Total": float(f_row.get("RMSE_m", 0.0)),
-            "Value_Std_Dev": float(f_row.get("Buf_95_m", 0.0)),
-            "Min_or_LowerBound": float(f_row.get("Chan_Area_sqkm", 0.0)),
-            "Max_or_UpperBound": float(f_row.get("Corr_Area_sqkm", 0.0)),
-            "Unit": "m / sq km",
-        })
+        rmse_v = pd.to_numeric(f_row.get("RMSE_m"), errors="coerce")
+        buf95_v = pd.to_numeric(f_row.get("Buf_95_m"), errors="coerce")
+        buf68_v = pd.to_numeric(f_row.get("Buf_68_m"), errors="coerce")
+        chan_a = pd.to_numeric(f_row.get("Chan_Area_sqkm"), errors="coerce")
+        corr_a = pd.to_numeric(f_row.get("Corr_Area_sqkm"), errors="coerce")
+
+        if math.isfinite(float(rmse_v)):
+            master_rows.append({
+                "Tool_Source": "Tool 3.1: River Migration Forecaster",
+                "Metric_Family": "Multi-Horizon Uncertainty",
+                "Key_Indicator": f"Forecast Horizon RMSE ({yr})",
+                "Value_Mean_or_Total": round(float(rmse_v), 2),
+                "Value_Std_Dev": None,
+                "Min_or_LowerBound": round(float(buf68_v), 2) if math.isfinite(float(buf68_v)) else None,
+                "Max_or_UpperBound": round(float(buf95_v), 2) if math.isfinite(float(buf95_v)) else None,
+                "Unit": "m",
+            })
+        if math.isfinite(float(buf95_v)):
+            master_rows.append({
+                "Tool_Source": "Tool 3.1: River Migration Forecaster",
+                "Metric_Family": "Regulatory Setback Corridor",
+                "Key_Indicator": f"Forecast 95% CI Setback Buffer ({yr})",
+                "Value_Mean_or_Total": round(float(buf95_v), 2),
+                "Value_Std_Dev": None,
+                "Min_or_LowerBound": round(float(buf68_v), 2) if math.isfinite(float(buf68_v)) else None,
+                "Max_or_UpperBound": round(float(buf95_v), 2),
+                "Unit": "m",
+            })
+        if math.isfinite(float(chan_a)):
+            master_rows.append({
+                "Tool_Source": "Tool 3.1: River Migration Forecaster",
+                "Metric_Family": "Predicted Channel Footprint",
+                "Key_Indicator": f"Predicted Active Channel Area ({yr})",
+                "Value_Mean_or_Total": round(float(chan_a), 2),
+                "Value_Std_Dev": None,
+                "Min_or_LowerBound": round(float(chan_a), 2),
+                "Max_or_UpperBound": round(float(corr_a), 2) if math.isfinite(float(corr_a)) else None,
+                "Unit": "sq km",
+            })
+        if math.isfinite(float(corr_a)):
+            master_rows.append({
+                "Tool_Source": "Tool 3.1: River Migration Forecaster",
+                "Metric_Family": "Predicted Hazard Corridor Footprint",
+                "Key_Indicator": f"Predicted 95% Hazard Corridor Area ({yr})",
+                "Value_Mean_or_Total": round(float(corr_a), 2),
+                "Value_Std_Dev": None,
+                "Min_or_LowerBound": round(float(chan_a), 2) if math.isfinite(float(chan_a)) else None,
+                "Max_or_UpperBound": round(float(corr_a), 2),
+                "Unit": "sq km",
+            })
 
     t5 = pd.DataFrame(master_rows)
     _save_summary_table(t5, "Master_Executive_Summary_Statistics", out_tables_path, out_csv_dir)
@@ -418,7 +557,8 @@ def generate_insight_plots(
 ) -> Dict[str, str]:
     """
     Tool 6b: Generates all 8 publication-grade (300 DPI) model & geomorphic
-    insight figures into `out_figures_dir` using dynamic project data when available.
+    insight figures into `out_figures_dir` using genuine model/transect diagnostics
+    (rendering honest 'Data Unavailable' panels when inputs are omitted).
     """
     out_figures_dir = os.fspath(out_figures_dir)
     os.makedirs(out_figures_dir, exist_ok=True)
@@ -426,6 +566,14 @@ def generate_insight_plots(
     if exp_json_path and os.path.exists(os.fspath(exp_json_path)):
         with open(exp_json_path, "r", encoding="utf-8") as f:
             exp_data = json.load(f)
+
+    if forecast_result is not None:
+        if train_scores is None:
+            train_scores = getattr(forecast_result, "train_scores", None) or None
+        if val_scores is None:
+            val_scores = getattr(forecast_result, "val_scores", None) or None
+        if benchmark_df is None:
+            benchmark_df = getattr(forecast_result, "benchmark_df", None)
 
     out_paths: Dict[str, str] = {}
 
@@ -484,58 +632,62 @@ def generate_insight_plots(
         w = 0.36
         ax1.bar(x - w / 2, df_b["Centerline_RMSE_m"], w, label="Centerline RMSE (m)", color="#2b5c8f")
         if "Bankline_Mean_Error_m" in df_b.columns:
-            ax1.bar(x + w / 2, df_b["Bankline_Mean_Error_m"], w, label="Bankline Mean Error (m)", color="#e26d5c")
+            ax1.bar(x + w / 2, df_b["Bankline_Mean_Error_m"], w, label="Bilateral Bank Mean Error (m)", color="#e26d5c")
         ax1.set_xticks(x)
-        ax1.set_xticklabels([str(m)[:22] for m in df_b["Model"]], rotation=30, ha="right", fontsize=8)
+        ax1.set_xticklabels([str(m)[:24] for m in df_b["Model"]], rotation=30, ha="right", fontsize=8)
         ax1.legend()
-        ax1.set_title("(A) Planform Position Error")
+        ax1.set_title("(A) Planform Position Error (Causal Holdout)")
         ax1.set_ylabel("Error (m)")
         ax1.grid(True, axis="y", ls="--", alpha=0.4)
         if "Hausdorff_Distance_m" in df_b.columns:
             ax2.bar(x, df_b["Hausdorff_Distance_m"], 0.55, color="#27ae60")
             ax2.set_xticks(x)
-            ax2.set_xticklabels([str(m)[:22] for m in df_b["Model"]], rotation=30, ha="right", fontsize=8)
-            ax2.set_title("(B) Hausdorff Boundary Departure")
+            ax2.set_xticklabels([str(m)[:24] for m in df_b["Model"]], rotation=30, ha="right", fontsize=8)
+            ax2.set_title("(B) Bilateral Hausdorff Boundary Departure")
             ax2.set_ylabel("Hausdorff Distance (m)")
             ax2.grid(True, axis="y", ls="--", alpha=0.4)
         else:
-            _render_unavailable(ax2, "(B) Hausdorff Boundary Departure", "Data Unavailable")
+            _render_unavailable(ax2, "(B) Bilateral Hausdorff Boundary Departure", "Data Unavailable")
     else:
         _render_unavailable(ax1, "(A) Planform Position Error", "Data Unavailable\n(No benchmark table provided)")
-        _render_unavailable(ax2, "(B) Hausdorff Boundary Departure", "Data Unavailable\n(No benchmark table provided)")
+        _render_unavailable(ax2, "(B) Bilateral Hausdorff Boundary Departure", "Data Unavailable\n(No benchmark table provided)")
     plt.tight_layout()
     fig.savefig(f2, dpi=300, bbox_inches="tight")
     plt.close(fig)
     out_paths["fig2"] = f2
 
-    # Figure 3: Observed vs Predicted / Velocity Distribution
+    # Figure 3: Observed vs Predicted Holdout Displacement & Residuals (NO historical velocity mislabeling!)
     f3 = os.path.join(out_figures_dir, "03_observed_vs_predicted_regression.png")
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
-    obs = np.array([], dtype=float)
-    pred = np.array([], dtype=float)
-    if transects_df is not None and "Vel_C_m_yr" in transects_df.columns and "WLR_C_m_yr" in transects_df.columns:
-        pair_df = transects_df[["Vel_C_m_yr", "WLR_C_m_yr"]].apply(pd.to_numeric, errors="coerce").dropna()
-        obs = pair_df["Vel_C_m_yr"].to_numpy(dtype=float)
-        pred = pair_df["WLR_C_m_yr"].to_numpy(dtype=float)
-    if len(obs) > 0 and len(pred) > 0:
-        ax1.scatter(obs, pred, alpha=0.55, s=20, color="#1f77b4")
-        lim = max(10.0, float(np.max(np.abs(np.concatenate([obs, pred])))) * 1.1)
-        ax1.plot([-lim, lim], [-lim, lim], "r--", lw=1.5, label="1:1 Line")
-        ax1.set_title("(A) Observed vs. Modeled Migration Rate")
-        ax1.set_xlabel("Observed Rate (m/yr)")
-        ax1.set_ylabel("Modeled Rate (m/yr)")
+    y_obs = np.asarray(getattr(forecast_result, "holdout_y_true", []) or [], dtype=float)
+    y_prd = np.asarray(getattr(forecast_result, "holdout_y_pred", []) or [], dtype=float)
+    if len(y_obs) == 0 and exp_data.get("Holdout_Observed_m") and exp_data.get("Holdout_Predicted_m"):
+        y_obs = np.asarray(exp_data["Holdout_Observed_m"], dtype=float)
+        y_prd = np.asarray(exp_data["Holdout_Predicted_m"], dtype=float)
+
+    if len(y_obs) > 0 and len(y_obs) == len(y_prd):
+        rmse_val = float(np.sqrt(np.mean((y_prd - y_obs) ** 2)))
+        ss_tot = float(np.sum((y_obs - np.mean(y_obs)) ** 2))
+        r2_val = 1.0 - float(np.sum((y_prd - y_obs) ** 2)) / ss_tot if ss_tot > 0 else 0.0
+        ax1.scatter(y_obs, y_prd, alpha=0.6, s=22, color="#1f77b4", label=f"Holdout Transects (N={len(y_obs)})")
+        lim = max(10.0, float(np.max(np.abs(np.concatenate([y_obs, y_prd])))) * 1.1)
+        ax1.plot([-lim, lim], [-lim, lim], "r--", lw=1.5, label="1:1 Agreement")
+        ax1.fill_between([-lim, lim], [-lim - rmse_val, lim - rmse_val], [-lim + rmse_val, lim + rmse_val], color="#d62728", alpha=0.10, label=f"±1 RMSE ({rmse_val:.1f} m)")
+        ax1.set_title(f"(A) Holdout Observed vs. Predicted Shift (R² = {r2_val:+.3f})")
+        ax1.set_xlabel("Observed Centerline Displacement (m)")
+        ax1.set_ylabel("Predicted Centerline Displacement (m)")
         ax1.grid(True, ls="--", alpha=0.4)
         ax1.legend()
-        res = pred - obs
+        res = y_prd - y_obs
         ax2.hist(res, bins=min(30, max(8, len(res) // 5)), color="#3498db", edgecolor="black", alpha=0.75)
         ax2.axvline(0.0, color="k", ls=":", lw=1.2)
-        ax2.set_title("(B) Residual Error Distribution")
-        ax2.set_xlabel("Residual (m/yr)")
+        ax2.set_title(f"(B) Holdout Residual Distribution (μ={np.mean(res):.1f} m, σ={np.std(res):.1f} m)")
+        ax2.set_xlabel("Residual [Pred - Obs] (m)")
         ax2.set_ylabel("Count")
         ax2.grid(True, ls="--", alpha=0.4)
     else:
-        _render_unavailable(ax1, "(A) Observed vs. Modeled Migration Rate", "Data Unavailable\n(No transect rate pairs provided)")
-        _render_unavailable(ax2, "(B) Residual Error Distribution", "Data Unavailable\n(No transect rate pairs provided)")
+        _render_unavailable(ax1, "(A) Holdout Observed vs. Predicted Shift", "Data Unavailable\n(No holdout displacement arrays provided)")
+        _render_unavailable(ax2, "(B) Holdout Residual Distribution", "Data Unavailable\n(No holdout displacement arrays provided)")
     plt.tight_layout()
     fig.savefig(f3, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -546,54 +698,50 @@ def generate_insight_plots(
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
     h_df = getattr(forecast_result, "horizon_summary_df", pd.DataFrame()) if forecast_result is not None else pd.DataFrame()
     if not h_df.empty:
-        dt_arr = h_df["Horizon_dt"].to_numpy()
-        rmse_arr = h_df["RMSE_m"].to_numpy()
-        ax1.plot(dt_arr, rmse_arr, "o-", color="#2980b9", lw=2.0, label="Calibrated RMSE (Δt^0.22)")
-        ax2.bar([str(int(y)) for y in h_df["Year"]], h_df["Buf_95_m"], color="#34495e", width=0.5)
-        ax1.set_title("(A) Multi-Horizon Error Scaling")
+        dt_arr = h_df["Horizon_dt"].to_numpy(dtype=float)
+        rmse_arr = h_df["RMSE_m"].to_numpy(dtype=float)
+        u_lbl = str(getattr(forecast_result, "uncertainty_method", "cqr")).upper()
+        ax1.plot(dt_arr, rmse_arr, "o-", color="#2980b9", lw=2.0, label=f"Calibrated RMSE ({u_lbl})")
+        if "Buf_68_m" in h_df.columns:
+            ax1.plot(dt_arr, h_df["Buf_68_m"].to_numpy(dtype=float), "s--", color="#27ae60", lw=1.5, label="68% CI Half-Width")
+        ax2.bar([str(int(y)) for y in h_df["Year"]], h_df["Buf_95_m"], color="#34495e", width=0.5, label="95% CI Buffer")
+        ax1.set_title("(A) Multi-Horizon Uncertainty Scaling")
         ax1.set_xlabel("Horizon Δt (Years)")
-        ax1.set_ylabel("Calibrated RMSE (m)")
+        ax1.set_ylabel("Uncertainty / RMSE (m)")
         ax1.grid(True, ls="--", alpha=0.4)
         ax1.legend()
         ax2.set_title("(B) 95% CI Regulatory Setback Buffers")
         ax2.set_ylabel("Buffer Distance (m)")
         ax2.grid(True, axis="y", ls="--", alpha=0.4)
     else:
-        _render_unavailable(ax1, "(A) Multi-Horizon Error Scaling", "Data Unavailable\n(No forecast horizons provided)")
+        _render_unavailable(ax1, "(A) Multi-Horizon Uncertainty Scaling", "Data Unavailable\n(No forecast horizons provided)")
         _render_unavailable(ax2, "(B) 95% CI Regulatory Setback Buffers", "Data Unavailable\n(No forecast horizons provided)")
     plt.tight_layout()
     fig.savefig(f4, dpi=300, bbox_inches="tight")
     plt.close(fig)
     out_paths["fig4"] = f4
 
-    # Figure 5: Feature Correlation / XAI Ranking
+    # Figure 5: XAI Permutation Feature Importance
     f5 = os.path.join(out_figures_dir, "05_xai_feature_importance_ranking.png")
     fig, ax = plt.subplots(figsize=(9, 5.5))
+    fi_df = getattr(forecast_result, "feature_importance_df", pd.DataFrame()) if forecast_result is not None else pd.DataFrame()
     feats = exp_data.get("Part5_XAI_Top_Features", [])
-    if feats:
+    if fi_df is not None and not fi_df.empty:
+        top = fi_df.head(15).sort_values("Importance_Mean", ascending=True)
+        xerr = top["Importance_Std"].to_numpy() if "Importance_Std" in top.columns else None
+        ax.barh(top["Feature"], top["Importance_Mean"], xerr=xerr, color="#1f77b4", capsize=3)
+        ax.set_xlabel("Permutation Importance (Holdout MSE Increase)")
+        ax.set_title("Explainable AI: Causal Permutation Feature Importance Ranking")
+        ax.grid(True, axis="x", ls="--", alpha=0.4)
+    elif feats:
         df_f = pd.DataFrame(feats)
         imp_col = "Importance" if "Importance" in df_f.columns else "Importance_Mean"
         df_f = df_f.sort_values(imp_col, ascending=True)
         ax.barh(df_f["Feature"], df_f[imp_col], color="#1f77b4")
         ax.set_title("Morphodynamic Feature Importance Ranking")
         ax.grid(True, axis="x", ls="--", alpha=0.4)
-    elif transects_df is not None and "Vel_C_m_yr" in transects_df.columns:
-        cand_cols = [c for c in ("C_curr_m", "W_curr_m", "Hickin_Rc_W", "Curv_Center_1_m", "Sinuosity_Local", "Neck_Dist_m", "Norm_Width", "Disp_Volatility") if c in transects_df.columns]
-        corrs = []
-        v = pd.to_numeric(transects_df["Vel_C_m_yr"], errors="coerce")
-        for c in cand_cols:
-            val = abs(float(v.corr(pd.to_numeric(transects_df[c], errors="coerce"))))
-            corrs.append((c, val if np.isfinite(val) else 0.0))
-        if corrs:
-            corrs.sort(key=lambda x: x[1])
-            ax.barh([x[0] for x in corrs], [x[1] for x in corrs], color="#2ca02c")
-            ax.set_xlabel("|Pearson Correlation with Lateral Velocity|")
-            ax.set_title("Morphodynamic Feature Importance Ranking")
-            ax.grid(True, axis="x", ls="--", alpha=0.4)
-        else:
-            _render_unavailable(ax, "Morphodynamic Feature Importance Ranking", "Data Unavailable")
     else:
-        _render_unavailable(ax, "Morphodynamic Feature Importance Ranking", "Data Unavailable\n(No feature importance or transect data provided)")
+        _render_unavailable(ax, "Explainable AI: Permutation Feature Importance Ranking", "Data Unavailable\n(No permutation importance results provided)")
     plt.tight_layout()
     fig.savefig(f5, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -622,53 +770,53 @@ def generate_insight_plots(
     plt.close(fig)
     out_paths["fig6"] = f6
 
-    # Figure 7: Spatial Reach Profile
+    # Figure 7: Longitudinal Spatial Holdout Error Distribution
     f7 = os.path.join(out_figures_dir, "07_spatial_reach_error_distribution.png")
     fig, ax = plt.subplots(figsize=(11, 4.8))
-    plotted_f7 = False
-    if transects_df is not None and "TransectID" in transects_df.columns:
-        tids = transects_df["TransectID"].to_numpy()
-        y_col = next((c for c in ("Vel_C_m_yr", "Mean_Width_m", "W_curr_m") if c in transects_df.columns), None)
-        if y_col and len(tids) > 0:
-            vals = pd.to_numeric(transects_df[y_col], errors="coerce").fillna(0.0).to_numpy()
-            ax.plot(tids, vals, color="#2980b9", lw=1.4, label=y_col)
-            ax.legend()
-            ax.set_title("Along-Reach Longitudinal Spatial Profile")
-            ax.set_xlabel("Transect ID (Upstream -> Downstream)")
-            ax.set_ylabel("Magnitude")
-            ax.grid(True, ls="--", alpha=0.4)
-            plotted_f7 = True
-    if not plotted_f7:
-        _render_unavailable(ax, "Along-Reach Longitudinal Spatial Profile", "Data Unavailable\n(No transect profile provided)")
+    tids_h = np.asarray(getattr(forecast_result, "holdout_tids", []) or [], dtype=int)
+    if len(y_obs) > 0 and len(y_obs) == len(y_prd) and len(tids_h) == len(y_obs):
+        abs_err = np.abs(y_prd - y_obs)
+        order = np.argsort(tids_h)
+        t_ord, e_ord = tids_h[order], abs_err[order]
+        ax.plot(t_ord, e_ord, color="#2980b9", lw=1.2, label="Holdout |Pred - Obs| Error (m)")
+        if len(e_ord) >= 5:
+            win = min(15, max(3, len(e_ord) // 5))
+            roll = pd.Series(e_ord).rolling(win, center=True, min_periods=1).mean().to_numpy()
+            ax.plot(t_ord, roll, color="#e74c3c", lw=2.0, label=f"{win}-Transect Moving Average")
+        ax.legend()
+        ax.set_title("Along-Reach Holdout Absolute Prediction Error")
+        ax.set_xlabel("Transect ID (Upstream -> Downstream)")
+        ax.set_ylabel("Absolute Error (m)")
+        ax.grid(True, ls="--", alpha=0.4)
+    else:
+        _render_unavailable(ax, "Along-Reach Holdout Absolute Prediction Error", "Data Unavailable\n(No holdout residual profile provided)")
     plt.tight_layout()
     fig.savefig(f7, dpi=300, bbox_inches="tight")
     plt.close(fig)
     out_paths["fig7"] = f7
 
-    # Figure 8: Spatial Context Ablation / Width Evolution
+    # Figure 8: Spatio-Temporal Blocked CV vs Temporal Holdout (or Spatial Ablation)
     f8 = os.path.join(out_figures_dir, "08_spatial_context_reach_ablation.png")
     fig, ax = plt.subplots(figsize=(9.5, 5))
+    cv_df = getattr(forecast_result, "spatial_cv_df", pd.DataFrame()) if forecast_result is not None else pd.DataFrame()
     scenarios = exp_data.get("Part2_Spatial_Context_Ablation", [])
     plotted_f8 = False
-    if scenarios:
+    if cv_df is not None and not cv_df.empty and "CV_Axis" in cv_df.columns:
+        grp = cv_df.groupby("CV_Axis", as_index=False)["Centerline_RMSE_m"].mean()
+        ax.bar(grp["CV_Axis"], grp["Centerline_RMSE_m"], color=["#2980b9", "#27ae60", "#e67e22"][: len(grp)], width=0.5)
+        ax.set_ylabel("Mean Centerline RMSE (m)")
+        ax.set_title("Spatio-Temporal Blocked Cross-Validation Performance")
+        ax.grid(True, axis="y", ls="--", alpha=0.4)
+        plotted_f8 = True
+    elif scenarios:
         df_s = pd.DataFrame(scenarios)
         ax.bar(range(len(df_s)), df_s["Centerline_RMSE_m"], color="#27ae60")
         ax.set_ylabel("Centerline RMSE (m)")
         ax.set_title("Spatial Context Reach Window Ablation")
         ax.grid(True, ls="--", alpha=0.4)
         plotted_f8 = True
-    elif transects_df is not None:
-        w_cols = _discover_width_columns(list(transects_df.columns))
-        if w_cols:
-            yrs = [str(y) for y, _ in w_cols]
-            means = [float(pd.to_numeric(transects_df[c], errors="coerce").mean()) for _, c in w_cols]
-            ax.plot(yrs, means, "o-", color="#27ae60", lw=2.0)
-            ax.set_ylabel("Mean Channel Width (m)")
-            ax.set_title("Temporal Evolution of Reach-Mean Channel Width")
-            ax.grid(True, ls="--", alpha=0.4)
-            plotted_f8 = True
     if not plotted_f8:
-        _render_unavailable(ax, "Temporal Evolution of Reach-Mean Channel Width", "Data Unavailable\n(No width history or ablation data provided)")
+        _render_unavailable(ax, "Spatio-Temporal Blocked Cross-Validation Performance", "Data Unavailable\n(No spatial CV or ablation data provided)")
     plt.tight_layout()
     fig.savefig(f8, dpi=300, bbox_inches="tight")
     plt.close(fig)

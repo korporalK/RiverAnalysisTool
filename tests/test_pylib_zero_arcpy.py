@@ -649,7 +649,11 @@ def test_v12_morphometrics_asymmetry_2epoch_accel_and_mercator_warning(tmp_path:
             intersects_layer="Intersects",
         )
     df_wm = res_wm["records_df"]
-    assert (df_wm["Scale_Correction_k"] < 1.0).all()
+    if res_wm.get("reprojected_from_3857"):
+        assert (df_wm["Scale_Correction_k"] == 1.0).all()
+        assert (res_wm["pre_reprojection_scale_k"] < 1.0).all()
+    else:
+        assert (df_wm["Scale_Correction_k"] < 1.0).all()
 
 
 def test_v12_kalman_min_width_and_forecast_insight_plots(tmp_path: Path) -> None:
@@ -743,3 +747,159 @@ def test_v12_kalman_min_width_and_forecast_insight_plots(tmp_path: Path) -> None
     for png_path in standalone_figs.values():
         p = Path(png_path)
         assert p.exists() and p.stat().st_size > 1000
+
+
+def test_v1_part3_causal_cqr_scale_invariance_and_spatial_cv(tmp_path: Path) -> None:
+    """Verify V1 Part 3: causal defaults, scale-relative width/buffer, CQR growing horizons, spatial CV, and clean reporting."""
+    import inspect
+    import numpy as np
+    import pandas as pd
+    from river_analysis.change import analyze_bank_change
+    from river_analysis.forecasting import (
+        build_training_matrix,
+        forecast_migration,
+    )
+    from river_analysis.io import read_table, write_vector
+    from river_analysis.pipeline import RiverPipeline
+    from river_analysis.reporting import generate_summary_statistics
+
+    # 1. Default strict_causal_features=True & nullable min_width_m across APIs
+    sig_fc = inspect.signature(forecast_migration)
+    sig_bm = inspect.signature(build_training_matrix)
+    sig_pipe = inspect.signature(RiverPipeline.run_post_extraction_suite)
+    assert sig_fc.parameters["strict_causal_features"].default is True
+    assert sig_bm.parameters["strict_causal_features"].default is True
+    assert sig_pipe.parameters["strict_causal_features"].default is True
+    assert sig_fc.parameters["min_width_m"].default is None
+    assert sig_fc.parameters["uncertainty_method"].default == "cqr"
+
+    # 2. Zero synthetic mocks / Ghaghra literals in reporting & scripts
+    for rel_path in (
+        "src/river_analysis/reporting.py",
+        "scripts/ModelInsightPlotter.py",
+        "scripts/RiverSummaryStatistics.py",
+    ):
+        txt = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+        assert "np.random" not in txt, f"Found np.random in {rel_path}"
+        assert "1642.5" not in txt and "Pitapur" not in txt, f"Found Ghaghra literal in {rel_path}"
+
+    # 3. Narrow 30m meandering channel across 4 epochs (2014, 2017, 2020, 2023)
+    lb_geoms, lb_recs, rb_geoms, rb_recs = [], [], [], []
+    ys = np.linspace(0.0, 1500.0, 31)
+    for yr, shift in ((2014, 0.0), (2017, 4.0), (2020, 9.0), (2023, 15.0)):
+        dsas = f"15/10/{yr}"
+        wiggle = 5.0 * np.sin(ys / 200.0)
+        rb_geoms.append(LineString([(500.0 + shift + wiggle[k], float(ys[k])) for k in range(len(ys))]))
+        rb_recs.append({"DSAS_date": dsas, "DSAS_uncy": 3.0})
+        lb_geoms.append(LineString([(530.0 + shift + wiggle[k], float(ys[k])) for k in range(len(ys))]))
+        lb_recs.append({"DSAS_date": dsas, "DSAS_uncy": 3.0})
+
+    lb_path = tmp_path / "n30_lb.gpkg"
+    rb_path = tmp_path / "n30_rb.gpkg"
+    store = tmp_path / "n30_run.gpkg"
+    fc_store = tmp_path / "n30_fc.gpkg"
+    write_vector(lb_path, lb_geoms, lb_recs, crs="EPSG:32644", layer="LB")
+    write_vector(rb_path, rb_geoms, rb_recs, crs="EPSG:32644", layer="RB")
+
+    analyze_bank_change(
+        left_bank=str(lb_path),
+        right_bank=str(rb_path),
+        left_layer="LB",
+        right_layer="RB",
+        transect_spacing=50.0,
+        out_transects=str(store),
+        out_baseline=str(store),
+        out_intersects=str(store),
+        transects_layer="Transects",
+        baseline_layer="Baseline",
+        intersects_layer="Intersects",
+    )
+
+    fc_res = forecast_migration(
+        transects=str(store),
+        intersects=str(store),
+        baseline=str(store),
+        date_field="DSAS_date",
+        forecast_horizons="2030;2040;2050",
+        model_family="Gradient Boosting (HistGBR)",
+        out_forecast_banklines=str(fc_store),
+        out_forecast_centerlines=str(fc_store),
+        out_forecast_polygons=str(fc_store),
+        out_hazard_corridor=str(fc_store),
+        out_figures_dir=str(tmp_path / "n30_figs"),
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+        baseline_layer="Baseline",
+    )
+
+    # Scale invariance on 30m river: width stays ~30m (not 100m), buffer stays proportional (not 300m)
+    hs = fc_res.horizon_summary_df.sort_values("Year").reset_index(drop=True)
+    assert fc_res.min_width_used_m < 10.0
+    assert (hs["Mean_Width_m"] < 50.0).all()
+    assert (hs["Mean_Width_m"] > 15.0).all()
+    assert (hs["Buf_95_m"] < 50.0).all()
+
+    # Uncertainty must grow physically across 2030 -> 2040 -> 2050 (no >= 13.2 yr freeze!)
+    bufs = hs["Buf_95_m"].to_numpy(dtype=float)
+    rmses = hs["RMSE_m"].to_numpy(dtype=float)
+    assert rmses[1] > rmses[0] and rmses[2] > rmses[1], f"Horizons froze: {rmses}"
+    assert bufs[1] > bufs[0] and bufs[2] > bufs[1], f"Buffers froze: {bufs}"
+
+    # Bilateral & Polygon IoU metrics in benchmark_df
+    for col in ("Left_Bank_RMSE_m", "Right_Bank_RMSE_m", "Modified_Hausdorff_m", "Polygon_IoU"):
+        assert col in fc_res.benchmark_df.columns
+    assert (fc_res.benchmark_df["Polygon_IoU"] >= 0.0).all()
+    assert (fc_res.benchmark_df["Polygon_IoU"] <= 1.0).all()
+
+    # Spatio-Temporal Blocked CV metrics populated & persisted
+    assert not fc_res.spatial_cv_df.empty
+    assert {"Spatial_Block_CV", "Rolling_Temporal_CV", "SpatioTemporal_Block_CV"}.issubset(
+        set(fc_res.spatial_cv_df["CV_Axis"].tolist())
+    )
+    assert fc_res.validation_summary.get("spatial_buffer_transects", 0) >= 5
+    assert "cqr_empirical_coverage_95" in fc_res.validation_summary
+    assert not read_table(str(fc_store), "Spatial_Temporal_CV_Metrics").empty
+
+    # Reporting Table 4 disk reconstruction (forecast_result=None must NOT write 0.0 for widths/shifts!)
+    from river_analysis.morphometrics import compute_morphometrics
+    compute_morphometrics(
+        transects=str(store),
+        intersects=str(store),
+        baseline=str(store),
+        date_field="DSAS_date",
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+        baseline_layer="Baseline",
+    )
+    tables_disk = generate_summary_statistics(
+        transects=str(store),
+        out_tables_path=str(fc_store),
+        out_csv_dir=str(tmp_path / "n30_csv"),
+        transects_layer="Transects",
+        forecast_result=None,
+    )
+    t4_disk = tables_disk["forecast"]
+    assert not t4_disk.empty
+    assert (t4_disk["Mean_Width_m"] > 15.0).all()
+    assert (t4_disk["Mean_Width_m"] < 50.0).all()
+    assert (t4_disk["Mean_Shift_m"] > 0.0).all()
+
+    # Table 5 must not overload "m / sq km"
+    t5_disk = tables_disk["executive"]
+    assert "m / sq km" not in t5_disk["Unit"].astype(str).tolist()
+
+    # EKF-Hybrid uncertainty mode also grows across 2030 -> 2040 -> 2050
+    fc_ekf = forecast_migration(
+        transects=str(store),
+        intersects=str(store),
+        baseline=str(store),
+        date_field="DSAS_date",
+        forecast_horizons="2030;2040;2050",
+        uncertainty_method="ekf_hybrid",
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+        baseline_layer="Baseline",
+    )
+    ekf_rmses = fc_ekf.horizon_summary_df.sort_values("Year")["RMSE_m"].to_numpy(dtype=float)
+    assert ekf_rmses[1] > ekf_rmses[0] and ekf_rmses[2] > ekf_rmses[1]
+

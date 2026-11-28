@@ -63,7 +63,7 @@ class GroupedCommandGroup(click.Group):
 
 
 @click.group(cls=GroupedCommandGroup, help="River Analysis Open-Source CLI (ZERO ArcPy): Part 1 (1.1) -> Part 3 (3.2).")
-@click.version_option(version="1.2.0", prog_name="river-analysis")
+@click.version_option(version="1.0.0", prog_name="river-analysis")
 def main() -> None:
     """Top-level `river-analysis` command group."""
 
@@ -281,13 +281,35 @@ def cmd_dynamics(transects: str, period_mode: str, out_transects: Optional[str])
 @click.option("--out-corridor", default=None, help="Output 95% CI uncertainty corridors vector path.")
 @click.option("--out-metrics", default=None, help="Output benchmark metrics table (.csv or .gpkg/.gdb).")
 @click.option("--out-figures-dir", default=None, help="Optional output folder for insight figures.")
-@click.option("--min-width-m", default=100.0, type=float, show_default=True, help="Minimum predicted channel width floor in meters.")
+@click.option("--min-width-m", default=None, type=float, help="Optional minimum channel width floor in meters (auto-scaled when omitted or 0).")
+@click.option("--min-width-ratio", default=0.10, type=float, show_default=True, help="Scale-relative P5 width ratio when --min-width-m is auto-scaled.")
 @click.option(
-    "--strict-causal-features",
-    "--strict-causal",
+    "--uncertainty-method",
+    default="cqr",
+    show_default=True,
+    type=click.Choice(["cqr", "ekf_hybrid", "empirical"]),
+    help="Uncertainty quantification method (cqr, ekf_hybrid, or empirical).",
+)
+@click.option("--spatial-cv-folds", default=5, type=int, show_default=True, help="Number of contiguous reach blocks for spatio-temporal CV.")
+@click.option(
+    "--sample-weight-mode",
+    default="inverse_dt_overlap",
+    show_default=True,
+    type=click.Choice(["inverse_dt_overlap", "inverse_dt", "uniform"]),
+    help="Sample weighting scheme across multi-interval training pairs.",
+)
+@click.option(
+    "--use-log-width/--no-log-width",
+    default=True,
+    show_default=True,
+    help="Model width evolution in log-ratio space (Delta ln W) to guarantee positive widths.",
+)
+@click.option(
+    "--strict-causal-features/--no-strict-causal-features",
+    "--strict-causal/--no-strict-causal",
     "strict_causal_features",
-    is_flag=True,
-    default=False,
+    default=True,
+    show_default=True,
     help="Compute historical morphometrics strictly causally (<= t1).",
 )
 def cmd_forecast(
@@ -303,7 +325,12 @@ def cmd_forecast(
     out_corridor: Optional[str],
     out_metrics: Optional[str],
     out_figures_dir: Optional[str],
-    min_width_m: float,
+    min_width_m: Optional[float],
+    min_width_ratio: float,
+    uncertainty_method: str,
+    spatial_cv_folds: int,
+    sample_weight_mode: str,
+    use_log_width: bool,
     strict_causal_features: bool,
 ) -> None:
     """Run Tool 3.1 comparative ML/KF benchmark and multi-horizon forecasting."""
@@ -322,10 +349,18 @@ def cmd_forecast(
         out_figures_dir=out_figures_dir,
         strict_causal_features=strict_causal_features,
         min_width_m=min_width_m,
+        min_width_ratio=min_width_ratio,
+        uncertainty_method=uncertainty_method,
+        spatial_cv_folds=spatial_cv_folds,
+        sample_weight_mode=sample_weight_mode,
+        use_log_width=use_log_width,
     )
     click.echo(json.dumps({
         "model_family": res.model_family,
         "best_rmse_c": res.best_rmse_c,
+        "uncertainty_method": res.uncertainty_method,
+        "min_width_used_m": res.min_width_used_m,
+        "validation_summary": res.validation_summary,
         "horizons": res.horizons,
         "out_forecast_banklines": res.out_forecast_banklines,
         "out_hazard_corridor": res.out_hazard_corridor,

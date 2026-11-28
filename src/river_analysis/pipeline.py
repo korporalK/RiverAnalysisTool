@@ -215,7 +215,9 @@ class RiverPipeline:
         transect_spacing: Union[float, str] = 100.0,
         forecast_horizons: Union[str, Sequence[int]] = "2026;2030;2035;2040;2050",
         model_family: str = "Gradient Boosting (HistGBR)",
-        strict_causal_features: bool = False,
+        strict_causal_features: bool = True,
+        min_width_m: Optional[float] = None,
+        uncertainty_method: str = "cqr",
         out_csv_dir: Optional[str] = None,
         out_figures_dir: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -247,6 +249,8 @@ class RiverPipeline:
             forecast_horizons=forecast_horizons,
             model_family=model_family,
             strict_causal_features=strict_causal_features,
+            min_width_m=min_width_m,
+            uncertainty_method=uncertainty_method,
         )
         rep_res = self.summarize(
             transects=change_res.transects_path,
