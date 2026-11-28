@@ -1,4 +1,4 @@
-# RiverAnalysisTool Technical Reference (Version 1.0)
+# RiverAnalysisTool Technical Reference (Version 1.1 — 3-Part Architecture)
 
 **Purpose:** End-to-end engineering reference for the RiverAnalysisTool codebase, audited directly against [`src/river_analysis/`](../src/river_analysis/__init__.py), [`RiverAnalysisTools.pyt`](../RiverAnalysisTools.pyt), [`scripts/`](../scripts/extract_corridor_full_9step.py), [`rivers/*/config.yaml`](../rivers/ganga/config.yaml), and executed benchmark outputs.  
 **Audience:** Researchers preparing the software and case-study manuscripts, and engineers extending the extraction, morphodynamic, or forecasting pipelines.
@@ -9,58 +9,32 @@
 
 Continental-scale river mapping fails when it treats water extraction as a purely local pixel problem. Across $1,000\text{–}1,800\text{ km}$ corridors, a threshold that separates turbid channels from sandbars in a braided lowland reach pulls adjacent farmland, mountain shadows, or aquaculture ponds into the mask 200 km upstream or downstream. At the same time, extracting banklines independently on individual tiles introduces seam discontinuities across clouds, while forecasting left and right banks as separate 1D series lets predicted banks cross each other.
 
-`RiverAnalysisTool` addresses both problems with a two-part pipeline:
+`RiverAnalysisTool` is organized into **3 sequential Parts (7 Tools)** mapped onto two research articles:
 
-1. **Part 1 — Static Datum and 9-Step Polygon-First Bankline Extraction (`Stage 0` + `Stages 1–3` + `Steps 1–9`).**  
-   Every river is anchored once to a permanent upstream-to-downstream centerline and $500\text{ m}$ station grid (`Stage 0`). Multispectral optical tiles and terrain rasters are acquired either without Google Earth Engine via Cloud-Native STAC (`Track 1`) or via GEE Cloud exports (`Track 2`) under an identical 10-band raster schema (`Stages 1–3`). Rather than vectorizing open polylines tile-by-tile, the vector engine dissolves every tile's water mask across the entire corridor first, repairs topology as polygons (`Steps 1–5`), splits Left and Right outer banklines via Voronoi medial axes (`Step 6`), prunes off-channel loops (`Steps 7–8`), and writes a 24-layer auditable File Geodatabase (`Step 9`).
-2. **Part 2 — Historical Kinematics, 29 Morphometrics, Regimes, and Coupled Forecasting (`Tools 1–6`).**  
-   Once multi-epoch banklines exist, two analytical workflows consume them: a **fixed-datum 500 m CLI workflow** ([`run_corridor_tile_extraction.py`](../scripts/run_corridor_tile_extraction.py) / `river_analysis.change.compute_fixed_datum_migration`) for continental corridors, and the **8-tool user suite** ([`src/river_analysis/`](../src/river_analysis/__init__.py) and [`RiverAnalysisTools.pyt`](../RiverAnalysisTools.pyt)) that builds an envelope-based right-bank baseline, casts non-crossing orthogonal transects, computes DSAS rates (`NBM`, `EPR`, `LRR`, `WLR`), populates 29 planform morphometrics, classifies fluvial regimes and cutoff hazards, benchmarks 6 forecasting models using coupled Centerline + Width ($C \pm W/2$) targets, and writes 5 summary tables plus 8 diagnostic plots.
+1. **Part 1 — Bankline, Polygon & Centerline Extraction (Tool `1.1`) → *Article 1*:**  
+   Starting directly from a user-supplied guide polyline, target year(s), **Sentinel-2 L2A (10 m)** and/or **Landsat 8/9 C2 L2 (30 m)** imagery (acquired via Cloud STAC, Direct CDSE/USGS M2M Download, or a Local Folder), and tunable hyperparameters (with Copernicus GLO-30 DEM available as an optional valley-wall barrier off by default), the **9-Step Polygon-First Vector Engine** (`_polygon_engine.py` / `extract_corridor_full_9step.py`) dissolves all tile masks in polygon space (`Steps 1–5`), splits Left and Right banks via Voronoi medial axes (`Step 6`), prunes off-channel loops (`Steps 7–8`), and outputs clean annual **River Polygons, Left Banks, Right Banks, and Centerlines** (`Step 9`), alongside optional 24-layer diagnostic inspection layers.
+2. **Part 2 — Historical Change & Morphometric Analysis (Tools `2.1`–`2.4`) → *Article 2, First Half*:**  
+   Part 1's multi-year Left and Right banklines feed directly into Tool `2.1` (`RiverBankChangeAnalysis`), which constructs an envelope-based right-bank baseline, casts strictly non-crossing orthogonal transects, computes DSAS rates (`NBM`, `EPR`, `LRR`, `WLR`) and annual channel widths, evaluates historical event brackets (`Tool 2.2`), derives 29 planform morphometrics (`Tool 2.3`), and classifies 14 fluvial regimes & stability hazards (`Tool 2.4`).
+3. **Part 3 — Channel Migration Forecasting & Reporting (Tools `3.1`–`3.2`) → *Article 2, Second Half*:**  
+   Tool `3.1` (`RiverMigrationForecaster`) benchmarks coupled Centerline + Width ($C \pm W/2$) ML & Kalman-Filter models (`0` bank inversions) with dynamic 95% CI corridors and 3-tier hazard zones, while Tool `3.2` (`RiverSummaryStatistics`) exports 5 summary tables and 8 300-DPI diagnostic figures.
 
 ### Dual-Interface Synchronization
 
-Version 1.0 ships the same computational engine through two interfaces that share exact mathematical parity:
+Version 1.1 delivers exact computational parity across two interfaces:
 
-- **Open-Source Python Library & CLI (`river_analysis` v1.0.0):** Installed from [`pyproject.toml`](../pyproject.toml) with **zero `arcpy` imports** (verified by AST scan across all 18 modules in `src/river_analysis/`). Uses GDAL/OGR, Shapely, PyProj, NumPy, SciPy, Pandas, and scikit-learn, reading and writing `.gpkg`, `.gdb`, `.shp`, and `.geojson`. Exposed via Python API and the `river-analysis` Click CLI ([`src/river_analysis/cli.py`](../src/river_analysis/cli.py)).
-- **ArcGIS Pro Python Toolbox ([`RiverAnalysisTools.pyt`](../RiverAnalysisTools.pyt)):** Organizes 8 geoprocessing tools into 3 toolsets (`1. Data Acquisition & Bankline Extraction` [`0a`, `0b`], `2. Historical Change & Morphodynamics` [`1`–`4`], `3. Forecasting & Reporting` [`5`–`6`]), exposes `GPStringHidden` credential fields for CDSE/USGS/Planetary Computer/GEE, synchronizes 85 parameter help records across 9 `.pyt.xml` files ([`scripts/update_toolbox_metadata.py`](../scripts/update_toolbox_metadata.py)), and delegates execution to `river_analysis` (also runnable headless via [`scripts/run_toolbox_cli.py`](../scripts/run_toolbox_cli.py)).
+- **Open-Source Python Library & CLI (`river_analysis` v1.1.0):** Installed from [`pyproject.toml`](../pyproject.toml) with **zero `arcpy` imports** (verified by AST scan across all 18 modules in `src/river_analysis/`). Uses GDAL/OGR, Shapely, PyProj, NumPy, SciPy, Pandas, and scikit-learn, reading and writing `.gpkg`, `.gdb`, `.shp`, and `.geojson`. Exposed via Python API and the `river-analysis` Click CLI ([`src/river_analysis/cli.py`](../src/river_analysis/cli.py)).
+- **ArcGIS Pro Python Toolbox ([`RiverAnalysisTools.pyt`](../RiverAnalysisTools.pyt)):** Organizes 7 geoprocessing tools into 3 Parts (`Part 1` [`1.1`], `Part 2` [`2.1`–`2.4`], `Part 3` [`3.1`–`3.2`]), exposes `GPStringHidden` credential fields for CDSE/USGS/Planetary Computer, synchronizes all parameter help records across 8 `.pyt.xml` files ([`scripts/update_toolbox_metadata.py`](../scripts/update_toolbox_metadata.py)), and delegates execution to `river_analysis` (also runnable headlessly via [`scripts/run_toolbox_cli.py`](../scripts/run_toolbox_cli.py)).
 
-```mermaid
-flowchart TD
-    SPEC["rivers/&lt;river_id&gt;/config.yaml &amp; RiverDatumSpec"] --> ST0["Stage 0: Static Datum Builder (datum.py / generate_river_static_datum.py)"]
-    ST0 --> TGEN["Corridor Tile Planner (generate_corridor_tiles)\n50-120 km Overlapping UTM Tiles"]
+![3-Part / 7-Tool Architecture & 2-Article Map](./figures/doc_00_3part_2article_architecture.png)
 
-    TGEN --> TRK1["Track 1: Zero-GEE STAC COG\n(_stac_ingest.py / stage01-03)"]
-    TGEN --> TRK2["Track 2: GEE Cloud Exporter\n(gee_river_exporter.py)"]
-    TGEN --> TRK3["Direct M2M Download\n(extraction.py: CDSE + USGS)"]
-
-    TRK1 --> ENG["9-Step Polygon-First Vector Engine\n(_polygon_engine.py / extract_corridor_full_9step.py)"]
-    TRK2 --> ENG
-    TRK3 --> ENG
-
-    ENG --> GDB["24-Layer Auditable FileGDB / GeoPackage\n+ JSON QA Report"]
-
-    GDB --> MIGCLI["CLI Fixed-Datum 500 m Migration\n(change.compute_fixed_datum_migration)"]
-    GDB --> PYT["Part 2 Suite (Tools 1-6)\nchange -&gt; morphometrics -&gt; dynamics -&gt; forecasting -&gt; reporting"]
-    SHP["Existing Multi-Epoch Banklines (.shp / .gdb / .gpkg)"] --> PYT
-
-    PYT -. "Thin Adapter" .-> LIB["Open-Source river_analysis API &amp; CLI (Zero ArcPy)"]
-    PYT -. "GUI &amp; ArcPy" .-> ARC["RiverAnalysisTools.pyt (8 Tools, 3 Categories)"]
-```
+> [!NOTE]
+> *Retired / Archived Prototypes:* Earlier exploratory prototypes that reconstructed centerlines automatically from ESA WorldCover 2021 (Stage 0) or exported imagery via Google Earth Engine were archived to [`experiments/legacy/`](../experiments/legacy/stage0_worldcover_datum/generate_river_static_datum.py) in V1.1 (`ADR-014`). Pre-generated guide polylines under `rivers/*/centerline/*_centerline_wgs84.geojson` remain preserved strictly as sample user-supplied inputs.
 
 ---
 
-## 2. Stage 0: Hydrographic Static Datum and Declarative Config
+## 2. Part 1 Input Geometry & Declarative Multi-Regime Config (`_tiling.py`, `config.py`)
 
-Multi-year bankline comparison breaks down if each year builds its own floating reference axis. Stage 0 constructs one permanent center-axis centerline and uniform $500\text{ m}$ station grid per river (`river_analysis.datum.build_static_datum`, `scripts/generate_river_static_datum.py`).
-
-### 2.1 How the Static Centerline Is Routed
-
-1. **ESA WorldCover 2021 Permanent Water Mosaic:** Streams $3^\circ \times 3^\circ$ Cloud-Optimized GeoTIFFs (`v200/2021/map/`) from AWS S3 via GDAL `/vsicurl/`, aggregates via modal resampling (`resampleAlg="mode"`) to `res_deg = 0.001` (~$111\text{ m}$), and retains `Class == 80` (Permanent Water).
-2. **Corridor Masking and Neck Protection:** Subsamples the grid by `stride = 3` (~$333\text{ m}$), restricts pixels within `corridor_radius_deg` of `spec.waypoints_lonlat`, and forces rectangular `spec.avoid_boxes_wgs84` out of the corridor so least-cost paths never cut across major off-stem lakes or pond complexes (Dongting, Poyang, Honghu, Longgan, and Tangxun/Liangzi on the Yangtze; Kherkutia Xuti north of Majuli; the Marañón western trunk above Ucayali). Binary closing (`closing_iterations = 4` default; `1` on Yangtze to keep aquaculture pond levees separated at Paizhouwan) bridges narrow dams and bridges.
-3. **Distance-Transform Dijkstra Routing:** Computes Euclidean distance transforms inside water ($d_{\text{water}}$) and across a dilated braid-belt mask ($d_{\text{belt}}$), assigning pixel traversal cost:
-   $$c(i,j) = \begin{cases} \dfrac{1.0}{1.0 + 0.50\,d_{\text{water}}(i,j)}, & (i,j) \in \text{water} \\[8pt] \dfrac{S_{\text{belt}}}{1.0 + 0.25\,d_{\text{belt}}(i,j)}, & (i,j) \in \text{braid\_belt} \setminus \text{water} \\[8pt] C_{\text{dry}}, & \text{dry land inside corridor} \end{cases}$$
-   with defaults `belt_cost_scale` $S_{\text{belt}} = 2.5$ (`80.0` on Yangtze) and `dry_land_cost` $C_{\text{dry}} = 150.0$ (`2000.0` on Yangtze). Eight-connected edge weights equal $\frac{1}{2}(c_u + c_v)\cdot s_{\text{step}}$ where $s_{\text{step}} \in \{1.0, \sqrt{2}\}$, solved via `scipy.sparse.csgraph.dijkstra`.
-4. **UTM Smoothing and Elevation Orientation (`crs.py`):** Resamples the path in segmented local UTM (`resample_spacing_m = 300.0 m`) with endpoint-tapered Gaussian smoothing (`smooth_sigma_steps = 4.0`). `enforce_upstream_to_downstream` ([`src/river_analysis/crs.py`](../src/river_analysis/crs.py), [`scripts/utils_crs.py`](../scripts/utils_crs.py)) samples Copernicus GLO-30 elevations along the line (`num_samples = 60` in Stage 0, default `50`), reverses the polyline if the linear regression elevation trend rises by $> +5.0\text{ m}$ downstream, and falls back to `expected_flow_vector` if DEM relief is flat.
-5. **Outputs:** `<river>_centerline_wgs84.geojson`, uniform $500.0\text{ m}$ `<river>_stations_500m.geojson` (`DynamicUTMTransformer`, supporting Northern `32601–32660` and Southern `32701–32760`), `DEM_Cache/<river>_dem_mosaic.vrt`, and `negative_control_masks.geojson`.
+In standard runs, the user supplies a single projected polyline (`in_guide_polyline`) plus a uniform `buffer_km` half-width (`10.0 km` default) and flow orientation is verified via Copernicus GLO-30 elevation slope (`enforce_upstream_to_downstream` in [`crs.py`](../src/river_analysis/crs.py)) or polyline vertex order. For `1,000+ km` continental corridors spanning distinct geomorphic zones, users can optionally pass a YAML file (`river_config_yaml`). `generate_corridor_tiles()` in [`src/river_analysis/_tiling.py`](../src/river_analysis/_tiling.py) and [`scripts/utils_corridor.py`](../scripts/utils_corridor.py) slices any guide polyline into overlapping UTM-aligned corridor chunks (`50–120 km` long, `6–10 km` overlap).
 
 ### 2.2 Declarative YAML Configuration (`config.py`, `utils_config.py`)
 
@@ -92,13 +66,13 @@ Multi-year bankline comparison breaks down if each year builds its own floating 
 
 ---
 
-## 3. Stages 1–3: Dual-Track Satellite Acquisition and Water Classification
+## 3. Part 1 (Stages 1–3): Sentinel-2 & Landsat Acquisition and Water Classification
 
-Google Earth Engine limits standard users to 150 EECU-hours per month unless granted an institutional Partner Tier grant ([`docs/GEE_PARTNER_TIER_APPLICATION.md`](./GEE_PARTNER_TIER_APPLICATION.md)). To keep continental runs free of quota stalls, `RiverAnalysisTool` implements **Track 1 (Zero-GEE Cloud-Native STAC COG streaming)** alongside **Track 2 (GEE Cloud Exporter)** and **Direct M2M Download (Copernicus CDSE + USGS M2M)**, all emitting an identical 10-band mask contract.
+Google Earth Engine limits standard users to 150 EECU-hours per month unless granted an institutional Partner Tier grant ([`docs/GEE_PARTNER_TIER_APPLICATION.md`](./GEE_PARTNER_TIER_APPLICATION.md)). `RiverAnalysisTool` therefore uses open **Sentinel-2 L2A (10 m)** and **Landsat 8/9 C2 L2 (30 m)** backends natively across **Cloud STAC** (`nogee_stac`), **Direct Download** (`m2m_download` via Copernicus CDSE + USGS M2M), and **Local Imagery** (`local_tiles`), keeping the earlier GEE export scripts archived in `experiments/legacy/gee_comparison/` solely for benchmark comparison in Article 1.
 
 ### 3.1 Stage 1: STAC Streaming and Exact Nested UTM Grid Snap
 
-`generate_corridor_tiles()` walks along the static centerline in overlapping UTM chunks (`50–120 km` long, `6–10 km` overlap), pads by the local regime half-width plus `2,000.0 m`, and picks the midpoint UTM EPSG. `compute_snapped_utm_grid()` snaps bounding coordinates outward to exact multiples of `res_m` (`30.0 m` for DEM, `10.0 m` for optical). Because $30$ is divisible by $10$, each `30 m` elevation pixel nests over a $3 \times 3$ block of `10 m` optical pixels with **0.00 m grid phase shift**.
+`generate_corridor_tiles()` walks along the user's guide polyline in overlapping UTM chunks (`50–120 km` long, `6–10 km` overlap), pads by the local regime half-width plus `2,000.0 m`, and picks the midpoint UTM EPSG. `compute_snapped_utm_grid()` snaps bounding coordinates outward to exact multiples of `res_m` (`30.0 m` for DEM, `10.0 m` for optical). Because $30$ is divisible by $10$, each `30 m` elevation pixel nests over a $3 \times 3$ block of `10 m` optical pixels with **0.00 m grid phase shift**.
 
 For each tile, `search_sentinel2_stac()` ([`scripts/nogee_pipeline/stage01_ingest_and_snap.py`](../scripts/nogee_pipeline/stage01_ingest_and_snap.py), [`src/river_analysis/_stac_ingest.py`](../src/river_analysis/_stac_ingest.py)) queries AWS Earth Search (`sentinel-2-l2a`), discards broken legacy `sentinel-s2-l2a/` paths, ranks dates by scene coverage and low cloud cover, keeps the top `max_dates` (default `5`), and fetches **6 bands**: `("blue", "green", "red", "nir", "swir16", "scl")`. Warping uses **`gdal.GRA_NearestNeighbour`** (`srcNodata=0`, `dstNodata=0`) rather than bilinear interpolation so zero-value tile borders never bleed into reflectance DNs before radiometric scaling. `harmonize_s2_reflectance()` inspects `earthsearch:boa_offset_applied` and `s2:processing_baseline >= 4.0` to subtract `-0.1` only when needed, clipping valid pixels to `[0.0001, 1.0]`. Copernicus GLO-30 DEM tiles warp via `gdal.GRA_Bilinear` onto the `30 m` grid (`dstNodata = -9999.0`).
 
@@ -180,19 +154,18 @@ flowchart LR
 
 ---
 
-## 5. Part 2: Kinematics, Morphometrics, Regimes, Forecasting & Reporting
+## 5. Parts 2 & 3: Change, Morphometrics, Regimes, Forecasting & Reporting
 
-All 8 ArcGIS Pro tools (`0a`–`6`) and the open-source `river_analysis` package execute the same mathematical pipeline documented below.
+Tools `2.1`–`2.4` (Part 2) and Tools `3.1`–`3.2` (Part 3) execute cleanly on multi-year banklines produced directly by Part 1 (`Tool 1.1`), with identical algorithms across `RiverAnalysisTools.pyt` and `src/river_analysis/`.
 
-### 5.1 Fixed-Datum Migration (`change.compute_fixed_datum_migration`) vs. DSAS Tools 1–2 (`change.py`)
+### 5.1 Part 2 Tools 2.1 & 2.2: DSAS Bank Change & Custom Period Rates (`change.py`)
 
-- **Fixed-Datum 500 m CLI (`run_corridor_tile_extraction.py` / `change.compute_fixed_datum_migration`):** Loads `stations_500m.geojson`, projects banklines on the fly to each station's local UTM EPSG, casts two-sided orthogonal rays of half-length `max(corridor_half_width_m + 2500.0, 6000.0)`, selects the nearest positive intersection along left/right normals, and computes `NSM_{Left,Right}_m`, `EPR_{Left,Right}_m_yr`, `Width_y1_m`, `Width_y2_m`, and `Delta_Width_m`.
-- **DSAS Tools 1 & 2 (`analyze_bank_change`, `calculate_custom_period_change`):** Requires a Projected Coordinate System (`is_projected == True`). Runs `auto_detect_optimal_morphometry()` (200 stations along the most recent bank -> `offset = max(1.35 * W_mean, 1500)`, `b_smooth = max(4 * W_mean, 4000)`, `length = offset + 1.45 * W_p95 + 500`, `t_smooth = max(15 * W_mean, 15000)` rounded to $100\text{ m}$), builds an envelope-derived right-bank baseline via `smooth_polyline_paek()` (pure-Python Gaussian/kernel PAEK smoothing matching ArcPy `SmoothLine`), casts orthogonal transects every `transect_spacing`, removes any crossing transects via greedy maximum-degree graph pruning (`0` crossings), and computes:
+- **Tool 2.1 (`analyze_bank_change`) & Tool 2.2 (`calculate_custom_period_change`):** Require a Projected Coordinate System (`is_projected == True`). Run `auto_detect_optimal_morphometry()` (200 stations along the most recent bank -> `offset = max(1.35 * W_mean, 1500)`, `b_smooth = max(4 * W_mean, 4000)`, `length = offset + 1.45 * W_p95 + 500`, `t_smooth = max(15 * W_mean, 15000)` rounded to $100\text{ m}$), builds an envelope-derived right-bank baseline via `smooth_polyline_paek()` (pure-Python Gaussian/kernel PAEK smoothing matching ArcPy `SmoothLine`), casts orthogonal transects every `transect_spacing`, removes any crossing transects via greedy maximum-degree graph pruning (`0` crossings), and computes:
   - `NBM_<y1>_<y2>_{L,R}_m` & `EPR_{L,R}_m_yr` (sign convention: positive = accretion into channel, negative = bank erosion; Left bank sign negated relative to right-bank baseline distance).
   - Unweighted OLS `LRR_{L,R}_m_yr`, `LRR_{L,R}_R2`.
   - Inverse-variance weighted `WLR_{L,R}_m_yr`, `WLR_{L,R}_R2`, `WLR_{L,R}_SE` with weights $w_i = 1/\sigma_i^2$ (`DSAS_uncy` field, defaulting to `10.0 m`).
 
-### 5.2 Tool 3: 29 Planform Morphometrics (`morphometrics.py`, `BanklineMorphometrics.py`)
+### 5.2 Part 2 Tool 2.3: 29 Planform Morphometrics (`morphometrics.py`, `BanklineMorphometrics.py`)
 
 Using `pivot_table(..., aggfunc="first")` (which eliminates the `pandas.pivot()` crash when a transect hits a tight meander loop twice), `compute_morphometrics()` computes centerline position $C(s,t) = \frac{1}{2}(d_L + d_R)$ and width $W(s,t) = |d_L - d_R|$ across 7 field families:
 1. **Kinematics & Trends:** `C_curr_m`, `W_curr_m`, `Vel_C_m_yr`, `Accel_C_m_yr2`, `Vel_W_m_yr`, `Disp_Volatility`, `Historical_LRR_R2`, `WLR_C_m_yr`, `WLR_C_R2`.
@@ -203,11 +176,11 @@ Using `pivot_table(..., aggfunc="first")` (which eliminates the `pandas.pivot()`
 6. **Cutoff Proximity:** `Neck_Dist_m` (`|i - j| > 15`, capped at `10,000 m`), `Neck_Width_Ratio`.
 7. **Spatial Variability & Geodetic Factor:** `Spatial_Var_Disp` ($\pm 5$ transects), `Scale_Correction_k` ($1/\cosh(\text{clip}(y/6378137, -1.5, 1.5))$ in Web Mercator, else `1.0`).
 
-### 5.3 Tool 4: Fluvial Regimes & Stability Hazards (`dynamics.py`, `ChannelDynamicsCalculator.py`)
+### 5.3 Part 2 Tool 2.4: Fluvial Regimes & Stability Hazards (`dynamics.py`, `ChannelDynamicsCalculator.py`)
 
 For each resolved NBM period (`Width_Change = -(NBM_L + NBM_R)`, `Migration = (NBM_L - NBM_R) / 2`), bank states use `stable_threshold = 0.25 * std(NBM)` and degree tiers (`< 1 std`: Slight, `< 2 std`: Moderate, `>= 2 std`: High). `classify_fluvial_regime()` evaluates `Neck_Width_Ratio` (`< 1.2` Critical Meander Cut-off Threat, `< 2.0` High Constriction, `< 3.5 & Width_Change > 15 m` Chute Cut-off), `Accel_C > 2.0`, `Hickin_Rc_W` (`2.0..3.2` Hickin–Nanson Peak Erosion, `< 2.0` Tight Bend Retardation, `> 3.2` Bend Sweep), symmetrical widening/incision, pinned valley margins, and equilibrium. `classify_stability_hazard()` sums `Degree_M` (0–3) + `Degree_W` (0–3) + neck constriction (`+4` if `< 1.2`, `+2` if `< 2.0`) + acceleration (`+2` if `> 5.0`, `+1` if `> 1.0`) + Hickin peak (`+1` if `2.0..3.2`) into `Critical Hazard (>= 6)` down to `Stable (0)`.
 
-### 5.4 Tools 5 & 6: Coupled Forecasting (`forecasting.py`) and Dynamic Reporting (`reporting.py`)
+### 5.4 Part 3 Tools 3.1 & 3.2: Coupled Forecasting (`forecasting.py`) and Dynamic Reporting (`reporting.py`)
 
 - **Coupled $C \pm W/2$ Forecasting (`forecast_migration`):** Builds pairwise transition rows $(t_1 \to t_2)$ using 31 features (`[c1, w1, vc, vw, dt, c_up1, c_dn1, c_curv, w_up1, w_dn1] + 21 MORPH_FIELDS`) to predict $(\Delta C, \Delta W)$ rather than independent banklines, guaranteeing zero crossovers with floor `W >= 100.0 m`. Benchmarks **6 models** on the last transition (`t2 == last_yr, t1 == prev_yr`): `Persistence`, `Ridge (alpha=10)`, `RandomForest (n=100, depth=8)`, `HistGBR (lr=0.06, iter=250, leaves=15, l2=10)`, `KinematicKalmanFilter` (class default `q_var=4.0, r_var=400.0`, instantiated in `train_and_benchmark()` at `q_var=3.0, r_var=400.0`), and `MLP ((64, 32))`. Generates multi-horizon banklines, centerlines, polygons, 95% CI uncertainty corridors (`rmse_h = base_rmse * clip((dt/4)^0.22, 0.70, 1.30)`), and 3-tier risk zones (`MultiTier_Risk_Zoning_<max_horizon>`). Includes `strict_causal_features: bool = False` (`_compute_causal_morph_features` recomputes `MORPH_FIELDS` strictly from $\{t \le t_1\}$ when `True`).
 - **Dynamic Reporting (`generate_summary_statistics`, `generate_insight_plots`):** Dynamically discovers all `NBM_*`, `Width_*`, `Stability_Hazard_*`, `Fluvial_Regime_*`, and `Planform_Mech_*` columns (eliminating legacy hardcoded `2000_2024` strings and literal KPI values), outputting 5 tables (`Overall_Statistics` / `Summary_Stats_Historical_Rates_and_Widths`, `Summary_Stats_Morphometrics_Kinematics`, `Summary_Stats_Regimes_and_Hazards`, `Summary_Stats_Forecast_Projections`, `Master_Executive_Summary_Statistics`) and 8 300-DPI PNG charts.
@@ -264,7 +237,7 @@ For each resolved NBM period (`Width_Change = -(NBM_L + NBM_R)`, `Migration = (N
 | ID | Defect / Gap | Current Status on `padawan` | Target Milestone & Action |
 | :-: | :--- | :--- | :--- |
 | `D6` | Gezhouba Dam upstream gorge disconnect (`32.75 km²`) | **Resolved for `<= 1,500 m` spillways (`688540c`)** via Section 5 mainstem weld | **V2.0:** Add `Band 7 (built)` / OSM dam-crest awareness for wider barrages |
-| `D10` | Disconnected CLI 9-step engine vs. ArcGIS Pro `.pyt` | **Resolved (`5fde00d`)** — all 8 `.pyt` tools delegate to `src/river_analysis/` | Complete; verified by `test_pylib_vs_toolbox_parity.py` |
+| `D10` | Disconnected CLI 9-step engine vs. ArcGIS Pro `.pyt` | **Resolved (`5fde00d` / V1.1)** — all 7 `.pyt` tools delegate to `src/river_analysis/` | Complete; verified by `test_pylib_vs_toolbox_parity.py` |
 | `D11` | Future-epoch `MORPH_FIELDS` leakage in `build_training_matrix()` | **Code toggle added** (`strict_causal_features=True` in `forecasting.py`) | **V1.5 (Before Paper 2):** Re-run Ghaghra 13-epoch benchmark with `strict_causal_features=True` |
 | `D12a` | `pandas.pivot()` crash on double-hit omega transects | **Resolved** (`pivot_table(..., aggfunc="first")` in `morphometrics.py`) | Complete |
 | `D14` | Hardcoded `2000_2024` / literal KPI values in `RiverSummaryStatistics` | **Resolved** (`reporting.py` dynamically parses all epoch columns) | Complete |

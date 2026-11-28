@@ -1,79 +1,68 @@
 # RiverAnalysisTool Documentation Hub
 
 **Purpose:** Entry point and reading guide for the RiverAnalysisTool codebase, validation records, architectural history, and user interfaces.  
-**Audience:** Researchers preparing the software and case-study papers, engineers maintaining or extending the extraction and forecasting engines, and practitioners running the tools in Python or ArcGIS Pro.
+**Audience:** Researchers preparing Article 1 and Article 2, engineers maintaining the extraction and forecasting engines, and practitioners running the tools in Python or ArcGIS Pro.
 
 ---
 
-## How the Project Fits Together
+## How the Project Fits Together (3 Parts, 7 Tools, 2 Articles)
 
-RiverAnalysisTool solves two connected problems in fluvial geomorphology:
+RiverAnalysisTool unifies three sequential capabilities across one **zero-ArcPy open-source Python library (`src/river_analysis/`, `river-analysis` CLI)** and one **ArcGIS Pro Python Toolbox ([`RiverAnalysisTools.pyt`](../RiverAnalysisTools.pyt))**:
 
-1. **Part 1 — Extracting continuous, non-crossing river banklines from satellite imagery.**  
-   A fixed center-axis datum (`Stage 0`) anchors overlapping corridor tiles across Sentinel-2 and Landsat archives (`Stages 1–3`), then a 9-step polygon-first vector engine (`extract_corridor_full_9step.py` / `river_analysis._polygon_engine`) isolates the active channel belt and splits out topologically simple Left and Right banklines (`Steps 1–9`) inside a 24-layer auditable File Geodatabase.
-2. **Part 2 — Measuring migration, morphometrics, regimes, and future channel positions.**  
-   Either along fixed 500 m datum stations or an envelope-derived right-bank baseline, the analytical suite casts non-crossing orthogonal transects (`Tool 1`), evaluates custom epoch pairs (`Tool 2`), derives 29 planform morphometrics (`Tool 3`), classifies fluvial regimes and cutoff hazards (`Tool 4`), runs a 6-model hindcast benchmark and coupled Centerline + Width multi-horizon forecast (`Tool 5`), and builds 5 summary tables plus 8 diagnostic figures (`Tool 6`).
+1. **Part 1 — Automated River Bankline, Polygon & Centerline Extraction (Tool `1.1`) → *Article 1*:**  
+   Starting from a user-supplied river guide polyline, target year(s), **Sentinel-2 (10 m)** and/or **Landsat (30 m)** imagery (via Cloud STAC, Direct CDSE/USGS M2M Download, or Local folder, with Copernicus GLO-30 DEM available as an optional valley-wall barrier off by default), and tunable hyperparameters, the 9-Step Polygon-First Engine outputs clean annual **River Polygons, Left Banks, Right Banks, and Centerlines** (`is_simple == True`, `0` cross-bank intersections).
+2. **Part 2 — Historical Change & Morphometric Analysis (Tools `2.1`–`2.4`) → *Article 2, First Half*:**  
+   Consumes Part 1's multi-year Left and Right banklines directly via an auto-sized right-bank envelope baseline and strictly non-crossing orthogonal transects (`Tool 2.1`), computes pairwise/custom period rates (`Tool 2.2`), derives 29 planform morphometrics (`Tool 2.3`), and classifies 14 fluvial regimes & 5-tier stability hazards (`Tool 2.4`) suitable for historical event validation on a long-span single river.
+3. **Part 3 — Channel Migration Forecasting & Visual Insights (Tools `3.1`–`3.2`) → *Article 2, Second Half*:**  
+   Predicts future banklines, centerlines, wetted polygons, $\Delta t^{0.22}$-scaled 95% confidence corridors, and 3-tier risk zones with coupled Centerline + Width ($C \pm W/2$) ML models (`Tool 3.1`) and compiles 5 native summary tables + 8 300-DPI diagnostic charts (`Tool 3.2`).
 
-Both parts run through two synchronized interfaces backed by the same core algorithms:
-- **Open-Source Python Library & CLI (`src/river_analysis/`, `river-analysis`):** Pure Python, zero `arcpy`, built on GDAL/OGR, Shapely, PyProj, NumPy, SciPy, Pandas, and scikit-learn. Supports `.gpkg`, `.gdb`, `.shp`, and `.geojson`.
-- **ArcGIS Pro Python Toolbox ([`RiverAnalysisTools.pyt`](../RiverAnalysisTools.pyt)):** 8 tools organized into 3 toolset categories (`RiverStaticDatumBuilder` [0a], `RiverBodyExtractor` [0b], plus Tools 1–6), with `GPStringHidden` credential parameters, synchronized XML help files, and a dual-mode CLI wrapper ([`scripts/run_toolbox_cli.py`](../scripts/run_toolbox_cli.py)).
+![3-Part / 7-Tool Architecture & 2-Article Map](./figures/doc_00_3part_2article_architecture.png)
 
 ```mermaid
 flowchart LR
-    subgraph Inputs["Inputs & Declarative Config"]
-        CFG["rivers/&lt;river&gt;/config.yaml"]
-        SAT["Sentinel-2 L2A + Landsat C2 L2 + GLO-30 DEM"]
-        SHP["Multi-Epoch Bankline Polylines"]
+    subgraph P1["Part 1: Extraction  [Article 1]"]
+        IN["User Guide Polyline + Years\nSentinel-2 &amp; Landsat (+ Opt. DEM)"]
+        T11["Tool 1.1: Automated River Extractor\n(9-Step Polygon-First Engine)"]
+        OUT1["Annual River Polygons,\nLeft Banks, Right Banks &amp; Centerlines"]
+        IN --> T11 --> OUT1
     end
 
-    subgraph Part1["Part 1: Datum & 9-Step Extraction"]
-        S0["Stage 0: Static Datum (500 m Stations)"]
-        S13["Stages 1-3: STAC / M2M / GEE Water Masking"]
-        S9["Steps 1-9: Polygon-First Banklines (24 GDB Layers)"]
-        S0 --> S13 --> S9
+    subgraph P2["Part 2: Change &amp; Morphometrics  [Article 2A]"]
+        T21["Tools 2.1-2.2: Non-Crossing Transects\n&amp; DSAS (NBM, EPR, LRR, WLR)"]
+        T23["Tool 2.3: 29 Morphometrics (Rc/W, Lags)"]
+        T24["Tool 2.4: 14 Regimes &amp; Hazards"]
+        OUT1 --> T21 --> T23 --> T24
     end
 
-    subgraph Part2["Part 2: Kinematics & Forecasting"]
-        T12["Tools 1-2: Non-Crossing Transects & DSAS Rates"]
-        T34["Tools 3-4: 29 Morphometrics & Regime Classifier"]
-        T56["Tools 5-6: Coupled C+/-W/2 ML & Summary Tables"]
-        T12 --> T34 --> T56
+    subgraph P3["Part 3: Forecasting &amp; Reporting  [Article 2B]"]
+        T31["Tool 3.1: Coupled C+/-W/2 ML Forecaster\n(6+ Benchmarked Models &amp; Risk Zones)"]
+        T32["Tool 3.2: 5 Summary Tables + 8 Charts"]
+        T23 --> T31
+        T24 --> T31 --> T32
     end
-
-    subgraph Interfaces["User Interfaces"]
-        PY["Python API &amp; CLI (src/river_analysis)"]
-        ARC["ArcGIS Pro .pyt (8 Tools, 3 Toolsets)"]
-    end
-
-    CFG --> S0
-    SAT --> S13
-    S9 --> T12
-    SHP --> T12
-    PY -. "100% parity" .- ARC
 ```
 
 ---
 
 ## Recommended Reading Order
 
-Read in this order if you are reviewing the system from scratch before writing the research article:
-
 | Order | Document | What You Will Learn | Primary Grounding |
 | :-: | :--- | :--- | :--- |
-| 1 | [`REPO_STRUCTURE_AND_DATA_LAYOUT.md`](./REPO_STRUCTURE_AND_DATA_LAYOUT.md) | Where source code, configs, tests, outputs, and archived local datasets live | Repository tree & `.gitignore` |
-| 2 | [`PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md`](./PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md) | Exact Stage 0–3, Step 1–9, and Tool 1–6 algorithms, equations, active vs. dormant parameters, and V1 vs. V2 scope | `src/river_analysis/`, `scripts/`, `RiverAnalysisTools.pyt` |
-| 3 | [`rivers/RIVER_BENCHMARK_COMPENDIUM.md`](./rivers/RIVER_BENCHMARK_COMPENDIUM.md) | The 4 continental rivers (`5,390.12 km` total datum), `sample_data/`, and Ghaghra `Banklines.gdb`, with QA maps | `rivers/*/config.yaml`, `outputs/**/tables/*` |
-| 4 | [`experiments/EXPERIMENT_LEDGER.md`](./experiments/EXPERIMENT_LEDGER.md) | All 34 recorded experiments: mask recipes, Patna/Ganga topology ablations, No-GEE vs. GEE parity, and ML benchmarks | `docs/benchmarks/*.csv`, `outputs/**/*.csv` |
-| 5 | [`retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md`](./retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md) | Chronological ADRs (`ADR-001`–`ADR-013`), rejected prototypes, and why each architectural turn happened | `git` history & session logs |
-| 6 | [`article/RESEARCH_ARTICLE_FOUNDATION.md`](./article/RESEARCH_ARTICLE_FOUNDATION.md) | IMRaD manuscript structure, figure/table mapping, and open pre-submission editorial decisions | Verified codebase & outputs |
-| 7 | [`api/PYTHON_LIBRARY_GUIDE.md`](./api/PYTHON_LIBRARY_GUIDE.md) & [`user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md`](./user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md) | Practical installation, credentials setup, Python/CLI calls, and ArcGIS Pro GUI parameter reference | `src/river_analysis/`, `RiverAnalysisTools.pyt` |
+| 1 | [`REPO_STRUCTURE_AND_DATA_LAYOUT.md`](./REPO_STRUCTURE_AND_DATA_LAYOUT.md) | Source modules (`src/river_analysis/`), 7-tool `.pyt` + 8 `.pyt.xml` files, archived `experiments/legacy/`, and gitignored data | Repository tree & `.gitignore` |
+| 2 | [`PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md`](./PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md) | Complete algorithms, equations, active vs. dormant parameters, and empirical benchmarks across Parts 1–3 | `src/river_analysis/`, `scripts/`, `RiverAnalysisTools.pyt` |
+| 3 | [`article/PAPER_1_BANKLINE_EXTRACTION.md`](./article/PAPER_1_BANKLINE_EXTRACTION.md) | **Article 1 Blueprint:** Step-by-step Part 1 algorithm justification, alternatives compared, hyperparameters & multi-continent rivers | Part 1 code & 4-river QA reports |
+| 4 | [`article/PAPER_2_CHANGE_AND_FORECASTING.md`](./article/PAPER_2_CHANGE_AND_FORECASTING.md) | **Article 2 Blueprint:** Long-span single-river Part 2 analysis, historical event validation, causal ML benchmarks & Part 3 forecasting | Part 2–3 code & Ghaghra benchmarks |
+| 5 | [`rivers/RIVER_BENCHMARK_COMPENDIUM.md`](./rivers/RIVER_BENCHMARK_COMPENDIUM.md) | Multi-continent benchmark rivers (`5,390.12 km` total configured reaches), `sample_data/`, and Ghaghra `Banklines.gdb` | `rivers/*/config.yaml`, `outputs/**/tables/*` |
+| 6 | [`experiments/EXPERIMENT_LEDGER.md`](./experiments/EXPERIMENT_LEDGER.md) | All 34 recorded experiments: water-mask recipes, topology ablations, No-GEE vs. GEE parity, and ML benchmarks | `docs/benchmarks/*.csv`, `outputs/**/*.csv` |
+| 7 | [`retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md`](./retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md) | Chronological ADRs (`ADR-001`–`ADR-014`), including retirement of WorldCover Stage 0 & separation of GEE comparison track | `git` history & session logs |
+| 8 | [`api/PYTHON_LIBRARY_GUIDE.md`](./api/PYTHON_LIBRARY_GUIDE.md) & [`user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md`](./user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md) | Installation, credentials setup (`CDSE`/`USGS`), Python API, `river-analysis` CLI & ArcGIS Pro GUI parameter reference | `src/river_analysis/`, `RiverAnalysisTools.pyt` |
 
 ---
 
 ## Supporting Technical Archive
 
-Earlier specifications, parity audits, and legacy manuals remain available for provenance:
+- [`article/RESEARCH_ARTICLE_FOUNDATION.md`](./article/RESEARCH_ARTICLE_FOUNDATION.md) — Two-article split index linking Paper 1 and Paper 2 blueprints.
 - [`GANGA_2022_PARITY_CERTIFICATION.md`](./GANGA_2022_PARITY_CERTIFICATION.md) — Phase 5 Ganga 2022 zero-delta certification (`Hausdorff = 0.000000e+00 m`).
 - [`GENERALIZED_MULTI_YEAR_MULTI_RIVER_PIPELINE_PLAN.md`](./GENERALIZED_MULTI_YEAR_MULTI_RIVER_PIPELINE_PLAN.md) — Audit that eliminated 74 hardcoded Ganga constants.
-- [`GEE_PARTNER_TIER_APPLICATION.md`](./GEE_PARTNER_TIER_APPLICATION.md) — EECU budget justification behind Track 1 (Zero-GEE).
+- [`GEE_PARTNER_TIER_APPLICATION.md`](./GEE_PARTNER_TIER_APPLICATION.md) — EECU quota analysis explaining why Sentinel-2 + Landsat Cloud STAC replaced GEE as the primary extraction backend.
 - `architecture/`, `developer/`, `benchmarks/`, `plan/`, `user_guide/`, and `legacy/` — Historical design specs, CSV benchmarks, and compiled `.docx`/`.pdf` user manuals.

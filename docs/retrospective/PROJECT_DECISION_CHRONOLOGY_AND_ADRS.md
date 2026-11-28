@@ -17,6 +17,7 @@
 | **VI. Zero-GEE STAC & Dynamic UTM** | Nov 15 – Nov 19, 2026 | `b051f09`..`e59239e` | Track 1 Zero-GEE STAC + PC Landsat infill + GLO-30 DEM, YAML river configs, Dynamic UTM QA (`0.0 m` Ganga parity). | GEE `150` EECU-hr ceiling, `EPSG:3857` $\sec\phi$ distortion, and 74 hardcoded Ganga checks. |
 | **VII. 9-Step Restoration & Continental Scale** | Nov 20 – Nov 28, 2026 | `6d1b224`..`688540c` | Rejected per-tile polyline splicing; restored 9-step polygon-first 24-layer FileGDB across Brahmaputra, Yangtze (`.lyrx` + Gezhouba weld), and Ucayali. | Per-tile polyline splice dropped visual fidelity (~75–80%) and omitted intermediate water polygons. |
 | **VIII. Reorganization, `.pyt` Overhaul & Zero-ArcPy Library** | Nov 27 – Nov 28, 2026 | `5fde00d`, `1da56c8`, `49fb36e` | Consolidated repo layout, built zero-ArcPy `src/river_analysis/` + `river-analysis` CLI, overhauled 8-tool `.pyt` with `GPStringHidden` secrets & parity tests. | Needed Esri-independent execution, clean credential exposure, full parameter docs, and publication hygiene. |
+| **IX. 3-Part / 7-Tool / 2-Article Realignment** | Nov 28, 2026 | `V1.1` on `padawan` | Retired Stage 0 WorldCover auto-polyline builder (`0a`) & duplicate 500 m CLI migration, set GLO-30 DEM barrier to opt-in (`False`), archived GEE to comparison track, exposed Polygon+LB+RB+Centerline outputs (`1.1`..`3.2`), split manuscript blueprint into Article 1 & Article 2. | Audit against creator design caught crept-in Stage 0 dependencies, redundant workflows, and mixed 1-paper scope. |
 
 ---
 
@@ -36,7 +37,8 @@
 | **ADR-010** | Phase VI (`c29cbb1`..`05891ef`) | Declarative YAML Configs & Dynamic UTM QA | Adopted | Purged 74 Ganga-specific constants; fixed `-0.05 km` zone length error (`Hausdorff = 0.000000e+00 m` vs golden Ganga). |
 | **ADR-011** | Phase VII (`e59239e`, `6d1b224`) | Majuli Core Exclusion & 9-Step Polygon-First Restoration | Adopted | Protected `460.15 km²` Majuli Island; rejected Phase 7 per-tile polyline splice (~75–80% quality) in favor of 24-layer FileGDB. |
 | **ADR-012** | Phase VII (`abd18ed`..`688540c`) | Continental Generalization (Yangtze `.lyrx` + Dam Weld, Ucayali `32718`) | Adopted | Cured Paizhouwan pond shortcut (`closing=1, dry=2000, belt=80`), welded `32.75 km²` Gezhouba Dam gap (`<= 1,500 m`), verified Peru South UTM. |
-| **ADR-013** | Phase VIII (`5fde00d`, `49fb36e`) | Zero-ArcPy `river_analysis` Library + Overhauled 8-Tool `.pyt` | Adopted | Removed Esri license lock-in (`0` `arcpy` imports across 18 modules), exposed `GPStringHidden` API credentials, and locked parity (`test_pylib_vs_toolbox_parity.py`). |
+| **ADR-013** | Phase VIII (`5fde00d`, `49fb36e`) | Zero-ArcPy `river_analysis` Library + `.pyt` Overhaul | Adopted | Removed Esri license lock-in (`0` `arcpy` imports across 18 modules), exposed `GPStringHidden` API credentials, and locked parity (`test_pylib_vs_toolbox_parity.py`). |
+| **ADR-014** | Phase IX (`V1.1`) | Retire WorldCover Stage 0, Isolate GEE Comparison & Split 2 Articles | Adopted | User guide polyline replaces WorldCover auto-datum; Sentinel-2 + Landsat STAC/M2M/Local primary; GEE moved to `experiments/legacy/gee_comparison/`; DEM barrier off by default; 3 Parts / 7 Tools (`1.1`, `2.1`–`2.4`, `3.1`–`3.2`) aligned cleanly to Paper 1 + Paper 2. |
 
 ---
 

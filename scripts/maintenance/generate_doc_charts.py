@@ -52,6 +52,140 @@ def _load_yaml(rel_path: str) -> Dict[str, Any]:
         return yaml.safe_load(f)
 
 
+def build_chart_00_architecture_diagram() -> Path:
+    """Renders a crisp 300-DPI methodology diagram of the 3-Part / 7-Tool / 2-Article Architecture."""
+    from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
+
+    fig, ax = plt.subplots(figsize=(15.5, 6.2), dpi=300)
+    ax.set_xlim(0, 100)
+    ax.set_ylim(0, 52)
+    ax.axis("off")
+    fig.patch.set_facecolor("white")
+
+    # Title banner
+    ax.text(
+        50,
+        49.2,
+        "RiverAnalysisTool Architecture: 3 Parts, 7 Tools, and 2 Research Articles",
+        ha="center",
+        va="center",
+        fontsize=13,
+        fontweight="bold",
+        color="#0f172a",
+    )
+    ax.text(
+        50,
+        46.5,
+        "Synchronized Zero-ArcPy Python Library (src/river_analysis) & ArcGIS Pro Toolbox (RiverAnalysisTools.pyt)",
+        ha="center",
+        va="center",
+        fontsize=9.2,
+        color="#475569",
+    )
+
+    def draw_box(x: float, y: float, w: float, h: float, title: str, body: str, fc: str, ec: str, title_color: str = "#0f172a") -> None:
+        box = FancyBboxPatch(
+            (x, y),
+            w,
+            h,
+            boxstyle="round,pad=0.6,rounding_size=1.2",
+            facecolor=fc,
+            edgecolor=ec,
+            linewidth=1.5,
+        )
+        ax.add_patch(box)
+        ax.text(x + w / 2.0, y + h - 2.3, title, ha="center", va="top", fontsize=9.2, fontweight="bold", color=title_color)
+        ax.text(x + w / 2.0, y + h / 2.0 - 1.2, body, ha="center", va="center", fontsize=8.0, color="#1e293b", linespacing=1.35)
+
+    def draw_arrow(x1: float, y1: float, x2: float, y2: float, label: str = "") -> None:
+        arr = FancyArrowPatch((x1, y1), (x2, y2), arrowstyle="-|>,head_width=0.5,head_length=0.8", lw=1.6, color="#334155")
+        ax.add_patch(arr)
+        if label:
+            ax.text((x1 + x2) / 2.0, (y1 + y2) / 2.0 + 1.4, label, ha="center", va="bottom", fontsize=7.5, fontweight="bold", color="#334155")
+
+    # Article grouping background banners
+    p1_bg = FancyBboxPatch((1.5, 5.5), 31.0, 38.5, boxstyle="round,pad=0.5,rounding_size=1.5", facecolor="#f0fdf4", edgecolor="#16a34a", linewidth=1.4, linestyle="--")
+    ax.add_patch(p1_bg)
+    ax.text(17.0, 42.3, "ARTICLE 1: Global Multi-Continent Extraction", ha="center", va="center", fontsize=9.4, fontweight="bold", color="#166534")
+
+    p2_bg = FancyBboxPatch((35.5, 5.5), 63.0, 38.5, boxstyle="round,pad=0.5,rounding_size=1.5", facecolor="#eff6ff", edgecolor="#2563eb", linewidth=1.4, linestyle="--")
+    ax.add_patch(p2_bg)
+    ax.text(67.0, 42.3, "ARTICLE 2: Single-River Long-Span Change, Event Validation & ML Forecasting", ha="center", va="center", fontsize=9.4, fontweight="bold", color="#1e40af")
+
+    # Part 1 boxes
+    draw_box(
+        3.5, 29.0, 27.0, 10.5,
+        "Part 1 Inputs",
+        "User-Supplied Guide Polyline\n+ Sentinel-2 (10m) & Landsat (30m)\n+ Tunable Hyperparameters\n(Optional DEM Barrier: Off by Default)",
+        "#ffffff", "#22c55e"
+    )
+    draw_box(
+        3.5, 16.5, 27.0, 9.5,
+        "Tool 1.1: Automated River Extractor",
+        "Corridor-Seeded 256-Bin Otsu\n+ 9-Step Polygon-First Vector Engine\n(STAC / CDSE+USGS M2M / Local)",
+        "#dcfce7", "#15803d", "#14532d"
+    )
+    draw_box(
+        3.5, 7.2, 27.0, 6.8,
+        "Part 1 Outputs (Per Year)",
+        "River Polygons · Left Banks\nRight Banks · Centerlines",
+        "#ffffff", "#16a34a"
+    )
+    draw_arrow(17.0, 29.0, 17.0, 26.2)
+    draw_arrow(17.0, 16.5, 17.0, 14.2)
+
+    # Part 2 boxes
+    draw_box(
+        38.0, 28.5, 27.0, 11.0,
+        "Part 2: Change & Morphometrics",
+        "2.1 River Bank Change (NBM/EPR/LRR/WLR)\n2.2 Custom Period Calculator\n2.3 29 Planform Morphometrics (Rc/W)",
+        "#dbeafe", "#1d4ed8", "#1e3a8a"
+    )
+    draw_box(
+        38.0, 15.5, 27.0, 9.5,
+        "2.4 Fluvial Regimes & Validation",
+        "14 Geomorphic Regimes & Hazards\nLinks Measured Shifts & Widths\nto Floods, Barrages & Embankments",
+        "#ffffff", "#2563eb"
+    )
+    draw_arrow(30.7, 11.0, 37.8, 33.0, "Multi-year\nbanklines")
+    draw_arrow(51.5, 28.5, 51.5, 25.2)
+
+    # Part 3 boxes
+    draw_box(
+        70.0, 25.5, 26.5, 14.0,
+        "Part 3: Forecasting (Tool 3.1)",
+        "Coupled Centerline + Width (C +/- W/2)\nZero Bankline Inversions\n6+ Benchmarked ML & KF Models\n95% CI Corridors & Risk Zones",
+        "#ede9fe", "#6d28d9", "#4c1d95"
+    )
+    draw_box(
+        70.0, 12.5, 26.5, 9.5,
+        "3.2 Insights & Reporting",
+        "5 Native Summary Tables (CSV/GDB)\n+ 8 High-Resolution 300-DPI\nPublication Diagnostic Charts",
+        "#ffffff", "#7c3aed"
+    )
+    draw_arrow(65.2, 33.5, 69.8, 33.5)
+    draw_arrow(65.2, 20.5, 69.8, 29.0)
+    draw_arrow(83.25, 25.5, 83.25, 22.2)
+
+    # Footer archive note
+    ax.text(
+        50,
+        2.4,
+        "Archived Experiments (experiments/legacy/): Stage 0 WorldCover Auto-Datum (replaced by User Polyline) & GEE Comparison Track (Paper 1 Alternatives)",
+        ha="center",
+        va="center",
+        fontsize=8.2,
+        style="italic",
+        color="#64748b",
+    )
+
+    fig.tight_layout()
+    out_path = OUT_DIR / "doc_00_3part_2article_architecture.png"
+    fig.savefig(out_path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    return out_path
+
+
 def build_chart_01_continental_overview() -> Path:
     """3-panel cross-continental benchmark chart across all 4 configured rivers."""
     ganga_cfg = _load_yaml("rivers/ganga/config.yaml")
@@ -98,7 +232,7 @@ def build_chart_01_continental_overview() -> Path:
     ax = axes[0]
     x = np.arange(len(rivers))
     w = 0.25
-    b1 = ax.bar(x - w, datum_km, w, label="Static Datum (km)", color="#4c6a92")
+    b1 = ax.bar(x - w, datum_km, w, label="Guide Polyline (km)", color="#4c6a92")
     b2 = ax.bar(x, lb_km, w, label="Left Bank UTM (km)", color="#1b9e77")
     b3 = ax.bar(x + w, rb_km, w, label="Right Bank UTM (km)", color="#d95f02")
     ax.set_xticks(x)
@@ -163,7 +297,7 @@ def build_chart_01_continental_overview() -> Path:
     ax.legend(frameon=False, fontsize=8, loc="upper right")
 
     fig.suptitle(
-        "Cross-Continental Bankline Extraction Benchmark (5,390.12 km Total Configured Static Datum, 0 Tentacles / 0 Crossings)",
+        "Cross-Continental Bankline Extraction Benchmark (5,390.12 km Total Configured Reach, 0 Tentacles / 0 Crossings)",
         fontsize=11.5,
         fontweight="bold",
         y=1.02,
@@ -409,6 +543,7 @@ def build_chart_04_ml_benchmark_and_scaling() -> Path:
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     generated: List[Path] = [
+        build_chart_00_architecture_diagram(),
         build_chart_01_continental_overview(),
         build_chart_02_nogee_vs_gee_parity(),
         build_chart_03_multi_epoch_migration(),

@@ -4,20 +4,19 @@
 
 ---
 
-## 1. Toolbox Architecture & Toolset Organization
+## 1. 3-Part / 7-Tool Architecture
 
-`RiverAnalysisTools.pyt` organizes all **8 geoprocessing tools** into **3 logical categories** while preserving every legacy Python class name (`RiverBodyExtractor`, `RiverBankChangeAnalysis`, `CustomPeriodChangeCalculator`, `BanklineMorphometricsCalculator`, `ChannelDynamicsCalculator`, `RiverMigrationForecaster`, `RiverSummaryStatistics`) for 100% backward compatibility with existing ArcPy scripts and ModelBuilder models:
+`RiverAnalysisTools.pyt` organizes all **7 geoprocessing tools** into **3 explicit Parts** (mapped cleanly onto Article 1 and Article 2) while preserving every legacy Python class name (`RiverBodyExtractor`, `RiverBankChangeAnalysis`, `CustomPeriodChangeCalculator`, `BanklineMorphometricsCalculator`, `ChannelDynamicsCalculator`, `RiverMigrationForecaster`, `RiverSummaryStatistics`) for backward compatibility with existing ArcPy scripts:
 
-| Category | Tool Label | Python Class Name | Primary Role |
-| :--- | :--- | :--- | :--- |
-| **1. Data Acquisition & Bankline Extraction** | `0a. Build River Static Reference Datum` | `RiverStaticDatumBuilder` | WorldCover Dijkstra centerline, GLO-30 DEM slope verification, 500 m stations, tile plan |
-| **1. Data Acquisition & Bankline Extraction** | `0b. Automated River Bankline Extractor (9-Step Engine)` | `RiverBodyExtractor` | Zero-GEE STAC / Direct CDSE+USGS / GEE / Local 9-step outer banklines & 24-layer GDB |
-| **2. Historical Change & Morphodynamics** | `1. River Bank Change Analysis` | `RiverBankChangeAnalysis` | Auto-morphometry baseline, non-crossing transects, NBM, EPR, LRR, WLR, annual widths |
-| **2. Historical Change & Morphodynamics** | `2. Custom Period Change Calculator` | `CustomPeriodChangeCalculator` | Pairwise, consecutive, baseline-to-recent, and custom sub-period NBM & EPR rates |
-| **2. Historical Change & Morphodynamics** | `3. Bankline Morphometrics & Kinematics Calculator` | `BanklineMorphometricsCalculator` | 29 physical, curvature, Hickin–Nanson $R_c/W$, velocity, lag & neck-cutoff fields |
-| **2. Historical Change & Morphodynamics** | `4. Fluvial Regime & Channel Dynamics Classifier` | `ChannelDynamicsCalculator` | 14 fluvial regimes, 5-tier stability hazard scores, outer-bank attack & process labels |
-| **3. Forecasting & Reporting** | `5. River Channel Migration Forecaster` | `RiverMigrationForecaster` | Coupled Centerline + Width ML ensemble (0 inversions), 95% CI corridors, 3-tier zoning |
-| **3. Forecasting & Reporting** | `6. River Summary Statistics & Visual Insights Generator` | `RiverSummaryStatistics` | 5 native FileGDB standalone tables, CSV exports, and 8 300 DPI insight charts |
+| Part (Toolset Category) | Tool Label | Python Class Name | Primary Role | Article |
+| :--- | :--- | :--- | :--- | :---: |
+| **Part 1 - River Bankline & Polygon Extraction** | `1.1 Automated River Bankline, Polygon & Centerline Extractor` | `RiverBodyExtractor` | From a user guide polyline + Sentinel-2/Landsat (+ optional DEM barrier, off by default), extracts annual **River Polygons, Left Banks, Right Banks & Centerlines** | **Article 1** |
+| **Part 2 - Historical Change & Morphometric Analysis** | `2.1 River Bank Change Analysis` | `RiverBankChangeAnalysis` | Auto-morphometry baseline from Part 1 banks, non-crossing orthogonal transects, `NBM`, `EPR`, `LRR`, `WLR`, annual widths | **Article 2 (Part A)** |
+| **Part 2 - Historical Change & Morphometric Analysis** | `2.2 Custom Period Change Calculator` | `CustomPeriodChangeCalculator` | Pairwise, consecutive, baseline-to-recent, and flood/barrage sub-period `NBM` & `EPR` rates | **Article 2 (Part A)** |
+| **Part 2 - Historical Change & Morphometric Analysis** | `2.3 Bankline Morphometrics & Kinematics` | `BanklineMorphometricsCalculator` | 29 physical, curvature, Hickin–Nanson $R_c/W$, velocity, upstream lag & neck cut-off fields | **Article 2 (Part A)** |
+| **Part 2 - Historical Change & Morphometric Analysis** | `2.4 Fluvial Regime & Channel Dynamics` | `ChannelDynamicsCalculator` | 14 fluvial regimes, 5-tier stability hazard scores, outer-bank attack & process labels | **Article 2 (Part A)** |
+| **Part 3 - Channel Migration Forecasting & Reporting** | `3.1 River Channel Migration Forecaster` | `RiverMigrationForecaster` | Coupled Centerline + Width ML ensemble (`0` inversions), 95% CI corridors, 3-tier zoning | **Article 2 (Part B)** |
+| **Part 3 - Channel Migration Forecasting & Reporting** | `3.2 Summary Statistics & Visual Insights` | `RiverSummaryStatistics` | 5 native FileGDB standalone tables, CSV exports, and 8 300-DPI diagnostic charts | **Article 2 (Part B)** |
 
 ---
 
@@ -26,25 +25,24 @@
 1. Open **ArcGIS Pro** (3.x or later).
 2. In the **Catalog** pane, right-click **Toolboxes** → **Add Toolbox** and select [`RiverAnalysisTools.pyt`](../../RiverAnalysisTools.pyt).
 3. Ensure your ArcGIS Pro Python environment (or cloned conda environment) has `numpy`, `scipy`, `scikit-learn`, `shapely`, `pyproj`, `pandas`, `pyyaml`, and `matplotlib` installed (see `requirements.txt`).
-4. Expand the 3 toolset folders under `RiverAnalysisTools.pyt`. Every tool includes embedded **Help / Tooltips** synchronized from the companion `RiverAnalysisTools.*.pyt.xml` files.
+4. Expand the 3 toolset folders (**Part 1**, **Part 2**, **Part 3**) under `RiverAnalysisTools.pyt`. Every parameter displays rich GUI tooltips and command syntax synchronized from the companion `RiverAnalysisTools.*.pyt.xml` files.
 
 ---
 
-## 3. Satellite Acquisition Modes & API Credentials Setup (Tool 0b)
+## 3. Satellite Acquisition Modes & API Credentials Setup (Tool 1.1)
 
-Tool 0b (`RiverBodyExtractor`) supports **4 acquisition modes** selected via `extraction_mode`:
+Tool `1.1` (`RiverBodyExtractor`) uses **Sentinel-2 (10 m)** and **Landsat (30 m)** imagery across **3 acquisition modes** selected via `extraction_mode`:
 
-1. **`Zero-GEE Cloud STAC (Recommended - No Token Required)`** *(Default)*
-   - Streams **Sentinel-2 L2A (10 m)** COGs from AWS Earth Search STAC, performs automatic **Landsat 8/9 C2 L2 (30 m)** void-infill via Microsoft Planetary Computer STAC when missing pixels $\ge 2\%$, and streams **Copernicus GLO-30 (30 m)** DEMs.
-   - **No API keys or tokens are required.** Optionally supply `pc_subscription_key` if you have a Planetary Computer key for higher rate limits.
+1. **`Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required)`** *(Default)*
+   - Streams **Sentinel-2 L2A (10 m)** COGs from AWS Earth Search STAC and performs automatic **Landsat 8/9 C2 L2 (30 m)** void-infill via Microsoft Planetary Computer STAC when missing pixels $\ge 2\%$.
+   - **No API keys or tokens are required.** Optionally supply `pc_subscription_key` for higher Planetary Computer SAS rate limits.
 2. **`Direct Download (Copernicus CDSE + USGS M2M)`**
    - Downloads selective spectral bands via Copernicus Data Space Ecosystem (CDSE) and USGS Machine-to-Machine (M2M) APIs into `imagery_source`.
    - Requires **CDSE credentials** (`cdse_client_id` + `cdse_client_secret`, or `cdse_username` + `cdse_password`) for Sentinel-2, and **USGS M2M credentials** (`usgs_username` + `usgs_app_token`) for Landsat.
-3. **`Google Earth Engine (GEE Cloud)`**
-   - Runs headless GEE sub-tile export (`scripts/gee_river_exporter.py` / `river_analysis` backend).
-   - Requires **`gee_project_id`** (and an authenticated `earthengine authenticate` session).
-4. **`Local Pre-Downloaded Imagery Folder`**
-   - Runs offline against pre-downloaded `<Year>/<Month>/...` GeoTIFFs in `imagery_source` with all cloud credential fields disabled.
+3. **`Local Pre-Downloaded Imagery Folder`**
+   - Runs offline against pre-downloaded Sentinel-2/Landsat GeoTIFFs in `imagery_source` with all cloud credential fields disabled.
+
+*(Note: Historical Google Earth Engine reference scripts remain archived in `experiments/legacy/gee_comparison/` solely for benchmark comparison in Article 1.)*
 
 ### Secure Credential Configuration (Three Supported Precedence Levels)
 
@@ -55,14 +53,13 @@ Credentials are resolved in strict precedence order:
    - `CDSE_CLIENT_ID`, `CDSE_CLIENT_SECRET`, `CDSE_USERNAME`, `CDSE_PASSWORD`
    - `USGS_USERNAME`, `USGS_APP_TOKEN` (or `USGS_APPLICATION_TOKEN`)
    - `PC_SDK_SUBSCRIPTION_KEY` (or `PC_SUBSCRIPTION_KEY`)
-   - `GEE_PROJECT_ID` (or `EARTHENGINE_PROJECT`)
 
 > [!CAUTION]
-> **Never commit `api_credentials.json` or paste raw API secrets into scripts or git-tracked files.** Tool 0b automatically redacts all secrets (`***REDACTED***`) in log messages.
+> **Never commit `api_credentials.json` or paste raw API secrets into scripts or git-tracked files.** Tool `1.1` automatically redacts all secrets (`***REDACTED***`) in log messages.
 
-### Sensor Support & V2.0 Roadmap Note
-- **Active in V1.0:** `Auto (Sentinel-2 >=2016, Landsat <2016)`, `Sentinel-2 L2A (10m)`, and `Landsat 8/9 C2 L2 (30m)`.
-- **Scheduled for Version 2.0:** All-weather **Sentinel-1 C-band GRD SAR (10 m)** fusion has been removed from the active V1.0 dropdown to prevent silent no-op selection and is planned for V2.0.
+### Outputs & Optional DEM Barrier
+- **Outputs:** In addition to `out_left_bank` (`Annual_Left_Banks`) and `out_right_bank` (`Annual_Right_Banks`), Tool `1.1` exposes optional **`out_polygon`** (`Annual_River_Polygons`) and **`out_centerline`** (`Annual_Centerlines`) parameters so users get all four canonical Part 1 geometries per extracted year.
+- **Optional Terrain Constraint:** `use_dem_barrier` defaults to **`False`** (alluvial floodplains). Enable `use_dem_barrier = True` (and optionally specify a local raster via `dem_path` or stream Copernicus GLO-30) on mountainous or canyon reaches to cap morphological closing at valley walls (`barrier_relief_m = 30.0 m`).
 
 ---
 
@@ -70,14 +67,12 @@ Credentials are resolved in strict precedence order:
 
 | Tool | Key Parameters | Recommended Range / Default | Effect of Increasing / Decreasing |
 | :--- | :--- | :--- | :--- |
-| **0a. Static Datum** | `station_spacing_m` | `500.0 m` (250–1000 m) | Smaller spacing increases transect density and compute time; coarser spacing smooths reach statistics. |
-| **0a. Static Datum** | `closing_iterations`, `dry_land_cost`, `belt_cost_scale` | `4`, `150.0`, `2.5` (Yangtze: `1`, `2000.0`, `80.0`) | Lower `closing_iterations` + higher `dry_land_cost` prevents Dijkstra routing from jumping across aquaculture pond levees or oxbows. |
-| **0b. Extractor** | `river_config_yaml` vs `in_guide_polyline` + `buffer_km` | `buffer_km = 10.0 km` | Supplying `river_config_yaml` activates per-regime corridor widths, island caps, and negative-control masks; ad-hoc runs use a uniform `buffer_km` corridor. |
-| **0b. Extractor** | `water_offset` | `0.0` (`-0.2` to `+0.2`) | Positive values tighten water masks against wet bare sandbars; negative values recover turbid/shallow water threads. |
-| **0b. Extractor** | `barrier_relief_m` | `30.0 m` | Lower values enforce tighter bedrock/terrace valley walls; higher values permit wider floodplain inundation. |
-| **1. Bank Change** | `transect_spacing` | `100 Meters` (50–500 m) | Finer spacing resolves sharp meander apices; coarser spacing reduces crossing-pruning overhead on long reaches. |
-| **3. Morphometrics** | `out_transects` | Optional (blank = in-place) | Leaving blank appends all 29 morphometric/kinematic fields directly onto the input transect layer. |
-| **5. Forecaster** | `forecast_horizons`, `model_family` | `2026;2030;2035;2040;2050`, `HistGBR` | `HistGBR` captures nonlinear Hickin–Nanson $R_c/W$ thresholds; `Kinematic Kalman Filter (KF)` tracks linear inertia with analytical uncertainty propagation. |
+| **1.1 Extractor** | `in_guide_polyline` + `buffer_km` (or `river_config_yaml`) | `buffer_km = 10.0 km` | Supplying `in_guide_polyline` + `buffer_km` runs any custom river immediately; optional `river_config_yaml` enables multi-regime overrides along `1,000+ km` corridors. |
+| **1.1 Extractor** | `water_offset` | `0.0` (`-0.2` to `+0.2`) | Positive values tighten water masks against wet bare sandbars; negative values recover turbid/shallow water threads. |
+| **1.1 Extractor** | `use_dem_barrier`, `barrier_relief_m` | `False`, `30.0 m` | Off by default for floodplain rivers; enable on gorges/foothills to block valley-wall bleed without pinching active water. |
+| **2.1 Bank Change** | `transect_spacing` | `100 Meters` (50–500 m) | Finer spacing resolves sharp meander apices; coarser spacing reduces crossing-pruning overhead on long reaches. |
+| **2.3 Morphometrics** | `out_transects` | Optional (blank = in-place) | Leaving blank appends all 29 morphometric/kinematic fields directly onto the input transect layer. |
+| **3.1 Forecaster** | `forecast_horizons`, `model_family` | `2026;2030;2035;2040;2050`, `HistGBR` | `HistGBR` captures nonlinear Hickin–Nanson $R_c/W$ thresholds; `Kinematic Kalman Filter (KF)` tracks linear inertia with analytical uncertainty propagation. |
 
 ---
 
@@ -89,7 +84,7 @@ import arcpy
 arcpy.ImportToolbox(r"C:\path\to\RiverAnalysisTools.pyt")
 gdb = r"C:\data\SampleRiver.gdb"
 
-# Step 1: Historical Bank Change Analysis (Tool 1)
+# Part 2 — Tool 2.1: Historical Bank Change Analysis from extracted banklines
 arcpy.RiverAnalysisTools.RiverBankChangeAnalysis(
     in_left_bank=r"sample_data\left_bank.shp",
     in_right_bank=r"sample_data\right_bank.shp",
@@ -100,7 +95,7 @@ arcpy.RiverAnalysisTools.RiverBankChangeAnalysis(
     out_intersects=f"{gdb}\\intersects",
 )
 
-# Step 2: Morphometrics (Tool 3), Regimes (Tool 4), Forecast (Tool 5), Summary (Tool 6)
+# Part 2 — Tools 2.3 & 2.4 -> Part 3 — Tools 3.1 & 3.2
 arcpy.RiverAnalysisTools.BanklineMorphometricsCalculator(
     in_transects=f"{gdb}\\river_change_statistics",
     in_intersects=f"{gdb}\\intersects",
@@ -133,19 +128,19 @@ arcpy.RiverAnalysisTools.RiverSummaryStatistics(
 
 ## 6. Headless CLI Usage (`scripts/run_toolbox_cli.py`)
 
-Any of the 8 tools can be validated or executed from the command line without an ArcGIS Pro GUI session:
+Any of the 7 tools can be validated or executed from the command line using either readable names (`extract`, `bank-change`, ...) or Part/Tool numbers (`1.1`, `2.1`..`3.2`):
 
 ```powershell
-# List all 8 tools and subcommands
+# List all 7 tools across Part 1, Part 2, and Part 3
 python scripts/run_toolbox_cli.py --list-tools
 
-# Validate Tool 0b parameters & credentials without running (dry-run)
+# Validate Tool 1.1 parameters without running (dry-run)
 python scripts/run_toolbox_cli.py extract --validate-only `
   --river-config-yaml rivers/ganga/config.yaml `
-  --extraction-mode "Zero-GEE Cloud STAC (Recommended - No Token Required)" `
+  --extraction-mode "Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required)" `
   --start-year 2022 --end-year 2022
 
-# Run Tool 1 through Tool 6 headlessly using river_analysis / utils_arcpy_shim
+# Run Part 2 & Part 3 tools headlessly using river_analysis / utils_arcpy_shim
 python scripts/run_toolbox_cli.py bank-change --use-headless `
   --in-left-bank sample_data/left_bank.shp `
   --in-right-bank sample_data/right_bank.shp `
@@ -172,6 +167,6 @@ python scripts/run_toolbox_cli.py forecast --use-headless `
 
 ## 7. Troubleshooting & Validation Checks
 
-- **Geographic Coordinate System Error:** Tools 0b, 1, 2, 3, 5, and 6 require a **Projected Coordinate System (PCS)** (metric units such as UTM) on input polylines/transects. Reproject geographic (`EPSG:4326`) layers before running.
-- **Missing Credentials Error in Tool 0b:** If using `Direct Download` or `Google Earth Engine`, verify either explicit toolbox fields, `credentials_json_file`, or environment variables (`CDSE_CLIENT_ID`, `USGS_USERNAME`, `GEE_PROJECT_ID`) are populated. Or switch to `Zero-GEE Cloud STAC (Recommended - No Token Required)`.
-- **Automated Verification Without ArcGIS License:** Run `pytest -v tests/test_toolbox_metadata_and_validation.py` to verify `.pyt` parameter definitions, 100% XML correspondence across all 8 tools, `GPStringHidden` secret masking, and `updateParameters`/`updateMessages` validation rules.
+- **Geographic Coordinate System Error:** Tools `1.1`, `2.1`, `2.2`, `2.3`, `3.1`, and `3.2` require a **Projected Coordinate System (PCS)** (metric units such as UTM) on input polylines/transects. Reproject geographic (`EPSG:4326`) layers before running.
+- **Missing Credentials Error in Tool `1.1`:** If using `Direct Download (Copernicus CDSE + USGS M2M)`, verify explicit toolbox parameters, `credentials_json_file`, or environment variables (`CDSE_CLIENT_ID`, `USGS_USERNAME`) are populated—or switch to `Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required)`.
+- **Automated Verification Without ArcGIS License:** Run `pytest -v tests/test_toolbox_metadata_and_validation.py` to verify all 7 `.pyt` tool definitions, 100% XML parameter correspondence across all 8 `.pyt.xml` files, `GPStringHidden` secret masking, and `updateParameters`/`updateMessages` validation rules.
