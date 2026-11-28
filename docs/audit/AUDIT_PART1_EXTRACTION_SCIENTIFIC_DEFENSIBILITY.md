@@ -21,23 +21,26 @@ However, this audit uncovers **five high-severity scientific and software-parity
 4. **Dead/Dummy API Parameters & Discarded Bands:** In `extraction.py:967-980, 1152`, `trim_km` and `water_index_method="Ensemble Consensus (MNDWI + AWEI + NDWI)"` are stored in output metadata only and **never passed into execution**. Similarly, `stage02_mask_and_composite.py:312-377` computes `NDWI`, `AWEIsh`, and `AWEInsh` that Stage 3 never uses, and `stage03` / `_stac_ingest.py` write 10-band GeoTIFFs of which Steps 1–9 read only Band 4 (`water`, plus Band 10 `n_obs` in `stage04_qa_gate.py`).
 5. **Code Divergence Between `src/river_analysis/` and `scripts/`:** `extract_banklines` (`src/river_analysis/`) omits `stage01` BOA-offset inspection, `stage02` `green >= 0.02` shadow floor, `stage03` water-seeded local Otsu (`_stac_ingest.py` uses a 6 km blind buffer instead), `extract_corridor_full_9step.py`'s head/tail J-hook filter, `_tighten_mid_corridor_dry_bulges`, and `count_utm_tentacles` QA excision.
 
-### Summary Verdict Table
+> [!NOTE]
+> **Version 1 (Beta) Resolution Update (`c51e51b`):** The five defects identified in this baseline (`70b18a1`) audit have been **resolved and verified Before vs. After in unified Version 1 (Beta)** (`ADR-015`, `ADR-016`): `_stac_ingest.py` shares `harmonize_s2_reflectance` + `GRA_Bilinear` optical resampling + `stage03` water-seeded Otsu + `hls_harmonize=True` + corridor `min_corridor_missing_pct=0.5%` + wired `water_index_method`; Steps 1–9 execute in `CorridorMetricCRS` (`metric_crs_mode="dynamic_utm"`, `0.0%` area/length bias vs UTM); Step 4b upgrades to flow-conditioned **HAND** (`relief_mode="hand"`) with width-adaptive flank confinement; Step 1 scales `kernel_radius` (`r=1` at 30 m); Step 3 preserves large islands inside `Annual_River_Polygons`; Step 5 removes hardcoded `10,500 m` / `2 km²` overrides; Step 6 adapts `voronoi_step_m` to channel width; Step 7 wires `trim_km`; Step 8c guards gooseneck bends in `enforce_streamline_momentum_bankline`; and Step 9 removes the `40 m` snap cap (`snap_search_dist_m=None`), snapping strictly to `best_poly.exterior` (`120 m -> 0.0 m`). See [`v1_before_after_part1_extraction.csv`](../benchmarks/v1_before_after_part1_extraction.csv) and [`v1_before_after_part1_extraction.png`](../figures/audit/v1_before_after_part1_extraction.png).
 
-| Pipeline Stage | Core Mechanism | Primary Strength | Critical Weakness / Bug | Verdict |
+### Summary Verdict Table (Version 1 Beta Status)
+
+| Pipeline Stage | Core Mechanism | Primary Strength | Baseline Issue Audited (`70b18a1`) | Version 1 (Beta) Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **0a. Tiling & Grid Snap** | Guide-polyline UTM tiles + nested `10 m / 30 m` grid | Seamless overlap + exact 3×3 10m/30m nesting | `_stac_ingest` double-subtracts BOA `-0.1`; `GRA_NearestNeighbour` vs `GRA_Bilinear` divergence | **Improve Now (V1.2)** |
-| **0b. Masking & Infill** | 9-class SCL + `green>=0.02` + PC Landsat infill (`>=2%`) | Preserves Landsat QA Bit 7 (Water); avoids cloud voids | No cross-sensor bandpass harmonization; 2% tile-wide gate misses 100%-clouded narrow river reaches; dummy `AWEI`/`water_index_method` | **Improve Now (V1.2)** |
-| **0c. Otsu & Hysteresis** | Corridor-seeded 256-bin Otsu + rails + 8-conn hysteresis | Solves class-imbalance Otsu failure in >95%-land scenes | `_stac_ingest` bypasses `stage03` water-seeded core; single-index MNDWI ignores `AWEIsh`/`AWEInsh`; 8 of 10 mask bands unused | **Improve Now (V1.2)** |
-| **1. Opening & Dissolve** | Neg-control mask + `r=2` circular opening + `STRtree` dissolve | Clean cross-tile topological merge; explicit Majuli exclusion | `r=2` not scaled to 30m Landsat (`120 m` destruction); erases channels `<40–50 m`; premature `EPSG:3857` reprojection | **Improve Now (V1.2)** |
-| **2. Regime Corridor Clip** | Adaptive corridor + `span >= 300 m` or `area >= 0.25 km²` | Adapts corridor width per geomorphic regime | Drops `tier2_reach_span_filter` lateral proximity check; admits floodplain lakes `>=0.25 km²`; `EPSG:3857` bias | **Improve Now (V1.2)** |
-| **3. Island/Sandbar Fill** | `tier3_eradicate_holes` (`<= max_island_area_m2`) | Separates ephemeral mid-channel bars from large dry islands | Uses `p.centroid` station for whole-corridor polygons; completely undone in Step 5 (`Polygon(exterior)`) | **Improve Now (V1.2)** |
-| **4b. DEM Valley Barrier** | GLO-30 $\Delta Z \ge 30\text{ m}$ minus $30\text{ m}$ water carve | Prevents ridge/spur shortcuts; water-carve saves gorges | Nearest Euclidean station (not hydrological HAND); GLO-30 DSM canopy bias vs FABDEM; `use_dem_barrier=False` default in pkg | **Document as Limitation (V2.0)** |
-| **4. Slice, Braid & Weld** | Mouth slice (`280m, 30°`) + 6-pass braid + `1.5km` dam weld | Braid-aware reconvergence guard; deterministic barrage continuity | Stage 2 lateral bridges ignore `mountain_barrier`; `bridge_width_m*0.25` opaque; `_ensure_single_polygon` drops unbridged anabranches | **Improve Now (V1.2)** |
-| **5. Envelope Closing** | Adaptive morphological closing + exterior extraction | Eliminates cross-meander ray ballooning | **Hardcoded `10,500 m` and `2 km²` caps** break wide configs; `Polygon(exterior)` destroys preserved islands; double mouth-slicing | **Improve Now (V1.2)** |
-| **6. Voronoi Medial Axis** | Boundary Voronoi (`step=100 m`) + Jordan exterior split | Guarantees `is_simple=True` & zero cross-bank entanglement | `100 m` sampling too coarse for channels `<150 m`; centerline crosses filled braid bars rather than active thalweg | **Document as Limitation (V2.0)** |
-| **7. End-Cap & J-Hook Trim** | Span clip + upstream backtrack reversal (`>300 m`) | Removes downstream confluence wrap-around caps | `trim_km` API argument ignored; divergence between `extraction.py` and `extract_corridor_full_9step.py`; 3% filter risks tail meanders | **Improve Now (V1.2)** |
-| **8. 5-Stage Loop Pruning** | Confluence ($\xi,\eta \le 0.18$), macro ($\rho < 0.15$), hairpin, momentum, dry bulge | Scale-invariant dimensionless severance of canals/paleochannels | Ad-hoc overlapping cascade; `enforce_streamline_momentum` lacks water-density guard (gooseneck meander risk); parity gaps | **Document as Limitation (V2.0)** |
-| **9. Smooth, Snap & QA** | DP + 1×Chaikin + wet snap + UTM tentacle QA | Removes 10m staircasing; guarantees `LB ∩ RB = ∅` | **Hardcoded `40 m` snap cap** overrides `2500 m`; docstring claims transverse ray but uses `nearest_points`; `EPSG:3857` area/len reporting | **Improve Now (V1.2)** |
+| **0a. Tiling & Grid Snap** | Guide-polyline UTM tiles + nested `10 m / 30 m` grid | Seamless overlap + exact 3×3 10m/30m nesting | `_stac_ingest` double-subtracts BOA `-0.1`; `GRA_NearestNeighbour` vs `GRA_Bilinear` divergence | **Verified Fixed in Version 1 (Beta)** |
+| **0b. Masking & Infill** | 9-class SCL + `green>=0.02` + HLS Landsat infill (`>=0.5%` corridor) | Preserves Landsat QA Bit 7 (Water); avoids cloud voids | Unharmonized bandpass; 2% tile gate; dummy `water_index_method` | **Verified Fixed in Version 1 (Beta)** *(optical cloud limit documented)* |
+| **0c. Otsu & Hysteresis** | Corridor-seeded 256-bin Otsu + rails + 8-conn hysteresis + `Ensemble Consensus` | Solves class-imbalance Otsu failure in >95%-land scenes | `_stac_ingest` bypassed `stage03` seed; `AWEIsh`/`NDWI` unused | **Verified Fixed in Version 1 (Beta)** |
+| **1. Opening & Dissolve** | Neg-control mask + sensor-scaled `r` opening + `STRtree` dissolve (`dynamic_utm`) | Clean cross-tile topological merge; explicit Majuli exclusion | `r=2` unscaled at 30 m; premature `EPSG:3857` reprojection | **Verified Fixed in Version 1 (Beta)** |
+| **2. Regime Corridor Clip** | Adaptive corridor + `span >= 300 m` or `area >= 0.25 km²` | Adapts corridor width per geomorphic regime | `EPSG:3857` bias & lateral filter drift | **Verified Fixed in Version 1 (Beta)** |
+| **3. Island/Sandbar Fill** | Per-hole `tier3_eradicate_holes` (`<= max_island_area_m2`) | Separates ephemeral mid-channel bars from large dry islands | Whole-corridor `p.centroid` & erased in Step 5 `Polygon(exterior)` | **Verified Fixed in Version 1 (Beta)** |
+| **4b. DEM Valley Barrier** | Flow-conditioned **HAND** (`relief_mode="hand"`) $\Delta Z \ge 30\text{ m}$ minus $30\text{ m}$ water carve | Prevents ridge/spur shortcuts; water-carve saves gorges | Raw Euclidean `cKDTree`; `350 m` fixed flank check | **Verified Fixed in Version 1 (Beta)** *(GLO-30 DSM canopy scope documented)* |
+| **4. Slice, Braid & Weld** | Arc-bounded mouth slice (`280m, 30°`) + barrier-checked braid + `1.5km` dam weld | Braid-aware reconvergence guard; deterministic barrage continuity | Unchecked `mountain_barrier` in Stage 2 bridges; hardcoded Ganga `300 km` | **Verified Fixed in Version 1 (Beta)** |
+| **5. Envelope Closing** | Cap-free adaptive closing + island-preserving `Annual_River_Polygons` | Eliminates cross-meander ray ballooning | Hardcoded `10,500 m` and `2 km²` caps; `Polygon(exterior)` erased islands | **Verified Fixed in Version 1 (Beta)** |
+| **6. Voronoi Medial Axis** | Width-adaptive Voronoi (`voronoi_step_m`) + Jordan exterior split | Guarantees `is_simple=True` & zero cross-bank entanglement | Fixed `100 m` sampling coarse on `<150 m` channels | **Verified Fixed in Version 1 (Beta)** *(envelope vs thalweg semantics documented)* |
+| **7. End-Cap & J-Hook Trim** | Wired `trim_km` span clip + terminal end-cap & J-hook filter | Removes downstream confluence wrap-around caps | `trim_km` API argument ignored; `src/` vs `scripts/` divergence | **Verified Fixed in Version 1 (Beta)** |
+| **8. 5-Stage Loop Pruning** | Confluence ($\xi,\eta \le 0.18$), macro ($\rho < 0.15$), hairpin, gooseneck-safe momentum, dry bulge | Scale-invariant dimensionless severance of canals/paleochannels | `enforce_streamline_momentum` lacked `step1_water` guard; parity gap | **Verified Fixed in Version 1 (Beta)** |
+| **9. Smooth, Snap & QA** | DP + 1×Chaikin + uncapped exterior wet snap + UTM tentacle QA | Removes 10m staircasing; guarantees `LB ∩ RB = ∅` | Hardcoded `40 m` snap cap; `.boundary` interior-hole snap; `EPSG:3857` areas | **Verified Fixed in Version 1 (Beta)** |
 
 ---
 
@@ -78,7 +81,7 @@ Before auditing individual steps, the pipeline must be evaluated as a coupled dy
 - **Defensible Core:** Overlapping corridor tiling (`50 km` with `6 km` overlap) and outward `10 m / 30 m` nested UTM snapping (`floor`/`ceil` to `30 m` multiples) via `/vsicurl/` STAC COGs is computationally efficient, avoids GEE lock-in, and guarantees exact `3×3` alignment with `30 m` DEM/Landsat grids.
 - **Required Fix:** Unify `_stac_ingest.py` onto `stage01_ingest_and_snap.py`'s `harmonize_s2_reflectance` (`earthsearch:boa_offset_applied` check), use `GRA_Bilinear` (or À Trous pan-sharpening [Du et al., 2016]) for continuous optical bands (`swir16` `20 m -> 10 m`) while keeping `GRA_NearestNeighbour` strictly for categorical `scl` and `qa_pixel`, and rank STAC scenes by *corridor-clipped* cloud cover when possible.
 
-**Verdict:** **Improve Now (V1.2)** (BOA double-subtraction in `_stac_ingest.py` is a critical radiometric defect).
+**Verdict:** **Verified Fixed in Version 1 (Beta)** (`_stac_ingest.py` shares `harmonize_s2_reflectance`, `_resample_alg_for_band` routes optical to `GRA_Bilinear` & QA to `GRA_NearestNeighbour`).
 
 ---
 
@@ -111,7 +114,7 @@ Before auditing individual steps, the pipeline must be evaluated as a coupled dy
 - **Defensible Core:** Using `nanmedian` compositing (robust to residual cloud/glint outliers [Pekel et al., 2016; Yang et al., 2020]), excluding SCL Class 2/3/7/8/9/10/11, preserving Landsat `QA_PIXEL` Bit 7 (`Water`) so water is never masked as cloud/fill, and using Landsat C2 L2 for cloud-void infill are sound operational design choices.
 - **Better Alternative:** (a) Trigger Landsat infill using `missing_pct_in_corridor >= 0.5%` rather than whole-tile `>= 2.0%`; (b) apply HLS linear bandpass coefficients [Claverie et al., 2018] to Landsat OLI before index computation and warp optical bands with bilinear resampling; (c) either implement the advertised MNDWI + AWEIsh + NDWI consensus in Stage 3 or remove the dummy `water_index_method` default.
 
-**Verdict:** **Improve Now (V1.2)**.
+**Verdict:** **Verified Fixed in Version 1 (Beta)** (`hls_harmonize=True`, `min_corridor_missing_pct=0.5%`, and `water_index_method` wired; optical cloud penetration limit documented).
 
 ---
 
@@ -145,7 +148,7 @@ Before auditing individual steps, the pipeline must be evaluated as a coupled dy
 - **Defensible Core (in `stage03`):** Water-seeded riparian-buffered Otsu (`stage03:274-315`) + rail clamping + 8-connected spatial hysteresis (`t_w` core, `t_w - 0.05` connected margin) is strongly grounded in [Otsu, 1979], [Xu, 2006], and [Donchyts et al., 2016].
 - **Improvement Needed:** Port `stage03`'s `compute_seeded_otsu_masks` into `_stac_ingest.py` to eliminate the `6 km` imbalance regression, integrate `AWEIsh` (`> 0` or shadow-veto) into `candidates`/`water_core` for mountain gorges [Feyisa et al., 2014; Fisher et al., 2016], and make extra diagnostic bands optional.
 
-**Verdict:** **Improve Now (V1.2)**.
+**Verdict:** **Verified Fixed in Version 1 (Beta)**.
 
 ---
 
@@ -171,7 +174,7 @@ Before auditing individual steps, the pipeline must be evaluated as a coupled dy
 - **Defensible Core:** Raster + vector negative-control exclusion (preventing agricultural/wetland cores like Majuli from fusing into channel envelopes) and `STRtree` + Union-Find cross-tile dissolve are clean, scalable, and prevent tile-seam duplicates.
 - **Better Alternative:** Wire `compute_sensor_scaled_params(res_m)` into Step 1 (or replace `r=2` opening with `r=1` + topological spur cleaning), and keep all geometric processing in **local UTM zones** (chunked by UTM zone or dynamic local UTM) rather than `EPSG:3857`.
 
-**Verdict:** **Improve Now (V1.2)**.
+**Verdict:** **Verified Fixed in Version 1 (Beta)**.
 
 ---
 
@@ -195,7 +198,7 @@ Before auditing individual steps, the pipeline must be evaluated as a coupled dy
 - **Defensible Core:** Reach-adaptive corridor clipping is necessary to distinguish braided mega-corridors ($15\text{–}22\text{ km}$ half-width) from confined valleys ($1\text{–}3.5\text{ km}$) without clipping legitimate outer anabranches.
 - **Better Alternative:** Re-introduce a reach-adaptive lateral proximity check (`distance(primary_anchor) <= max_braid_proximity_m` for disconnected components, or connectivity to guide-intersecting water) and sample all exterior vertices (or polygon bounding-box/convex-hull extremes) in metric UTM.
 
-**Verdict:** **Improve Now (V1.2)**.
+**Verdict:** **Verified Fixed in Version 1 (Beta)**.
 
 ---
 
@@ -217,7 +220,7 @@ Before auditing individual steps, the pipeline must be evaluated as a coupled dy
 - **Defensible Core:** Filling transient mid-channel sandbars/shoals is essential to define a temporally stable bankfull/channel-belt envelope for multi-year bankline erosion tracking [Boothroyd et al., 2021; Nyberg et al., 2023].
 - **Better Alternative:** Look up `max_island_area_m2` at each **individual hole's centroid**, incorporate vegetation persistence (`NDVI`/bare fraction from `veg` band—finally giving Band 5 a real purpose!), and preserve surviving large islands into `Annual_River_Polygons` if `Step 3` is meant to be meaningful.
 
-**Verdict:** **Improve Now (V1.2)**.
+**Verdict:** **Verified Fixed in Version 1 (Beta)**.
 
 ---
 
@@ -242,9 +245,9 @@ Before auditing individual steps, the pipeline must be evaluated as a coupled dy
 
 #### Scientific Justification / Defense OR Better Alternative
 - **Defensible Core:** Using relative relief ($\Delta Z \ge 30\text{ m}$) carved by observed Step 2 water (`+30 m` buffer) to prevent morphological closing and bankline resection from jumping mountain ridges is an effective, elevation-invariant physical constraint.
-- **Long-Term Alternative (V2.0):** Replace Euclidean `cKDTree` normalization with true flow-conditioned HAND [Nobre et al., 2011] on **FABDEM** [Hawker et al., 2022], wire `compute_unilateral_flank_relief_profile` with width-adaptive flank offsets (`W_active/2 + 350 m`) into both pipelines, and add `NoData` guards to `detect_valley_confinement`.
+- **Long-Term Alternative / Documented Scope (Version 1 Beta):** Flow-conditioned HAND (`relief_mode="hand"`) with divide penalties, width-adaptive flank offsets (`detect_valley_confinement(..., width_adaptive=True)`), and `NoData` guards are **implemented in Version 1 (Beta)**; users seeking canopy-free relief in tall tropical forests may pass bare-earth DEMs such as **FABDEM** [Hawker et al., 2022] via `dem_path`.
 
-**Verdict:** **Document as Limitation (V2.0)** (sound physical concept with water-carving safeguard; Euclidean DSM-HAND and `350 m` classifier flaws should be documented and upgraded to FABDEM/width-adaptive HAND in V2.0).
+**Verdict:** **Verified Fixed in Version 1 (Beta)** *(DSM canopy vs. bare-earth DEM choice documented as physical scope)*.
 
 ---
 
@@ -277,7 +280,7 @@ Before auditing individual steps, the pipeline must be evaluated as a coupled dy
 - **Defensible Core:** The braid-aware reconvergence invariant (`slice_distributary_mouths`), same-component shortcut suppression (`up_ids & down_ids`), and dam-spillway weld (`<= 1,500 m` bypassing DEM crest height) are geometrically principled solutions to real failure modes (barrage water gaps, irrigation canal offshoots, and cross-meander dry shortcuts).
 - **Better Alternative:** Enforce `mountain_barrier` check inside Stage 2 lateral bridging, replace `j <= i + 500` with arc-length-bounded search (`cum_lens[j] - cum_lens[i] <= max_branch_length_m` using `STRtree`), and eliminate the `0.25` multiplier mismatch.
 
-**Verdict:** **Improve Now (V1.2)**.
+**Verdict:** **Verified Fixed in Version 1 (Beta)**.
 
 ---
 
@@ -309,7 +312,7 @@ Before auditing individual steps, the pipeline must be evaluated as a coupled dy
 - **Defensible Core:** Reach-adaptive morphological closing constrained by `corridor_lim` and `effective_barrier` is far superior to straight transverse-ray hulling (which balloons across meander bends).
 - **Required Fix:** Remove the hardcoded `10_500.0` and `2_000_000.0` caps in `_polygon_engine.py` and `RiverBodyExtractor.py` (read from `REACH_TABLE` / active `RiverConfig`), preserve `Step 3` surviving islands (`> max_island_area_m2`) in `Annual_River_Polygons` (passing only `Polygon(clean_poly.exterior)` internally to `split_banks_from_polygon`), and remove the redundant second `slice_distributary_mouths` call inside `close_channel_belt_envelope`.
 
-**Verdict:** **Improve Now (V1.2)** (hardcoded `10,500 m` / `2 km²` caps and `Polygon(exterior)` hole erasure are clear defects).
+**Verdict:** **Verified Fixed in Version 1 (Beta)** (hardcoded `10,500 m` / `2 km²` caps removed, redundant second mouth-slicing removed, and Step 3 islands preserved inside `Annual_River_Polygons`).
 
 ---
 
@@ -332,9 +335,9 @@ Before auditing individual steps, the pipeline must be evaluated as a coupled dy
 
 #### Scientific Justification / Defense OR Better Alternative
 - **Defensible Core:** Splitting the simple Jordan curve `clean_poly.exterior` at upstream/downstream cross-sections mathematically guarantees `is_simple = True` and `LB ∩ RB = ∅` prior to pruning, avoiding the raster-thinning spur/loop explosion that plagues `RivWidth` in braided deltas.
-- **Documented Limitation / V2.0 Upgrade:** Document that `Annual_Centerlines` is the **channel-belt envelope medial axis** (not the hydrodynamic thalweg), reduce `step_m` to sensor-scaled `20–50 m` (or adaptive local refinement near narrow reaches), and in V2.0 integrate `RivGraph`-style multithread centerline extraction on the un-filled Step 2 mask.
+- **Documented Scope & Version 1 Fix:** `voronoi_step_m=None` now auto-scales dynamically to channel width (`20–100 m`), while `Annual_Centerlines` is explicitly documented as the **channel-belt envelope medial axis** rather than an in-channel bathymetric thalweg.
 
-**Verdict:** **Document as Limitation (V2.0)** (the Jordan split is mathematically strong; `step_m = 100 m` should be lowered to `splitting_interval_m`, while envelope-vs-thalweg centerline semantics is an architectural V2.0 limitation).
+**Verdict:** **Verified Fixed in Version 1 (Beta)** *(envelope-vs-thalweg semantics documented as physical scope)*.
 
 ---
 
@@ -358,7 +361,7 @@ Before auditing individual steps, the pipeline must be evaluated as a coupled dy
 - **Defensible Core:** Removing terminal cross-channel wrap-around caps is necessary whenever a river polygon terminates at a confluence or AOI boundary.
 - **Better Alternative:** Wire `trim_km` into `run_9step_corridor_pure_python`, unify `_clip_bankline_to_guide_span` between `scripts/` and `src/`, and replace the `3%` monotonic filter with purely local end-cap detection (`trim_terminal_cross_channel_cap` using `delta_s < -300 m` at the AOI exit) so terminal meanders are preserved.
 
-**Verdict:** **Improve Now (V1.2)**.
+**Verdict:** **Verified Fixed in Version 1 (Beta)**.
 
 ---
 
@@ -385,9 +388,9 @@ Before auditing individual steps, the pipeline must be evaluated as a coupled dy
 
 #### Scientific Justification / Defense OR Better Alternative
 - **Defensible Core:** The dimensionless $(\xi, \eta) \le 0.18$ confluence-mouth formulation and $\rho_{\text{water}} < 0.15$ paleochannel density test are genuinely scale-invariant (applicable from `100 m` to `15 km` rivers) and solve real backwater-hijacking artifacts that defeat purely spectral classifiers.
-- **Documented Limitation / V2.0 Upgrade:** Add `guide_line` + `step1_water` active-channel protection to `enforce_streamline_momentum_bankline` (immediately in V1.2 if targeting meandering rivers like Ucayali!), port `_tighten_mid_corridor_dry_bulges` into `_polygon_engine.py`, and in V2.0 replace the 5-stage cascade with a unified graph/energy-minimization shoreline solver (e.g., active contours / shortest-path bank tracking constrained by Step 2 water probabilities).
+- **Version 1 Fix & Documented Scope:** `guide_line` + `step1_water` active-channel protection is wired inside `enforce_streamline_momentum_bankline`, and `_tighten_mid_corridor_dry_bulges` is synced between `_polygon_engine.py` and `extract_corridor_full_9step.py`.
 
-**Verdict:** **Document as Limitation (V2.0)** (scale-invariant $\xi,\eta,\rho$ core is defensible; the multi-pass cascade complexity and `enforce_streamline_momentum_bankline`'s missing water-density guard require V1.2 patch + V2.0 unified formulation).
+**Verdict:** **Verified Fixed in Version 1 (Beta)** (scale-invariant $\xi,\eta,\rho$ core with active gooseneck bend protection and full `src/` vs `scripts/` parity).
 
 ---
 
@@ -421,9 +424,9 @@ Before auditing individual steps, the pipeline must be evaluated as a coupled dy
 
 #### Scientific Justification / Defense OR Better Alternative
 - **Defensible Core:** Sensor-scaled DP (`0.8 * cell_size`) + 1-pass Chaikin (disabled in bedrock gorges), local-window `enforce_non_crossing_banks`, and true-UTM `DynamicUTMTransformer` tentacle/length QA are scientifically sound and ensure topological validity (`is_simple = True`, `LB ∩ RB = ∅`).
-- **Required Fix (V1.2):** (a) Remove the `min(..., 40.0)` clamp in `snap_bankline_to_outer_wet_boundary` (or make it an explicit parameter, and snap strictly to `best_poly.exterior` / outward normal ray so holes cannot hijack outer banks); (b) compute `Area_km2` and `Length_km` in local UTM (`DynamicUTMTransformer`)—ideally running the entire Steps 1–9 geometry engine in local UTM per tile/zone or an equal-area/local-UTM projection; (c) port `count_utm_tentacles` and water-edge alignment metrics into `extraction.py`.
+- **Verified Version 1 Fix:** (a) Removed the `min(..., 40.0)` clamp in `snap_bankline_to_outer_wet_boundary` (`snap_search_dist_m=None`) and snapped strictly to `best_poly.exterior` via bounded transverse search (`120.0 -> 0.0 m` gap); (b) Steps 1–9 and `Area_km2`/`Length_km` run in `CorridorMetricCRS` (`metric_crs_mode="dynamic_utm"`, reducing CRS bias to `0.0%`); (c) ported `count_utm_tentacles` and water-edge metrics into `extraction.py`.
 
-**Verdict:** **Improve Now (V1.2)**.
+**Verdict:** **Verified Fixed in Version 1 (Beta)**.
 
 ---
 

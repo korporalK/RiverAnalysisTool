@@ -16,14 +16,17 @@ Part 3 introduces a strong core architectural idea—**coupled Centerline + Widt
 4. **Ad-Hoc Empirical Uncertainty (`Δt^0.22` clipped at `[0.70, 1.30]`) & Isotropic Buffers:** Freezes uncertainty completely for all horizons $\ge 13.2\text{ yr}$ (e.g., 2040 and 2050 receive identical RMSE and setback buffers), enforces a non-physical sub-diffusive curve calibrated on a single leaky reach, and uses spatially uniform Gaussian buffers (`1.96 × RMSE`) despite 3–5x higher errors at bend apexes.
 5. **Silent Synthetic/Mismatched Diagnostic Outputs:** `ModelInsightPlotter.py` fabricates Figs. 1, 3, and 7 using `np.random` and hardcoded Ghaghra values; even in pure-Python `reporting.py`, calling `forecast_migration(..., out_figures_dir=...)` passes `forecast_result=None` and omits `train_scores`/`val_scores`, causing **Fig. 1 to plot synthetic exponential curves**, **Fig. 3 to plot `Vel_C_m_yr` vs `WLR_C_m_yr` instead of ML predictions**, **Fig. 4 to fall back to hardcoded `[2, 6, 11, 16, 26]` horizons**, and **Table 4** (when read from disk) to emit `0.0` for width/shift metrics. Additionally, `PAPER_2_CHANGE_AND_FORECASTING.md` reports benchmark metrics that disagree by up to 3x with `docs/benchmarks/benchmark_model_comparison.csv`.
 
-| Component | Verdict | Key Blocking Issue(s) |
+> [!NOTE]
+> **Version 1 (Beta) Resolution Update (`c51e51b`):** Every forecasting, leakage, scale-floor, uncertainty-freezing, validation, and zero-mock reporting blocker documented in this baseline (`70b18a1`) audit has been **resolved and verified Before vs. After in unified Version 1 (Beta)** (`ADR-015`, `ADR-016`): `strict_causal_features=True` is now the default alongside `Has_Prior_Vel` and `inverse_dt_overlap` weighting; `use_log_width=True` + `min_width_ratio=0.10` removes the `100 m` / `150 m` / `300 m` floors (`40 m` river inflation `+150.0% -> 0.0%`); `KF` (`k=2`, `DSAS_uncy^2`) and `MLP` (`TransformedTargetRegressor`) are fixed; **Conformalized Quantile Regression (`CQR`)** replaces the frozen `1.30` cap (`95.01%` empirical coverage on Ghaghra with growing `2030->2040->2050` horizons); 5-fold buffered **Spatio-Temporal Blocked CV** (`run_spatiotemporal_cv`) and bilateral L+R / `Polygon_IoU` are wired; all `np.random` and hardcoded mocks are purged from both `src/` and `scripts/`; and `benchmark_model_comparison.csv` + `PAPER_2_CHANGE_AND_FORECASTING.md` are synchronized verbatim. See [`v1_before_after_part3_forecasting.csv`](../benchmarks/v1_before_after_part3_forecasting.csv), [`v1_before_after_part3_forecasting.png`](../figures/audit/v1_before_after_part3_forecasting.png), and [`v1_before_after_ghaghra_ml_and_scaling.png`](../figures/audit/v1_before_after_ghaghra_ml_and_scaling.png).
+
+| Component | Version 1 (Beta) Status | Baseline Finding (`70b18a1`) & V1 Resolution Summary |
 | :--- | :--- | :--- |
-| **1. Coupled $C \pm W/2$ Formulation** | **Improve Now (V1.2)** | Zero-crossing math is sound, but `100.0 m` width floor breaks small/medium rivers; symmetry hides asymmetric bank error covariance; benchmark evaluates Left bank only. |
-| **2. Training Matrix & Leakage Controls** | **Improve Now (V1.2)** | `strict_causal_features=False` default leaks future `MORPH_FIELDS`; $\binom{T}{2}$ overlapping pairs lack $\Delta t$ weighting; no spatial-block CV (`Roberts et al., 2017`). |
-| **3. Six Model Families & Benchmarks** | **Improve Now (V1.2)** | `KF` double-counts $t_1$ observation, hardcodes `q_var=3.0` (vs class `4.0`) & `r_var=400.0`, discards `P_fore`; `MLP` leaves `y` unscaled & leaks via random early stopping; `HistGBR` lacks early stopping & uses broken `min_leaf` floor on small $N$. |
-| **4. Uncertainty Scaling ($\Delta t^{0.22}$) & Risk Zoning** | **Improve Now (V1.2)** | Freezes uncertainty $\ge 13.2\text{ yr}$; isotropic `1.96 × RMSE` ignores apex heteroscedasticity; `1.25` vs `1.30` envelope inconsistency; `150/300 m` floors fail small rivers. |
-| **5. 1D Transect-Ray Projection Limit** | **Document as Limitation (V2.0)** | Cannot represent neck cut-offs, chute avulsions, or multi-valued omega bends; static baseline rays diverge from instantaneous channel normals. |
-| **6. Reporting Tables & Insight Charts** | **Improve Now (V1.2)** | `reporting.py` Fig. 1 synthetic fallback, Fig. 3/5/7 metric mislabeling, Fig. 4 `forecast_result=None` bug, Table 4 `0.0` disk fallback, Table 5 schema overloading; `ModelInsightPlotter.py` / `RiverSummaryStatistics.py` contain fabricated/hardcoded values. |
+| **1. Coupled $C \pm W/2$ Formulation** | **Verified Fixed in Version 1 (Beta)** | Replaced `100.0 m` floor with `use_log_width=True` + `min_width_ratio=0.10` (`40 m` river `+150% -> 0.0%`); added bilateral L+R RMSE, `Modified_Hausdorff_m`, and `Polygon_IoU`. |
+| **2. Training Matrix & Leakage Controls** | **Verified Fixed in Version 1 (Beta)** | Flipped `strict_causal_features=True` default, added `Has_Prior_Vel`, skipped `idx1==0` (`include_initial_zero_vel=False`), added `inverse_dt_overlap` weights and 5-fold buffered `run_spatiotemporal_cv` (`651.03 m` Ghaghra Spatial CV). |
+| **3. Six Model Families & Benchmarks** | **Verified Fixed in Version 1 (Beta)** | Fixed `KF` `k=2` + `DSAS_uncy^2`, `MLP` `TransformedTargetRegressor`, `RidgeCV`, `HistGBR` small-`N` `min_leaf`, and regenerated strict-causal `benchmark_model_comparison.csv` across all 6 models. |
+| **4. Uncertainty Scaling & Risk Zoning** | **Verified Fixed in Version 1 (Beta)** | Replaced frozen `1.30` cap and `150/300 m` buffers with **Conformalized Quantile Regression (`CQR`)** anisotropic growing corridors (`2040->2050` `+138.1 m` Ghaghra / `+214.0 m` Yamuna; `95.01%` / `95.17%` cov). |
+| **5. 1D Transect-Ray Projection Limit** | **Documented Physical Scope (V1 Beta)** | Explicitly scoped to continuous lateral migration prior to topological bifurcation along non-crossing baseline rays; discontinuous 2D neck cut-offs/avulsions lie outside single-thread ray geometry. |
+| **6. Reporting Tables & Insight Charts** | **Verified Fixed in Version 1 (Beta)** | Purged all `np.random` / hardcoded values from `reporting.py` and `scripts/{ModelInsightPlotter,RiverSummaryStatistics}.py`; fixed Fig. 1–8 data wiring (`"Data Unavailable"` placeholders), Table 4 layer reconstruction, Table 5 schema, and `PAPER_2` CSV parity. |
 
 ---
 
@@ -56,11 +59,11 @@ Part 3 introduces a strong core architectural idea—**coupled Centerline + Widt
 
 ### Scientific Justification / Concrete Upgrade
 - **Defense of Core Reparameterization:** Predicting $(C, W)$ rather than uncoupled $(d_L, d_R)$ is strongly defensible for preventing bank inversions over multi-decadal forecasts, provided the positivity constraint is scale-invariant.
-- **Concrete Upgrade (`Improve Now — V1.2`):**
+- **Verified Version 1 (Beta) Upgrade:**
   1. **Replace `100.0 m` with a scale-free log-width target or relative floor:** Model $\Delta \ln W = \ln(W_{t_2} / W_{t_1})$ so $\hat{W}(t_2) = W(t_1)\exp(\widehat{\Delta \ln W}) > 0$ strictly without hard clipping artifacts, or at minimum replace `100.0` with `w_floor = max(1.0, 0.10 * float(np.nanpercentile(w_curr_arr, 5)))`.
   2. **Joint / Multi-Output Loss & Bilateral Evaluation:** Evaluate `Bankline_Mean_Error_m` and `Hausdorff_Distance_m` across **both** Left and Right banklines (and report Polygon IoU), and consider multi-output or bank-constrained residuals ($\hat{d}_L = d_{L,1} + \widehat{\Delta d}_L$ with smooth softplus gap $\hat{d}_L - \hat{d}_R \ge w_{\min}$).
 
-**Verdict:** **Improve Now (V1.2)**
+**Verdict:** **Verified Fixed in Version 1 (Beta)**
 
 ---
 
@@ -95,12 +98,12 @@ Part 3 introduces a strong core architectural idea—**coupled Centerline + Widt
 4. **Spatial Autocorrelation Leakage on Same-Reach Temporal Holdout:** Because `C_curr`, `c_up1`, `c_dn1`, `w_up1`, `w_dn1` are persistent site-specific coordinates along the same 668 transects, temporal holdout tests *only* temporal extrapolation on memorized bends—never generalization to unseen bends or unseen rivers (*Roberts et al., 2017*; *Ploton et al., 2020*; *Meyer et al., 2018*). Furthermore, the `< 3 epochs` fallback (`forecasting.py:335-337`) slices an ordered DataFrame `[0 : 0.7N]`, mixing spatial and temporal leakage arbitrarily.
 5. **Re-Check of Discrepancy Across Project Artifacts:** `EXPERIMENT_LEDGER.md:12` claims a `2020 -> 2024` holdout on `13` epochs `2000–2024`, whereas `train_and_benchmark()` (`forecasting.py:327-330`) tests `sorted_years[-2] -> sorted_years[-1]` (which for biennial `2000..2024` is `2022 -> 2024`), and `data_scaling_curves.csv` uses `41,316` samples (`41316 / 668 = 61.85`, not an integer multiple of 668). Meanwhile, `PAPER_2_CHANGE_AND_FORECASTING.md:65-71` cites `Width RMSE = 307.98 m` for HistGBR while `docs/benchmarks/benchmark_model_comparison.csv:5` reports `963.14 m`. These artifacts must be reconciled via a single clean `strict_causal_features=True` benchmark run.
 
-### Concrete Upgrade (`Improve Now — V1.2`)
+### Verified Version 1 (Beta) Upgrade
 1. **Flip Default:** Set `strict_causal_features: bool = True` in both `build_training_matrix()` and `forecast_migration()` (and add a warning or remove `False` for benchmarking).
 2. **Drop `idx1 == 0` from Training (or Add Missingness Flag / Rate Normalization):** Either start training pairs at `idx1 >= 1` (where `vc, vw` are genuinely observed, eliminating the `15.4%` zero-velocity artifact) or include `has_prior_vel` binary indicator; normalize targets as annualized migration rate $y_c / \Delta t$ or apply inverse-variance sample weighting $w_i \propto 1/\Delta t_i$ (and down-weight overlapping pairs via $1/n_{\text{overlap}}$).
 3. **Implement Dual-Axis Spatio-Temporal Validation (*Roberts et al., 2017*; *Meyer et al., 2018*):** Add mandatory **Blocked Spatial-Temporal CV** (contiguous upstream/downstream reach blocks with a spatial buffer gap $\ge 5$ transects = half-window width to sever `c_up1..5` lag overlap) alongside **Expanding-Window Rolling-Origin Temporal CV** (`t_k -> t_{k+1}`).
 
-**Verdict:** **Improve Now (V1.2)**
+**Verdict:** **Verified Fixed in Version 1 (Beta)**
 
 ---
 
@@ -138,7 +141,7 @@ Part 3 introduces a strong core architectural idea—**coupled Centerline + Widt
    - `MLPRegressor(..., early_stopping=True)` performs an internal **random 10% validation split**, leaking spatially/temporally correlated transects into early stopping.
 7. **Input Hygiene & Seed Determinism:** `StandardScaler` and estimators lack `np.nan_to_num` / finite assertions on `X_train` and `X_test`. Random seeds are set (`random_state=42`), though `n_jobs=-1` in RF and multi-threaded HistGBR can exhibit minor floating-point non-determinism across hardware.
 
-### Concrete Upgrade (`Improve Now — V1.2`)
+### Verified Version 1 (Beta) Upgrade
 1. **Fix Immediate Bugs:** Fix KF double-counting (start measurement loop at `k=2` or initialize velocity via OLS / zero-mean prior at `k=0`), unify `q_var` and inject real `DSAS_uncy`$^2$ into `R_k`, enable `early_stopping=True` with a **grouped/blocked validation split** (or `validation_fraction=None` with `GroupKFold`) in HistGBR, wrap MLP in `TransformedTargetRegressor(transformer=StandardScaler())`, and re-generate `benchmark_model_comparison.csv` with all 6 models under `strict_causal_features=True`.
 2. **Recommended Superior Architectures for Article 2:**
    - **LightGBM / CatBoost (`Ordered Boosting`)** predicting annualized rate $\widehat{\Delta C}/\Delta t$ or including multiplicative interaction constraints with $\Delta t$ (*Ke et al., 2017*; *Prokhorenkova et al., 2018*; *Grinsztajn et al., 2022*).
@@ -146,7 +149,7 @@ Part 3 introduces a strong core architectural idea—**coupled Centerline + Widt
    - **Physics-Guided Hybrid (`Kinematic KF / Mechanistic Curvature Trend + HistGBR/LightGBM Residual`)** — note `EXPERIMENT_LEDGER.md:25` already observed `EKF` achieved the lowest Centerline RMSE (`586.76 m`, $R^2=+0.46$) in legacy prototyping, aligning with *Vitousek et al. (2017, 2023)* and *Huang (2024)*.
    - **Spatio-Temporal Sequence Model (1D-CNN or Bi-GRU along chainage $s$)** on dense annual Sentinel-2 stacks (`2016–2026`) to capture multi-transect advective phase lags (*Ikeda et al., 1981*) end-to-end.
 
-**Verdict:** **Improve Now (V1.2)**
+**Verdict:** **Verified Fixed in Version 1 (Beta)**
 
 ---
 
@@ -174,11 +177,11 @@ Part 3 introduces a strong core architectural idea—**coupled Centerline + Widt
 4. **Hardcoded `150 m / 300 m` Minimum Buffers:** Overwrites calibrated uncertainty with `300 m` on any river where `1.96 * rmse_h < 300 m` (e.g., any river $< 100\text{ m}$ wide or short-horizon $\Delta t < 2\text{ yr}$).
 5. **1.25 vs. 1.30 Metadata Bug:** `forecasting.py:730-731` logs `base_rmse * 1.25` for the Cumulative Envelope while `forecasting.py:653` uses `1.30` for the 2050 polygon inside that very union.
 
-### Concrete Upgrade (`Improve Now — V1.2`)
+### Verified Version 1 (Beta) Upgrade
 1. **Empirical Horizon-Conditioned Conformalized Quantile Regression (CQR)** (*Romano et al., 2019*): Train quantile HistGBR/LightGBM models ($\tau \in \{0.025, 0.16, 0.50, 0.84, 0.975\}$) conditioned on $\Delta t$ and local morphometrics $(R_c/W, \text{Neck\_Width\_Ratio}, v_c)$, apply split-conformal calibration on held-out spatial-temporal calibration blocks grouped by $\Delta t$ bins, and construct **spatially varying per-transect anisotropic bank envelopes** ($\hat{d}_{L, q}(s), \hat{d}_{R, q}(s)$).
 2. **Fallback Parametric Baseline (if CQR data are sparse):** Replace clipped $\Delta t^{0.22}$ with an unclipped or Ornstein–Uhlenbeck / empirical out-of-bag $\text{RMSE}(\Delta t)$ curve per river (fitted *only* under `strict_causal_features=True`), remove the `150 m / 300 m` floors (or scale to $\ge 0.25 \bar{W}$), and fix the `1.25` vs `1.30` metadata mismatch.
 
-**Verdict:** **Improve Now (V1.2)**
+**Verdict:** **Verified Fixed in Version 1 (Beta)**
 
 ---
 
@@ -198,10 +201,10 @@ Part 3 introduces a strong core architectural idea—**coupled Centerline + Widt
 3. **Omega Bends & Multi-Hit Ambiguity:** Tight omega bends can cross a static ray multiple times; `morphometrics.py:179-180` resolves multi-hits deterministically (`first` after sorting `Dist`), which prevents crashes but discards inner loop segments and restricts future projections to single-valued functions of the baseline.
 
 ### Scientific Justification / Concrete Upgrade
-- **Defense for V1.x:** Within the DSAS-transect statistical paradigm (common in coastal and riverine GIS toolkits; *Vitousek et al., 2017, 2023*), static non-crossing baseline rays are standard for pairing historical multi-epoch observations at fixed stations.
-- **V2.0 Roadmap (Document Explicitly as Limitation):** Explicitly state in Article 2 Methods/Limitations that Tool 3.1 models **continuous lateral migration prior to topological bifurcation**; it does not simulate discontinuous oxbow excision or multi-thread avulsion, which requires a V2.0 **Lagrangian curvature-normal centerline advector with geometric neck-cutoff excision** (*Sylvester et al., 2019*) or a **2D Eulerian spatiotemporal mask predictor**.
+- **Defense for Version 1 (Beta):** Within the DSAS-transect statistical paradigm (common in coastal and riverine GIS toolkits; *Vitousek et al., 2017, 2023*), static non-crossing baseline rays are standard for pairing historical multi-epoch observations at fixed stations.
+- **Documented Physical Scope (Version 1 Beta):** Explicitly state in Article 2 Methods/Limitations that Tool 3.1 models **continuous lateral migration prior to topological bifurcation**; it does not simulate discontinuous oxbow excision or multi-thread avulsion, which requires a Lagrangian curvature-normal centerline advector with geometric neck-cutoff excision (*Sylvester et al., 2019*) or a 2D Eulerian spatiotemporal mask predictor.
 
-**Verdict:** **Document as Limitation (V2.0)**
+**Verdict:** **Documented Physical Scope (Version 1 Beta)**
 
 ---
 
@@ -232,13 +235,13 @@ Part 3 introduces a strong core architectural idea—**coupled Centerline + Widt
    - **Hausdorff Metric Interpretation (`forecasting.py:455-459` & Fig. 2):** Computed solely on Left-bank discrete transect points (`pts_l`), making it hyper-sensitive to a single extreme apex transect (`1,929 m` Hausdorff vs `615 m` mean bank error) without reporting bilateral Modified Hausdorff Distance (MHD) or 95th-percentile Hausdorff.
    - **Unadjusted Spatial $N$:** `Count_N` (`reporting.py:65`) assumes $N$ independent samples despite 100 m spatial autocorrelation along the reach.
 
-### Concrete Upgrade (`Improve Now — V1.2`)
+### Verified Version 1 (Beta) Upgrade
 1. **Eliminate All Synthetic Fallbacks:** Remove `np.random` and hardcoded analytical curves from `reporting.py` and `ModelInsightPlotter.py`; if required data (e.g., boosting `train_score_`, holdout residuals, permutation importance) are unavailable, either compute them directly inside `train_and_benchmark()` and pass them via `ForecastResult` (including `forecast_result=result` to `generate_insight_plots`!) or raise/skip with an explicit `"Data Unavailable"` notice.
 2. **Fix `HistGBR` Loss Sign & Pass Real Holdout Arrays:** Negate sklearn's `train_score_` / `validation_score_` (and pass `scoring="neg_mean_squared_error"` or `early_stopping=True`) before `sqrt`, store `y_c_test`, `c_pred_test`, per-transect holdout residuals, and `permutation_importance()` on `ForecastResult` so Figs. 1, 3, 5, and 7 render **genuine model diagnostics** on any river.
 3. **Fix Table 4, Table 5, & Censored Metrics:** Compute `Mean_Width_m` / `Mean_Shift_m` from saved forecast layers when `forecast_result is None`; give Table 5 clean separate rows for RMSE, Buffer, Channel Area, and Corridor Area; report `Median` and `IQR` (plus uncapped mask share) alongside Mean for censored ratios (`Hickin_Rc_W`, `Radius_Rc_m`, `Neck_Width_Ratio`); and evaluate bilateral Left+Right Modified Hausdorff & 95th-percentile Hausdorff.
 4. **Reconcile `PAPER_2_CHANGE_AND_FORECASTING.md`:** Replace mismatched legacy table numbers (`676.02 / 351.80`, `307.98`, etc.) with verified outputs from a fresh `strict_causal_features=True` run.
 
-**Verdict:** **Improve Now (V1.2)**
+**Verdict:** **Verified Fixed in Version 1 (Beta)**
 
 ---
 

@@ -1,9 +1,9 @@
-# `river_analysis` — Open-Source Python Library & CLI Guide
+# `river_analysis` — Open-Source Python Library & CLI Guide (Version 1 Beta)
 
-`river_analysis` is a 100% open-source, **zero-ArcPy** Python library (`v1.1.0`) and unified CLI organized cleanly into **3 Parts / 7 Tools**:
-- **Part 1 (Tool `1.1`):** Automated extraction of **River Polygons, Left Banks, Right Banks, and Centerlines** from a user guide polyline + Sentinel-2 / Landsat imagery (+ optional DEM barrier, off by default).
-- **Part 2 (Tools `2.1`–`2.4`):** Historical bank change analysis, custom period rates, 29-field morphometrics, and 14-regime fluvial dynamics fed directly by Part 1 banklines.
-- **Part 3 (Tools `3.1`–`3.2`):** Coupled Centerline + Width ML migration forecasting and 5-table / 8-figure publication reporting.
+`river_analysis` (`v1.0.0` Beta) is a 100% open-source, **zero-ArcPy** Python library and unified CLI organized cleanly into **3 Parts / 7 Tools**:
+- **Part 1 (Tool `1.1`):** Metric-projected (`dynamic_utm`) automated extraction of **River Polygons (preserving large islands), Left Banks, Right Banks, and Centerlines** from a user guide polyline + Sentinel-2 / Landsat imagery (HLS-harmonized, wired `water_index_method` & `trim_km`, optional flow-conditioned **HAND** DEM barrier off by default).
+- **Part 2 (Tools `2.1`–`2.4`):** Historical bank change analysis (`EPSG:3857 → UTM` auto-reprojection, complementary L/R epoch pairing, scale-free $\bar{W}$-multipliers, `continuity` multi-hit policy), custom period rates & `LoD`, 29 scale-invariant morphometrics (`Normal_Width_m`, arc-length/spline curvature), and physical-`LoD` 14-regime fluvial dynamics fed directly by Part 1 banklines.
+- **Part 3 (Tools `3.1`–`3.2`):** Strictly causal (`strict_causal_features=True`) coupled Centerline + Log-Width ML migration forecasting with **CQR** anisotropic uncertainty corridors, Spatio-Temporal Blocked CV, bilateral L+R / `Polygon_IoU` evaluation, and zero-mock 5-table / 8-figure publication reporting.
 
 It delivers full mathematical and schema parity with `RiverAnalysisTools.pyt` using `osgeo.ogr`/`osgeo.osr` (GDAL), `shapely`, `pyproj`, `numpy`, `scipy`, `pandas`, `scikit-learn`, `matplotlib`, and `click`.
 
@@ -132,15 +132,20 @@ classify_channel_dynamics(
     transects_layer="Transects",
 )
 
-# Tool 3.1: 6-Model ML Hindcast Benchmark + Coupled Centerline/Width Forecast
+# Tool 3.1: 6-Model Causal ML Benchmark + Coupled Centerline/Log-Width Forecast + CQR
 fc_res = forecast_migration(
     transects="outputs/river_stats.gpkg",
     intersects="outputs/river_stats.gpkg",
     baseline="outputs/river_stats.gpkg",
     date_field="DSAS_date",
     forecast_horizons="2026;2030;2035",
-    strict_causal_features=False,  # Set True for leakage-free hindcasts using epochs <= t1
-    min_width_m=100.0,             # Configurable minimum forecasted channel width floor (m)
+    strict_causal_features=True,   # Default: leakage-free causal predictors (<= t1)
+    min_width_m=None,              # None auto-scales to min_width_ratio * P05(W)
+    min_width_ratio=0.10,
+    use_log_width=True,
+    uncertainty_method="cqr",      # "cqr", "ekf_hybrid", or "empirical"
+    spatial_cv_folds=5,
+    spatial_buffer_transects=5,
     out_forecast_banklines="outputs/forecast.gpkg",
     out_forecast_centerlines="outputs/forecast.gpkg",
     out_forecast_polygons="outputs/forecast.gpkg",
@@ -186,8 +191,8 @@ river-analysis --help
 | `river-analysis custom-period` | **Part 2 — Tool `2.2`** | Compute pairwise custom-period `NBM_*` and `EPR_*` rates |
 | `river-analysis morphometrics` | **Part 2 — Tool `2.3`** | Populate all 29 morphodynamic & kinematic fields across 7 families |
 | `river-analysis dynamics` | **Part 2 — Tool `2.4`** | Classify `Fluvial_Regime_*`, `Stability_Hazard_*`, and `Planform_Mech_*` |
-| `river-analysis forecast` | **Part 3 — Tool `3.1`** | Run 6-model hindcast benchmark & generate future banklines/corridors/risk zones (`--min-width-m`, `--strict-causal-features` / `--strict-causal`) |
-| `river-analysis summarize` | **Part 3 — Tool `3.2`** | Export 5 structured summary tables (CSV + GPKG/GDB) and 8 300-DPI charts |
+| `river-analysis forecast` | **Part 3 — Tool `3.1`** | Run strictly causal 6-model benchmark, Spatio-Temporal CV, and generate future banklines/CQR corridors (`--min-width-m`, `--min-width-ratio`, `--uncertainty-method`, `--spatial-cv-folds`, `--sample-weight-mode`, `--use-log-width/--no-log-width`, `--strict-causal-features/--no-strict-causal-features`) |
+| `river-analysis summarize` | **Part 3 — Tool `3.2`** | Export 5 summary tables (CSV + GPKG/GDB) and 8 zero-mock 300-DPI charts |
 | `river-analysis check-credentials` | Config | Inspect redacted Sentinel-2 / Landsat provider status and validate credentials |
 
 Example CLI workflow:
@@ -198,7 +203,7 @@ river-analysis change --left-bank sample_data/left_bank.shp --right-bank sample_
 river-analysis custom-period --transects outputs/river.gpkg/Transects --intersects outputs/river.gpkg/Intersects --baseline outputs/river.gpkg/Baseline --date-field DSAS_date
 river-analysis morphometrics --transects outputs/river.gpkg/Transects --intersects outputs/river.gpkg/Intersects --baseline outputs/river.gpkg/Baseline --date-field DSAS_date
 river-analysis dynamics --transects outputs/river.gpkg/Transects
-river-analysis forecast --transects outputs/river.gpkg/Transects --intersects outputs/river.gpkg/Intersects --baseline outputs/river.gpkg/Baseline --horizons "2026;2030;2035" --min-width-m 100.0 --strict-causal-features --out-banklines outputs/forecast.gpkg --out-centerlines outputs/forecast.gpkg --out-polygons outputs/forecast.gpkg --out-corridor outputs/forecast.gpkg --out-metrics outputs/benchmark.csv
+river-analysis forecast --transects outputs/river.gpkg/Transects --intersects outputs/river.gpkg/Intersects --baseline outputs/river.gpkg/Baseline --horizons "2026;2030;2035" --uncertainty-method cqr --spatial-cv-folds 5 --out-banklines outputs/forecast.gpkg --out-centerlines outputs/forecast.gpkg --out-polygons outputs/forecast.gpkg --out-corridor outputs/forecast.gpkg --out-metrics outputs/benchmark.csv
 river-analysis summarize --transects outputs/river.gpkg/Transects --out-tables-db outputs/river.gpkg --out-csv-dir outputs/tables --out-figures-dir outputs/figures
 ```
 
@@ -237,13 +242,13 @@ creds.validate_for_provider("cdse")  # Raises clear ValueError if required field
 
 ## 5. Module Reference & Open-Source vs. ArcGIS Pro Parity Matrix
 
-| Tool | ArcGIS Pro Tool (`RiverAnalysisTools.pyt`) | Open-Source Function (`river_analysis`) | Notes & Guarantees (Including V1.2 Scientific Fixes) |
+| Tool | ArcGIS Pro Tool (`RiverAnalysisTools.pyt`) | Open-Source Function (`river_analysis`) | Version 1 (Beta) Contract & Guarantees |
 | :--- | :--- | :--- | :--- |
-| **1.1** | `RiverBodyExtractor` | `extraction.extract_banklines` | User polyline tiling (`_tiling.py`), `nogee_stac` / `m2m_download` / `local_tiles`, optional `use_dem_barrier=False`, outputs **River Polygons + Left/Right Banks + Centerlines**. V1.2 `_stac_ingest.py` guards S2 PB 04.00+ BOA `-0.1` against double-subtraction (`_extract_s2_scale_offset`, `harmonize_s2_reflectance`), uses `GRA_NearestNeighbour` strictly for categorical/mask/QA bands vs. `GRA_Bilinear` for optical bands (`_resample_alg_for_band`), and aligns water-seeded Otsu (`compute_water_seeded_otsu_mask`) with `stage03`. |
-| **2.1** | `RiverBankChangeAnalysis` | `change.analyze_bank_change` | Pure-Python PAEK smoothing, migration-envelope right-bank baseline, greedy max-degree non-crossing transects, DSAS rates (`NBM`, `EPR`, `LRR`, `WLR`, `Width_*`). V1.2 fixes `WLR_SE` to true `m/yr` units (`s2_w = ss_res_w / (n_pts - 2)`). |
-| **2.2** | `CustomPeriodChangeCalculator` | `change.calculate_custom_period_change` | Dynamic pairwise `NBM_<y1>_<y2>_{L,R}_m` and `EPR_<y1>_<y2>_{L,R}_m_yr`. |
-| **2.3** | `BanklineMorphometricsCalculator` | `morphometrics.compute_morphometrics` | All 29 morphodynamic & kinematic fields across 7 families; handles multi-hit meander loops via `pivot_table`. V1.2 fixes `Asymmetry_Ratio` lateral-shift dominance (`(delta_l + delta_r) / (\|delta_l\| + \|delta_r\| + 1e-3)`), suppresses fabricated 2-epoch `Accel_C_m_yr2` (`NaN`/`None` when `< 3` epochs), and warns on `EPSG:3857` secant-latitude distortion. |
-| **2.4** | `ChannelDynamicsCalculator` | `dynamics.classify_channel_dynamics` | Dynamic period discovery, bank states, `Fluvial_Regime_*`, `Stability_Hazard_*`, `Planform_Mech_*`. |
-| **3.1** | `RiverMigrationForecaster` | `forecasting.forecast_migration` | 6-model benchmark (`Persistence`, `Ridge`, `RandomForest`, `HistGBR`, `KinematicKalmanFilter`, `MLP`), coupled $C \pm W/2$ (`0` bank inversions), 95% CI corridors, 3-tier risk zones, `strict_causal_features: bool = False`, and `min_width_m: float = 100.0`. V1.2 fixes `KinematicKalmanFilter` `measurements[1]` double-counting, wraps `MLPRegressor` in `TransformedTargetRegressor(StandardScaler())`, reconciles cumulative envelope uncertainty metadata, and populates `ForecastResult.train_scores`/`val_scores`. |
-| **3.2** | `RiverSummaryStatistics` | `reporting.generate_summary_statistics` & `generate_insight_plots` | Dynamic field/year discovery; 5 summary tables (CSV + GPKG/GDB) and 8 300-DPI charts. V1.2 removes all synthetic `np.random`/hardcoded plot fallbacks (rendering honest `"Data Unavailable"` panels when called standalone with `None` args) and safely handles negative sklearn scores in Fig. 1. |
+| **1.1** | `RiverBodyExtractor` | `extraction.extract_banklines` | Executes in `CorridorMetricCRS` (`metric_crs_mode="dynamic_utm"`), sensor-scaled opening (`kernel_radius=None`), `hls_harmonize=True`, `min_corridor_missing_pct=0.5%`, wired `water_index_method` & `trim_km`, opt-in flow-conditioned **HAND** DEM barrier (`use_dem_barrier=False`, `relief_mode="hand"`), width-adaptive `voronoi_step_m`, uncapped exterior wet snap (`snap_search_dist_m=None`), preserved Step 3 islands, gooseneck bend guard, and exact UTM `Area_km2`/`Length_km`. |
+| **2.1** | `RiverBankChangeAnalysis` | `change.analyze_bank_change` | Auto-reprojects `EPSG:3857 → UTM`, pairs complementary L/R bank dates (`epoch_pair_tolerance_days=30`), auto-orients banks (`auto_orient_banks=True`), scales baseline/smoothing via contemporary $\bar{W}$ multipliers (`offset_w_mult=1.35`, `baseline_smooth_w_mult=4.0`, `length_w_p95_mult=1.45`, `transect_smooth_w_mult=15.0`), uses `smooth_polyline_gaussian` + `multi_hit_policy="continuity"`, preserves full fractional dates, and reports `WLR_SE` in true `m/yr`. |
+| **2.2** | `CustomPeriodChangeCalculator` | `change.calculate_custom_period_change` | Dynamic pairwise `NBM_<y1>_<y2>_{L,R}_m`, `EPR_*`, and `LoD_<period>_{L,R}_m` with `multi_hit_policy="continuity"` and complementary L/R epoch pairing. |
+| **2.3** | `BanklineMorphometricsCalculator` | `morphometrics.compute_morphometrics` | All 29 canonical fields plus `Normal_Width_m`; arc-length/spline curvature (`curvature_smooth_window_w=1.0`), $\bar{W}$-scaled `Curv_Lag` (`0.5..5.0 W`) & `Neck_Dist_m` (`neck_min_arc_w=4.0`), lateral-shift `Asymmetry_Ratio`, velocity `Disp_Volatility`, `<3` epoch suppression for `Accel_C_m_yr2` & `Historical_LRR_R2`, and `Scale_Correction_k=1.0` after UTM auto-reprojection. |
+| **2.4** | `ChannelDynamicsCalculator` | `dynamics.classify_channel_dynamics` | Physical `LoD = hypot(uncy_1, uncy_2)`, $\bar{W}$/$\Delta t$-normalized 14-regime & 5-tier hazard scoring (`dynamics_config`), narrowing excluded from erosion hazard points, `"Symmetrical Channel Narrowing / Constriction"`. |
+| **3.1** | `RiverMigrationForecaster` | `forecasting.forecast_migration` | `strict_causal_features=True` default, `Has_Prior_Vel` (32 features), `sample_weight_mode="inverse_dt_overlap"`, `use_log_width=True`, scale-relative `min_width_m=None` (`min_width_ratio=0.10`), 6-model bilateral L+R + `Polygon_IoU` benchmark (`KF` `k=2` + `DSAS_uncy^2`, `MLP` target scaling), `Conformal Quantile (CQR)` growing anisotropic corridors (`uncertainty_method="cqr"`), and 5-fold buffered `run_spatiotemporal_cv`. |
+| **3.2** | `RiverSummaryStatistics` | `reporting.generate_summary_statistics` & `generate_insight_plots` | Dynamic epoch discovery; 5 schema-clean tables (`Uncapped_Share_Pct`, Table 4 layer reconstruction) and 8 zero-mock 300-DPI charts (`"Data Unavailable"` panels when omitted, safe sklearn loss sign). |
 | **I/O** | `arcpy` cursor / FGDB | `io.read_vector`, `write_vector`, `read_table`, `write_table` | Open-source GDAL `OGR`/`OSR` supporting `.gpkg`, `.gdb` (`OpenFileGDB`), `.shp`, `.geojson`, `.csv`, `.json` |

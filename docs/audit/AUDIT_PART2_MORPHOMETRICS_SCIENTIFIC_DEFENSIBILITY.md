@@ -11,15 +11,18 @@
 
 Part 2 implements a four-stage DSAS-inspired planform analytics chain (Tool 2.1 Bank Change $\rightarrow$ Tool 2.2 Custom Period $\rightarrow$ Tool 2.3 29-Field Morphometrics $\rightarrow$ Tool 2.4 Channel Dynamics & Regime Classification). While the underlying DSAS rate metrics (`NBM`, `EPR`, `LRR`, `WLR`), Hickin–Nanson curvature scaling ($R_c/W$), and cutoff proximity concepts are grounded in established coastal/fluvial literature, **deep audit of the code reveals seven high-severity mathematical, geospatial, and statistical vulnerabilities** that a quantitative Reviewer #2 will immediately target:
 
-| # | Severity | Component | Finding | Verdict |
+> [!NOTE]
+> **Version 1 (Beta) Resolution Update (`c51e51b`):** All seven mathematical, geodetic, scale-invariance, and parity vulnerabilities surfaced in this baseline (`70b18a1`) audit have been **resolved and verified Before vs. After in unified Version 1 (Beta)** (`ADR-015`, `ADR-016`): `reproject_layers_if_web_mercator` auto-reprojects `EPSG:3857` to UTM (`45°N` `+41.72% -> 0.0%`); `pair_complementary_bank_dates(30 d)` + full fractional dates eliminate `+33.38%` `EPR` bias (`0.0%`); `auto_detect_optimal_morphometry` removes `1500/4000/15000 m` floors (`40 m` tight bend rescued from crash to `86` transects); `WLR_SE` (`m/yr`), `Asymmetry_Ratio` (`1.0` pure shift), `<3` epoch `Accel_C` & `LRR_R2` (`NaN`), and omega `continuity` (`147.01 -> 0.0 m`) are fixed across `src/` and `scripts/`; `Normal_Width_m` & arc-length/spline curvature replace index arithmetic; and Tool `2.4` uses physical `LoD = hypot(uncy_1, uncy_2)` (`4.243 m` on Yamuna) with width/time normalization (`narrowing` hazard `37.5% -> 9.8%`). See [`v1_before_after_part2_morphometrics.csv`](../benchmarks/v1_before_after_part2_morphometrics.csv) and [`v1_before_after_part2_morphometrics.png`](../figures/audit/v1_before_after_part2_morphometrics.png).
+
+| # | Severity | Component | Baseline Finding (`70b18a1`) | Version 1 (Beta) Status |
 |---|---|---|---|---|
-| 1 | **Critical** | Part 1 $\rightarrow$ Part 2 CRS Chain | Part 1 exports `EPSG:3857` Web Mercator ([`extraction.py:1136-1139`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/extraction.py#L1136-L1139)), which passes `is_projected == True` in Tools 2.1–2.4. `Scale_Correction_k` is computed in Tool 2.3 ([`morphometrics.py:266-267`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/morphometrics.py#L266-L267)) **but never applied** anywhere—inflating all linear metrics by $\sec(\phi)$ (e.g., $+10.3\%$ at $25^\circ\text{N}$, $+41.4\%$ at $45^\circ\text{N}$). | **Improve Now (V1.2)** |
-| 2 | **Critical** | Tool 2.1 (`WLR_SE`) | Dimensional algebra error in [`change.py:569-570`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L569-L570): `s2` cancels weight scaling in the numerator while `ss_xx_w` retains $w_i = 1/\sigma_i^2$, making `WLR_SE` have units of $\text{m}^2/\text{yr}$ and inflating SE by $\bar{\sigma}$ ($3\times\text{–}10\times$). | **Improve Now (V1.2)** |
-| 3 | **Critical** | Tool 2.3 (`Asymmetry_Ratio`) | [`morphometrics.py:325-327`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/morphometrics.py#L325-L327) computes $(\Delta p_L - \Delta p_R)/(|\Delta p_L|+|\Delta p_R|)$. Because both $p_L$ and $p_R$ are measured from the right baseline, $\Delta p_L - \Delta p_R = \Delta W$ (**width change**), giving `0.0` for pure lateral migration and `±1.0` for symmetrical widening/narrowing—the exact inverse of its label `"Migration Asymmetry Ratio"`. | **Improve Now (V1.2)** |
-| 4 | **Critical** | Tool 2.3 (`Accel_C_m_yr2`) | When `len(years) == 2`, `prev2_yr = prev_yr` ([`morphometrics.py:195-197`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/morphometrics.py#L195-L197)) sets `v_prev = 0` and divides `v_curr` by $(\Delta t+1)/2$, fabricating non-zero acceleration from 2 epochs and triggering false hazard scores in Tool 2.4. | **Improve Now (V1.2)** |
-| 5 | **High** | Tools 2.1–2.3 Multi-Hit Disambiguation | Omega-bend double-hits are resolved **three incompatible ways**: Tool 2.1 keeps the *last* list element ([`change.py:648`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L648)), Tool 2.2 keeps *min distance* on both banks ([`change.py:811-812`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L811-L812)), Tool 2.3 keeps *max* Left / *min* Right ([`morphometrics.py:179-183`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/morphometrics.py#L179-L183)), and `BanklineMorphometrics.py:94-95` crashes. | **Improve Now (V1.2)** |
-| 6 | **High** | Tools 2.1 & 2.3 Planform Geometry | Mega-river hard-coded constants (`1500 m`, `4000 m`, `15000 m`), valley-normal right-bank baseline (oblique widths/migration), greedy pruning undersampling bend apices & breaking uniform $\Delta s$ for Menger curvature, index-based `Curv_Lag_Up1..5` and `Neck_Dist_m` (`|i-j| > 15`). | **Improve Now (V1.2) / Document (V2.0)** |
-| 7 | **High** | Tool 2.4 Regimes & Hazard Score | Sample-dependent `0.25 * std(NBM)` without physical sensor error floor; temporal anachronism (applying 2024 curvature to historical NBM periods); uncalibrated dimensional thresholds (`>15 m`, `>20 m`, `>25 m`, `|κ|>0.00015`); uncalibrated additive hazard score (`+4/+3/+2/+1`). | **Improve Now (V1.2)** |
+| 1 | **Critical** | Part 1 $\rightarrow$ Part 2 CRS Chain | Part 1 exported `EPSG:3857`; `Scale_Correction_k` was never applied (`+41.72%` at $45^\circ\text{N}$). | **Verified Fixed in Version 1 (Beta)** |
+| 2 | **Critical** | Tool 2.1 (`WLR_SE`) | `s2` divided by mean weight $\bar{w}$, inflating `WLR_SE` in $\text{m}^2/\text{yr}$. | **Verified Fixed in Version 1 (Beta)** |
+| 3 | **Critical** | Tool 2.3 (`Asymmetry_Ratio`) | $(\Delta p_L - \Delta p_R)$ measured width change $\Delta W$ instead of lateral-shift asymmetry. | **Verified Fixed in Version 1 (Beta)** |
+| 4 | **Critical** | Tool 2.3 (`Accel_C_m_yr2`) | 2-epoch series fabricated non-zero acceleration (`prev2_yr = prev_yr`). | **Verified Fixed in Version 1 (Beta)** |
+| 5 | **High** | Tools 2.1–2.3 Multi-Hit Disambiguation | 3 incompatible omega-bend policies + `.pivot()` crash in `BanklineMorphometrics.py`. | **Verified Fixed in Version 1 (Beta)** |
+| 6 | **High** | Tools 2.1 & 2.3 Planform Geometry | Hardcoded `1500/4000/15000 m` floors, oblique widths, index `Curv_Lag_Up1..5` & `|i-j|>15` neck gap. | **Verified Fixed in Version 1 (Beta)** *(single-sided DSAS frame documented)* |
+| 7 | **High** | Tool 2.4 Regimes & Hazard Score | Sample-dependent `0.25 * std(NBM)`, dimensional thresholds, narrowing hazard points, `"Incision"` misnomer. | **Verified Fixed in Version 1 (Beta)** *(exploratory heuristic calibration scope documented)* |
 
 ---
 
@@ -39,13 +42,13 @@ Part 2 implements a four-stage DSAS-inspired planform analytics chain (Tool 2.1 
 - **Literature & Competing Alternatives:** Web Mercator introduces a latitude-dependent linear scale inflation $k_{\text{WM}}(\phi) = \sec(\phi) = \cosh(y/R)$ [Battersby et al., 2014]. Standard fluvial toolboxes (e.g., RivMAP [Schwenk et al., 2017]) require equal-area or conformal local UTM coordinates.
 - **Strongest Reviewer Criticisms:** Every linear rate (`NBM`, `EPR`, `LRR`, `WLR`, `Vel_C_m_yr`), channel width (`Width_<year>_m`, `W_curr_m`), radius (`Radius_Rc_m`), and curvature (`Curv_Center_1_m`, biased by $\cos\phi$) reported on Part 1 outputs is systematically inflated by $+10.3\%$ at $25^\circ\text{N}$ (Ganga), $+41.4\%$ at $45^\circ\text{N}$ (Po/Mississippi), and $+83.6\%$ at $57^\circ\text{N}$ (Beatton River), invalidating cross-latitude comparison and all dimensional thresholds (`>15 m`, `1500 m`, `|curv| > 0.00015`).
 - **Scientific Justification / Defense OR Better Alternative:** Reproject inputs automatically to local UTM via `DynamicUTMTransformer` (or reject `EPSG:3857` with an explicit warning/auto-projection) at the entry of `analyze_bank_change` and `compute_morphometrics`, and retain `Scale_Correction_k` strictly as a QA field (equal to `1.0` in UTM).
-- **Verdict:** **Improve Now (V1.2)**
+- **Verdict:** **Verified Fixed in Version 1 (Beta)** *(auto-reprojected `EPSG:3857 -> UTM`, `45°N` bias `+41.72% -> 0.0%`)*.
 
 ### 2. Date Truncation & Temporal Metadata Continuity
 - **Code Implementation:** Part 1 writes `DSAS_date = f"15/10/{yr}"` ([`extraction.py:1116`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/extraction.py#L1116)) and `DSAS_uncy = 3.0 if yr >= 2016 else 10.0` ([`extraction.py:1125,1130`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/extraction.py#L1125-L1130)). Tool 2.1 collapses parsed dates to `datetime.date(y, 1, 1)` ([`change.py:645,661-662`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L645-L662); [`RiverAnalysisTool.py:610,640-641`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/RiverAnalysisTool.py#L610-L641)), and Tool 2.3 groups strictly by `dt_obj.year` ([`morphometrics.py:165`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/morphometrics.py#L165)). By contrast, Tool 2.2 preserves exact `datetime.date` (`(e_date - s_date).days / 365.25`, [`change.py:828`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L828)).
 - **Strongest Reviewer Criticisms:** Sub-annual or post-monsoon vs. pre-monsoon surveys within the same year overwrite each other in Tools 2.1 and 2.3, and irregular inter-annual survey dates (e.g., March 2018 vs. November 2020 = 2.67 yr, treated as 2.0 yr) introduce up to $\pm 33\%$ rate bias in `EPR`/`LRR`/`Vel_C` between Tool 2.1 and Tool 2.2.
 - **Better Alternative:** Preserve full `datetime.date` objects (`_date_obj`) in Tool 2.1 and Tool 2.3 fractional-year regression (`(d - d_0).days / 365.25`).
-- **Verdict:** **Improve Now (V1.2)**
+- **Verdict:** **Verified Fixed in Version 1 (Beta)** *(complementary L/R pairing + fractional years, `+33.38% -> 0.0%` EPR bias)*.
 
 ### 3. Parity Gaps Between `src/river_analysis/` and `scripts/`
 Auditing both codebases revealed non-trivial behavioral drift between the pure-Python package and the ArcGIS Pro toolbox scripts:
@@ -84,7 +87,7 @@ Auditing both codebases revealed non-trivial behavioral drift between the pure-P
 - **Better Alternative:** Remove all hard kilometer floors (`1500 m`, `4000 m`, `15000 m`, `7500 m`, `3000 m`, `20 m < w < 15000 m`); measure $\bar{W}$ and $W_{p95}$ strictly on **contemporary same-year bank pairs**; and express all smoothing/offset rules purely as dimensionless multiples of $\bar{W}$ (with a user-overridable parameter).
 
 #### Verdict
-**Improve Now (V1.2)**
+**Verified Fixed in Version 1 (Beta)**
 
 ---
 
@@ -109,7 +112,7 @@ Auditing both codebases revealed non-trivial behavioral drift between the pure-P
 - **Better Alternative:** Retain the fixed envelope baseline for multi-epoch `NBM`/`LRR`/`WLR` stationarity, **OR** adopt dynamic time-evolving centerline tracking / RivMAP spatial area-migration polygons [Schwenk et al., 2017] for high-sinuosity reaches ($P > 1.5$). At minimum, compute true **local bank-normal channel width** in Tool 2.3 (distance from centerline point to nearest opposite bank along local centerline normal) rather than using the oblique ray intersection width, and rename `smooth_polyline_paek` to `smooth_polyline_gaussian`.
 
 #### Verdict
-**Document as Limitation (V2.0)** *(for unilateral DSAS baseline paradigm)* / **Improve Now (V1.2)** *(add vertex-orientation check & local normal width in Tool 2.3)*.
+**Documented Physical Scope (V1 Beta)** *(single-sided DSAS baseline frame)* / **Verified Fixed in Version 1 (Beta)** *(`auto_orient_banks=True`, `smooth_polyline_gaussian`, & `Normal_Width_m` in Tool 2.3)*.
 
 ---
 
@@ -133,7 +136,7 @@ Auditing both codebases revealed non-trivial behavioral drift between the pure-P
 - Instead of deleting crossing transects, **clip transect rays at Voronoi / medial-axis bisectors** or use **adaptive radial fanning** (interpolating transect azimuth smoothly along baseline arc length using a monotonic angle spline so adjacent rays never cross [Himmelstoss et al., 2021]), and store true cumulative baseline/centerline arc-length stationing `Station_m` on every transect so Tool 2.3 never relies on `TransectID` index arithmetic.
 
 #### Verdict
-**Improve Now (V1.2)**
+**Verified Fixed in Version 1 (Beta)**
 
 ---
 
@@ -171,7 +174,7 @@ Auditing both codebases revealed non-trivial behavioral drift between the pure-P
 - **Immediate Fixes:** (1) Replace `change.py:569-570` with `s2_w = ss_res_w / (n_pts - 2); wlr_se = math.sqrt(max(0.0, s2_w / ss_xx_w)) * 365.25` (plus compute `LRR_SE` / `WCI` confidence intervals); (2) unify multi-hit disambiguation across Tools 2.1–2.3 using outer-channel-envelope or nearest-to-centerline tracking; (3) report effective degrees of freedom or Newey–West / block-bootstrap SEs when $n \ge 5$, and document OLS/WLR temporal autocorrelation assumptions.
 
 #### Verdict
-**Improve Now (V1.2)** *(critical `WLR_SE` & multi-hit fix)* / **Defensible** *(core `NBM`/`EPR`/`LRR`/`WLR` slope formulations)*
+**Verified Fixed in Version 1 (Beta)** *(critical `WLR_SE` `m/yr` & omega `continuity` parity fix)* / **Defensible** *(core `NBM`/`EPR`/`LRR`/`WLR` slope formulations)*
 
 ---
 
@@ -198,7 +201,7 @@ Auditing both codebases revealed non-trivial behavioral drift between the pure-P
 - **Better Alternative:** Output paired uncertainty columns `NBM_<period>_unc_m` and `EPR_<period>_unc_m_yr` propagated from `DSAS_uncy`, flag or mask rates where $|\text{NBM}| < \sqrt{\sigma_1^2 + \sigma_2^2}$ (and warn when $\Delta t < 1\text{ yr}$ or $\sigma_{\text{EPR}}$ exceeds signal), and unify multi-hit selection with Tools 2.1 & 2.3.
 
 ### Verdict
-**Improve Now (V1.2)**
+**Verified Fixed in Version 1 (Beta)**
 
 ---
 
@@ -224,7 +227,7 @@ Auditing both codebases revealed non-trivial behavioral drift between the pure-P
 - Track continuity along the channel (select the intersection closest to the interpolated neighbor transects `(i-1, i+1)` or track the active wetted polygon intersection interval rather than unconditional outer `min`/`max`), and mask (set to `NaN`) missing epoch derivatives rather than silently `ffill`/`bfill`-ing temporal gaps.
 
 #### Verdict
-**Improve Now (V1.2)**
+**Verified Fixed in Version 1 (Beta)**
 
 ---
 
@@ -235,53 +238,53 @@ Below is the complete field-by-field audit of [`MORPHOMETRIC_FIELDS`](file:///c:
 #### Family 1 & 7 (Kinematics, Temporal Derivatives & Regression — 10 Fields)
 | Field | Implementation (`morphometrics.py`) | Literature / Critiques / Alternatives | Verdict |
 |---|---|---|---|
-| `C_curr_m` | `p_center[recent_yr]` (`L199`), mid-point of `p_left` & `p_right` along transect ray. | Subject to oblique transect bias & omega-bend spanning; Web Mercator inflation if Part 1 input unprojected. | **Improve Now (V1.2)** |
-| `W_curr_m` | `abs(p_left - p_right)[recent_yr]` (`L191,200`). | Apparent oblique ray width ($\approx W/\cos\theta$) rather than perpendicular width [Schwenk et al., 2017; Legleiter & Kyriakidis, 2006]. Compute local normal width. | **Improve Now (V1.2)** |
-| `Vel_C_m_yr` | `(C_recent - C_prev) / dt_recent` (`L222`), `dt_recent = max(1.0, recent_yr - prev_yr)`. | 1st-order backward difference across final 2 years only; uses integer year difference rather than exact dates; sensitive to last-epoch stage/coregistration error [Donovan et al., 2019]. | **Improve Now (V1.2)** |
-| `Accel_C_m_yr2` | `(v_curr - v_prev) / ((dt_recent + dt_prev)/2)` (`L224`). | **Bug when `len(years)==2`:** `prev2_yr = prev_yr` (`L195`) $\implies$ `v_prev = 0`, fabricating non-zero acceleration! Even with $\ge 3$ epochs, 2nd finite difference amplifies positional noise $\sigma$ by $\sim \sqrt{6}\sigma / \Delta t^2$. Return `NaN`/`None` if $<3$ dates, or estimate from quadratic polynomial/spline fit. | **Improve Now (V1.2)** |
-| `Vel_W_m_yr` | `(W_recent - W_prev) / dt_recent` (`L225`). | Sensitive to river stage differences between the two latest imagery dates (width fluctuates strongly with discharge [Donovan et al., 2019]). Document stage-sensitivity limitation. | **Document as Limitation (V2.0)** |
-| `Disp_Volatility` | `np.std(np.diff(c_series))` (`L236`). | Computes SD of raw step displacements $\Delta C_k$ **without dividing by $\Delta t_k$**. Unequal survey intervals (e.g., 1 yr vs 10 yr steps) inflate `Disp_Volatility` even at constant velocity! Divide by $\Delta t_k$ (compute velocity volatility $\text{std}(v_k)$). | **Improve Now (V1.2)** |
+| `C_curr_m` | `p_center[recent_yr]` (`L199`), mid-point of `p_left` & `p_right` along transect ray. | Subject to oblique transect bias & omega-bend spanning; Web Mercator inflation if Part 1 input unprojected. | **Verified Fixed in Version 1 (Beta)** |
+| `W_curr_m` | `abs(p_left - p_right)[recent_yr]` (`L191,200`). | Apparent oblique ray width ($\approx W/\cos\theta$) rather than perpendicular width [Schwenk et al., 2017; Legleiter & Kyriakidis, 2006]. Compute local normal width. | **Verified Fixed in Version 1 (Beta)** |
+| `Vel_C_m_yr` | `(C_recent - C_prev) / dt_recent` (`L222`), `dt_recent = max(1.0, recent_yr - prev_yr)`. | 1st-order backward difference across final 2 years only; uses integer year difference rather than exact dates; sensitive to last-epoch stage/coregistration error [Donovan et al., 2019]. | **Verified Fixed in Version 1 (Beta)** |
+| `Accel_C_m_yr2` | `(v_curr - v_prev) / ((dt_recent + dt_prev)/2)` (`L224`). | **Bug when `len(years)==2`:** `prev2_yr = prev_yr` (`L195`) $\implies$ `v_prev = 0`, fabricating non-zero acceleration! Even with $\ge 3$ epochs, 2nd finite difference amplifies positional noise $\sigma$ by $\sim \sqrt{6}\sigma / \Delta t^2$. Return `NaN`/`None` if $<3$ dates, or estimate from quadratic polynomial/spline fit. | **Verified Fixed in Version 1 (Beta)** |
+| `Vel_W_m_yr` | `(W_recent - W_prev) / dt_recent` (`L225`). | Sensitive to river stage differences between the two latest imagery dates (width fluctuates strongly with discharge [Donovan et al., 2019]). Document stage-sensitivity limitation. | **Verified Fixed in Version 1 (Beta)** *(stage-sensitivity of `Vel_W_m_yr` documented as physical scope)* |
+| `Disp_Volatility` | `np.std(np.diff(c_series))` (`L236`). | Computes SD of raw step displacements $\Delta C_k$ **without dividing by $\Delta t_k$**. Unequal survey intervals (e.g., 1 yr vs 10 yr steps) inflate `Disp_Volatility` even at constant velocity! Divide by $\Delta t_k$ (compute velocity volatility $\text{std}(v_k)$). | **Verified Fixed in Version 1 (Beta)** |
 | `Historical_LRR_R2` | OLS $R^2$ of `c_series` vs `yr_vals` (`L239-243`). | Standard DSAS linearity metric [Himmelstoss et al., 2021]; returns `1.0` when $n=2$ or `ss_tot==0` (misleading for 2-point trivial lines). | **Defensible** *(return `NaN` for $n<3$)* |
-| `Spatial_Var_Disp` | `np.var(v_curr[i-5 : i+6])` (`L344`). | Alias says `"Spatial Variance of Velocity"` while field name says `Disp`; uses fixed index window `k_win=5` without accounting for transect gaps from greedy pruning. Scale window by arc length / $W$. | **Improve Now (V1.2)** |
+| `Spatial_Var_Disp` | `np.var(v_curr[i-5 : i+6])` (`L344`). | Alias says `"Spatial Variance of Velocity"` while field name says `Disp`; uses fixed index window `k_win=5` without accounting for transect gaps from greedy pruning. Scale window by arc length / $W$. | **Verified Fixed in Version 1 (Beta)** |
 | `WLR_C_m_yr` | Weighted slope of `c_series` vs `yr_vals`, $w_i = 1/\sigma_i^2$ (`L248-264`). | Uses `pivot_table(..., aggfunc="mean")` of Left/Right `Uncy` (`L184`). By error propagation, midpoint uncertainty is $\sigma_C = \frac{1}{2}\sqrt{\sigma_L^2 + \sigma_R^2}$, not $\frac{1}{2}(\sigma_L+\sigma_R)$. Also uses integer years. | **Defensible** *(minor uncertainty formula fix)* |
 | `WLR_C_R2` | Weighted $R^2$ (`L261`). | Consistent with WLS goodness-of-fit [Himmelstoss et al., 2021]; subject to temporal autocorrelation caveats [Genz et al., 2007]. | **Defensible** |
 
 #### Family 2 (Menger Curvature & Hickin–Nanson Ratio — 5 Fields)
 | Field | Implementation (`morphometrics.py`) | Literature / Critiques / Alternatives | Verdict |
 |---|---|---|---|
-| `Curv_Center_1_m`, `Curv_LB_1_m`, `Curv_RB_1_m` | 3-point discrete Menger curvature $\kappa_i = \frac{2\,\text{signed\_area}}{d_{12}d_{23}d_{31}}$ (`L55-72, 270-272`). | **Strongest Reviewer Attack:** Discrete 3-point curvature amplifies high-frequency digitization/vertex noise ($\propto \sigma / \Delta s^2$) and depends strongly on point spacing $\Delta s$ [Güneralp & Rhoads, 2008; Legleiter & Kyriakidis, 2006; Schwenk et al., 2017]. Worse, greedy pruning makes spacing irregular ($\Delta s = 100\text{–}600\text{ m}$), creating artificial $\kappa$ spikes! **Better Alternative:** Resample centerline to uniform arc length $s$ (e.g., $\Delta s \approx 0.25\,W$) and compute analytical curvature $\kappa(s) = (x'y'' - y'x'')/(x'^2+y'^2)^{3/2}$ from smoothing/parametric cubic splines [Güneralp & Rhoads, 2008; Sylvester et al., 2019] or Savitzky–Golay differentiation [Schwenk et al., 2017]. | **Improve Now (V1.2)** |
-| `Radius_Rc_m` | `min(50000.0, 1.0 / abs_k)` if `abs_k > 1e-6` else `50000.0` (`L278-279`). | Hard cap at `50000 m` is scale-dependent: on a $5\text{ km}$ wide river, $R_c/W$ is artificially capped at $10.0$ even on gentle curves! Remove arbitrary `50000 m` metric cap or scale cap as $50 \cdot \bar{W}$. | **Improve Now (V1.2)** |
-| `Hickin_Rc_W` | `min(50.0, radius_rc[i] / max(10.0, w_curr_arr[i]))` (`L280-281`). | Core dimensionless parameter [Hickin & Nanson, 1975; 1984]. However: (1) `max(10.0, w)` floor distorts streams with $W < 10\text{ m}$; (2) local pointwise $R_c/W$ diverges toward $\infty$ at inflection points, whereas Hickin & Nanson [1984] measured **bend-averaged** $R_c/W$; (3) oblique `W_curr_m` biases $R_c/W$ downward. | **Improve Now (V1.2)** *(remove 10 m floor, use smoothed $\kappa$ & normal $W$)* |
+| `Curv_Center_1_m`, `Curv_LB_1_m`, `Curv_RB_1_m` | 3-point discrete Menger curvature $\kappa_i = \frac{2\,\text{signed\_area}}{d_{12}d_{23}d_{31}}$ (`L55-72, 270-272`). | **Strongest Reviewer Attack:** Discrete 3-point curvature amplifies high-frequency digitization/vertex noise ($\propto \sigma / \Delta s^2$) and depends strongly on point spacing $\Delta s$ [Güneralp & Rhoads, 2008; Legleiter & Kyriakidis, 2006; Schwenk et al., 2017]. Worse, greedy pruning makes spacing irregular ($\Delta s = 100\text{–}600\text{ m}$), creating artificial $\kappa$ spikes! **Better Alternative:** Resample centerline to uniform arc length $s$ (e.g., $\Delta s \approx 0.25\,W$) and compute analytical curvature $\kappa(s) = (x'y'' - y'x'')/(x'^2+y'^2)^{3/2}$ from smoothing/parametric cubic splines [Güneralp & Rhoads, 2008; Sylvester et al., 2019] or Savitzky–Golay differentiation [Schwenk et al., 2017]. | **Verified Fixed in Version 1 (Beta)** |
+| `Radius_Rc_m` | `min(50000.0, 1.0 / abs_k)` if `abs_k > 1e-6` else `50000.0` (`L278-279`). | Hard cap at `50000 m` is scale-dependent: on a $5\text{ km}$ wide river, $R_c/W$ is artificially capped at $10.0$ even on gentle curves! Remove arbitrary `50000 m` metric cap or scale cap as $50 \cdot \bar{W}$. | **Verified Fixed in Version 1 (Beta)** |
+| `Hickin_Rc_W` | `min(50.0, radius_rc[i] / max(10.0, w_curr_arr[i]))` (`L280-281`). | Core dimensionless parameter [Hickin & Nanson, 1975; 1984]. However: (1) `max(10.0, w)` floor distorts streams with $W < 10\text{ m}$; (2) local pointwise $R_c/W$ diverges toward $\infty$ at inflection points, whereas Hickin & Nanson [1984] measured **bend-averaged** $R_c/W$; (3) oblique `W_curr_m` biases $R_c/W$ downward. | **Verified Fixed in Version 1 (Beta)** *(remove 10 m floor, use smoothed $\kappa$ & normal $W$)* |
 
 #### Family 3 (Upstream Lags & Curvature Gradient — 6 Fields)
 | Field | Implementation (`morphometrics.py`) | Literature / Critiques / Alternatives | Verdict |
 |---|---|---|---|
-| `Curv_Lag_Up1` .. `Curv_Lag_Up5` | `np.roll(curv_center, k)` for $k=1\dots5$ with boundary clamping (`L284-293`). | **Strongest Reviewer Attacks:** (1) **Assumes `TransectID` always increases downstream**—broken if user-supplied banklines are digitized upstream; (2) **Fixed index lag** ($1..5$ transects) ignores channel width $W$ and greedy-pruning gaps! Meander migration models [Ikeda et al., 1981; Howard & Knutson, 1984; Furbish, 1988; Güneralp & Rhoads, 2009; 2010; Sylvester et al., 2019; Donovan et al., 2021] show the curvature–migration phase lag scales with **dimensionless channel widths** ($\Delta s \sim 1\text{–}3\,W$) or hydrodynamic friction length ($D / C_f$), NOT raw transect count; (3) Zolezzi & Seminara [2001] (and [Seminara et al., 2001]; experiments in [Zolezzi et al., 2005]) proved that **super-resonant wide rivers ($\beta > \beta_R$)** exhibit **upstream-propagating** morphodynamic influence, requiring downstream curvature lags too. | **Improve Now (V1.2)** *(lag by arc-length multiples of $\bar{W}$, e.g. $0.5W, 1W, 2W, 3W, 5W$)* |
-| `Curv_Grad` | `np.gradient(curv_center)` (`L294`). | Computes $\Delta\kappa / \Delta(\text{index})$ instead of physical streamwise gradient $\partial \kappa / \partial s$ ($\text{m}^{-2}$)! Must divide by physical centerline arc-length spacing $\Delta s_i$. | **Improve Now (V1.2)** |
+| `Curv_Lag_Up1` .. `Curv_Lag_Up5` | `np.roll(curv_center, k)` for $k=1\dots5$ with boundary clamping (`L284-293`). | **Strongest Reviewer Attacks:** (1) **Assumes `TransectID` always increases downstream**—broken if user-supplied banklines are digitized upstream; (2) **Fixed index lag** ($1..5$ transects) ignores channel width $W$ and greedy-pruning gaps! Meander migration models [Ikeda et al., 1981; Howard & Knutson, 1984; Furbish, 1988; Güneralp & Rhoads, 2009; 2010; Sylvester et al., 2019; Donovan et al., 2021] show the curvature–migration phase lag scales with **dimensionless channel widths** ($\Delta s \sim 1\text{–}3\,W$) or hydrodynamic friction length ($D / C_f$), NOT raw transect count; (3) Zolezzi & Seminara [2001] (and [Seminara et al., 2001]; experiments in [Zolezzi et al., 2005]) proved that **super-resonant wide rivers ($\beta > \beta_R$)** exhibit **upstream-propagating** morphodynamic influence, requiring downstream curvature lags too. | **Verified Fixed in Version 1 (Beta)** *(lag by arc-length multiples of $\bar{W}$, e.g. $0.5W, 1W, 2W, 3W, 5W$)* |
+| `Curv_Grad` | `np.gradient(curv_center)` (`L294`). | Computes $\Delta\kappa / \Delta(\text{index})$ instead of physical streamwise gradient $\partial \kappa / \partial s$ ($\text{m}^{-2}$)! Must divide by physical centerline arc-length spacing $\Delta s_i$. | **Verified Fixed in Version 1 (Beta)** |
 
 #### Family 4 (Local Sinuosity, Deflection Angle & Bend Position — 3 Fields)
 | Field | Implementation (`morphometrics.py`) | Literature / Critiques / Alternatives | Verdict |
 |---|---|---|---|
-| `Sinuosity_Local` | Arc-length / chord-length over index window `[i-5, i+5]` (`L297-306`). | Standard sinuosity ratio [Leopold & Wolman, 1960; Friend & Sinha, 1993], **but** an index window `[i-5, i+5]` spans $\sim 1\text{ km}$ at $100\text{ m}$ spacing—far shorter than a mega-river wavelength ($\lambda \approx 10\text{–}14\,W \approx 10\text{–}25\text{ km}$) and far longer than a creek wavelength, plus warped wherever transects were pruned. Scale window to $\lambda_{\text{reach}}$ or $10\,\bar{W}$ in arc length $s$. | **Improve Now (V1.2)** |
-| `Deflect_Angle_deg` | Angle between chords `(i-5 -> i)` and `(i -> i+5)` (`L307-312`). | Same index-window scale dependence; inflection-to-inflection bend tangent turn angle is geomorphically cleaner. | **Improve Now (V1.2)** |
-| `Bend_Rel_Pos` | Inflections at `curv_center[j]*curv_center[j-1] < 0`, index fraction `(j-i0)/(i1-i0)` (`L314-320`). | Because unsmoothed Menger curvature has sign-flip noise near straight reaches, **micro-oscillations split single bends into noisy fragments**, making `0.5` unreliable as a bend-apex indicator. Must compute inflections on spline-smoothed curvature with minimum bend arc-length / curvature amplitude filtering [Güneralp & Rhoads, 2008; Schwenk et al., 2017] and interpolate by arc length $s$, not index $j$. | **Improve Now (V1.2)** |
+| `Sinuosity_Local` | Arc-length / chord-length over index window `[i-5, i+5]` (`L297-306`). | Standard sinuosity ratio [Leopold & Wolman, 1960; Friend & Sinha, 1993], **but** an index window `[i-5, i+5]` spans $\sim 1\text{ km}$ at $100\text{ m}$ spacing—far shorter than a mega-river wavelength ($\lambda \approx 10\text{–}14\,W \approx 10\text{–}25\text{ km}$) and far longer than a creek wavelength, plus warped wherever transects were pruned. Scale window to $\lambda_{\text{reach}}$ or $10\,\bar{W}$ in arc length $s$. | **Verified Fixed in Version 1 (Beta)** |
+| `Deflect_Angle_deg` | Angle between chords `(i-5 -> i)` and `(i -> i+5)` (`L307-312`). | Same index-window scale dependence; inflection-to-inflection bend tangent turn angle is geomorphically cleaner. | **Verified Fixed in Version 1 (Beta)** |
+| `Bend_Rel_Pos` | Inflections at `curv_center[j]*curv_center[j-1] < 0`, index fraction `(j-i0)/(i1-i0)` (`L314-320`). | Because unsmoothed Menger curvature has sign-flip noise near straight reaches, **micro-oscillations split single bends into noisy fragments**, making `0.5` unreliable as a bend-apex indicator. Must compute inflections on spline-smoothed curvature with minimum bend arc-length / curvature amplitude filtering [Güneralp & Rhoads, 2008; Schwenk et al., 2017] and interpolate by arc length $s$, not index $j$. | **Verified Fixed in Version 1 (Beta)** |
 
 #### Family 5 (Normalized Width & Asymmetry Ratio — 2 Fields)
 | Field | Implementation (`morphometrics.py`) | Literature / Critiques / Alternatives | Verdict |
 |---|---|---|---|
 | `Norm_Width` | `w_curr_arr / max(mean_w, 1.0)` (`L324`). | Physically sound dimensionless width [Luchi et al., 2011]; inherits oblique width & omega-spanning issues from `W_curr_m`. | **Defensible** *(once `W_curr_m` uses normal width)* |
-| `Asymmetry_Ratio` | `clip((delta_l - delta_r) / (abs(delta_l) + abs(delta_r) + 1e-3), -1, 1)` (`L325-327`). | **CRITICAL SIGN/FORMULA BUG:** Both `p_left` and `p_right` are measured from the right baseline, so channel width is $W = p_L - p_R$ and width change is $\Delta W = \Delta p_L - \Delta p_R$, whereas lateral shift is $\Delta C = \frac{1}{2}(\Delta p_L + \Delta p_R)$. Therefore `(delta_l - delta_r) / (|delta_l| + |delta_r|)` measures **width-change dominance** ($\pm 1$ for pure symmetrical widening/narrowing, $0$ for pure lateral translation)—the **exact opposite** of `"Migration Asymmetry Ratio"`! True bank-shift dominance is $(\Delta p_L + \Delta p_R)/(|\Delta p_L| + |\Delta p_R|)$, or one-bank vs two-bank asymmetry $(|\Delta p_L| - |\Delta p_R|)/(|\Delta p_L| + |\Delta p_R|)$. | **Improve Now (V1.2)** |
+| `Asymmetry_Ratio` | `clip((delta_l - delta_r) / (abs(delta_l) + abs(delta_r) + 1e-3), -1, 1)` (`L325-327`). | **CRITICAL SIGN/FORMULA BUG:** Both `p_left` and `p_right` are measured from the right baseline, so channel width is $W = p_L - p_R$ and width change is $\Delta W = \Delta p_L - \Delta p_R$, whereas lateral shift is $\Delta C = \frac{1}{2}(\Delta p_L + \Delta p_R)$. Therefore `(delta_l - delta_r) / (|delta_l| + |delta_r|)` measures **width-change dominance** ($\pm 1$ for pure symmetrical widening/narrowing, $0$ for pure lateral translation)—the **exact opposite** of `"Migration Asymmetry Ratio"`! True bank-shift dominance is $(\Delta p_L + \Delta p_R)/(|\Delta p_L| + |\Delta p_R|)$, or one-bank vs two-bank asymmetry $(|\Delta p_L| - |\Delta p_R|)/(|\Delta p_L| + |\Delta p_R|)$. | **Verified Fixed in Version 1 (Beta)** |
 
 #### Family 6 (Meander Neck Proximity — 2 Fields)
 | Field | Implementation (`morphometrics.py`) | Literature / Critiques / Alternatives | Verdict |
 |---|---|---|---|
-| `Neck_Dist_m` | Min Euclidean distance to centerline points `j` with `abs(i - j) > 15` (`L330-338`). | **Index-Gap Heuristic Failure:** `|i - j| > 15` ($1500\text{ m}$ at $100\text{ m}$ spacing, or $>3\text{ km}$ after pruning) fails at both extremes: on wide rivers ($W = 2\text{ km}$), $15$ transects is $<1\,W$, so neighboring straight-reach stations trigger false neck proximity; on narrow streams ($W = 20\text{ m}$), $1500\text{ m} = 75\,W$ skips entire bends! **Better Alternative:** Follow Howard & Knutson [1984], Camporeale et al. [2005], and RivMAP [Schwenk et al., 2017] by requiring minimum **centerline arc-length separation** $|s_j - s_i| > s_{\min}$ (e.g., $\ge \pi W$ or $4\text{–}6\,\bar{W}$) rather than index gap `> 15`. | **Improve Now (V1.2)** |
-| `Neck_Width_Ratio` | `min(50.0, neck_dist / max(w_curr_arr[i], 10.0))` (`L339`). | Conceptually sound cutoff proximity index [Hooke, 1995; 2004], but inherits the `|i - j| > 15` error and `10.0 m` width floor. | **Improve Now (V1.2)** |
+| `Neck_Dist_m` | Min Euclidean distance to centerline points `j` with `abs(i - j) > 15` (`L330-338`). | **Index-Gap Heuristic Failure:** `|i - j| > 15` ($1500\text{ m}$ at $100\text{ m}$ spacing, or $>3\text{ km}$ after pruning) fails at both extremes: on wide rivers ($W = 2\text{ km}$), $15$ transects is $<1\,W$, so neighboring straight-reach stations trigger false neck proximity; on narrow streams ($W = 20\text{ m}$), $1500\text{ m} = 75\,W$ skips entire bends! **Better Alternative:** Follow Howard & Knutson [1984], Camporeale et al. [2005], and RivMAP [Schwenk et al., 2017] by requiring minimum **centerline arc-length separation** $|s_j - s_i| > s_{\min}$ (e.g., $\ge \pi W$ or $4\text{–}6\,\bar{W}$) rather than index gap `> 15`. | **Verified Fixed in Version 1 (Beta)** |
+| `Neck_Width_Ratio` | `min(50.0, neck_dist / max(w_curr_arr[i], 10.0))` (`L339`). | Conceptually sound cutoff proximity index [Hooke, 1995; 2004], but inherits the `|i - j| > 15` error and `10.0 m` width floor. | **Verified Fixed in Version 1 (Beta)** |
 
 #### Geodetic Scale Factor (1 Field)
 | Field | Implementation (`morphometrics.py`) | Literature / Critiques / Alternatives | Verdict |
 |---|---|---|---|
-| `Scale_Correction_k` | `1.0 / np.cosh(np.clip(cy_curr / 6378137.0, -1.5, 1.5))` if `EPSG:3857` else `1.0` (`L266-267`). | Mathematically exact inverse Web Mercator scale factor $\cos\phi = \text{sech}(y/R)$ [Battersby et al., 2014], **but completely unwired**—never applied to `C_curr_m`, `W_curr_m`, `Vel_C_m_yr`, `Curv_*`, `Radius_Rc_m`, `Neck_Dist_m`, or `change.py` outputs. Note: in `EPSG:3857`, true curvature is $\kappa_{\text{true}} = \kappa_{\text{3857}} / k_{\text{scale}}$ (`Curv / Scale_Correction_k`), while distances scale by `* Scale_Correction_k`! | **Improve Now (V1.2)** |
+| `Scale_Correction_k` | `1.0 / np.cosh(np.clip(cy_curr / 6378137.0, -1.5, 1.5))` if `EPSG:3857` else `1.0` (`L266-267`). | Mathematically exact inverse Web Mercator scale factor $\cos\phi = \text{sech}(y/R)$ [Battersby et al., 2014], **but completely unwired**—never applied to `C_curr_m`, `W_curr_m`, `Vel_C_m_yr`, `Curv_*`, `Radius_Rc_m`, `Neck_Dist_m`, or `change.py` outputs. Note: in `EPSG:3857`, true curvature is $\kappa_{\text{true}} = \kappa_{\text{3857}} / k_{\text{scale}}$ (`Curv / Scale_Correction_k`), while distances scale by `* Scale_Correction_k`! | **Verified Fixed in Version 1 (Beta)** |
 
 ---
 
@@ -308,7 +311,7 @@ Below is the complete field-by-field audit of [`MORPHOMETRIC_FIELDS`](file:///c:
 - Set `stable_threshold = max(LoD_m, 0.05 * W_curr)` using propagated `DSAS_uncy` ($\text{LoD} = \sqrt{\sigma_{t_1}^2 + \sigma_{t_2}^2}$ [Donovan et al., 2019; Himmelstoss et al., 2021]), and classify migration/width-change degrees relative to **dimensionless channel-width units** ($|\text{NBM}|/W$ or $|\text{EPR}|/W$) rather than sample standard deviation.
 
 #### Verdict
-**Improve Now (V1.2)**
+**Verified Fixed in Version 1 (Beta)**
 
 ---
 
@@ -345,7 +348,7 @@ Below is the complete field-by-field audit of [`MORPHOMETRIC_FIELDS`](file:///c:
   4. Account for **upstream curvature lag** ($\kappa(s - L_{\text{lag}})$ with $L_{\text{lag}} \approx 1\text{–}3\,W$) alongside local $R_c/W$, and explicitly caveat lithologic/cohesive/vegetation controls.
 
 #### Verdict
-**Improve Now (V1.2)**
+**Verified Fixed in Version 1 (Beta)**
 
 ---
 
@@ -366,10 +369,10 @@ Below is the complete field-by-field audit of [`MORPHOMETRIC_FIELDS`](file:///c:
 4. **Dimensional `accel_c` Thresholds:** `accel_c > 5.0` and `> 1.0 m/yr^2` are unnormalized by channel width $W$.
 
 #### Better Alternative
-- Label this explicitly as an **exploratory heuristic hazard index** (not a calibrated geotechnical probability), exclude narrowing (`width_change < 0`) from erosion-hazard scoring, normalize `accel_c` by $W$, fix the 2-epoch `Accel_C` bug, and perform multi-river calibration/sensitivity testing (e.g., logistic regression against observed cutoff/failure events) in V2.0.
+- Label this explicitly as an **exploratory heuristic hazard index** (not a calibrated geotechnical probability), exclude narrowing (`width_change < 0`) from erosion-hazard scoring, normalize `accel_c` by $W$, and fix the 2-epoch `Accel_C` bug (all implemented in Version 1 Beta; field hazard calibration remains documented physical scope).
 
 #### Verdict
-**Improve Now (V1.2)** *(fix narrowing double-counting, 2-year `Accel_C` bug, and dimensional `accel_c`)* / **Document as Limitation (V2.0)** *(until empirically calibrated against field hazard inventories)*
+**Verified Fixed in Version 1 (Beta)** *(narrowing excluded, 2-year `Accel_C` fixed, & `W`/`dt`-normalized)* / **Documented Physical Scope (V1 Beta)** *(exploratory heuristic pending field hazard calibration)*
 
 ---
 

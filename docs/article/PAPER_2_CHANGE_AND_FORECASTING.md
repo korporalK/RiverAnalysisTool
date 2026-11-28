@@ -29,14 +29,14 @@ flowchart LR
 
 ### 2.1 Quantitative Engine (`change.py`, `morphometrics.py`, `dynamics.py`)
 
-1. **Right-Bank Envelope Baseline & Strictly Non-Crossing Transects (`Tool 2.1`):**  
-   `auto_detect_optimal_morphometry()` profiles historical bank corridor widths (`mean`, `P95`) to size baseline offset, PAEK smoothing tolerance, and ray lengths automatically (`offset = max(1.35 * W_mean, 1500)`, `b_smooth = max(4 * W_mean, 4000)`, `length = offset + 1.45 * W_p95 + 500`, `t_smooth = max(15 * W_mean, 15000)` rounded to `100 m`). A greedy max-degree graph pruner removes crossing rays (`cross_count == 0`).
+1. **Right-Bank Envelope Baseline & Scale-Free Non-Crossing Transects (`Tool 2.1`):**  
+   Automatically reprojects `EPSG:3857` inputs to local UTM via `DynamicUTMTransformer` (`Scale_Correction_k = 1.0`, zero $\sec\phi$ distortion), checks upstream-to-downstream bank orientation (`auto_orient_banks=True`), and pairs slightly offset L/R single-bank dates (`pair_complementary_bank_dates(tolerance_days=30)`) while preserving full `datetime.date` fractional years (`(d - d_0).days / 365.25`). `auto_detect_optimal_morphometry()` profiles **contemporary same-year** bank widths ($\bar{W}$, $W_{p95}$) to compute scale-free dimensionless baseline offset (`1.35 * W_mean`), baseline smoothing (`4.0 * W_mean`), transect cast length (`offset + 1.45 * W_p95 + 0.50 * W_mean`), and orientation smoothing (`15.0 * W_mean`) — completely eliminating legacy hardcoded `1500/4000/15000 m` mega-river floors. A greedy max-degree graph pruner removes crossing rays (`cross_count == 0`) and `multi_hit_policy="continuity"` resolves omega-bend multi-hits deterministically across Tools `2.1`–`2.3`.
 2. **DSAS Statistical Suite (`Tool 2.1` & `Tool 2.2`):**  
-   Computes per-transect annual widths `Width_<year>_m`, custom/pairwise **Net Bankline Movement (`NBM`)**, **End Point Rate (`EPR`)**, OLS **Linear Regression Rate (`LRR`, $R^2$)**, and inverse-variance uncertainty-weighted **Weighted Linear Regression (`WLR`, $w_i = 1/\sigma_i^2$, $R^2$, `SE`)**, weighting Sentinel-2 epochs ($\sigma = 3\text{ m}$) higher than historical Landsat epochs ($\sigma = 10\text{ m}$).
-3. **29 Planform Morphometric & Kinematic Fields (`Tool 2.3`):**  
-   Using `pivot_table(..., aggfunc="first")` so tight meander omega loops never fail, computes centerline $C(s,t) = \frac{1}{2}(d_L + d_R)$, width $W(s,t) = |d_L - d_R|$, 3-point Menger curvature (`Curv_Center_1_m`, `Radius_Rc_m`), Hickin–Nanson dimensionless ratio (`Hickin_Rc_W`), upstream advective lags (`Curv_Lag_Up1..5`), centerline velocity/acceleration (`Vel_C_m_yr`, `Accel_C_m_yr2`), neck cut-off ratio (`Neck_Dist_m`, `Neck_Width_Ratio`), and longitudinal dispersion (`Spatial_Var_Disp`).
-4. **14 Fluvial Regimes & 5-Tier Stability Hazards (`Tool 2.4`):**  
-   Classifies every transect and epoch pair into physical regimes (`Critical Meander Cut-off Threat` for `Neck_Width_Ratio < 1.2`, `Chute Cut-off Hazard`, `Hickin–Nanson Peak Erosion` for `2.0 <= Rc/W <= 3.2`, `Tight Bend Retardation`, `Symmetrical Channel Widening / Incision`, `Valley Pinned`) and scores composite hazards from `Stable (0)` up to `Critical Hazard (>= 6)`.
+   Computes per-transect annual widths `Width_<year>_m`, `Station_m`, `Mean_Uncy_m`, custom/pairwise **Net Bankline Movement (`NBM`)**, **End Point Rate (`EPR`)**, OLS **Linear Regression Rate (`LRR`, $R^2$)**, inverse-variance uncertainty-weighted **Weighted Linear Regression (`WLR`, $w_i = 1/\sigma_i^2$, $R^2$, `WLR_SE` in true `m/yr`)**, and paired Level of Detection `LoD_<period>_{L,R}_m`, weighting Sentinel-2 epochs ($\sigma = 3\text{ m}$) higher than historical Landsat epochs ($\sigma = 10\text{ m}$).
+3. **29 Scale-Invariant Planform Morphometrics (`Tool 2.3`):**  
+   Using `pivot_table(..., aggfunc="first")` + `disambiguate_bank_hits("continuity")`, computes centerline $C(s,t) = \frac{1}{2}(d_L + d_R)$, width $W(s,t) = |d_L - d_R|$ plus perpendicular `Normal_Width_m`, arc-length/spline curvature (`curvature_smooth_window_w=1.0`, `Curv_Center_1_m`, `Radius_Rc_m`), Hickin–Nanson dimensionless ratio (`Hickin_Rc_W`), width-scaled upstream advective lags (`Curv_Lag_Up1..5` at `0.5, 1, 2, 3, 5 * W_mean`), physical `Curv_Grad` ($\text{m}^{-2}$), velocity/acceleration (`Vel_C_m_yr`, `Accel_C_m_yr2`, with `<3`-epoch `Accel_C` and `Historical_LRR_R2` cleanly suppressed to `NaN`), velocity volatility (`Disp_Volatility`), lateral-shift `Asymmetry_Ratio`, and arc-length neck proximity (`Neck_Dist_m`, `neck_min_arc_w=4.0`).
+4. **Physical-`LoD` 14 Fluvial Regimes & Normalized Hazards (`Tool 2.4`):**  
+   Replaces sample-dependent `0.25 * std(NBM)` with physical Level of Detection (`LoD = hypot(uncy_1, uncy_2)`), normalizes migration, width-change, curvature, and acceleration thresholds dynamically by $\bar{W}$ and $\Delta t$ (`dynamics_config`), excludes active narrowing (`width_change < 0`) from positive erosion-hazard points, renames `"Symmetrical Channel Narrowing / Constriction"`, and classifies every transect from `Stable (0)` up to `Critical Hazard (>= 6)`.
 
 ### 2.2 Quantifying, Justifying & Validating Against Historical Events
 
@@ -51,44 +51,55 @@ For Article 2's case study on a single long-span river, Tool `2.2` (Custom Perio
 
 ## 3. Second Half of Article 2: Coupled Machine Learning Forecasting & Future Scenarios (Part 3)
 
-### 3.1 Existing Coupled Forecasting Formulation (`forecasting.py`)
+### 3.1 Strictly Causal Coupled Forecasting, Log-Width & CQR Formulation (`forecasting.py`)
 
-Forecasting Left and Right banks as uncoupled 1D regression targets causes Left banks to cross Right banks on multi-decade horizons. `Tool 3.1` solves this via **coupled Centerline + Width prediction**:
-$$\hat{C}(t_2) = C(t_1) + \widehat{\Delta C}, \qquad \hat{W}(t_2) = \max\big(w_{\min},\; W(t_1) + \widehat{\Delta W}\big)$$
+Forecasting Left and Right banks as uncoupled 1D regression targets causes Left banks to cross Right banks on multi-decade horizons. `Tool 3.1` solves this via **coupled Centerline + Log-Width prediction**:
+$$\hat{C}(t_2) = C(t_1) + \widehat{\Delta C}, \qquad \hat{W}(t_2) = \max\!\big(w_{\min},\; W(t_1)\exp(\widehat{\Delta \ln W})\big)$$
 $$\hat{d}_L(t_2) = \hat{C}(t_2) + \frac{1}{2}\hat{W}(t_2), \qquad \hat{d}_R(t_2) = \hat{C}(t_2) - \frac{1}{2}\hat{W}(t_2)$$
-using 31 state, neighborhood ($s \pm 1$), and morphometric features (`forecasting.py`), where V1.2 exposes `min_width_m` ($w_{\min}$, default `100.0 m`) and `strict_causal_features` (`False` default for legacy parity; `True` for strictly causal $\{t \le t_1\}$ training features), fixes `KinematicKalmanFilter` `measurements[1]` double-counting, wraps `MLPRegressor` targets in `TransformedTargetRegressor(StandardScaler())`, and passes real `ForecastResult` (`train_scores`/`val_scores`) to `reporting.generate_insight_plots()` (replacing synthetic `np.random` fallbacks with honest `"Data Unavailable"` placeholders when data are absent). It generates multi-horizon banklines, centerlines, wetted channel polygons, $\Delta t^{0.22}$-scaled 95% confidence setback corridors, and 3-tier `MultiTier_Risk_Zoning_<max_horizon>` layers. See [`AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md`](../audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md) and [`MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md`](../audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md) for the full V1.2 Part 2–3 audit and V2.0 roadmap.
+using **32 strictly causal features** (`[c1, w1, vc, vw, dt, c_up1, c_dn1, c_curv, w_up1, w_dn1, Has_Prior_Vel] + 21 MORPH_FIELDS` recomputed per $t_1$ from $\{t \le t_1\}$ under the Version 1 default `strict_causal_features=True`), `include_initial_zero_vel=False`, `sample_weight_mode="inverse_dt_overlap"`, scale-relative minimum width (`min_width_m=None` auto-scaled via `min_width_ratio=0.10` of P5 width, removing the legacy `100.0 m` floor), `KinematicKalmanFilter` initialized at `k=2` with per-epoch `DSAS_uncy^2`, `MLPRegressor` target scaling (`TransformedTargetRegressor(StandardScaler())`), bilateral Left+Right / `Modified_Hausdorff_m` / `Polygon_IoU` evaluation, and 5-fold spatially buffered **Spatio-Temporal Blocked Cross-Validation** (`run_spatiotemporal_cv`, `spatial_buffer_transects=5`). Future corridors use **Conformalized Quantile Regression (`uncertainty_method="cqr"`)** to produce anisotropic, horizon-growing 68%/95% confidence corridors (`MultiTier_Risk_Zoning_<max_horizon>`), and `reporting.py` generates 5 schema-clean tables and 8 zero-mock 300-DPI diagnostic figures (`"Data Unavailable"` placeholders when omitted). See [`AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md`](../audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md), [`AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md`](../audit/AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md), and [`MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md`](../audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md) for the complete Version 1 (Beta) audit and documented single-thread 1D physical scope.
 
-### 3.2 Baseline Benchmark Results (Ghaghra Ayodhya, 668 Transects, 13 Epochs `2000–2024`)
+### 3.2 Strict-Causal Benchmark Results (Ghaghra Ayodhya, 668 Transects, 13 Epochs `2000–2024`)
 
-Verified verbatim from [`docs/benchmarks/benchmark_model_comparison.csv`](../benchmarks/benchmark_model_comparison.csv) (and [`docs/benchmarks/data_scaling_curves.csv`](../benchmarks/data_scaling_curves.csv)):
+Verified **verbatim** from [`docs/benchmarks/benchmark_model_comparison.csv`](../benchmarks/benchmark_model_comparison.csv) (`strict_causal_features=True`, `44,088` transitions, bilateral L+R evaluation):
 
-| Model | Train Time (s) | Epochs | Centerline RMSE (m) | Centerline MAE (m) | Centerline $R^2$ | Width RMSE (m) | Width MAE (m) | Width $R^2$ | Bankline Mean Error (m) | Hausdorff Distance (m) |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Persistence (Velocity Extrapolation)** | `0.001` | `1` | `1528.21` | `1177.98` | `-2.6703` | `1842.19` | `1375.34` | `-1.3365` | `1342.42` | `4084.46` |
-| **Ridge Regression** | `0.029` | `1` | `729.68` | `574.0` | `0.1632` | `1008.46` | `754.71` | `0.2998` | `730.76` | `2953.07` |
-| **Random Forest** | `7.251` | `1` | `632.95` | `509.95` | `0.3704` | `979.55` | `754.6` | `0.3394` | `671.27` | `2000.12` |
-| **Gradient Boosting (HistGBR)** | `2.949` | `150` | `591.15` | `480.85` | `0.4508` | `963.14` | `721.33` | `0.3613` | `614.91` | `1929.05` |
-| **Multi-Layer Perceptron (MLP)** | `56.274` | `250` | `599.56` | `451.21` | `0.4351` | `1176.2` | `902.84` | `0.0475` | `654.22` | `2018.14` |
+| Model | Train Time (s) | Epochs | Centerline RMSE (m) | Centerline MAE (m) | Centerline $R^2$ | Width RMSE (m) | Width MAE (m) | Width $R^2$ | Bankline Mean Error (m) | Left Bank RMSE (m) | Right Bank RMSE (m) | Hausdorff Distance (m) | Modified Hausdorff (m) | Polygon IoU |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Persistence (Velocity Extrapolation)** | `0.001` | `1` | `931.73` | `629.54` | `-0.3643` | `1112.03` | `854.76` | `0.1486` | `807.63` | `1130.03` | `1038.06` | `3174.23` | `702.94` | `0.4905` |
+| **Ridge Regression** | `0.094` | `1` | `455.89` | `374.24` | `0.6734` | `1054.4` | `801.57` | `0.2346` | `568.4` | `708.6` | `685.15` | `1772.46` | `504.9` | `0.4249` |
+| **Random Forest** | `5.133` | `1` | `447.62` | `366.74` | `0.6851` | `946.76` | `741.62` | `0.3829` | `537.36` | `641.32` | `661.52` | `1525.79` | `464.93` | `0.4639` |
+| **Gradient Boosting (HistGBR)** | `9.9` | `250` | `453.68` | `376.29` | `0.6765` | `905.87` | `713.63` | `0.435` | `522.29` | `559.53` | `713.36` | `1941.56` | `454.59` | `0.4793` |
+| **Kinematic Kalman Filter (KF)** | `0.737` | `1` | `516.68` | `408.78` | `0.5804` | `1030.26` | `788.29` | `0.2692` | `569.18` | `798.06` | `654.02` | `2008.38` | `515.94` | `0.4953` |
+| **Multi-Layer Perceptron (MLP)** | `14.842` | `88` | `487.01` | `394.2` | `0.6272` | `960.4` | `729.73` | `0.365` | `554.98` | `616.25` | `745.51` | `2038.97` | `482.41` | `0.4613` |
 
-*(Note: Kinematic Kalman Filter is included in the 6-model `forecasting.py` suite; this legacy CSV was generated prior to V1.2 with `strict_causal_features=False`, and the causal V1.2 re-run across all 6+ candidate models is required prior to Article 2 publication — see Section 3.3 and [Part 3 Scientific Defensibility Audit](../audit/AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md).)*
+Verified **verbatim** from [`docs/benchmarks/data_scaling_curves.csv`](../benchmarks/data_scaling_curves.csv):
 
-![Ghaghra Ayodhya ML Benchmark & Scaling](../figures/doc_04_ml_benchmark_and_scaling.png)
+| Training Data Pct | Sample Count | Train Time (s) | Centerline RMSE (m) | Centerline MAE (m) | Centerline $R^2$ | Width RMSE (m) | Width MAE (m) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `25%` | `9185` | `7.43` | `462.11` | `382.59` | `0.6644` | `859.99` | `681.78` |
+| `50%` | `18370` | `8.3` | `461.82` | `386.9` | `0.6648` | `883.05` | `695.52` |
+| `75%` | `27555` | `9.01` | `454.68` | `379.29` | `0.6751` | `905.07` | `713.49` |
+| `100%` | `36740` | `9.71` | `459.19` | `381.29` | `0.6686` | `896.18` | `708.79` |
 
-### 3.3 Mandatory Pre-Publication Scientific Steps for Article 2
+![Version 1 Ghaghra Strict-Causal Benchmark & Scaling](../figures/audit/v1_before_after_ghaghra_ml_and_scaling.png)
 
-Before drafting the final Article 2 manuscript results tables, execute these two upgrades in Part 3 (`src/river_analysis/forecasting.py`):
+### 3.3 Version 1 (Beta) Hardening Proof: Before vs. After Across Parts 2 & 3
 
-1. **Strict Causal Feature Holdout Re-Run (`D11`):**  
-   Run `forecast_migration(..., strict_causal_features=True)` (which recomputes `MORPH_FIELDS` inside `_compute_causal_morph_features()` strictly from epochs $\le t_1$ rather than full-timeline transect attributes) on our long-span target river so every hindcast RMSE, MAE, and $R^2$ is guaranteed leakage-free.
-2. **Expanded ML Architecture Exploration (Additional Candidate Models):**  
-   Expand the benchmark tournament in `forecasting.py` beyond the current 6 built-in architectures (`Persistence`, `Ridge`, `Random Forest`, `HistGBR`, `Kinematic Kalman Filter`, `MLP`) to test stronger tabular and sequence models side-by-side on the exact same spatial-temporal holdout split:
+All Part 2 and Part 3 fixes were verified Before (`70b18a1`) vs. After (`Version 1 Beta`) across [`docs/benchmarks/v1_before_after_part2_morphometrics.csv`](../benchmarks/v1_before_after_part2_morphometrics.csv) and [`docs/benchmarks/v1_before_after_part3_forecasting.csv`](../benchmarks/v1_before_after_part3_forecasting.csv):
 
-| Candidate Model Family | Potential Advantage for Multi-Decadal River Migration | Integration Target |
-| :--- | :--- | :--- |
-| **LightGBM / CatBoost / XGBoost** | Stronger regularization & categorical regime interaction handling on tabular morphometrics | `forecasting.py::train_and_benchmark()` |
-| **Quantile Gradient Boosting (`loss="quantile"`)** | Direct data-driven 5th/95th prediction intervals alongside global $\Delta t^{0.22}$ scaling | `forecasting.py` uncertainty corridors |
-| **1D Temporal Convolutional Network / Sequence GRU** | Captures multi-epoch non-Markovian acceleration across dense annual `2016–2026` Sentinel-2 stacks | Optional PyTorch sequence baseline |
-| **Physics-Guided Residual Hybrid (`Kalman + GBR`)** | Combines steady inertial advection with nonlinear `Rc/W` and neck-cutoff residual correction | Ensemble option in Tool `3.1` |
+| Part & Test Case | Metric | Before (`70b18a1`) | After (`Version 1 Beta`) | Proof / Impact |
+| :--- | :--- | ---: | ---: | :--- |
+| **Part 2: `45°N` `EPSG:3857`** | Width / Shift Bias (`%`) & Output CRS | `+41.72%` / `+41.72%` (`3857`, `k=0.7071`) | **`0.0%` / `0.0%` (`32632`, `k=1.0`)** | Automatic UTM reprojection eliminates $\sec\phi$ inflation |
+| **Part 2: Narrow `40 m` River** | Auto-Morphometry & Tight Bend (`transects`) | `1500/4000/15000 m` (crashed `0` transects) | **`49.5/146.8/550.6 m` (`86` transects)** | Dimensionless $\bar{W}$-scaling unlocks creeks to mega-rivers |
+| **Part 2: Yamuna / Omega / Frac** | `LoD` / Narrowing Hazard / Omega Diff / Frac `EPR` Bias | `0.25*std=125.91 m` / `37.5%` / `147.01 m` / `+33.38%` | **`LoD=4.243 m` / `9.8%` / `0.0 m` / `0.0%`** | Physical `LoD`, deterministic omega tracking, fractional dates |
+| **Part 3: Ghaghra (`668` transects)** | `HistGBR` Causal `C_RMSE / R²` & `2040->2050` `Buf95` | `504.46 m` / `0.6001` (`1285.4 -> 1285.4 m`, `delta 0.0`) | **`453.68 m` / `0.6765` (`1586.3 -> 1724.4 m`, `+138.1 m`)** | Causal features + log-width + CQR (`95.01%` cov; Spatial CV `651.03 m`) |
+| **Part 3: Yamuna (`442` transects)** | `2040->2050` `Buf95` / Spatial CV / CQR 95% Cov | `565.6 -> 565.6 m` (`delta 0.0 m`) / None | **`865.5 -> 1079.5 m` (`+214.0 m`) / `227.52 m` / `95.17%`** | Zero frozen horizons; zero synthetic figure fallbacks (`train_scores=250`) |
+| **Part 3: Narrow `40 m` Forecast** | `2030` Predicted Width & `2030/40/50` `Buf95` | `100.0 m` (`+150.0%` bias) / `300.0 m` | **`40.0 m` (`0.0%` bias) / `11.2 / 16.9 / 21.0 m`** | `min_width_used=4.0 m` removes hardcoded `100/150/300 m` floors |
+
+![Version 1 Part 2 Morphometrics Before vs. After](../figures/audit/v1_before_after_part2_morphometrics.png)
+
+![Version 1 Part 3 Forecasting Before vs. After](../figures/audit/v1_before_after_part3_forecasting.png)
+
+*(Note on Documented Physical Scope & Optional Extended Exploration: Tool `3.1` models continuous pre-cutoff lateral migration along non-crossing baseline rays; discontinuous 2D neck-cutoff excision lies outside single-thread ray geometry. Advanced users can also toggle `include_extended_models=True` to compare extra tabular/ensemble variants alongside the 6 core benchmark models.)*
 
 ---
 
@@ -98,8 +109,8 @@ Before drafting the final Article 2 manuscript results tables, execute these two
 | :--- | :--- | :--- |
 | **Table 1** | Multi-decadal epoch summary (`NBM`, `EPR`, `LRR`, `WLR`, `Mean_Width_m`) across the target river | Tool `2.1` + Tool `3.2` (`Summary_Stats_Historical_Rates_and_Widths.csv`) |
 | **Table 2** | Event-bracket sub-period matrix linking peak migration / width spikes to floods & hydraulic structures | Tool `2.2` (`CustomPeriodChangeCalculator`) + historical event log |
-| **Table 3** | Strictly causal ML model tournament (`Persistence`, `Ridge`, `RF`, `HistGBR`, `KF`, `MLP`, plus new candidates) & data-scaling efficiency | Tool `3.1` (`strict_causal_features=True`, `Model_Comparative_Benchmark_Metrics`) |
+| **Table 3** | Strictly causal 6-model tournament (`Persistence`, `Ridge`, `RF`, `HistGBR`, `KF`, `MLP`, bilateral L+R & IoU), CQR calibration & data-scaling efficiency | Tool `3.1` (`strict_causal_features=True`, `Model_Comparative_Benchmark_Metrics`, `Spatial_Temporal_CV_Metrics`) |
 | **Fig. 1** | Study river multi-epoch bankline overlays (extracted cleanly by Part 1 Tool `1.1`) + transect casting geometry | Tool `1.1` + Tool `2.1` |
 | **Fig. 2** | Space–time Hovmöller heatmap / longitudinal profile of centerline shift and width anomalies aligned to historical events | Tool `2.2` + Tool `2.3` + `doc_03` pattern |
 | **Fig. 3** | Fluvial regime & Hickin–Nanson $R_c/W$ outer-bank attack curve + feature importance ranking | Tool `3.2` (`05_xai_feature_importance_ranking.png`, `06_hickin_nanson_fluid_dynamics_discovery.png`) |
-| **Fig. 4** | Strictly causal hindcast benchmark, multi-horizon $\Delta t^{0.22}$ error curve & future setback hazard corridors (`2030/2040/2050`) | Tool `3.1` + Tool `3.2` (`01..08` figures) |
+| **Fig. 4** | Strictly causal hindcast benchmark, Spatio-Temporal CV & growing CQR setback hazard corridors (`2030/2040/2050`) | Tool `3.1` + Tool `3.2` (`01..08` figures + `v1_before_after_*`) |
