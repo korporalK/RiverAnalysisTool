@@ -127,9 +127,26 @@ When using **Direct Download (Copernicus CDSE + USGS M2M)**, credentials are res
 | [docs/PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md](docs/PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md) | Master technical reference across Parts 1–3, 24-layer GDB contract & known limitations (`D1–D14`) |
 | [docs/api/PYTHON_LIBRARY_GUIDE.md](docs/api/PYTHON_LIBRARY_GUIDE.md) | Open-source `river_analysis` Python API, `river-analysis` CLI & parity matrix |
 | [docs/user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md](docs/user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md) | ArcGIS Pro `.pyt` GUI setup, parameter tuning & `scripts/run_toolbox_cli.py` |
-| [docs/retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md](docs/retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md) | Chronological Architecture Decision Records (`ADR-001`–`ADR-014`) |
+| [docs/retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md](docs/retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md) | Chronological Architecture Decision Records (`ADR-001`–`ADR-015`) |
 | [docs/experiments/EXPERIMENT_LEDGER.md](docs/experiments/EXPERIMENT_LEDGER.md) | Verified ledger of ML benchmarks, water-mask recipes & continental runs ([`experiment_registry.csv`](docs/experiments/experiment_registry.csv)) |
 | [docs/rivers/RIVER_BENCHMARK_COMPENDIUM.md](docs/rivers/RIVER_BENCHMARK_COMPENDIUM.md) | Inventory of Ganga, Brahmaputra–Jamuna, Yangtze, Ucayali & Yamuna `sample_data` ([`river_inventory.yaml`](docs/rivers/river_inventory.yaml)) |
+
+### Scientific Defensibility Audits & Empirical Case-Study Gallery
+
+| Report / Figure | Scope |
+| :--- | :--- |
+| [docs/audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md](docs/audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md) | Peer-Reviewer #2 synthesis, 92-DOI citation verification scorecard, and V1.2 / V2.0 action matrix |
+| [docs/audit/AUDIT_PART1_EXTRACTION_SCIENTIFIC_DEFENSIBILITY.md](docs/audit/AUDIT_PART1_EXTRACTION_SCIENTIFIC_DEFENSIBILITY.md) | Part 1 (Tool `1.1`) algorithmic, radiometric, geomorphic & computational-geometry audit |
+| [docs/audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md](docs/audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md) | Part 2 (Tools `2.1`–`2.4`) DSAS statistics, 29 morphometrics & fluvial regime audit |
+| [docs/audit/AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md](docs/audit/AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md) | Part 3 (Tools `3.1`–`3.2`) causal ML, Kalman filter, uncertainty & reporting audit |
+| [docs/audit/EMPIRICAL_STEP_BY_STEP_CASE_STUDIES.md](docs/audit/EMPIRICAL_STEP_BY_STEP_CASE_STUDIES.md) | Step-by-step good, challenging & edge-case atlas across Brahmaputra, Yangtze, Ucayali & `sample_data` |
+
+- **Empirical Audit Figure Gallery (`docs/figures/audit/`):**
+  - [Steps 1–2: Floodplain Pond Rejection vs. Edge Pockets (`audit_fig01`)](docs/figures/audit/audit_fig01_step1_step2_ponds_good_vs_edge.png)
+  - [Steps 3–4: Majuli Mega-Islands, Bridges & Gezhouba Dam Weld (`audit_fig02`)](docs/figures/audit/audit_fig02_step3_step4_islands_bridges_dam_weld.png)
+  - [Steps 5–8: Wuhan Confluence Resection & Ucayali Loop Pruning (`audit_fig03`)](docs/figures/audit/audit_fig03_step5_step6_step8_loop_pruning.png)
+  - [Step 9: Wet-Edge Alignment & Dual-Track Divergence (`audit_fig04`)](docs/figures/audit/audit_fig04_step9_wet_edge_good_vs_bad.png)
+  - [Parts 2–3: Transects, Regimes & Coupled Forecasting on `sample_data/` (`audit_fig05`)](docs/figures/audit/audit_fig05_part2_part3_transects_regimes_forecast.png)
 
 ---
 

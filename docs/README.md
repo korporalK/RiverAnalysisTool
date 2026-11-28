@@ -54,8 +54,28 @@ flowchart LR
 | 4 | [`article/PAPER_2_CHANGE_AND_FORECASTING.md`](./article/PAPER_2_CHANGE_AND_FORECASTING.md) | **Article 2 Blueprint:** Long-span single-river Part 2 analysis, historical event validation, causal ML benchmarks & Part 3 forecasting | Part 2–3 code & Ghaghra benchmarks |
 | 5 | [`rivers/RIVER_BENCHMARK_COMPENDIUM.md`](./rivers/RIVER_BENCHMARK_COMPENDIUM.md) | Multi-continent benchmark rivers (`5,390.12 km` total configured reaches), `sample_data/`, and Ghaghra `Banklines.gdb` | `rivers/*/config.yaml`, `outputs/**/tables/*` |
 | 6 | [`experiments/EXPERIMENT_LEDGER.md`](./experiments/EXPERIMENT_LEDGER.md) | All 34 recorded experiments: water-mask recipes, topology ablations, No-GEE vs. GEE parity, and ML benchmarks | `docs/benchmarks/*.csv`, `outputs/**/*.csv` |
-| 7 | [`retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md`](./retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md) | Chronological ADRs (`ADR-001`–`ADR-014`), including retirement of WorldCover Stage 0 & separation of GEE comparison track | `git` history & session logs |
+| 7 | [`retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md`](./retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md) | Chronological ADRs (`ADR-001`–`ADR-015`), including WorldCover retirement, GEE separation & V1.2 audit/UX overhaul | `git` history & session logs |
 | 8 | [`api/PYTHON_LIBRARY_GUIDE.md`](./api/PYTHON_LIBRARY_GUIDE.md) & [`user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md`](./user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md) | Installation, credentials setup (`CDSE`/`USGS`), Python API, `river-analysis` CLI & ArcGIS Pro GUI parameter reference | `src/river_analysis/`, `RiverAnalysisTools.pyt` |
+| 9 | [`audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md`](./audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md) | Independent Peer-Reviewer #2 synthesis, 92-DOI verification scorecard, and V1.2 / V2.0 action matrix | `src/`, `scripts/`, `docs/audit/` |
+
+---
+
+## Scientific Defensibility Audits & Empirical Case-Study Gallery
+
+| Report | Scope |
+| :--- | :--- |
+| [`audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md`](./audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md) | Master synthesis, Reviewer #2 Q&A, test-contract guardrails, and prioritized V1.2 / V2.0 roadmap |
+| [`audit/AUDIT_PART1_EXTRACTION_SCIENTIFIC_DEFENSIBILITY.md`](./audit/AUDIT_PART1_EXTRACTION_SCIENTIFIC_DEFENSIBILITY.md) | Part 1 (`Tool 1.1`) STAC radiometry, Otsu seeding, and 9-step polygon topology audit |
+| [`audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md`](./audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md) | Part 2 (`Tools 2.1`–`2.4`) DSAS statistics, 29 morphometric fields, and regime/hazard audit |
+| [`audit/AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md`](./audit/AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md) | Part 3 (`Tools 3.1`–`3.2`) causal ML features, Kalman filter, uncertainty scaling & reporting audit |
+| [`audit/EMPIRICAL_STEP_BY_STEP_CASE_STUDIES.md`](./audit/EMPIRICAL_STEP_BY_STEP_CASE_STUDIES.md) | Cross-continental empirical atlas across Brahmaputra, Yangtze, Ucayali, and Yamuna `sample_data/` |
+
+**Case-Study Audit Figures (`docs/figures/audit/`):**
+- [Figure 1 — Steps 1–2: Yangtze Pond Rejection vs. Floodplain Edge Pockets](./figures/audit/audit_fig01_step1_step2_ponds_good_vs_edge.png)
+- [Figure 2 — Steps 3–4: Majuli Mega-Islands, Bridges & Gezhouba Dam Weld](./figures/audit/audit_fig02_step3_step4_islands_bridges_dam_weld.png)
+- [Figure 3 — Steps 5–8: Wuhan Confluence Resection & Ucayali Loop Pruning](./figures/audit/audit_fig03_step5_step6_step8_loop_pruning.png)
+- [Figure 4 — Step 9: Wet-Edge Adherence & Jamuna Dual-Track Divergence](./figures/audit/audit_fig04_step9_wet_edge_good_vs_bad.png)
+- [Figure 5 — Parts 2–3: Non-Crossing Transects, Regimes & Coupled Forecasting (`sample_data/`)](./figures/audit/audit_fig05_part2_part3_transects_regimes_forecast.png)
 
 ---
 

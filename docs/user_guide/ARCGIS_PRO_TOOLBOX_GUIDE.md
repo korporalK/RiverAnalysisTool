@@ -57,9 +57,13 @@ Credentials are resolved in strict precedence order:
 > [!CAUTION]
 > **Never commit `api_credentials.json` or paste raw API secrets into scripts or git-tracked files.** Tool `1.1` automatically redacts all secrets (`***REDACTED***`) in log messages.
 
-### Outputs & Optional DEM Barrier
+### Progressive-Disclosure UI/UX, Outputs & Optional DEM Barrier (V1.2)
+- **Clean Default Dialog (`show_advanced_options`):** Both Tool `1.1` (`RiverBodyExtractor`) and Tool `3.1` (`RiverMigrationForecaster`) expose `show_advanced_options` (`GPBoolean`, default `False`, category `Advanced Options`). By default, algorithmic tuning overrides, parallel-worker controls, credential overrides, and experimental flags remain disabled (`enabled = False`) so the default dialog shows only essential inputs, acquisition mode, years/horizons, and outputs. Checking `show_advanced_options = True` unlocks the advanced controls cleanly.
+- **Nested DEM Gating (Tool `1.1`):** `use_dem_barrier` defaults to **`False`** (alluvial floodplains). In Tool `1.1`, `dem_path` and `barrier_relief_m` (`30.0 m`) use nested gating (`enabled = bool(show_advanced_options and use_dem_barrier)`), keeping terrain overrides hidden/disabled until both advanced options and the DEM barrier are enabled.
+- **Diagnostic Layer Label (`save_monthly`):** Tool `1.1` displays `save_monthly` in the ArcGIS Pro GUI as **`"Save Intermediate 9-Step Diagnostic Layers"`** while preserving the underlying Python parameter name `save_monthly` for full ArcPy/CLI backward compatibility.
+- **Conditional `period_combinations` (Tools `2.2` & `2.4`):** `period_combinations.enabled` is gated dynamically on `period_mode` (`"custom" in mode.lower()`), matching initial `getParameterInfo()` state (`True` by default in Tool `2.2`, `False` in Tool `2.4`) with `updateParameters()`.
+- **Causal & Scale-Aware Forecasting Controls (Tool `3.1`):** Under `show_advanced_options = True`, Tool `3.1` exposes **`strict_causal_features`** (`GPBoolean`, default `False` for backward parity; set `True` to recompute morphometric features strictly from epochs $\le t_1$ without future leakage) and **`min_width_m`** (`GPDouble`, default `100.0`, validated $\ge 0$, controlling the minimum predicted channel width floor).
 - **Outputs:** In addition to `out_left_bank` (`Annual_Left_Banks`) and `out_right_bank` (`Annual_Right_Banks`), Tool `1.1` exposes optional **`out_polygon`** (`Annual_River_Polygons`) and **`out_centerline`** (`Annual_Centerlines`) parameters so users get all four canonical Part 1 geometries per extracted year.
-- **Optional Terrain Constraint:** `use_dem_barrier` defaults to **`False`** (alluvial floodplains). Enable `use_dem_barrier = True` (and optionally specify a local raster via `dem_path` or stream Copernicus GLO-30) on mountainous or canyon reaches to cap morphological closing at valley walls (`barrier_relief_m = 30.0 m`).
 
 ---
 
@@ -68,11 +72,14 @@ Credentials are resolved in strict precedence order:
 | Tool | Key Parameters | Recommended Range / Default | Effect of Increasing / Decreasing |
 | :--- | :--- | :--- | :--- |
 | **1.1 Extractor** | `in_guide_polyline` + `buffer_km` (or `river_config_yaml`) | `buffer_km = 10.0 km` | Supplying `in_guide_polyline` + `buffer_km` runs any custom river immediately; optional `river_config_yaml` enables multi-regime overrides along `1,000+ km` corridors. |
-| **1.1 Extractor** | `water_offset` | `0.0` (`-0.2` to `+0.2`) | Positive values tighten water masks against wet bare sandbars; negative values recover turbid/shallow water threads. |
-| **1.1 Extractor** | `use_dem_barrier`, `barrier_relief_m` | `False`, `30.0 m` | Off by default for floodplain rivers; enable on gorges/foothills to block valley-wall bleed without pinching active water. |
+| **1.1 Extractor** | `show_advanced_options`, `water_offset` | `False`, `0.0` (`-0.2` to `+0.2`) | Enable `show_advanced_options` to tune `water_offset`: positive values tighten masks against wet sandbars; negative values recover turbid/shallow threads. |
+| **1.1 Extractor** | `use_dem_barrier`, `barrier_relief_m`, `dem_path` | `False`, `30.0 m` | Off by default for floodplain rivers; enable both `show_advanced_options` and `use_dem_barrier` on gorges/foothills to block valley-wall bleed without pinching active water. |
+| **1.1 Extractor** | `save_monthly` (*"Save Intermediate 9-Step Diagnostic Layers"*) | `False` | Exports the intermediate Step 1–9 and `Diff*` diagnostic polygons/polylines alongside the canonical Part 1 outputs. |
 | **2.1 Bank Change** | `transect_spacing` | `100 Meters` (50–500 m) | Finer spacing resolves sharp meander apices; coarser spacing reduces crossing-pruning overhead on long reaches. |
+| **2.2 / 2.4 Periods** | `period_mode`, `period_combinations` | `Custom` (2.2) / `All` (2.4) | `period_combinations` is enabled automatically whenever `period_mode` selects custom period pairs (`"custom" in mode.lower()`). |
 | **2.3 Morphometrics** | `out_transects` | Optional (blank = in-place) | Leaving blank appends all 29 morphometric/kinematic fields directly onto the input transect layer. |
 | **3.1 Forecaster** | `forecast_horizons`, `model_family` | `2026;2030;2035;2040;2050`, `HistGBR` | `HistGBR` captures nonlinear Hickin–Nanson $R_c/W$ thresholds; `Kinematic Kalman Filter (KF)` tracks linear inertia with analytical uncertainty propagation. |
+| **3.1 Forecaster** | `show_advanced_options`, `strict_causal_features`, `min_width_m` | `False`, `False`, `100.0 m` | Under `show_advanced_options = True`, `strict_causal_features = True` prevents look-ahead leakage in hindcasts and `min_width_m` adjusts the width floor for narrow or mega-rivers. |
 
 ---
 
@@ -128,7 +135,7 @@ arcpy.RiverAnalysisTools.RiverSummaryStatistics(
 
 ## 6. Headless CLI Usage (`scripts/run_toolbox_cli.py`)
 
-Any of the 7 tools can be validated or executed from the command line using either readable names (`extract`, `bank-change`, ...) or Part/Tool numbers (`1.1`, `2.1`..`3.2`):
+Any of the 7 tools can be validated or executed from the command line using either readable names (`extract`, `bank-change`, ...) or Part/Tool numbers (`1.1`, `2.1`..`3.2`). When any initially disabled advanced CLI flag (excluding `imagery_source` and `period_combinations`) is supplied, `run_toolbox_cli.py` automatically sets `show_advanced_options = True` so progressive-disclosure gating never blocks explicit CLI overrides:
 
 ```powershell
 # List all 7 tools across Part 1, Part 2, and Part 3
@@ -169,4 +176,4 @@ python scripts/run_toolbox_cli.py forecast --use-headless `
 
 - **Geographic Coordinate System Error:** Tools `1.1`, `2.1`, `2.2`, `2.3`, `3.1`, and `3.2` require a **Projected Coordinate System (PCS)** (metric units such as UTM) on input polylines/transects. Reproject geographic (`EPSG:4326`) layers before running.
 - **Missing Credentials Error in Tool `1.1`:** If using `Direct Download (Copernicus CDSE + USGS M2M)`, verify explicit toolbox parameters, `credentials_json_file`, or environment variables (`CDSE_CLIENT_ID`, `USGS_USERNAME`) are populated—or switch to `Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required)`.
-- **Automated Verification Without ArcGIS License:** Run `pytest -v tests/test_toolbox_metadata_and_validation.py` to verify all 7 `.pyt` tool definitions, 100% XML parameter correspondence across all 8 `.pyt.xml` files, `GPStringHidden` secret masking, and `updateParameters`/`updateMessages` validation rules.
+- **Automated Verification Without ArcGIS License:** Run `pytest -v tests/test_toolbox_metadata_and_validation.py` to verify all 7 `.pyt` tool definitions, 100% XML parameter correspondence across all 8 `.pyt.xml` files, `GPStringHidden` secret masking, `show_advanced_options` / nested DEM / `period_combinations` gating parity, and `updateParameters`/`updateMessages` validation rules.

@@ -76,16 +76,18 @@ A major strength of Article 1 is backed-by-data comparison against simpler or pl
 
 ## 5. User Configurability & Hyperparameter Guide
 
-Article 1 should dedicate a subsection showing how domain experts tune parameters based on river morphology (both in `RiverAnalysisTools.pyt` Tool `1.1` and `river_analysis.extraction.extract_banklines`):
+Article 1 should dedicate a subsection showing how domain experts tune parameters based on river morphology (both in `RiverAnalysisTools.pyt` Tool `1.1`, where advanced tuning/DEM/credential parameters sit behind `show_advanced_options` progressive disclosure, and `river_analysis.extraction.extract_banklines`):
 
 | Parameter | Default | Physical Meaning & Effect on Results | When to Adjust |
 | :--- | :---: | :--- | :--- |
 | `buffer_km` | `10.0 km` | Lateral half-width search corridor around the user's guide polyline | Increase (`15–25 km`) for mega-braided floodplains; decrease (`2–5 km`) inside tight canyons or ponded floodplains |
+| `show_advanced_options` | `False` | Gates algorithmic, DEM, parallelism, and credential overrides in ArcGIS Pro Tool `1.1` GUI | Enable (`True`) in ArcGIS Pro (or pass advanced flags to `run_toolbox_cli.py`) when customizing parameters below |
 | `trim_km` | `1.0 km` | Terminal trim distance at upstream/downstream extremities | Increase slightly if oblique corridor boundaries produce end wrap-arounds |
 | `water_offset` | `0.0` | Linear shift (`-0.25` to `+0.25`) added to corridor-seeded Otsu `T_w` | Positive (`+0.05`) rejects wet silt/sandbars; negative (`-0.05`) recovers turbid/shallow threads |
 | `min_area_ha` | `2.0 ha` (`.pyt`) / `1.5 ha` (CLI) | Minimum contiguous water polygon area kept in Step 1 | Increase (`3–5 ha`) to drop dense farm ponds; decrease (`0.5–1.0 ha`) for narrow headwater streams |
 | `water_index_method` | `Ensemble Consensus` | Index mode (`Ensemble Consensus`, `MNDWI`, `AWEIsh`, `AWEInsh`, `NDWI`) | Use `AWEIsh` under heavy canyon/mountain shadows |
-| `use_dem_barrier` | `False` | Toggles optional 3D DEM valley-wall barrier (`barrier_relief_m = 30.0 m`) | Enable (`True`) for bedrock gorges, incised valleys, or steep alluvial fans |
+| `use_dem_barrier` | `False` | Toggles optional 3D DEM valley-wall barrier (`barrier_relief_m = 30.0 m`, nested under `show_advanced_options` & `use_dem_barrier`) | Enable (`True`) for bedrock gorges, incised valleys, or steep alluvial fans |
+| `save_monthly` | `False` | Displayed in GUI as *"Save Intermediate 9-Step Diagnostic Layers"* (`name="save_monthly"`) | Enable (`True`) to export intermediate Step 1–9 and `Diff*` layers |
 | `river_config_yaml` | Optional YAML | Piecewise station-km overrides for multi-regime mega-rivers | Supply when a single `1,000+ km` river spans gorge, meandering alluvial, and braided delta reaches |
 
 ---
@@ -101,3 +103,6 @@ Article 1 should dedicate a subsection showing how domain experts tune parameter
 | *(Optional Expansion Slot)* | **Africa / Europe / North America / Oceania** | User-supplied | Run `river-analysis extract` (Tool `1.1`) on Congo/Nile/Mississippi/Danube reaches | TBD upon run | — | — |
 
 ![Cross-Continental Extraction Overview](../figures/doc_01_continental_4river_overview.png)
+
+> [!NOTE]
+> For the peer-review scientific defensibility audit of Part 1 (including V1.2 radiometric/STAC fixes and V2.0 `EPSG:3857` / FABDEM-HAND roadmap limitations) and the cross-continental step-by-step case studies, see [`AUDIT_PART1_EXTRACTION_SCIENTIFIC_DEFENSIBILITY.md`](../audit/AUDIT_PART1_EXTRACTION_SCIENTIFIC_DEFENSIBILITY.md) and [`EMPIRICAL_STEP_BY_STEP_CASE_STUDIES.md`](../audit/EMPIRICAL_STEP_BY_STEP_CASE_STUDIES.md).

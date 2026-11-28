@@ -182,8 +182,9 @@ For each resolved NBM period (`Width_Change = -(NBM_L + NBM_R)`, `Migration = (N
 
 ### 5.4 Part 3 Tools 3.1 & 3.2: Coupled Forecasting (`forecasting.py`) and Dynamic Reporting (`reporting.py`)
 
-- **Coupled $C \pm W/2$ Forecasting (`forecast_migration`):** Builds pairwise transition rows $(t_1 \to t_2)$ using 31 features (`[c1, w1, vc, vw, dt, c_up1, c_dn1, c_curv, w_up1, w_dn1] + 21 MORPH_FIELDS`) to predict $(\Delta C, \Delta W)$ rather than independent banklines, guaranteeing zero crossovers with floor `W >= 100.0 m`. Benchmarks **6 models** on the last transition (`t2 == last_yr, t1 == prev_yr`): `Persistence`, `Ridge (alpha=10)`, `RandomForest (n=100, depth=8)`, `HistGBR (lr=0.06, iter=250, leaves=15, l2=10)`, `KinematicKalmanFilter` (class default `q_var=4.0, r_var=400.0`, instantiated in `train_and_benchmark()` at `q_var=3.0, r_var=400.0`), and `MLP ((64, 32))`. Generates multi-horizon banklines, centerlines, polygons, 95% CI uncertainty corridors (`rmse_h = base_rmse * clip((dt/4)^0.22, 0.70, 1.30)`), and 3-tier risk zones (`MultiTier_Risk_Zoning_<max_horizon>`). Includes `strict_causal_features: bool = False` (`_compute_causal_morph_features` recomputes `MORPH_FIELDS` strictly from $\{t \le t_1\}$ when `True`).
-- **Dynamic Reporting (`generate_summary_statistics`, `generate_insight_plots`):** Dynamically discovers all `NBM_*`, `Width_*`, `Stability_Hazard_*`, `Fluvial_Regime_*`, and `Planform_Mech_*` columns (eliminating legacy hardcoded `2000_2024` strings and literal KPI values), outputting 5 tables (`Overall_Statistics` / `Summary_Stats_Historical_Rates_and_Widths`, `Summary_Stats_Morphometrics_Kinematics`, `Summary_Stats_Regimes_and_Hazards`, `Summary_Stats_Forecast_Projections`, `Master_Executive_Summary_Statistics`) and 8 300-DPI PNG charts.
+- **Coupled $C \pm W/2$ Forecasting (`forecast_migration`):** Builds pairwise transition rows $(t_1 \to t_2)$ using 31 features (`[c1, w1, vc, vw, dt, c_up1, c_dn1, c_curv, w_up1, w_dn1] + 21 MORPH_FIELDS`) to predict $(\Delta C, \Delta W)$ rather than independent banklines, guaranteeing zero crossovers with configurable `min_width_m: float = 100.0` (`--min-width-m` in CLI, `show_advanced_options` in Tool `3.1`). Benchmarks **6 models** on the last transition (`t2 == last_yr, t1 == prev_yr`): `Persistence`, `Ridge (alpha=10)`, `RandomForest (n=100, depth=8)`, `HistGBR (lr=0.06, iter=250, leaves=15, l2=10)`, `KinematicKalmanFilter` (V1.2 fixes `measurements[1]` double-counting by initializing at `times[1]` and looping `range(2, n)`), and `MLP ((64, 32))` (V1.2 wraps targets in `TransformedTargetRegressor(StandardScaler())`). Generates multi-horizon banklines, centerlines, polygons, 95% CI uncertainty corridors (`rmse_h = base_rmse * clip((dt/4)^0.22, 0.70, 1.30)`, with cumulative envelope metadata reconciled in V1.2 to `max(rmse_h)` / `max(buf_dist)`), and 3-tier risk zones (`MultiTier_Risk_Zoning_<max_horizon>`). Includes `strict_causal_features: bool = False` (`_compute_causal_morph_features` recomputes `MORPH_FIELDS` strictly from $\{t \le t_1\}$ when `True`), and populates `ForecastResult.train_scores`/`val_scores` from `staged_predict` before calling `generate_insight_plots()`.
+- **Dynamic Reporting (`generate_summary_statistics`, `generate_insight_plots`):** Dynamically discovers all `NBM_*`, `Width_*`, `Stability_Hazard_*`, `Fluvial_Regime_*`, and `Planform_Mech_*` columns (eliminating legacy hardcoded `2000_2024` strings and literal KPI values), outputting 5 tables (`Overall_Statistics` / `Summary_Stats_Historical_Rates_and_Widths`, `Summary_Stats_Morphometrics_Kinematics`, `Summary_Stats_Regimes_and_Hazards`, `Summary_Stats_Forecast_Projections`, `Master_Executive_Summary_Statistics`) and 8 300-DPI PNG charts (V1.2 replaces all synthetic `np.random`/hardcoded fallback curves with honest `"Data Unavailable"` placeholders when called standalone with `None` args, and safely handles negative sklearn scores in Fig. 1).
+- **V1.2 Part 1–2 & Toolbox Progressive-Disclosure Upgrades (`ADR-015`):** `_stac_ingest.py` guards Sentinel-2 PB 04.00+ BOA `-0.1` against double-subtraction (`_extract_s2_scale_offset`, `harmonize_s2_reflectance`), enforces `GRA_NearestNeighbour` strictly on categorical/mask/QA bands vs. `GRA_Bilinear` on continuous optical bands (`_resample_alg_for_band`), and aligns water-seeded Otsu (`compute_water_seeded_otsu_mask`) with `stage03`. In Part 2, `change.py` fixes `WLR_SE` to true `m/yr` units (`s2_w = ss_res_w / (n_pts - 2)`), while `morphometrics.py` fixes `Asymmetry_Ratio` to true lateral-shift dominance, suppresses fabricated 2-epoch `Accel_C_m_yr2` (`NaN`/`None` when `< 3` epochs), and warns when `EPSG:3857` Web Mercator is detected. In `RiverAnalysisTools.pyt`, Tools `1.1` and `3.1` hide advanced parameters behind `show_advanced_options` (with nested `show_advanced_options and use_dem_barrier` gating in Tool `1.1`, `save_monthly` displayed as `"Save Intermediate 9-Step Diagnostic Layers"`, conditional `period_combinations` gating in Tools `2.2`/`2.4`, and automatic CLI enablement in `scripts/run_toolbox_cli.py`).
 
 ---
 
@@ -201,7 +202,7 @@ For each resolved NBM period (`Width_Change = -(NBM_L + NBM_R)`, `Migration = (N
 | `FluvialChannelClassifier` & `TopographicConstraint(mode="unilateral")` | `scripts/FluvialChannelClassifier.py`, `TopographicConstraint.py:586` | Coded & unit-tested | **`DORMANT_UNWIRED`** in `extract_corridor_full_9step.py` |
 | `Scale_Correction_k` (`1 / cosh(y / R)`) | `src/river_analysis/morphometrics.py:377` | Saved as transect attribute | **`DORMANT_UNWIRED`** (not multiplied onto distances/rates; PCS input is recommended instead) |
 | `forecast_migration(..., strict_causal_features=False)` | `src/river_analysis/forecasting.py:241,532` | Default `False` preserves legacy `.pyt` parity; `True` isolates $\{t \le t_1\}$ | **`ACTIVE_FLAG`** (requires Ghaghra re-benchmark under `True`) |
-| Minimum forecasted width floor | `src/river_analysis/forecasting.py:369,426,436,635` | `max(100.0, w_pred)` | `HARDCODED_CONSTANT` |
+| Minimum forecasted width floor | `src/river_analysis/forecasting.py`, `RiverAnalysisTools.pyt` (Tool `3.1`) | Configurable `min_width_m: float = 100.0` (`--min-width-m` CLI, `show_advanced_options` GUI) | `ACTIVE_FLAG` (V1.2 replaces hardcoded `100.0`) |
 
 ---
 
@@ -247,4 +248,26 @@ For each resolved NBM period (`Width_Change = -(NBM_L + NBM_R)`, `Migration = (N
 | `D4` | No Sentinel-1 SAR infill; no `B12 (swir22)` in Stage 1 | **Open** (unwired SAR dropdown removed cleanly from `.pyt`) | **V2.0:** Add `sentinel-1-rtc` SAR & `B12` exact `AWEIsh` |
 | `D5` | Steps 1–9 run spatial geometry in `EPSG:3857` ($\sec\phi$ bias) | **Open** (QA checks in UTM, geometry runs in `3857`) | **V2.0:** Migrate Steps 1–9 buffers/areas into stitched local-UTM chunks |
 | `D7` | `snap` `40 m` cap, `10,500 m` filter, dormant YAML keys & unwired classifier | **Open** (`_polygon_engine.py:1442,1453,3007`) | **V2.0:** Wire `TopographicConstraint(mode="unilateral")`, `FluvialChannelClassifier`, remove hard caps |
-| `D12b` | 1D transect ray projection & `100.0 m` width floor in forecasting | **Open** (`forecasting.py:369,635`) | **V2.0:** Intrinsic 2D curvilinear cutoff simulation & lower `10 m` floor |
+| `D12b` | 1D transect ray projection & `100.0 m` width floor in forecasting | **Partially Resolved in V1.2** (`min_width_m` configurable in Tool `3.1` / `forecast_migration`) | **V2.0:** Intrinsic 2D curvilinear cutoff simulation & Conformalized Quantile Regression (CQR) |
+
+---
+
+## 9. Scientific Defensibility Audits & Empirical Case-Study Gallery
+
+Full line-anchored peer-review audits and cross-continental empirical step-by-step case studies are archived in [`docs/audit/`](./audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md):
+
+| Audit Document | Coverage |
+| :--- | :--- |
+| [`MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md`](./audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md) | Independent Peer-Reviewer #2 scorecard (92 DOI entries verified), test-contract guardrails, and prioritized V1.2 / V2.0 matrix |
+| [`AUDIT_PART1_EXTRACTION_SCIENTIFIC_DEFENSIBILITY.md`](./audit/AUDIT_PART1_EXTRACTION_SCIENTIFIC_DEFENSIBILITY.md) | Part 1 (`Tool 1.1`) STAC radiometry, Otsu seeding, morphological steps 1–9 & DEM barrier audit |
+| [`AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md`](./audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md) | Part 2 (`Tools 2.1`–`2.4`) DSAS uncertainty, 29 morphometric fields & fluvial regime/hazard audit |
+| [`AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md`](./audit/AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md) | Part 3 (`Tools 3.1`–`3.2`) causal feature leakage, Kalman filter, $\Delta t^{0.22}$ scaling & reporting audit |
+| [`EMPIRICAL_STEP_BY_STEP_CASE_STUDIES.md`](./audit/EMPIRICAL_STEP_BY_STEP_CASE_STUDIES.md) | Quantitative good/challenging/edge case-study atlas across Brahmaputra, Yangtze, Ucayali & Yamuna `sample_data/` |
+
+### Empirical Case-Study Figure Gallery
+
+- ![Steps 1–2: Floodplain Pond Rejection vs. Edge Pockets](./figures/audit/audit_fig01_step1_step2_ponds_good_vs_edge.png)
+- ![Steps 3–4: Majuli Mega-Islands, Bridges & Gezhouba Dam Weld](./figures/audit/audit_fig02_step3_step4_islands_bridges_dam_weld.png)
+- ![Steps 5–8: Wuhan Confluence Resection & Ucayali Loop Pruning](./figures/audit/audit_fig03_step5_step6_step8_loop_pruning.png)
+- ![Step 9: Wet-Edge Alignment & Dual-Track Divergence](./figures/audit/audit_fig04_step9_wet_edge_good_vs_bad.png)
+- ![Parts 2–3: Non-Crossing Transects, Regimes & Coupled Forecasting (`sample_data/`)](./figures/audit/audit_fig05_part2_part3_transects_regimes_forecast.png)

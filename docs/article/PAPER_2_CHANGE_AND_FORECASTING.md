@@ -54,23 +54,23 @@ For Article 2's case study on a single long-span river, Tool `2.2` (Custom Perio
 ### 3.1 Existing Coupled Forecasting Formulation (`forecasting.py`)
 
 Forecasting Left and Right banks as uncoupled 1D regression targets causes Left banks to cross Right banks on multi-decade horizons. `Tool 3.1` solves this via **coupled Centerline + Width prediction**:
-$$\hat{C}(t_2) = C(t_1) + \widehat{\Delta C}, \qquad \hat{W}(t_2) = \max\big(100.0,\; W(t_1) + \widehat{\Delta W}\big)$$
+$$\hat{C}(t_2) = C(t_1) + \widehat{\Delta C}, \qquad \hat{W}(t_2) = \max\big(w_{\min},\; W(t_1) + \widehat{\Delta W}\big)$$
 $$\hat{d}_L(t_2) = \hat{C}(t_2) + \frac{1}{2}\hat{W}(t_2), \qquad \hat{d}_R(t_2) = \hat{C}(t_2) - \frac{1}{2}\hat{W}(t_2)$$
-using 31 state, neighborhood ($s \pm 1$), and morphometric features (`forecasting.py:67–90`), generating multi-horizon banklines, centerlines, wetted channel polygons, $\Delta t^{0.22}$-scaled 95% confidence setback corridors, and 3-tier `MultiTier_Risk_Zoning_<max_horizon>` layers.
+using 31 state, neighborhood ($s \pm 1$), and morphometric features (`forecasting.py`), where V1.2 exposes `min_width_m` ($w_{\min}$, default `100.0 m`) and `strict_causal_features` (`False` default for legacy parity; `True` for strictly causal $\{t \le t_1\}$ training features), fixes `KinematicKalmanFilter` `measurements[1]` double-counting, wraps `MLPRegressor` targets in `TransformedTargetRegressor(StandardScaler())`, and passes real `ForecastResult` (`train_scores`/`val_scores`) to `reporting.generate_insight_plots()` (replacing synthetic `np.random` fallbacks with honest `"Data Unavailable"` placeholders when data are absent). It generates multi-horizon banklines, centerlines, wetted channel polygons, $\Delta t^{0.22}$-scaled 95% confidence setback corridors, and 3-tier `MultiTier_Risk_Zoning_<max_horizon>` layers. See [`AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md`](../audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md) and [`MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md`](../audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md) for the full V1.2 Part 2–3 audit and V2.0 roadmap.
 
 ### 3.2 Baseline Benchmark Results (Ghaghra Ayodhya, 668 Transects, 13 Epochs `2000–2024`)
 
-Currently verified in [`docs/benchmarks/benchmark_model_comparison.csv`](../benchmarks/benchmark_model_comparison.csv) and [`docs/benchmarks/data_scaling_curves.csv`](../benchmarks/data_scaling_curves.csv):
+Verified verbatim from [`docs/benchmarks/benchmark_model_comparison.csv`](../benchmarks/benchmark_model_comparison.csv) (and [`docs/benchmarks/data_scaling_curves.csv`](../benchmarks/data_scaling_curves.csv)):
 
-| Model | Centerline RMSE (m) | Width RMSE (m) | Bank Hausdorff (m) |
-| :--- | ---: | ---: | ---: |
-| **HistGBR** | `591.15` | `307.98` | `1,929.05` |
-| **MLP (64, 32)** | `676.02` | `351.80` | `2,248.10` |
-| **Random Forest** | `751.40` | `369.51` | `2,670.40` |
-| **Ridge Regression** | `914.55` | `519.86` | `3,190.47` |
-| **Persistence (Linear Velocity)** | `1,528.21` | `723.70` | `5,152.27` |
+| Model | Train Time (s) | Epochs | Centerline RMSE (m) | Centerline MAE (m) | Centerline $R^2$ | Width RMSE (m) | Width MAE (m) | Width $R^2$ | Bankline Mean Error (m) | Hausdorff Distance (m) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Persistence (Velocity Extrapolation)** | `0.001` | `1` | `1528.21` | `1177.98` | `-2.6703` | `1842.19` | `1375.34` | `-1.3365` | `1342.42` | `4084.46` |
+| **Ridge Regression** | `0.029` | `1` | `729.68` | `574.0` | `0.1632` | `1008.46` | `754.71` | `0.2998` | `730.76` | `2953.07` |
+| **Random Forest** | `7.251` | `1` | `632.95` | `509.95` | `0.3704` | `979.55` | `754.6` | `0.3394` | `671.27` | `2000.12` |
+| **Gradient Boosting (HistGBR)** | `2.949` | `150` | `591.15` | `480.85` | `0.4508` | `963.14` | `721.33` | `0.3613` | `614.91` | `1929.05` |
+| **Multi-Layer Perceptron (MLP)** | `56.274` | `250` | `599.56` | `451.21` | `0.4351` | `1176.2` | `902.84` | `0.0475` | `654.22` | `2018.14` |
 
-*(Wait to confirm full `9`-model EKF / LSTM-style suite run under strictly causal features below before publishing final numbers.)*
+*(Note: Kinematic Kalman Filter is included in the 6-model `forecasting.py` suite; this legacy CSV was generated prior to V1.2 with `strict_causal_features=False`, and the causal V1.2 re-run across all 6+ candidate models is required prior to Article 2 publication — see Section 3.3 and [Part 3 Scientific Defensibility Audit](../audit/AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md).)*
 
 ![Ghaghra Ayodhya ML Benchmark & Scaling](../figures/doc_04_ml_benchmark_and_scaling.png)
 
