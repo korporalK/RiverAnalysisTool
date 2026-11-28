@@ -53,6 +53,54 @@ def _auto_utm_sr_from_fc(fc):
     return arcpy.SpatialReference(epsg), epsg
 
 
+def _pair_complementary_bank_dates(hits, tolerance_days=30):
+    dates_sorted = sorted({h["date"] for h in hits if h.get("date") is not None})
+    if not dates_sorted:
+        return {}, {}, []
+    if tolerance_days <= 0 or len(dates_sorted) < 2:
+        return {d: d for d in dates_sorted}, {}, []
+    pairs_by_date = defaultdict(set)
+    sides_by_date = defaultdict(set)
+    for h in hits:
+        d = h.get("date")
+        if d is None:
+            continue
+        pairs_by_date[d].add((int(h["tid"]), str(h["side"])))
+        sides_by_date[d].add(str(h["side"]))
+    clusters = [[dates_sorted[0]]]
+    cur_pairs = set(pairs_by_date[dates_sorted[0]])
+    cur_sides = set(sides_by_date[dates_sorted[0]])
+    for d in dates_sorted[1:]:
+        span_days = (d - clusters[-1][0]).days
+        d_pairs, d_sides = pairs_by_date[d], sides_by_date[d]
+        both_full = (cur_sides == {"L", "R"}) and (d_sides == {"L", "R"})
+        overlap_cnt = len(cur_pairs & d_pairs)
+        min_cnt = max(1, min(len(cur_pairs), len(d_pairs)))
+        is_comp = (overlap_cnt == 0) or (not both_full and (overlap_cnt / float(min_cnt)) <= 0.25)
+        if span_days <= tolerance_days and is_comp:
+            clusters[-1].append(d)
+            cur_pairs |= d_pairs
+            cur_sides |= d_sides
+        else:
+            clusters.append([d])
+            cur_pairs, cur_sides = set(d_pairs), set(d_sides)
+    date_map = {}
+    used = set()
+    for grp in clusters:
+        if len(grp) == 1:
+            date_map[grp[0]] = grp[0]
+            used.add(grp[0])
+        else:
+            avg_ord = int(round(sum(x.toordinal() for x in grp) / float(len(grp))))
+            rep = datetime.date.fromordinal(avg_ord)
+            while rep in used:
+                rep = rep + datetime.timedelta(days=1)
+            used.add(rep)
+            for x in grp:
+                date_map[x] = rep
+    return date_map, {}, []
+
+
 def _disambiguate_bank_hits(hits, sorted_tids=None, policy="continuity"):
     pol = str(policy or "continuity").strip().lower()
     if pol not in ("continuity", "outer_envelope"):
@@ -331,9 +379,62 @@ def run_custom_period_calculation(
     t_tid_field = _get_transect_id_field_name(transects_fc)
     uncy_field = next((f.name for f in arcpy.ListFields(calc_i_fc) if f.name.lower() in ("dsas_uncy", "uncertainty", "uncy")), None)
 
-    available_dates = sorted({
-        d for (v,) in arcpy.da.SearchCursor(calc_i_fc, [date_field]) for d in (_to_date_only(v),) if d is not None
-    })
+    baseline_geom = [row[0] for row in arcpy.da.SearchCursor(calc_b_fc, ["SHAPE@"])][0]
+
+    transect_rays = {}
+    sorted_tids = []
+    with arcpy.da.SearchCursor(calc_t_fc, [t_tid_field, "SHAPE@"]) as cur:
+        for tid_v, tg in cur:
+            if tid_v is None or tg is None:
+                continue
+            tid_int = int(tid_v)
+            sorted_tids.append(tid_int)
+            fp, lp = tg.firstPoint, tg.lastPoint
+            tlen = math.hypot(lp.X - fp.X, lp.Y - fp.Y) or 1.0
+            transect_rays[tid_int] = (fp.X, fp.Y, (lp.X - fp.X) / tlen, (lp.Y - fp.Y) / tlen)
+    sorted_tids = sorted(set(sorted_tids))
+
+    raw_hits_all = []
+    cols = [tid_field, date_field, bank_field, "SHAPE@"]
+    if uncy_field:
+        cols.append(uncy_field)
+    with arcpy.da.SearchCursor(calc_i_fc, cols) as cur:
+        for row in cur:
+            tid, dt_val, b_val, geom = row[0], row[1], row[2], row[3]
+            uncy_val = float(row[4]) if (uncy_field and row[4] is not None) else float(default_uncy_m)
+            if tid is None or geom is None:
+                continue
+            d_obj = _to_date_only(dt_val)
+            b_code = _bank_code(b_val)
+            if not d_obj or not b_code:
+                continue
+            tid_int = int(tid)
+            base_dist = float(geom.distanceTo(baseline_geom))
+            pt = geom.firstPoint if hasattr(geom, "firstPoint") else geom.centroid
+            if tid_int in transect_rays:
+                ox, oy, ux, uy = transect_rays[tid_int]
+                ray_dist = (pt.X - ox) * ux + (pt.Y - oy) * uy
+            else:
+                ray_dist = base_dist
+            raw_hits_all.append({
+                "tid": tid_int,
+                "date": d_obj,
+                "side": b_code,
+                "dist": float(ray_dist),
+                "base_dist": base_dist,
+                "uncy": uncy_val,
+            })
+
+    if not period_combinations and raw_hits_all:
+        date_map, _, _ = _pair_complementary_bank_dates(raw_hits_all, tolerance_days=30)
+        for item in raw_hits_all:
+            item["date"] = date_map.get(item["date"], item["date"])
+
+    available_dates = sorted({h["date"] for h in raw_hits_all})
+    if len(available_dates) < 2:
+        available_dates = sorted({
+            d for (v,) in arcpy.da.SearchCursor(calc_i_fc, [date_field]) for d in (_to_date_only(v),) if d is not None
+        })
     if len(available_dates) < 2:
         raise ValueError("At least two distinct survey dates are required in intersects.")
 
@@ -364,51 +465,7 @@ def run_custom_period_calculation(
         raise ValueError("No valid period combinations with Start Date < End Date were found.")
 
     all_needed_dates = {s_d for s_d, _ in unique_pairs} | {e_d for _, e_d in unique_pairs}
-    baseline_geom = [row[0] for row in arcpy.da.SearchCursor(calc_b_fc, ["SHAPE@"])][0]
-
-    transect_rays = {}
-    sorted_tids = []
-    with arcpy.da.SearchCursor(calc_t_fc, [t_tid_field, "SHAPE@"]) as cur:
-        for tid_v, tg in cur:
-            if tid_v is None or tg is None:
-                continue
-            tid_int = int(tid_v)
-            sorted_tids.append(tid_int)
-            fp, lp = tg.firstPoint, tg.lastPoint
-            tlen = math.hypot(lp.X - fp.X, lp.Y - fp.Y) or 1.0
-            transect_rays[tid_int] = (fp.X, fp.Y, (lp.X - fp.X) / tlen, (lp.Y - fp.Y) / tlen)
-    sorted_tids = sorted(set(sorted_tids))
-
-    raw_hits = []
-    cols = [tid_field, date_field, bank_field, "SHAPE@"]
-    if uncy_field:
-        cols.append(uncy_field)
-    with arcpy.da.SearchCursor(calc_i_fc, cols) as cur:
-        for row in cur:
-            tid, dt_val, b_val, geom = row[0], row[1], row[2], row[3]
-            uncy_val = float(row[4]) if (uncy_field and row[4] is not None) else float(default_uncy_m)
-            if tid is None or geom is None:
-                continue
-            d_obj = _to_date_only(dt_val)
-            b_code = _bank_code(b_val)
-            if not d_obj or not b_code or d_obj not in all_needed_dates:
-                continue
-            tid_int = int(tid)
-            base_dist = float(geom.distanceTo(baseline_geom))
-            pt = geom.firstPoint if hasattr(geom, "firstPoint") else geom.centroid
-            if tid_int in transect_rays:
-                ox, oy, ux, uy = transect_rays[tid_int]
-                ray_dist = (pt.X - ox) * ux + (pt.Y - oy) * uy
-            else:
-                ray_dist = base_dist
-            raw_hits.append({
-                "tid": tid_int,
-                "date": d_obj,
-                "side": b_code,
-                "dist": float(ray_dist),
-                "base_dist": base_dist,
-                "uncy": uncy_val,
-            })
+    raw_hits = [h for h in raw_hits_all if h["date"] in all_needed_dates]
 
     resolved = _disambiguate_bank_hits(raw_hits, sorted_tids=sorted_tids, policy=multi_hit_policy)
     data_by_transect = defaultdict(dict)

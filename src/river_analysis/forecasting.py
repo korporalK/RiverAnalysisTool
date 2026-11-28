@@ -223,13 +223,22 @@ def _compute_causal_morph_features(
 
     yr_last = years_sub[-1]
     yr_prev = years_sub[-2] if len(years_sub) > 1 else yr_last
-    dt_r = max(1.0, float(yr_last - yr_prev))
+    dt_r = max(1.0 / 365.25, float(yr_last - yr_prev)) if yr_last != yr_prev else 1.0
 
-    c_arr = p_c[yr_last].to_numpy(dtype=np.float64)
-    w_arr = p_w[yr_last].to_numpy(dtype=np.float64)
-    l_arr = p_l[yr_last].to_numpy(dtype=np.float64)
-    r_arr = p_r[yr_last].to_numpy(dtype=np.float64)
-    v_arr = (c_arr - p_c[yr_prev].to_numpy(dtype=np.float64)) / dt_r
+    def _finite_series_arr(df_mat: pd.DataFrame, col_key: Any, fallback_df: pd.DataFrame) -> np.ndarray:
+        s = pd.to_numeric(df_mat[col_key], errors="coerce")
+        if s.isna().any():
+            s = pd.to_numeric(fallback_df.ffill(axis=1).bfill(axis=1)[col_key], errors="coerce")
+        return s.interpolate(method="linear", limit_direction="both").fillna(0.0).to_numpy(dtype=np.float64)
+
+    c_arr = _finite_series_arr(p_c, yr_last, p_c)
+    w_arr = np.maximum(1e-3, _finite_series_arr(p_w, yr_last, p_w))
+    l_arr = _finite_series_arr(p_l, yr_last, p_l)
+    r_arr = _finite_series_arr(p_r, yr_last, p_r)
+    c_prev_arr = _finite_series_arr(p_c, yr_prev, p_c)
+    l_prev_arr = _finite_series_arr(p_l, yr_prev, p_l)
+    r_prev_arr = _finite_series_arr(p_r, yr_prev, p_r)
+    v_arr = (c_arr - c_prev_arr) / dt_r
 
     cx = np.array([t_data[tid]["origin_x"] + c_arr[i] * t_data[tid]["ux"] for i, tid in enumerate(sorted_tids)])
     cy = np.array([t_data[tid]["origin_y"] + c_arr[i] * t_data[tid]["uy"] for i, tid in enumerate(sorted_tids)])
@@ -273,8 +282,8 @@ def _compute_causal_morph_features(
 
     mean_w = max(1.0, float(np.mean(w_arr)))
     norm_w = w_arr / mean_w
-    dl = l_arr - p_l[yr_prev].to_numpy(dtype=np.float64)
-    dr = r_arr - p_r[yr_prev].to_numpy(dtype=np.float64)
+    dl = l_arr - l_prev_arr
+    dr = r_arr - r_prev_arr
     asym = np.clip((dl + dr) / (np.abs(dl) + np.abs(dr) + 1e-3), -1.0, 1.0)
 
     neck_d = np.full(n_t, 10000.0)
@@ -291,12 +300,15 @@ def _compute_causal_morph_features(
     r2_lin = np.ones(n_t)
     yr_vals = np.array(years_sub, dtype=np.float64)
     for i in range(n_t):
-        cs = p_c.iloc[i].to_numpy(dtype=np.float64)
+        cs_raw = p_c.iloc[i].to_numpy(dtype=np.float64)
+        valid_c = np.isfinite(cs_raw) & np.isfinite(yr_vals)
+        cs = cs_raw[valid_c]
+        yrs_c = yr_vals[valid_c]
         deltas = np.diff(cs)
         vol[i] = float(np.std(deltas)) if len(deltas) > 0 else 0.0
-        if len(yr_vals) >= 2 and np.ptp(yr_vals) > 0:
-            sl, ic = np.polyfit(yr_vals, cs, 1)
-            yp = sl * yr_vals + ic
+        if len(yrs_c) >= 2 and np.ptp(yrs_c) > 0:
+            sl, ic = np.polyfit(yrs_c, cs, 1)
+            yp = sl * yrs_c + ic
             ssr = float(np.sum((cs - yp) ** 2))
             sst = float(np.sum((cs - np.mean(cs)) ** 2))
             r2_lin[i] = max(0.0, 1.0 - ssr / sst) if sst > 0 else 1.0
@@ -367,31 +379,52 @@ def build_training_matrix(
         for idx2 in range(idx1 + 1, len(years)):
             t2 = years[idx2]
             dt = float(t2 - t1)
+            if not math.isfinite(dt) or dt <= 0.0:
+                continue
             span_steps = int(idx2 - idx1)
             for i, tid in enumerate(sorted_tids):
                 c1 = float(p_center.loc[tid, t1])
                 w1 = float(p_width.loc[tid, t1])
+                c2 = float(p_center.loc[tid, t2])
+                w2 = float(p_width.loc[tid, t2])
+                if not (
+                    math.isfinite(c1)
+                    and math.isfinite(w1)
+                    and math.isfinite(c2)
+                    and math.isfinite(w2)
+                    and w1 > 0.0
+                    and w2 > 0.0
+                ):
+                    continue
                 if idx1 > 0:
                     t_prior = years[idx1 - 1]
-                    dt_p = max(1.0, float(t1 - t_prior))
-                    vc = (c1 - float(p_center.loc[tid, t_prior])) / dt_p
-                    vw = (w1 - float(p_width.loc[tid, t_prior])) / dt_p
-                    has_prior_vel = 1.0
+                    dt_p = max(1.0 / 365.25, float(t1 - t_prior))
+                    c_prior = float(p_center.loc[tid, t_prior])
+                    w_prior = float(p_width.loc[tid, t_prior])
+                    if math.isfinite(c_prior) and math.isfinite(w_prior):
+                        vc = (c1 - c_prior) / dt_p
+                        vw = (w1 - w_prior) / dt_p
+                        has_prior_vel = 1.0
+                    else:
+                        vc, vw = 0.0, 0.0
+                        has_prior_vel = 0.0
                 else:
                     vc, vw = 0.0, 0.0
                     has_prior_vel = 0.0
 
                 i_up1 = max(0, i - 1)
                 i_dn1 = min(n_transects - 1, i + 1)
-                c_up1 = float(p_center.iloc[i_up1][t1])
-                c_dn1 = float(p_center.iloc[i_dn1][t1])
+                c_up1_raw = float(p_center.iloc[i_up1][t1])
+                c_dn1_raw = float(p_center.iloc[i_dn1][t1])
+                c_up1 = c_up1_raw if math.isfinite(c_up1_raw) else c1
+                c_dn1 = c_dn1_raw if math.isfinite(c_dn1_raw) else c1
                 c_curv = c1 - (c_up1 + c_dn1) / 2.0
-                w_up1 = float(p_width.iloc[i_up1][t1])
-                w_dn1 = float(p_width.iloc[i_dn1][t1])
+                w_up1_raw = float(p_width.iloc[i_up1][t1])
+                w_dn1_raw = float(p_width.iloc[i_dn1][t1])
+                w_up1 = w_up1_raw if math.isfinite(w_up1_raw) else w1
+                w_dn1 = w_dn1_raw if math.isfinite(w_dn1_raw) else w1
                 m_feats = morph_t1.get(tid, [0.0] * len(MORPH_FIELDS))
 
-                c2 = float(p_center.loc[tid, t2])
-                w2 = float(p_width.loc[tid, t2])
                 log_w_ratio = math.log(max(w2, 1e-3) / max(w1, 1e-3))
                 feature_vec = [c1, w1, vc, vw, dt, c_up1, c_dn1, c_curv, w_up1, w_dn1] + m_feats + [has_prior_vel]
                 feature_vec = [float(v) if math.isfinite(float(v)) else 0.0 for v in feature_vec]
@@ -467,6 +500,34 @@ def _compute_bilateral_metrics(
 ) -> Dict[str, float]:
     """Computes bilateral Left+Right bank errors, Hausdorff, Modified Hausdorff, and Polygon IoU."""
     from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+
+    c_true = np.asarray(c_true, dtype=np.float64)
+    w_true = np.asarray(w_true, dtype=np.float64)
+    c_pred = np.asarray(c_pred, dtype=np.float64)
+    w_pred = np.asarray(w_pred, dtype=np.float64)
+    tids_arr = np.asarray(tids)
+
+    valid = np.isfinite(c_true) & np.isfinite(w_true) & np.isfinite(c_pred) & np.isfinite(w_pred)
+    if not np.any(valid):
+        return {
+            "Centerline_RMSE_m": 0.0,
+            "Centerline_MAE_m": 0.0,
+            "Centerline_R2": 0.0,
+            "Width_RMSE_m": 0.0,
+            "Width_MAE_m": 0.0,
+            "Width_R2": 0.0,
+            "Bankline_Mean_Error_m": 0.0,
+            "Left_Bank_RMSE_m": 0.0,
+            "Right_Bank_RMSE_m": 0.0,
+            "Hausdorff_Distance_m": 0.0,
+            "Modified_Hausdorff_m": 0.0,
+            "Polygon_IoU": 0.0,
+        }
+    c_true = c_true[valid]
+    w_true = w_true[valid]
+    c_pred = c_pred[valid]
+    w_pred = w_pred[valid]
+    tids = tids_arr[valid]
 
     rmse_c = math.sqrt(mean_squared_error(c_true, c_pred))
     mae_c = float(mean_absolute_error(c_true, c_pred))
@@ -922,6 +983,22 @@ def train_and_benchmark(
     include_extended_models: bool = False,
 ) -> Dict[str, Any]:
     """Executes the comparative hindcast benchmark, Spatio-Temporal CV, CQR calibration, and fits production model."""
+    if df_samples.empty:
+        raise ValueError("No multi-epoch training samples available for forecasting.")
+    finite_sample_mask = (
+        np.isfinite(pd.to_numeric(df_samples["y_c"], errors="coerce"))
+        & np.isfinite(pd.to_numeric(df_samples["y_w"], errors="coerce"))
+        & np.isfinite(pd.to_numeric(df_samples["c1"], errors="coerce"))
+        & np.isfinite(pd.to_numeric(df_samples["c2"], errors="coerce"))
+        & np.isfinite(pd.to_numeric(df_samples["w1"], errors="coerce"))
+        & np.isfinite(pd.to_numeric(df_samples["w2"], errors="coerce"))
+        & np.isfinite(pd.to_numeric(df_samples["dt"], errors="coerce"))
+    )
+    if not finite_sample_mask.all():
+        df_samples = df_samples[finite_sample_mask].reset_index(drop=True)
+    if df_samples.empty:
+        raise ValueError("No finite multi-epoch training samples available after filtering NaN rows.")
+
     w_curr_ref = morph_data_res.get("w_curr_arr", df_samples["w1"].to_numpy(dtype=np.float64))
     w_floor = _resolve_min_width_m(min_width_m, min_width_ratio, w_curr_ref)
 
@@ -1086,11 +1163,21 @@ def train_and_benchmark(
         wp_arr = np.zeros(len(tids), dtype=np.float64)
         for j, tid in enumerate(tids):
             tid_i = int(tid)
-            r_seq = _get_uncy_series(morph_data_res, tid_i, hist_years)
-            meas_c = [float(morph_data_res["p_center"].loc[tid_i, yr]) for yr in hist_years]
-            meas_w = [float(morph_data_res["p_width"].loc[tid_i, yr]) for yr in hist_years]
-            cp, _, _ = kf_c.filter_and_forecast(hist_years, meas_c, float(dt_test[j]), r_vars=r_seq)
-            wp, _, _ = kf_w.filter_and_forecast(hist_years, meas_w, float(dt_test[j]), r_vars=r_seq)
+            r_seq_all = _get_uncy_series(morph_data_res, tid_i, hist_years)
+            raw_c = [float(morph_data_res["p_center"].loc[tid_i, yr]) for yr in hist_years]
+            raw_w = [float(morph_data_res["p_width"].loc[tid_i, yr]) for yr in hist_years]
+            valid_kf = [
+                (yr, mc, mw, rv)
+                for yr, mc, mw, rv in zip(hist_years, raw_c, raw_w, r_seq_all)
+                if math.isfinite(mc) and math.isfinite(mw)
+            ]
+            if valid_kf:
+                ky, kc_seq, kw_seq, kr_seq = zip(*valid_kf)
+                cp, _, _ = kf_c.filter_and_forecast(list(ky), list(kc_seq), float(dt_test[j]), r_vars=list(kr_seq))
+                wp, _, _ = kf_w.filter_and_forecast(list(ky), list(kw_seq), float(dt_test[j]), r_vars=list(kr_seq))
+            else:
+                cp = float(c_init_test[j])
+                wp = float(w_init_test[j])
             cp_arr[j] = cp
             wp_arr[j] = max(w_floor, wp)
         kf_c_pred_test, kf_w_pred_test = cp_arr, wp_arr
@@ -1434,12 +1521,15 @@ def forecast_migration(
 
         X_pred = []
         for i, tid in enumerate(sorted_tids):
-            c1, w1, vc = float(c_curr_arr[i]), float(w_curr_arr[i]), float(v_curr_arr[i])
-            vw = (w1 - float(morph_res["p_width"][prev_yr].iloc[i])) / max(1.0, float(recent_yr - prev_yr))
+            c1 = _safe_float(c_curr_arr[i])
+            w1 = max(w_floor, _safe_float(w_curr_arr[i]))
+            vc = _safe_float(v_curr_arr[i])
+            w_prev_raw = _safe_float(morph_res["p_width"][prev_yr].iloc[i])
+            vw = (w1 - w_prev_raw) / max(1.0 / 365.25, float(recent_yr - prev_yr)) if (recent_yr != prev_yr and w_prev_raw > 0.0) else 0.0
             i_up1, i_dn1 = max(0, i - 1), min(n_transects - 1, i + 1)
-            c_up1, c_dn1 = float(c_curr_arr[i_up1]), float(c_curr_arr[i_dn1])
+            c_up1, c_dn1 = _safe_float(c_curr_arr[i_up1]), _safe_float(c_curr_arr[i_dn1])
             c_curv = c1 - (c_up1 + c_dn1) / 2.0
-            w_up1, w_dn1 = float(w_curr_arr[i_up1]), float(w_curr_arr[i_dn1])
+            w_up1, w_dn1 = max(w_floor, _safe_float(w_curr_arr[i_up1])), max(w_floor, _safe_float(w_curr_arr[i_dn1]))
             has_pv = 1.0 if len(years) >= 2 else 0.0
             feat = [c1, w1, vc, vw, dt_fut, c_up1, c_dn1, c_curv, w_up1, w_dn1] + causal_recent.get(tid, [0.0] * len(MORPH_FIELDS)) + [has_pv]
             X_pred.append([float(v) if math.isfinite(float(v)) else 0.0 for v in feat])
@@ -1454,9 +1544,22 @@ def forecast_migration(
             kf_c = KinematicKalmanFilter(q_var=3.0, r_var=400.0)
             kf_w = KinematicKalmanFilter(q_var=3.0, r_var=400.0)
             for i, tid in enumerate(sorted_tids):
-                r_seq = _get_uncy_series(morph_res, int(tid), years)
-                cp, _, c_std = kf_c.filter_and_forecast(years, [float(morph_res["p_center"].loc[tid, yr]) for yr in years], dt_fut, r_vars=r_seq)
-                wp, _, _ = kf_w.filter_and_forecast(years, [float(morph_res["p_width"].loc[tid, yr]) for yr in years], dt_fut, r_vars=r_seq)
+                r_seq_all = _get_uncy_series(morph_res, int(tid), years)
+                raw_c = [float(morph_res["p_center"].loc[tid, yr]) for yr in years]
+                raw_w = [float(morph_res["p_width"].loc[tid, yr]) for yr in years]
+                valid_kf = [
+                    (yr, mc, mw, rv)
+                    for yr, mc, mw, rv in zip(years, raw_c, raw_w, r_seq_all)
+                    if math.isfinite(mc) and math.isfinite(mw)
+                ]
+                if valid_kf:
+                    ky, kc_seq, kw_seq, kr_seq = zip(*valid_kf)
+                    cp, _, c_std = kf_c.filter_and_forecast(list(ky), list(kc_seq), dt_fut, r_vars=list(kr_seq))
+                    wp, _, _ = kf_w.filter_and_forecast(list(ky), list(kw_seq), dt_fut, r_vars=list(kr_seq))
+                else:
+                    cp = _safe_float(c_curr_arr[i])
+                    wp = _safe_float(w_curr_arr[i])
+                    c_std = max(1.0, base_rmse)
                 kf_c_arr[i] = cp
                 kf_w_arr[i] = max(w_floor, wp)
                 kf_std_arr[i] = c_std

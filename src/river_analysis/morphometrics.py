@@ -34,6 +34,7 @@ from shapely.geometry import LineString, Point
 
 from river_analysis.change import (
     disambiguate_bank_hits,
+    pair_complementary_bank_dates,
     reproject_layers_if_web_mercator,
 )
 from river_analysis.io import parse_date_value, read_vector, write_vector
@@ -271,6 +272,7 @@ def compute_morphometrics(
     max_rc_w_cap: float = 50.0,
     multi_hit_policy: str = "continuity",
     default_uncy_m: float = 10.0,
+    epoch_pair_tolerance_days: int = 30,
 ) -> Dict[str, Any]:
     """
     Tool 3: Computes all 29 canonical morphodynamic & kinematic fields across 7
@@ -355,6 +357,18 @@ def compute_morphometrics(
     if not raw_hit_items:
         raise ValueError("No matching intersection records found for morphometrics calculation.")
 
+    date_map, epoch_frac_map, paired_groups = pair_complementary_bank_dates(
+        raw_hit_items, tolerance_days=epoch_pair_tolerance_days
+    )
+    if paired_groups:
+        logger.info(
+            "Paired %d complementary single-bank survey group(s) in morphometrics: %s",
+            len(paired_groups),
+            [(str(rep), [str(x) for x in grp]) for rep, grp in paired_groups],
+        )
+    for item in raw_hit_items:
+        item["date"] = date_map.get(item["date"], item["date"])
+
     # Unified deterministic multi-hit disambiguation shared with Tools 2.1 and 2.2
     resolved_hits = disambiguate_bank_hits(raw_hit_items, sorted_tids=sorted_tids, policy=multi_hit_policy)
     clean_records = []
@@ -371,15 +385,21 @@ def compute_morphometrics(
         })
 
     dates_sorted = sorted(dates_set)
-    d_0 = dates_sorted[0]
-    t_rel_arr = np.array([(d - d_0).days / 365.25 for d in dates_sorted], dtype=np.float64)
+    f_0 = epoch_frac_map.get(dates_sorted[0], float(dates_sorted[0].year))
+    t_rel_arr = np.array(
+        [
+            epoch_frac_map.get(d, d.year + (d - datetime.date(d.year, 1, 1)).days / 365.25) - f_0
+            for d in dates_sorted
+        ],
+        dtype=np.float64,
+    )
     raw_years = [d.year for d in dates_sorted]
     years_unique = len(raw_years) == len(set(raw_years))
     if years_unique:
         col_keys: List[Any] = raw_years
     else:
         col_keys = [
-            round(d.year + (d - datetime.date(d.year, 1, 1)).days / 365.25, 4)
+            round(epoch_frac_map.get(d, d.year + (d - datetime.date(d.year, 1, 1)).days / 365.25), 4)
             for d in dates_sorted
         ]
     date_to_col = dict(zip(dates_sorted, col_keys))
@@ -441,7 +461,8 @@ def compute_morphometrics(
     normal_width_arr = _compute_local_normal_widths(
         cx_curr, cy_curr, lx_curr, ly_curr, rx_curr, ry_curr, w_curr_arr
     )
-    w_mean = max(float(np.nanmean(normal_width_arr)), 1e-3)
+    finite_nw = normal_width_arr[np.isfinite(normal_width_arr)]
+    w_mean = max(float(np.mean(finite_nw)) if len(finite_nw) > 0 else 100.0, 1e-3)
 
     # Family 1: Kinematics & Temporal Derivatives (fractional-year dt, no fake ffill zeros)
     v_curr = np.full(n_transects, np.nan, dtype=np.float64)

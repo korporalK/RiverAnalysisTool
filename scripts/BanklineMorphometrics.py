@@ -75,6 +75,65 @@ def _parse_date_val(val):
     return None
 
 
+def _pair_complementary_bank_dates(hits, tolerance_days=30):
+    dates_sorted = sorted({h["date"] for h in hits if h.get("date") is not None})
+    if not dates_sorted:
+        return {}, {}, []
+
+    def _frac_year(d):
+        return float(d.year) + (d - datetime.date(d.year, 1, 1)).days / 365.25
+
+    if tolerance_days <= 0 or len(dates_sorted) < 2:
+        return {d: d for d in dates_sorted}, {d: _frac_year(d) for d in dates_sorted}, []
+
+    pairs_by_date = defaultdict(set)
+    sides_by_date = defaultdict(set)
+    for h in hits:
+        d = h.get("date")
+        if d is None:
+            continue
+        pairs_by_date[d].add((int(h["tid"]), str(h["side"])))
+        sides_by_date[d].add(str(h["side"]))
+
+    clusters = [[dates_sorted[0]]]
+    cur_pairs = set(pairs_by_date[dates_sorted[0]])
+    cur_sides = set(sides_by_date[dates_sorted[0]])
+    for d in dates_sorted[1:]:
+        span_days = (d - clusters[-1][0]).days
+        d_pairs = pairs_by_date[d]
+        d_sides = sides_by_date[d]
+        both_full = (cur_sides == {"L", "R"}) and (d_sides == {"L", "R"})
+        overlap_cnt = len(cur_pairs & d_pairs)
+        min_cnt = max(1, min(len(cur_pairs), len(d_pairs)))
+        is_complementary = (overlap_cnt == 0) or (not both_full and (overlap_cnt / float(min_cnt)) <= 0.25)
+        if span_days <= tolerance_days and is_complementary:
+            clusters[-1].append(d)
+            cur_pairs |= d_pairs
+            cur_sides |= d_sides
+        else:
+            clusters.append([d])
+            cur_pairs = set(d_pairs)
+            cur_sides = set(d_sides)
+
+    date_map, frac_map, paired_groups = {}, {}, []
+    for grp in clusters:
+        if len(grp) == 1:
+            d = grp[0]
+            date_map[d] = d
+            frac_map[d] = _frac_year(d)
+        else:
+            avg_ord = int(round(sum(x.toordinal() for x in grp) / float(len(grp))))
+            rep_date = datetime.date.fromordinal(avg_ord)
+            while rep_date in frac_map:
+                rep_date = rep_date + datetime.timedelta(days=1)
+            mean_frac = sum(_frac_year(x) for x in grp) / float(len(grp))
+            for x in grp:
+                date_map[x] = rep_date
+            frac_map[rep_date] = mean_frac
+            paired_groups.append((rep_date, grp))
+    return date_map, frac_map, paired_groups
+
+
 def _disambiguate_bank_hits(hits, sorted_tids=None, policy="continuity"):
     pol = str(policy or "continuity").strip().lower()
     if pol not in ("continuity", "outer_envelope"):
@@ -365,6 +424,10 @@ def calculate_bankline_morphometrics(
     if not raw_hit_items:
         raise ValueError("No matching intersection records found for morphometrics calculation.")
 
+    date_map, epoch_frac_map, _ = _pair_complementary_bank_dates(raw_hit_items, tolerance_days=30)
+    for item in raw_hit_items:
+        item["date"] = date_map.get(item["date"], item["date"])
+
     resolved_hits = _disambiguate_bank_hits(raw_hit_items, sorted_tids=sorted_tids, policy=multi_hit_policy)
     clean_records = []
     dates_set = set()
@@ -379,12 +442,18 @@ def calculate_bankline_morphometrics(
         })
 
     dates_sorted = sorted(dates_set)
-    d_0 = dates_sorted[0]
-    t_rel_arr = np.array([(d - d_0).days / 365.25 for d in dates_sorted], dtype=np.float64)
+    f_0 = epoch_frac_map.get(dates_sorted[0], float(dates_sorted[0].year))
+    t_rel_arr = np.array(
+        [
+            epoch_frac_map.get(d, d.year + (d - datetime.date(d.year, 1, 1)).days / 365.25) - f_0
+            for d in dates_sorted
+        ],
+        dtype=np.float64,
+    )
     raw_years = [d.year for d in dates_sorted]
     years_unique = len(raw_years) == len(set(raw_years))
     col_keys = raw_years if years_unique else [
-        round(d.year + (d - datetime.date(d.year, 1, 1)).days / 365.25, 4)
+        round(epoch_frac_map.get(d, d.year + (d - datetime.date(d.year, 1, 1)).days / 365.25), 4)
         for d in dates_sorted
     ]
     date_to_col = dict(zip(dates_sorted, col_keys))

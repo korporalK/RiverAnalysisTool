@@ -70,6 +70,54 @@ def _auto_utm_sr_from_fc(fc):
     return arcpy.SpatialReference(epsg), epsg
 
 
+def _pair_complementary_bank_dates(hits, tolerance_days=30):
+    dates_sorted = sorted({h["date"] for h in hits if h.get("date") is not None})
+    if not dates_sorted:
+        return {}, {}, []
+    if tolerance_days <= 0 or len(dates_sorted) < 2:
+        return {d: d for d in dates_sorted}, {}, []
+    pairs_by_date = defaultdict(set)
+    sides_by_date = defaultdict(set)
+    for h in hits:
+        d = h.get("date")
+        if d is None:
+            continue
+        pairs_by_date[d].add((int(h["tid"]), str(h["side"])))
+        sides_by_date[d].add(str(h["side"]))
+    clusters = [[dates_sorted[0]]]
+    cur_pairs = set(pairs_by_date[dates_sorted[0]])
+    cur_sides = set(sides_by_date[dates_sorted[0]])
+    for d in dates_sorted[1:]:
+        span_days = (d - clusters[-1][0]).days
+        d_pairs, d_sides = pairs_by_date[d], sides_by_date[d]
+        both_full = (cur_sides == {"L", "R"}) and (d_sides == {"L", "R"})
+        overlap_cnt = len(cur_pairs & d_pairs)
+        min_cnt = max(1, min(len(cur_pairs), len(d_pairs)))
+        is_comp = (overlap_cnt == 0) or (not both_full and (overlap_cnt / float(min_cnt)) <= 0.25)
+        if span_days <= tolerance_days and is_comp:
+            clusters[-1].append(d)
+            cur_pairs |= d_pairs
+            cur_sides |= d_sides
+        else:
+            clusters.append([d])
+            cur_pairs, cur_sides = set(d_pairs), set(d_sides)
+    date_map = {}
+    used = set()
+    for grp in clusters:
+        if len(grp) == 1:
+            date_map[grp[0]] = grp[0]
+            used.add(grp[0])
+        else:
+            avg_ord = int(round(sum(x.toordinal() for x in grp) / float(len(grp))))
+            rep = datetime.date.fromordinal(avg_ord)
+            while rep in used:
+                rep = rep + datetime.timedelta(days=1)
+            used.add(rep)
+            for x in grp:
+                date_map[x] = rep
+    return date_map, {}, []
+
+
 def _disambiguate_bank_hits(hits, sorted_tids=None, policy="continuity"):
     """
     Deterministic multi-hit disambiguation shared across Tools 2.1, 2.2, and 2.3.
@@ -877,6 +925,7 @@ def calculate_and_write_statistics(
                         raw_hit_items.append({
                             "tid": tid_int,
                             "date": py_date,
+                            "orig_date": py_date,
                             "side": side_char,
                             "dist": float(ray_dist),
                             "point": geom,
@@ -888,10 +937,19 @@ def calculate_and_write_statistics(
         if right_intersects_fc:
             collect_hits(right_intersects_fc, "R")
 
+        date_map, _, _ = _pair_complementary_bank_dates(raw_hit_items, tolerance_days=30)
+        for item in raw_hit_items:
+            item["date"] = date_map.get(item["date"], item["date"])
+        unique_dates = {item["date"] for item in raw_hit_items}
+
         resolved = _disambiguate_bank_hits(raw_hit_items, sorted_tids=sorted_tids, policy=multi_hit_policy)
         all_intersects = defaultdict(lambda: defaultdict(dict))
         for (tid_int, d_obj, side_char), item in resolved.items():
-            all_intersects[tid_int][d_obj][side_char] = {"point": item["point"], "uncy": item["uncy"]}
+            all_intersects[tid_int][d_obj][side_char] = {
+                "point": item["point"],
+                "uncy": item["uncy"],
+                "orig_date": item.get("orig_date", d_obj),
+            }
 
         sorted_dates = sorted(unique_dates)
         sorted_years = sorted({d.year for d in sorted_dates})
@@ -933,8 +991,8 @@ def calculate_and_write_statistics(
                 if not transect_intersects:
                     continue
 
-                left_rate_data = [{"date": d, "point": p["L"]["point"], "uncy": p["L"]["uncy"]} for d, p in transect_intersects.items() if "L" in p]
-                right_rate_data = [{"date": d, "point": p["R"]["point"], "uncy": p["R"]["uncy"]} for d, p in transect_intersects.items() if "R" in p]
+                left_rate_data = [{"date": p["L"]["orig_date"], "point": p["L"]["point"], "uncy": p["L"]["uncy"]} for d, p in transect_intersects.items() if "L" in p]
+                right_rate_data = [{"date": p["R"]["orig_date"], "point": p["R"]["point"], "uncy": p["R"]["uncy"]} for d, p in transect_intersects.items() if "R" in p]
 
                 if left_rate_data:
                     process_bank_rates(row, left_rate_data, "L", update_fields, linregress, baseline_geom, nbm_l_field)

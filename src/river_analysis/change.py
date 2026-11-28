@@ -211,6 +211,84 @@ def reproject_layers_if_web_mercator(
     }
 
 
+def pair_complementary_bank_dates(
+    hits: Sequence[Dict[str, Any]],
+    tolerance_days: int = 30,
+) -> Tuple[Dict[datetime.date, datetime.date], Dict[datetime.date, float], List[Tuple[datetime.date, List[datetime.date]]]]:
+    """
+    Pairs near-contemporary complementary single-bank survey dates within
+    `tolerance_days` (e.g., Left bank digitized on 2022-05-06 and Right bank on
+    2022-05-07) into a single shared epoch date and mean fractional year.
+
+    True repeat surveys that both carry Left+Right banks on overlapping transects
+    are kept as distinct sub-annual epochs.
+    """
+    dates_sorted = sorted({h["date"] for h in hits if h.get("date") is not None})
+    if not dates_sorted:
+        return {}, {}, []
+
+    def _frac_year(d: datetime.date) -> float:
+        return float(d.year) + (d - datetime.date(d.year, 1, 1)).days / 365.25
+
+    if tolerance_days <= 0 or len(dates_sorted) < 2:
+        date_map = {d: d for d in dates_sorted}
+        frac_map = {d: _frac_year(d) for d in dates_sorted}
+        return date_map, frac_map, []
+
+    pairs_by_date: Dict[datetime.date, set] = defaultdict(set)
+    sides_by_date: Dict[datetime.date, set] = defaultdict(set)
+    for h in hits:
+        d = h.get("date")
+        if d is None:
+            continue
+        pairs_by_date[d].add((int(h["tid"]), str(h["side"])))
+        sides_by_date[d].add(str(h["side"]))
+
+    clusters: List[List[datetime.date]] = [[dates_sorted[0]]]
+    cur_pairs = set(pairs_by_date[dates_sorted[0]])
+    cur_sides = set(sides_by_date[dates_sorted[0]])
+
+    for d in dates_sorted[1:]:
+        span_days = (d - clusters[-1][0]).days
+        d_pairs = pairs_by_date[d]
+        d_sides = sides_by_date[d]
+        both_full = (cur_sides == {"L", "R"}) and (d_sides == {"L", "R"})
+        overlap_cnt = len(cur_pairs & d_pairs)
+        min_cnt = max(1, min(len(cur_pairs), len(d_pairs)))
+        is_complementary = (overlap_cnt == 0) or (
+            not both_full and (overlap_cnt / float(min_cnt)) <= 0.25
+        )
+        if span_days <= tolerance_days and is_complementary:
+            clusters[-1].append(d)
+            cur_pairs |= d_pairs
+            cur_sides |= d_sides
+        else:
+            clusters.append([d])
+            cur_pairs = set(d_pairs)
+            cur_sides = set(d_sides)
+
+    date_map: Dict[datetime.date, datetime.date] = {}
+    frac_map: Dict[datetime.date, float] = {}
+    paired_groups: List[Tuple[datetime.date, List[datetime.date]]] = []
+    for grp in clusters:
+        if len(grp) == 1:
+            d = grp[0]
+            date_map[d] = d
+            frac_map[d] = _frac_year(d)
+        else:
+            avg_ord = int(round(sum(x.toordinal() for x in grp) / float(len(grp))))
+            rep_date = datetime.date.fromordinal(avg_ord)
+            # Guard against ordinal collision with an adjacent cluster's representative date
+            while rep_date in frac_map:
+                rep_date = rep_date + datetime.timedelta(days=1)
+            mean_frac = sum(_frac_year(x) for x in grp) / float(len(grp))
+            for x in grp:
+                date_map[x] = rep_date
+            frac_map[rep_date] = mean_frac
+            paired_groups.append((rep_date, grp))
+    return date_map, frac_map, paired_groups
+
+
 def disambiguate_bank_hits(
     hits: Sequence[Dict[str, Any]],
     sorted_tids: Optional[Sequence[int]] = None,
@@ -1067,6 +1145,7 @@ def analyze_bank_change(
     default_uncy_m: float = 10.0,
     auto_orient_banks: bool = True,
     multi_hit_policy: str = "continuity",
+    epoch_pair_tolerance_days: int = 30,
 ) -> BankChangeResult:
     """
     Tool 1: Pure-Python, ZERO-ArcPy River Bank Change Analysis.
@@ -1181,17 +1260,35 @@ def analyze_bank_change(
         raw_hit_items.append({
             "tid": tid_val,
             "date": d_obj,
+            "orig_date": d_obj,
             "side": side_char,
             "dist": float(ray_dist),
             "point": pt,
             "uncy": float(h["DSAS_uncy"]),
         })
 
+    date_map, _, paired_groups = pair_complementary_bank_dates(
+        raw_hit_items, tolerance_days=epoch_pair_tolerance_days
+    )
+    if paired_groups:
+        logger.info(
+            "Paired %d complementary single-bank survey group(s): %s",
+            len(paired_groups),
+            [(str(rep), [str(x) for x in grp]) for rep, grp in paired_groups],
+        )
+    for item in raw_hit_items:
+        item["date"] = date_map.get(item["date"], item["date"])
+    unique_dates_set = {item["date"] for item in raw_hit_items}
+
     resolved_hits = disambiguate_bank_hits(raw_hit_items, sorted_tids=sorted_tids, policy=multi_hit_policy)
 
     all_intersects: Dict[int, Dict[datetime.date, Dict[str, Any]]] = defaultdict(lambda: defaultdict(dict))
     for (tid_val, d_obj, side_char), item in resolved_hits.items():
-        all_intersects[tid_val][d_obj][side_char] = {"point": item["point"], "uncy": item["uncy"]}
+        all_intersects[tid_val][d_obj][side_char] = {
+            "point": item["point"],
+            "uncy": item["uncy"],
+            "orig_date": item.get("orig_date", d_obj),
+        }
 
     sorted_dates = sorted(unique_dates_set)
     sorted_years = sorted({d.year for d in sorted_dates})
@@ -1211,8 +1308,8 @@ def analyze_bank_change(
         station_m = float(baseline_geom.project(Point(t_geom.coords[0])))
         rec: Dict[str, Any] = {"TransectID": int(tid_val), "Station_m": station_m}
         t_ints = all_intersects.get(tid_val, {})
-        left_rate_data = [{"date": d, "point": p["L"]["point"], "uncy": p["L"]["uncy"]} for d, p in t_ints.items() if "L" in p]
-        right_rate_data = [{"date": d, "point": p["R"]["point"], "uncy": p["R"]["uncy"]} for d, p in t_ints.items() if "R" in p]
+        left_rate_data = [{"date": p["L"]["orig_date"], "point": p["L"]["point"], "uncy": p["L"]["uncy"]} for d, p in t_ints.items() if "L" in p]
+        right_rate_data = [{"date": p["R"]["orig_date"], "point": p["R"]["point"], "uncy": p["R"]["uncy"]} for d, p in t_ints.items() if "R" in p]
 
         if left_rate_data:
             rec.update(_compute_bank_rates(left_rate_data, "L", baseline_geom, nbm_l_field))
@@ -1308,6 +1405,7 @@ def calculate_custom_period_change(
     baseline_layer: Optional[str] = None,
     multi_hit_policy: str = "continuity",
     default_uncy_m: float = 10.0,
+    epoch_pair_tolerance_days: int = 30,
 ) -> Dict[str, Any]:
     """
     Tool 2: Pure-Python Custom Period Change Calculator (`NBM_<y1>_<y2>_{L,R}_m`,
@@ -1336,9 +1434,63 @@ def calculate_custom_period_change(
     t_cols = list(t_vl.records[0].keys()) if t_vl.records else []
     t_tid_field = _find_field_ci(t_cols, ["TransectID", "Transect_ID", "TransectId"], ["transect"])
 
-    available_dates = sorted({
-        d for d in (parse_date_value(rec.get(actual_date_field)) for rec in i_vl.records) if d is not None
-    })
+    # Build transect ray basis so multi-hit selection matches Tools 2.1 and 2.3 identically
+    transect_rays: Dict[int, Tuple[float, float, float, float]] = {}
+    sorted_tids: List[int] = []
+    for geom, rec in zip(t_vl.geometries, t_vl.records):
+        tid_val = rec.get(t_tid_field)
+        if tid_val is None or geom is None or geom.is_empty:
+            continue
+        tid_int = int(tid_val)
+        sorted_tids.append(tid_int)
+        coords = list(geom.geoms[0].coords if hasattr(geom, "geoms") else geom.coords)
+        if len(coords) >= 2:
+            x0, y0 = coords[0][:2]
+            x1, y1 = coords[-1][:2]
+            tlen = math.hypot(x1 - x0, y1 - y0) or 1.0
+            transect_rays[tid_int] = (float(x0), float(y0), (x1 - x0) / tlen, (y1 - y0) / tlen)
+    sorted_tids = sorted(set(sorted_tids))
+
+    raw_hits_all: List[Dict[str, Any]] = []
+    for geom, rec in zip(i_vl.geometries, i_vl.records):
+        if geom is None or geom.is_empty:
+            continue
+        tid = rec.get(i_tid_field)
+        d_obj = parse_date_value(rec.get(actual_date_field))
+        b_code = _bank_code(rec.get(bank_field))
+        if tid is None or d_obj is None or b_code is None:
+            continue
+        tid_int = int(tid)
+        pt = geom.centroid if geom.geom_type != "Point" else geom
+        base_dist = float(pt.distance(baseline_geom))
+        if tid_int in transect_rays:
+            ox, oy, ux, uy = transect_rays[tid_int]
+            ray_dist = (pt.x - ox) * ux + (pt.y - oy) * uy
+        else:
+            ray_dist = base_dist
+        uncy_val = float(rec[uncy_field]) if (uncy_field and rec.get(uncy_field) is not None) else float(default_uncy_m)
+        raw_hits_all.append({
+            "tid": tid_int,
+            "date": d_obj,
+            "side": b_code,
+            "dist": float(ray_dist),
+            "base_dist": base_dist,
+            "uncy": uncy_val,
+        })
+
+    if not period_combinations and raw_hits_all:
+        date_map, _, paired_groups = pair_complementary_bank_dates(
+            raw_hits_all, tolerance_days=epoch_pair_tolerance_days
+        )
+        if paired_groups:
+            for item in raw_hits_all:
+                item["date"] = date_map.get(item["date"], item["date"])
+
+    available_dates = sorted({h["date"] for h in raw_hits_all})
+    if len(available_dates) < 2:
+        available_dates = sorted({
+            d for d in (parse_date_value(rec.get(actual_date_field)) for rec in i_vl.records) if d is not None
+        })
     if len(available_dates) < 2:
         raise ValueError("At least two distinct survey dates are required in intersects.")
 
@@ -1370,50 +1522,8 @@ def calculate_custom_period_change(
     if not unique_pairs:
         raise ValueError("No valid period combinations with Start Date < End Date were found.")
 
-    # Build transect ray basis so multi-hit selection matches Tools 2.1 and 2.3 identically
-    transect_rays: Dict[int, Tuple[float, float, float, float]] = {}
-    sorted_tids: List[int] = []
-    for geom, rec in zip(t_vl.geometries, t_vl.records):
-        tid_val = rec.get(t_tid_field)
-        if tid_val is None or geom is None or geom.is_empty:
-            continue
-        tid_int = int(tid_val)
-        sorted_tids.append(tid_int)
-        coords = list(geom.geoms[0].coords if hasattr(geom, "geoms") else geom.coords)
-        if len(coords) >= 2:
-            x0, y0 = coords[0][:2]
-            x1, y1 = coords[-1][:2]
-            tlen = math.hypot(x1 - x0, y1 - y0) or 1.0
-            transect_rays[tid_int] = (float(x0), float(y0), (x1 - x0) / tlen, (y1 - y0) / tlen)
-    sorted_tids = sorted(set(sorted_tids))
-
     all_needed_dates = {s for s, _ in unique_pairs} | {e for _, e in unique_pairs}
-    raw_hits: List[Dict[str, Any]] = []
-    for geom, rec in zip(i_vl.geometries, i_vl.records):
-        if geom is None or geom.is_empty:
-            continue
-        tid = rec.get(i_tid_field)
-        d_obj = parse_date_value(rec.get(actual_date_field))
-        b_code = _bank_code(rec.get(bank_field))
-        if tid is None or d_obj is None or b_code is None or d_obj not in all_needed_dates:
-            continue
-        tid_int = int(tid)
-        pt = geom.centroid if geom.geom_type != "Point" else geom
-        base_dist = float(pt.distance(baseline_geom))
-        if tid_int in transect_rays:
-            ox, oy, ux, uy = transect_rays[tid_int]
-            ray_dist = (pt.x - ox) * ux + (pt.y - oy) * uy
-        else:
-            ray_dist = base_dist
-        uncy_val = float(rec[uncy_field]) if (uncy_field and rec.get(uncy_field) is not None) else float(default_uncy_m)
-        raw_hits.append({
-            "tid": tid_int,
-            "date": d_obj,
-            "side": b_code,
-            "dist": float(ray_dist),
-            "base_dist": base_dist,
-            "uncy": uncy_val,
-        })
+    raw_hits = [h for h in raw_hits_all if h["date"] in all_needed_dates]
 
     resolved = disambiguate_bank_hits(raw_hits, sorted_tids=sorted_tids, policy=multi_hit_policy)
     data_by_tid: Dict[int, Dict[Tuple[datetime.date, str], Tuple[float, float]]] = defaultdict(dict)

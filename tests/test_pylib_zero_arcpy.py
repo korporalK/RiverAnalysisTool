@@ -903,3 +903,111 @@ def test_v1_part3_causal_cqr_scale_invariance_and_spatial_cv(tmp_path: Path) -> 
     ekf_rmses = fc_ekf.horizon_summary_df.sort_values("Year")["RMSE_m"].to_numpy(dtype=float)
     assert ekf_rmses[1] > ekf_rmses[0] and ekf_rmses[2] > ekf_rmses[1]
 
+
+def test_v1_complementary_bank_epoch_pairing_and_subannual_preservation(tmp_path: Path) -> None:
+    """
+    Verify:
+      (a) 1-day L/R survey offset (2022-05-06 Left vs 2022-05-07 Right) pairs cleanly
+          into one shared 2022 epoch across Tool 2.1, Tool 2.3, and Tool 3.1 with zero NaNs.
+      (b) True sub-annual repeat surveys carrying both Left+Right banks (both >30d and <30d)
+          remain distinct fractional-year epochs.
+    """
+    from shapely.geometry import Point
+    import math
+    from river_analysis.change import analyze_bank_change
+    from river_analysis.forecasting import forecast_migration
+    from river_analysis.io import write_vector
+    from river_analysis.morphometrics import compute_morphometrics
+
+    # Case (a): 5-epoch river where 2022 has Left on 2022-05-06 and Right on 2022-05-07
+    lb_geoms, lb_recs, rb_geoms, rb_recs = [], [], [], []
+    epochs = [
+        (2014, "2014-05-01", "2014-05-01", 0.0),
+        (2018, "2018-05-01", "2018-05-01", 12.0),
+        (2020, "2020-05-01", "2020-05-01", 20.0),
+        (2022, "2022-05-06", "2022-05-07", 30.0),
+        (2024, "2024-05-01", "2024-05-01", 40.0),
+    ]
+    ys = [i * 100.0 for i in range(18)]
+    for _, l_dt, r_dt, shift in epochs:
+        lb_geoms.append(LineString([(200.0 + shift + 8.0 * math.sin(y / 300.0), y) for y in ys]))
+        lb_recs.append({"DSAS_date": l_dt, "DSAS_uncy": 3.0})
+        rb_geoms.append(LineString([(100.0 + shift + 8.0 * math.sin(y / 300.0), y) for y in ys]))
+        rb_recs.append({"DSAS_date": r_dt, "DSAS_uncy": 3.0})
+
+    store_a = tmp_path / "pair_1day.gpkg"
+    write_vector(store_a, lb_geoms, lb_recs, crs="EPSG:32644", layer="LB")
+    write_vector(store_a, rb_geoms, rb_recs, crs="EPSG:32644", layer="RB")
+
+    res1 = analyze_bank_change(
+        left_bank=str(store_a),
+        right_bank=str(store_a),
+        left_layer="LB",
+        right_layer="RB",
+        date_field="DSAS_date",
+        transect_spacing=100.0,
+        out_transects=str(store_a),
+        out_baseline=str(store_a),
+        out_intersects=str(store_a),
+        transects_layer="Transects",
+        baseline_layer="Baseline",
+        intersects_layer="Intersects",
+    )
+    assert res1.years == [2014, 2018, 2020, 2022, 2024]
+    assert "Width_2022_m" in res1.transects_df.columns
+    assert res1.transects_df["Width_2022_m"].notna().all()
+
+    morph_a = compute_morphometrics(
+        transects=str(store_a),
+        intersects=str(store_a),
+        baseline=str(store_a),
+        date_field="DSAS_date",
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+        baseline_layer="Baseline",
+    )
+    assert morph_a["years"] == [2014, 2018, 2020, 2022, 2024]
+    assert not morph_a["p_center"].isna().any().any()
+    assert not morph_a["p_width"].isna().any().any()
+
+    fc_a = forecast_migration(
+        transects=str(store_a),
+        intersects=str(store_a),
+        baseline=str(store_a),
+        date_field="DSAS_date",
+        forecast_horizons="2028;2032",
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+        baseline_layer="Baseline",
+    )
+    assert not fc_a.benchmark_df.empty
+    assert fc_a.benchmark_df["Centerline_RMSE_m"].notna().all()
+
+    # Case (b): True sub-annual repeat surveys carrying BOTH L+R remain distinct epochs
+    t_geoms = [LineString([(0.0, i * 100.0), (400.0, i * 100.0)]) for i in range(1, 6)]
+    t_recs = [{"TransectID": i} for i in range(1, 6)]
+    store_b = tmp_path / "subannual_lr.gpkg"
+    write_vector(store_b, t_geoms, t_recs, crs="EPSG:32644", layer="Transects")
+
+    i_geoms, i_recs = [], []
+    # Include both >30d (2022-03-01 vs 2022-10-15) and <30d (2022-03-01 vs 2022-03-15) full L+R surveys
+    for dt_str, shift in (("2021-05-01", 0.0), ("2022-03-01", 10.0), ("2022-03-15", 13.0), ("2022-10-15", 22.0)):
+        for tid in range(1, 6):
+            y = tid * 100.0
+            i_geoms.append(Point(220.0 + shift, y))
+            i_recs.append({"TransectID": tid, "Bank_Side": "Left", "DSAS_date": dt_str, "DSAS_uncy": 3.0})
+            i_geoms.append(Point(100.0 + shift, y))
+            i_recs.append({"TransectID": tid, "Bank_Side": "Right", "DSAS_date": dt_str, "DSAS_uncy": 3.0})
+    write_vector(store_b, i_geoms, i_recs, crs="EPSG:32644", layer="Intersects")
+
+    morph_b = compute_morphometrics(
+        transects=str(store_b),
+        intersects=str(store_b),
+        date_field="DSAS_date",
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+    )
+    assert len(morph_b["years"]) == 4
+    assert len(morph_b["dates"]) == 4
+
+
