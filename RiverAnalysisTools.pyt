@@ -202,6 +202,23 @@ def _param_text(param: Any) -> str:
     return str(val).strip() if val is not None else ""
 
 
+def _filter_supported_kwargs(fn: Any, optional_kwargs: Dict[str, Any]) -> Dict[str, Any]:
+    """Returns only the keys in `optional_kwargs` accepted by `fn`'s signature."""
+    sig = inspect.signature(fn)
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()):
+        return dict(optional_kwargs)
+    return {k: v for k, v in optional_kwargs.items() if k in sig.parameters}
+
+
+def _set_advanced_enabled(pm: Dict[str, Any], names: Sequence[str], flag_name: str = "show_advanced_options") -> bool:
+    """Toggles `enabled` on progressive-disclosure advanced parameters."""
+    show_adv = bool(pm[flag_name].value) if flag_name in pm and pm[flag_name].value is not None else False
+    for adv_name in names:
+        if adv_name in pm:
+            pm[adv_name].enabled = show_adv
+    return show_adv
+
+
 EXTRACTION_MODE_TO_SOURCE_MODE = {
     EXTRACTION_MODES[0]: "nogee_stac",
     EXTRACTION_MODES[1]: "m2m_download",
@@ -1198,8 +1215,8 @@ def process_bank_rates(row, intersections, bank_suffix, fields, linregress, base
 
             n_pts = len(dates)
             if n_pts > 2:
-                s2 = ss_res_w / ((n_pts - 2) * (w_sum / n_pts))
-                wlr_se = math.sqrt(max(0.0, s2 / ss_xx_w)) * 365.25
+                s2_w = ss_res_w / (n_pts - 2)
+                wlr_se = math.sqrt(max(0.0, s2_w / ss_xx_w)) * 365.25
             else:
                 dt_days = abs(dates[1] - dates[0])
                 wlr_se = (math.hypot(uncies[0], uncies[1]) / max(1.0, dt_days)) * 365.25
@@ -1697,6 +1714,48 @@ class RiverBodyExtractor(object):
         p_trim.value = 1.0
         p_trim.enabled = False
 
+        p_metric_crs = arcpy.Parameter(
+            displayName="Corridor Metric CRS Mode",
+            name="metric_crs_mode",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="Corridor Geometry",
+        )
+        p_metric_crs.filter.type = "ValueList"
+        p_metric_crs.filter.list = [
+            "dynamic_utm",
+            "central_utm",
+            "corridor_tmerc",
+            "corridor_omerc",
+            "corridor_albers",
+            "epsg:3857",
+        ]
+        p_metric_crs.value = "dynamic_utm"
+        p_metric_crs.enabled = False
+
+        p_voronoi_step = arcpy.Parameter(
+            displayName="Centerline Voronoi Step (m, empty = Auto-Scale)",
+            name="voronoi_step_m",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Corridor Geometry",
+        )
+        p_voronoi_step.value = None
+        p_voronoi_step.enabled = False
+
+        p_snap_dist = arcpy.Parameter(
+            displayName="Bank Snap Search Distance (m, empty = Auto-Scale)",
+            name="snap_search_dist_m",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Corridor Geometry",
+        )
+        p_snap_dist.value = None
+        p_snap_dist.enabled = False
+
         p_offset = arcpy.Parameter(
             displayName="Water Index Sensitivity Offset",
             name="water_offset",
@@ -1732,6 +1791,39 @@ class RiverBodyExtractor(object):
         p_water_index.value = WATER_INDEX_CHOICES[0]
         p_water_index.enabled = False
 
+        p_hls_harm = arcpy.Parameter(
+            displayName="Harmonize Landsat Infill to Sentinel-2 Bandpass (HLS)",
+            name="hls_harmonize",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Extraction Thresholds",
+        )
+        p_hls_harm.value = True
+        p_hls_harm.enabled = False
+
+        p_min_missing = arcpy.Parameter(
+            displayName="Minimum Corridor Cloud/Void % to Trigger Infill",
+            name="min_corridor_missing_pct",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Extraction Thresholds",
+        )
+        p_min_missing.value = 0.5
+        p_min_missing.enabled = False
+
+        p_kernel_rad = arcpy.Parameter(
+            displayName="Morphological Kernel Radius (px, empty = Auto-Scale)",
+            name="kernel_radius",
+            datatype="GPLong",
+            parameterType="Optional",
+            direction="Input",
+            category="Extraction Thresholds",
+        )
+        p_kernel_rad.value = None
+        p_kernel_rad.enabled = False
+
         p_use_barrier = arcpy.Parameter(
             displayName="Enforce Optional 3D DEM Valley-Wall Barrier (Off by Default)",
             name="use_dem_barrier",
@@ -1763,6 +1855,19 @@ class RiverBodyExtractor(object):
         )
         p_relief.value = 30.0
         p_relief.enabled = False
+
+        p_relief_mode = arcpy.Parameter(
+            displayName="DEM Valley Relief Mode",
+            name="relief_mode",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="Topographic Constraints (Optional)",
+        )
+        p_relief_mode.filter.type = "ValueList"
+        p_relief_mode.filter.list = ["hand", "euclidean"]
+        p_relief_mode.value = "hand"
+        p_relief_mode.enabled = False
 
         p_cores = arcpy.Parameter(
             displayName="Parallel Processing (CPU Cores)",
@@ -1875,12 +1980,19 @@ class RiverBodyExtractor(object):
             p_infill,
             p_buffer,
             p_trim,
+            p_metric_crs,
+            p_voronoi_step,
+            p_snap_dist,
             p_offset,
             p_min_area,
             p_water_index,
+            p_hls_harm,
+            p_min_missing,
+            p_kernel_rad,
             p_use_barrier,
             p_dem,
             p_relief,
+            p_relief_mode,
             p_cores,
             p_creds_json,
             p_cdse_cid,
@@ -1911,9 +2023,15 @@ class RiverBodyExtractor(object):
             "enable_landsat_infill",
             "buffer_km",
             "trim_km",
+            "metric_crs_mode",
+            "voronoi_step_m",
+            "snap_search_dist_m",
             "water_offset",
             "min_area_ha",
             "water_index_method",
+            "hls_harmonize",
+            "min_corridor_missing_pct",
+            "kernel_radius",
             "use_dem_barrier",
             "parallel_cores",
         ):
@@ -1922,6 +2040,8 @@ class RiverBodyExtractor(object):
 
         pm["dem_path"].enabled = bool(show_adv and use_barrier)
         pm["barrier_relief_m"].enabled = bool(show_adv and use_barrier)
+        if "relief_mode" in pm:
+            pm["relief_mode"].enabled = bool(show_adv and use_barrier)
 
         pm["credentials_json_file"].enabled = bool(show_adv and (not is_local))
         pm["cdse_client_id"].enabled = bool(show_adv and is_direct)
@@ -1983,6 +2103,16 @@ class RiverBodyExtractor(object):
             pm["trim_km"].setErrorMessage("Start/End Trim Distance cannot be negative.")
         if pm["min_area_ha"].value is not None and float(pm["min_area_ha"].value) <= 0:
             pm["min_area_ha"].setErrorMessage("Minimum Water Body Area must be greater than 0 hectares.")
+        if "voronoi_step_m" in pm and pm["voronoi_step_m"].value is not None and float(pm["voronoi_step_m"].value) <= 0:
+            pm["voronoi_step_m"].setErrorMessage("Centerline Voronoi Step must be greater than 0 meters (or empty for auto).")
+        if "snap_search_dist_m" in pm and pm["snap_search_dist_m"].value is not None and float(pm["snap_search_dist_m"].value) <= 0:
+            pm["snap_search_dist_m"].setErrorMessage("Bank Snap Search Distance must be greater than 0 meters (or empty for auto).")
+        if "min_corridor_missing_pct" in pm and pm["min_corridor_missing_pct"].value is not None:
+            miss_v = float(pm["min_corridor_missing_pct"].value)
+            if miss_v < 0.0 or miss_v > 100.0:
+                pm["min_corridor_missing_pct"].setErrorMessage("Minimum Corridor Cloud/Void % must be in [0.0, 100.0].")
+        if "kernel_radius" in pm and pm["kernel_radius"].value is not None and int(pm["kernel_radius"].value) < 1:
+            pm["kernel_radius"].setErrorMessage("Morphological Kernel Radius must be >= 1 pixel (or empty for auto).")
         if bool(pm["use_dem_barrier"].value) and pm["barrier_relief_m"].value is not None and float(pm["barrier_relief_m"].value) <= 0:
             pm["barrier_relief_m"].setErrorMessage("Barrier Relative Relief Threshold must be greater than 0 meters.")
 
@@ -2049,12 +2179,26 @@ class RiverBodyExtractor(object):
         enable_infill = bool(pm["enable_landsat_infill"].value) if pm["enable_landsat_infill"].value is not None else True
         buffer_km = float(pm["buffer_km"].value) if pm["buffer_km"].value is not None else 10.0
         trim_km = float(pm["trim_km"].value) if pm["trim_km"].value is not None else 1.0
+        metric_crs_mode = _param_text(pm.get("metric_crs_mode")) or "dynamic_utm"
+        raw_vstep = pm["voronoi_step_m"].value if "voronoi_step_m" in pm else None
+        voronoi_step_m = float(raw_vstep) if raw_vstep is not None and str(raw_vstep).strip() != "" and float(raw_vstep) > 0 else None
+        raw_snap = pm["snap_search_dist_m"].value if "snap_search_dist_m" in pm else None
+        snap_search_dist_m = float(raw_snap) if raw_snap is not None and str(raw_snap).strip() != "" and float(raw_snap) > 0 else None
         water_offset = float(pm["water_offset"].value) if pm["water_offset"].value is not None else 0.0
         min_area_ha = float(pm["min_area_ha"].value) if pm["min_area_ha"].value is not None else 2.0
         water_index_method = _param_text(pm["water_index_method"]) or WATER_INDEX_CHOICES[0]
+        hls_harmonize = bool(pm["hls_harmonize"].value) if "hls_harmonize" in pm and pm["hls_harmonize"].value is not None else True
+        min_corridor_missing_pct = (
+            float(pm["min_corridor_missing_pct"].value)
+            if "min_corridor_missing_pct" in pm and pm["min_corridor_missing_pct"].value is not None
+            else 0.5
+        )
+        raw_krad = pm["kernel_radius"].value if "kernel_radius" in pm else None
+        kernel_radius = int(raw_krad) if raw_krad is not None and str(raw_krad).strip() != "" else None
         dem_path = _resolve_arcgis_dataset_path(_param_text(pm["dem_path"]) or None)
         use_dem_barrier = bool(pm["use_dem_barrier"].value) if pm["use_dem_barrier"].value is not None else False
         barrier_relief_m = float(pm["barrier_relief_m"].value) if pm["barrier_relief_m"].value is not None else 30.0
+        relief_mode = _param_text(pm.get("relief_mode")) or "hand"
         out_gdb = _param_text(pm["out_gdb"]) or None
         out_lb = _param_text(pm["out_left_bank"]) or "Annual_Left_Banks"
         out_rb = _param_text(pm["out_right_bank"]) or "Annual_Right_Banks"
@@ -2092,6 +2236,18 @@ class RiverBodyExtractor(object):
                 f"Extraction mode: {extraction_mode} | Credentials summary: {creds_cfg.redacted_dict()}"
             )
             source_mode = EXTRACTION_MODE_TO_SOURCE_MODE.get(extraction_mode, "nogee_stac")
+            ext_opt_kwargs = _filter_supported_kwargs(
+                extract_banklines,
+                {
+                    "kernel_radius": kernel_radius,
+                    "metric_crs_mode": metric_crs_mode,
+                    "hls_harmonize": hls_harmonize,
+                    "min_corridor_missing_pct": min_corridor_missing_pct,
+                    "voronoi_step_m": voronoi_step_m,
+                    "relief_mode": relief_mode,
+                    "snap_search_dist_m": snap_search_dist_m,
+                },
+            )
             result = extract_banklines(
                 guide_polyline=guide_fc,
                 river_config=yaml_path,
@@ -2117,6 +2273,7 @@ class RiverBodyExtractor(object):
                 credentials=creds_cfg,
                 max_workers=parallel_cores if parallel_cores > 0 else 8,
                 write_intermediate_layers=save_monthly,
+                **ext_opt_kwargs,
             )
             arcpy.AddMessage(
                 f"Extracted {getattr(result, 'left_count', '?')} Left & {getattr(result, 'right_count', '?')} "
@@ -2247,25 +2404,140 @@ class RiverBankChangeAnalysis(object):
         )
         p_out_intersects.value = "intersects"
 
-        return [p_left, p_right, p_date, p_spacing, p_out_baseline, p_out_transects, p_out_intersects]
+        p_show_adv = arcpy.Parameter(
+            displayName="Show Advanced Geodesy & Baseline Options",
+            name="show_advanced_options",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_show_adv.value = False
+
+        p_offset_mult = arcpy.Parameter(
+            displayName="Baseline Offset Multiplier (x Mean Width)",
+            name="offset_w_mult",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_offset_mult.value = 1.35
+        p_offset_mult.enabled = False
+
+        p_bsmooth_mult = arcpy.Parameter(
+            displayName="Baseline Smoothing Multiplier (x Mean Width)",
+            name="baseline_smooth_w_mult",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_bsmooth_mult.value = 4.0
+        p_bsmooth_mult.enabled = False
+
+        p_len_mult = arcpy.Parameter(
+            displayName="Transect Span Envelope Multiplier (x P95 Width)",
+            name="length_w_p95_mult",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_len_mult.value = 1.45
+        p_len_mult.enabled = False
+
+        p_tsmooth_mult = arcpy.Parameter(
+            displayName="Orientation Smoothing Multiplier (x Mean Width)",
+            name="transect_smooth_w_mult",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_tsmooth_mult.value = 15.0
+        p_tsmooth_mult.enabled = False
+
+        p_uncy = arcpy.Parameter(
+            displayName="Default Positional Uncertainty (m)",
+            name="default_uncy_m",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_uncy.value = 10.0
+        p_uncy.enabled = False
+
+        p_orient = arcpy.Parameter(
+            displayName="Auto-Orient Banks Upstream-to-Downstream",
+            name="auto_orient_banks",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_orient.value = True
+        p_orient.enabled = False
+
+        p_hit_pol = arcpy.Parameter(
+            displayName="Multi-Hit Disambiguation Policy",
+            name="multi_hit_policy",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_hit_pol.filter.type = "ValueList"
+        p_hit_pol.filter.list = ["continuity", "outer_envelope"]
+        p_hit_pol.value = "continuity"
+        p_hit_pol.enabled = False
+
+        return [
+            p_left, p_right, p_date, p_spacing, p_out_baseline, p_out_transects, p_out_intersects,
+            p_show_adv, p_offset_mult, p_bsmooth_mult, p_len_mult, p_tsmooth_mult,
+            p_uncy, p_orient, p_hit_pol,
+        ]
 
     def isLicensed(self) -> bool:
         return True
 
     def updateParameters(self, parameters: List[Any]) -> None:
+        pm = _param_map(parameters)
         active_bank = parameters[1] if getattr(parameters[1], "value", None) is not None else parameters[0]
         _populate_date_field_choices(active_bank, parameters[2])
+        _set_advanced_enabled(
+            pm,
+            (
+                "offset_w_mult",
+                "baseline_smooth_w_mult",
+                "length_w_p95_mult",
+                "transect_smooth_w_mult",
+                "default_uncy_m",
+                "auto_orient_banks",
+                "multi_hit_policy",
+            ),
+        )
 
     def updateMessages(self, parameters: List[Any]) -> None:
+        pm = _param_map(parameters)
         for p in parameters:
             p.clearMessage()
         _validate_projected_crs(parameters[0], "Input Left Bank Feature Class")
         _validate_projected_crs(parameters[1], "Input Right Bank Feature Class")
-        spacing_val = parse_linear_unit(_param_text(parameters[3]), default_val=100.0)
-        if spacing_val <= 0:
-            parameters[3].setErrorMessage("Transect Spacing must be greater than 0.")
+        spacing_txt = _param_text(parameters[3])
+        if spacing_txt.lower() != "auto":
+            spacing_val = parse_linear_unit(spacing_txt, default_val=100.0)
+            if spacing_val <= 0:
+                parameters[3].setErrorMessage("Transect Spacing must be greater than 0 (or 'auto').")
+        for pos_name in ("offset_w_mult", "baseline_smooth_w_mult", "length_w_p95_mult", "transect_smooth_w_mult"):
+            if pos_name in pm and pm[pos_name].value is not None and float(pm[pos_name].value) <= 0:
+                pm[pos_name].setErrorMessage(f"{pm[pos_name].displayName} must be greater than 0.")
+        if "default_uncy_m" in pm and pm["default_uncy_m"].value is not None and float(pm["default_uncy_m"].value) < 0:
+            pm["default_uncy_m"].setErrorMessage("Default Positional Uncertainty cannot be negative.")
 
     def execute(self, parameters: List[Any], messages: Any) -> Any:
+        pm = _param_map(parameters)
         left_fc = _resolve_arcgis_dataset_path(_param_text(parameters[0]))
         right_fc = _resolve_arcgis_dataset_path(_param_text(parameters[1]))
         date_field = _param_text(parameters[2])
@@ -2278,14 +2550,28 @@ class RiverBankChangeAnalysis(object):
         if ra is not None:
             from river_analysis.change import analyze_bank_change  # type: ignore
 
+            ts_arg: Any = "auto" if spacing_val.strip().lower() == "auto" else parse_linear_unit(spacing_val, 100.0)
+            opt_kwargs = _filter_supported_kwargs(
+                analyze_bank_change,
+                {
+                    "offset_w_mult": float(pm["offset_w_mult"].value) if pm["offset_w_mult"].value is not None else 1.35,
+                    "baseline_smooth_w_mult": float(pm["baseline_smooth_w_mult"].value) if pm["baseline_smooth_w_mult"].value is not None else 4.0,
+                    "length_w_p95_mult": float(pm["length_w_p95_mult"].value) if pm["length_w_p95_mult"].value is not None else 1.45,
+                    "transect_smooth_w_mult": float(pm["transect_smooth_w_mult"].value) if pm["transect_smooth_w_mult"].value is not None else 15.0,
+                    "default_uncy_m": float(pm["default_uncy_m"].value) if pm["default_uncy_m"].value is not None else 10.0,
+                    "auto_orient_banks": bool(pm["auto_orient_banks"].value) if pm["auto_orient_banks"].value is not None else True,
+                    "multi_hit_policy": _param_text(pm.get("multi_hit_policy")) or "continuity",
+                },
+            )
             res = analyze_bank_change(
                 left_bank=left_fc,
                 right_bank=right_fc,
                 date_field=date_field,
-                transect_spacing=parse_linear_unit(spacing_val, 100.0),
+                transect_spacing=ts_arg,
                 out_transects=out_transects,
                 out_baseline=out_baseline,
                 out_intersects=out_intersects,
+                **opt_kwargs,
             )
             _notify_output_parameter(4, getattr(res, "baseline_path", out_baseline))
             _notify_output_parameter(5, getattr(res, "transects_path", out_transects))
@@ -2491,16 +2777,52 @@ class CustomPeriodChangeCalculator(object):
         p_periods.filters[1].type = "ValueList"
         p_periods.enabled = True
 
-        return [p_transects, p_intersects, p_baseline, p_date, p_mode, p_periods]
+        p_show_adv = arcpy.Parameter(
+            displayName="Show Advanced Disambiguation Options",
+            name="show_advanced_options",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_show_adv.value = False
+
+        p_hit_pol = arcpy.Parameter(
+            displayName="Multi-Hit Disambiguation Policy",
+            name="multi_hit_policy",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_hit_pol.filter.type = "ValueList"
+        p_hit_pol.filter.list = ["continuity", "outer_envelope"]
+        p_hit_pol.value = "continuity"
+        p_hit_pol.enabled = False
+
+        p_uncy = arcpy.Parameter(
+            displayName="Default Positional Uncertainty (m)",
+            name="default_uncy_m",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_uncy.value = 10.0
+        p_uncy.enabled = False
+
+        return [p_transects, p_intersects, p_baseline, p_date, p_mode, p_periods, p_show_adv, p_hit_pol, p_uncy]
 
     def isLicensed(self) -> bool:
         return True
 
     def updateParameters(self, parameters: List[Any]) -> None:
+        pm = _param_map(parameters)
         p_intersects = parameters[1]
         p_date = parameters[3]
         p_mode = parameters[4]
         p_periods = parameters[5]
+        _set_advanced_enabled(pm, ("multi_hit_policy", "default_uncy_m"))
 
         mode_str = _param_text(p_mode) or "Custom Selection (Specify in Table Below)"
         p_periods.enabled = "custom" in mode_str.lower()
@@ -2558,8 +2880,13 @@ class CustomPeriodChangeCalculator(object):
             p_periods.values = []
 
     def updateMessages(self, parameters: List[Any]) -> None:
+        pm = _param_map(parameters)
         parameters[0].clearMessage()
         _validate_projected_crs(parameters[0], "Input Transects with Statistics")
+        if "default_uncy_m" in pm:
+            pm["default_uncy_m"].clearMessage()
+            if pm["default_uncy_m"].value is not None and float(pm["default_uncy_m"].value) < 0:
+                pm["default_uncy_m"].setErrorMessage("Default Positional Uncertainty cannot be negative.")
 
         p_periods = parameters[5]
         raw_val = p_periods.value if p_periods.value is not None else p_periods.values
@@ -2582,6 +2909,7 @@ class CustomPeriodChangeCalculator(object):
         p_periods.clearMessage()
 
     def execute(self, parameters: List[Any], messages: Any) -> Any:
+        pm = _param_map(parameters)
         p_transects = _resolve_arcgis_dataset_path(_param_text(parameters[0]))
         p_points = _resolve_arcgis_dataset_path(_param_text(parameters[1]))
         p_baseline = _resolve_arcgis_dataset_path(_param_text(parameters[2]))
@@ -2608,6 +2936,13 @@ class CustomPeriodChangeCalculator(object):
             from river_analysis.change import calculate_custom_period_change  # type: ignore
 
             formatted_pairs = [(_format_date_helper(s_d), _format_date_helper(e_d)) for s_d, e_d in unique_pairs]
+            opt_kwargs = _filter_supported_kwargs(
+                calculate_custom_period_change,
+                {
+                    "multi_hit_policy": _param_text(pm.get("multi_hit_policy")) or "continuity",
+                    "default_uncy_m": float(pm["default_uncy_m"].value) if "default_uncy_m" in pm and pm["default_uncy_m"].value is not None else 10.0,
+                },
+            )
             return calculate_custom_period_change(
                 transects=p_transects,
                 intersects=p_points,
@@ -2616,6 +2951,7 @@ class CustomPeriodChangeCalculator(object):
                 period_mode=period_mode,
                 period_combinations=formatted_pairs,
                 out_transects=p_transects,
+                **opt_kwargs,
             )
 
         all_needed_dates = {s_d for s_d, _ in unique_pairs} | {e_d for _, e_d in unique_pairs}
@@ -2762,19 +3098,123 @@ class BanklineMorphometricsCalculator(object):
             direction="Output",
         )
 
-        return [p_transects, p_intersects, p_baseline, p_date_field, p_out_transects]
+        p_show_adv = arcpy.Parameter(
+            displayName="Show Advanced Width-Normalized Window Options",
+            name="show_advanced_options",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_show_adv.value = False
+
+        p_curv_w = arcpy.Parameter(
+            displayName="Curvature Smoothing Window (x W)",
+            name="curvature_smooth_window_w",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_curv_w.value = 1.0
+        p_curv_w.enabled = False
+
+        p_sin_w = arcpy.Parameter(
+            displayName="Local Sinuosity Window (x W)",
+            name="sinuosity_window_w",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_sin_w.value = 10.0
+        p_sin_w.enabled = False
+
+        p_svar_w = arcpy.Parameter(
+            displayName="Spatial Variability Window (x W)",
+            name="spatial_var_window_w",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_svar_w.value = 5.0
+        p_svar_w.enabled = False
+
+        p_neck_w = arcpy.Parameter(
+            displayName="Neck Cutoff Minimum Arc Separation (x W)",
+            name="neck_min_arc_w",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_neck_w.value = 4.0
+        p_neck_w.enabled = False
+
+        p_hit_pol = arcpy.Parameter(
+            displayName="Multi-Hit Disambiguation Policy",
+            name="multi_hit_policy",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_hit_pol.filter.type = "ValueList"
+        p_hit_pol.filter.list = ["continuity", "outer_envelope"]
+        p_hit_pol.value = "continuity"
+        p_hit_pol.enabled = False
+
+        p_uncy = arcpy.Parameter(
+            displayName="Default Positional Uncertainty (m)",
+            name="default_uncy_m",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_uncy.value = 10.0
+        p_uncy.enabled = False
+
+        return [
+            p_transects, p_intersects, p_baseline, p_date_field, p_out_transects,
+            p_show_adv, p_curv_w, p_sin_w, p_svar_w, p_neck_w, p_hit_pol, p_uncy,
+        ]
 
     def isLicensed(self) -> bool:
         return True
 
     def updateParameters(self, parameters: List[Any]) -> None:
+        pm = _param_map(parameters)
         _populate_date_field_choices(parameters[1], parameters[3])
+        _set_advanced_enabled(
+            pm,
+            (
+                "curvature_smooth_window_w",
+                "sinuosity_window_w",
+                "spatial_var_window_w",
+                "neck_min_arc_w",
+                "multi_hit_policy",
+                "default_uncy_m",
+            ),
+        )
 
     def updateMessages(self, parameters: List[Any]) -> None:
+        pm = _param_map(parameters)
         parameters[0].clearMessage()
         _validate_projected_crs(parameters[0], "Input Transects Feature Class")
+        for pos_name in ("curvature_smooth_window_w", "sinuosity_window_w", "spatial_var_window_w", "neck_min_arc_w"):
+            if pos_name in pm:
+                pm[pos_name].clearMessage()
+                if pm[pos_name].value is not None and float(pm[pos_name].value) <= 0:
+                    pm[pos_name].setErrorMessage(f"{pm[pos_name].displayName} must be greater than 0.")
+        if "default_uncy_m" in pm:
+            pm["default_uncy_m"].clearMessage()
+            if pm["default_uncy_m"].value is not None and float(pm["default_uncy_m"].value) < 0:
+                pm["default_uncy_m"].setErrorMessage("Default Positional Uncertainty cannot be negative.")
 
     def execute(self, parameters: List[Any], messages: Any) -> Any:
+        pm = _param_map(parameters)
         in_transects = _resolve_arcgis_dataset_path(_param_text(parameters[0]))
         in_intersects = _resolve_arcgis_dataset_path(_param_text(parameters[1]))
         in_baseline = _resolve_arcgis_dataset_path(_param_text(parameters[2]))
@@ -2785,12 +3225,24 @@ class BanklineMorphometricsCalculator(object):
         if ra is not None:
             from river_analysis.morphometrics import compute_morphometrics  # type: ignore
 
+            opt_kwargs = _filter_supported_kwargs(
+                compute_morphometrics,
+                {
+                    "curvature_smooth_window_w": float(pm["curvature_smooth_window_w"].value) if pm["curvature_smooth_window_w"].value is not None else 1.0,
+                    "sinuosity_window_w": float(pm["sinuosity_window_w"].value) if pm["sinuosity_window_w"].value is not None else 10.0,
+                    "spatial_var_window_w": float(pm["spatial_var_window_w"].value) if pm["spatial_var_window_w"].value is not None else 5.0,
+                    "neck_min_arc_w": float(pm["neck_min_arc_w"].value) if pm["neck_min_arc_w"].value is not None else 4.0,
+                    "multi_hit_policy": _param_text(pm.get("multi_hit_policy")) or "continuity",
+                    "default_uncy_m": float(pm["default_uncy_m"].value) if pm["default_uncy_m"].value is not None else 10.0,
+                },
+            )
             res = compute_morphometrics(
                 transects=in_transects,
                 intersects=in_intersects,
                 baseline=in_baseline,
                 date_field=date_field,
                 out_transects=out_transects or in_transects,
+                **opt_kwargs,
             )
             _notify_output_parameter(4, res.get("out_transects") if isinstance(res, dict) else (out_transects or in_transects))
             return res
@@ -2863,15 +3315,65 @@ class ChannelDynamicsCalculator(object):
         p_periods.filters[1].type = "ValueList"
         p_periods.enabled = False
 
-        return [p_transects, p_mode, p_periods]
+        p_show_adv = arcpy.Parameter(
+            displayName="Show Advanced Physical LoD & Regime Threshold Options",
+            name="show_advanced_options",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_show_adv.value = False
+
+        p_intersects = arcpy.Parameter(
+            displayName="Input Intersection Points (Optional, for Physical LoD Uncertainty)",
+            name="in_intersects",
+            datatype="GPFeatureLayer",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_intersects.filter.list = ["Point", "Multipoint"]
+        p_intersects.enabled = False
+
+        p_date_field = arcpy.Parameter(
+            displayName="Date Field in Intersects (Optional)",
+            name="date_field",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_date_field.filter.type = "ValueList"
+        p_date_field.filter.list = []
+        p_date_field.value = "DSAS_date"
+        p_date_field.enabled = False
+
+        p_dyn_cfg = arcpy.Parameter(
+            displayName="Custom Dynamics Config JSON (Optional)",
+            name="dynamics_config",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_dyn_cfg.enabled = False
+
+        return [p_transects, p_mode, p_periods, p_show_adv, p_intersects, p_date_field, p_dyn_cfg]
 
     def isLicensed(self) -> bool:
         return True
 
     def updateParameters(self, parameters: List[Any]) -> None:
-        p_transects, p_mode, p_periods = parameters
+        pm = _param_map(parameters)
+        p_transects = pm["in_transects"]
+        p_mode = pm["period_mode"]
+        p_periods = pm["period_combinations"]
         mode_str = _param_text(p_mode) or "All Available NBM Periods (from layer)"
         p_periods.enabled = "custom" in mode_str.lower()
+        _set_advanced_enabled(pm, ("in_intersects", "date_field", "dynamics_config"))
+        if "in_intersects" in pm and pm["in_intersects"].value and "date_field" in pm:
+            _populate_date_field_choices(pm["in_intersects"], pm["date_field"])
         if p_transects.value:
             try:
                 fields = [f.name for f in arcpy.ListFields(p_transects.valueAsText)]
@@ -2893,9 +3395,21 @@ class ChannelDynamicsCalculator(object):
                 pass
 
     def updateMessages(self, parameters: List[Any]) -> None:
-        p_transects, _, p_periods = parameters
+        pm = _param_map(parameters)
+        p_transects = pm["in_transects"]
+        p_periods = pm["period_combinations"]
         p_transects.clearMessage()
         p_periods.clearMessage()
+        if "dynamics_config" in pm:
+            pm["dynamics_config"].clearMessage()
+            cfg_txt = _param_text(pm["dynamics_config"])
+            if cfg_txt:
+                try:
+                    parsed_cfg = json.loads(cfg_txt)
+                    if not isinstance(parsed_cfg, dict):
+                        pm["dynamics_config"].setErrorMessage("Custom Dynamics Config JSON must be a JSON object ({...}).")
+                except Exception as exc:
+                    pm["dynamics_config"].setErrorMessage(f"Invalid Dynamics Config JSON: {exc}")
 
         if p_transects.value:
             try:
@@ -2905,7 +3419,7 @@ class ChannelDynamicsCalculator(object):
                 if not [c for c in l_fields if c in r_fields]:
                     p_transects.setWarningMessage(
                         "Input transects layer lacks matching NBM_<period>_L_m and NBM_<period>_R_m fields. "
-                        "Run Tool 1 or Tool 2 first."
+                        "Run Tool 2.1 or Tool 2.2 first."
                     )
             except Exception:
                 pass
@@ -2918,6 +3432,7 @@ class ChannelDynamicsCalculator(object):
                     break
 
     def execute(self, parameters: List[Any], messages: Any) -> Any:
+        pm = _param_map(parameters)
         input_fc = _resolve_arcgis_dataset_path(_param_text(parameters[0]))
         period_mode = _param_text(parameters[1]) or "All Available NBM Periods (from layer)"
         period_combinations = parameters[2].value if parameters[2].value is not None else parameters[2].values
@@ -2933,11 +3448,24 @@ class ChannelDynamicsCalculator(object):
                 pairs = _parse_period_combinations_helper(period_combinations, period_combinations_text)
                 if pairs:
                     parsed_comb = [(_format_date_helper(s), _format_date_helper(e)) for s, e in pairs]
+            intersects_path = _resolve_arcgis_dataset_path(_param_text(pm.get("in_intersects"))) if "in_intersects" in pm else None
+            date_field = _param_text(pm.get("date_field")) or "DSAS_date"
+            dyn_cfg_txt = _param_text(pm.get("dynamics_config"))
+            dyn_cfg = json.loads(dyn_cfg_txt) if dyn_cfg_txt else None
+            opt_kwargs = _filter_supported_kwargs(
+                classify_channel_dynamics,
+                {
+                    "intersects": intersects_path or None,
+                    "date_field": date_field,
+                    "dynamics_config": dyn_cfg,
+                },
+            )
             return classify_channel_dynamics(
                 transects=input_fc,
                 period_mode=period_mode,
                 period_combinations=parsed_comb,
                 out_transects=input_fc,
+                **opt_kwargs,
             )
 
         from ChannelDynamicsCalculator import calculate_channel_dynamics
@@ -3095,19 +3623,108 @@ class RiverMigrationForecaster(object):
             direction="Input",
             category="Advanced Options",
         )
-        p_strict_causal.value = False
+        p_strict_causal.value = True
         p_strict_causal.enabled = False
 
         p_min_width = arcpy.Parameter(
-            displayName="Minimum Forecast Channel Width Floor (m)",
+            displayName="Minimum Forecast Channel Width Floor (m, 0 = Auto-Scale)",
             name="min_width_m",
             datatype="GPDouble",
             parameterType="Optional",
             direction="Input",
             category="Advanced Options",
         )
-        p_min_width.value = 100.0
+        p_min_width.value = None
         p_min_width.enabled = False
+
+        p_min_width_ratio = arcpy.Parameter(
+            displayName="Minimum Width Ratio (Fraction of Median Width, used when min_width_m is 0 or empty)",
+            name="min_width_ratio",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_min_width_ratio.value = 0.10
+        p_min_width_ratio.enabled = False
+
+        p_uncertainty = arcpy.Parameter(
+            displayName="Uncertainty Quantification Method",
+            name="uncertainty_method",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_uncertainty.filter.type = "ValueList"
+        p_uncertainty.filter.list = [
+            "Conformal Quantile (CQR)",
+            "EKF Hybrid",
+            "Kalman / Empirical",
+        ]
+        p_uncertainty.value = "Conformal Quantile (CQR)"
+        p_uncertainty.enabled = False
+
+        p_spatial_cv = arcpy.Parameter(
+            displayName="Spatial Cross-Validation Folds",
+            name="spatial_cv_folds",
+            datatype="GPLong",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_spatial_cv.value = 5
+        p_spatial_cv.enabled = False
+
+        p_spatial_buf = arcpy.Parameter(
+            displayName="Spatial CV Buffer Guard (Transects)",
+            name="spatial_buffer_transects",
+            datatype="GPLong",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_spatial_buf.value = 5
+        p_spatial_buf.enabled = False
+
+        p_ext_models = arcpy.Parameter(
+            displayName="Include Extended Benchmark Models",
+            name="include_extended_models",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_ext_models.value = False
+        p_ext_models.enabled = False
+
+        p_sample_weight = arcpy.Parameter(
+            displayName="Sample Weighting Mode",
+            name="sample_weight_mode",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_sample_weight.filter.type = "ValueList"
+        p_sample_weight.filter.list = [
+            "inverse_dt_overlap",
+            "inverse_dt",
+            "uniform",
+        ]
+        p_sample_weight.value = "inverse_dt_overlap"
+        p_sample_weight.enabled = False
+
+        p_use_log_width = arcpy.Parameter(
+            displayName="Use Log-Transform for Width Modeling",
+            name="use_log_width",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+            category="Advanced Options",
+        )
+        p_use_log_width.value = True
+        p_use_log_width.enabled = False
 
         return [
             p_transects, p_intersects, p_baseline, p_date_field,
@@ -3115,6 +3732,8 @@ class RiverMigrationForecaster(object):
             p_out_banklines, p_out_centerlines, p_out_polygons,
             p_out_corridor, p_out_metrics, p_out_figures,
             p_show_adv, p_strict_causal, p_min_width,
+            p_min_width_ratio, p_uncertainty, p_spatial_cv,
+            p_spatial_buf, p_ext_models, p_sample_weight, p_use_log_width,
         ]
 
     def isLicensed(self) -> bool:
@@ -3123,18 +3742,28 @@ class RiverMigrationForecaster(object):
     def updateParameters(self, parameters: List[Any]) -> None:
         pm = _param_map(parameters)
         _populate_date_field_choices(parameters[1], parameters[3])
-        show_adv = bool(pm["show_advanced_options"].value) if "show_advanced_options" in pm and pm["show_advanced_options"].value is not None else False
-        if "strict_causal_features" in pm:
-            pm["strict_causal_features"].enabled = show_adv
-        if "min_width_m" in pm:
-            pm["min_width_m"].enabled = show_adv
+        _set_advanced_enabled(
+            pm,
+            (
+                "strict_causal_features",
+                "min_width_m",
+                "min_width_ratio",
+                "uncertainty_method",
+                "spatial_cv_folds",
+                "spatial_buffer_transects",
+                "include_extended_models",
+                "sample_weight_mode",
+                "use_log_width",
+            ),
+        )
 
     def updateMessages(self, parameters: List[Any]) -> None:
         pm = _param_map(parameters)
         parameters[0].clearMessage()
         parameters[4].clearMessage()
-        if "min_width_m" in pm:
-            pm["min_width_m"].clearMessage()
+        for adv_num in ("min_width_m", "min_width_ratio", "spatial_cv_folds", "spatial_buffer_transects"):
+            if adv_num in pm:
+                pm[adv_num].clearMessage()
         _validate_projected_crs(parameters[0], "Input Transects Feature Class")
         horizons_txt = _param_text(parameters[4])
         if horizons_txt:
@@ -3145,6 +3774,16 @@ class RiverMigrationForecaster(object):
         if "min_width_m" in pm and pm["min_width_m"].value is not None:
             if float(pm["min_width_m"].value) < 0:
                 pm["min_width_m"].setErrorMessage("Minimum Forecast Channel Width Floor cannot be negative.")
+        if "min_width_ratio" in pm and pm["min_width_ratio"].value is not None:
+            ratio_v = float(pm["min_width_ratio"].value)
+            if ratio_v <= 0 or ratio_v >= 1.0:
+                pm["min_width_ratio"].setErrorMessage("Minimum Width Ratio must be in (0.0, 1.0).")
+        if "spatial_cv_folds" in pm and pm["spatial_cv_folds"].value is not None:
+            if int(pm["spatial_cv_folds"].value) < 2:
+                pm["spatial_cv_folds"].setErrorMessage("Spatial Cross-Validation Folds must be at least 2.")
+        if "spatial_buffer_transects" in pm and pm["spatial_buffer_transects"].value is not None:
+            if int(pm["spatial_buffer_transects"].value) < 0:
+                pm["spatial_buffer_transects"].setErrorMessage("Spatial CV Buffer Guard cannot be negative.")
 
     def execute(self, parameters: List[Any], messages: Any) -> Any:
         pm = _param_map(parameters)
@@ -3160,8 +3799,25 @@ class RiverMigrationForecaster(object):
         out_corridor = _resolve_arcgis_output_path(_param_text(parameters[9]))
         out_metrics = _resolve_arcgis_output_path(_param_text(parameters[10]))
         out_figures = _param_text(parameters[11]) or None
-        strict_causal = bool(pm["strict_causal_features"].value) if "strict_causal_features" in pm and pm["strict_causal_features"].value is not None else False
-        min_width_m = float(pm["min_width_m"].value) if "min_width_m" in pm and pm["min_width_m"].value is not None else 100.0
+        strict_causal = bool(pm["strict_causal_features"].value) if "strict_causal_features" in pm and pm["strict_causal_features"].value is not None else True
+        raw_min_width = pm["min_width_m"].value if "min_width_m" in pm else None
+        min_width_m: Optional[float] = None
+        if raw_min_width is not None and str(raw_min_width).strip() != "":
+            mw_val = float(raw_min_width)
+            min_width_m = mw_val if mw_val > 0.0 else None
+        min_width_ratio = float(pm["min_width_ratio"].value) if "min_width_ratio" in pm and pm["min_width_ratio"].value is not None else 0.10
+        unc_raw = (_param_text(pm.get("uncertainty_method")) or "Conformal Quantile (CQR)").lower()
+        if "ekf" in unc_raw:
+            uncertainty_method = "ekf_hybrid"
+        elif "kalman" in unc_raw or "empirical" in unc_raw:
+            uncertainty_method = "empirical"
+        else:
+            uncertainty_method = "cqr"
+        spatial_cv_folds = int(pm["spatial_cv_folds"].value) if "spatial_cv_folds" in pm and pm["spatial_cv_folds"].value is not None else 5
+        spatial_buffer_transects = int(pm["spatial_buffer_transects"].value) if "spatial_buffer_transects" in pm and pm["spatial_buffer_transects"].value is not None else 5
+        include_extended_models = bool(pm["include_extended_models"].value) if "include_extended_models" in pm and pm["include_extended_models"].value is not None else False
+        sample_weight_mode = _param_text(pm.get("sample_weight_mode")) or "inverse_dt_overlap"
+        use_log_width = bool(pm["use_log_width"].value) if "use_log_width" in pm and pm["use_log_width"].value is not None else True
 
         ra = _try_import_river_analysis()
         if ra is not None:
@@ -3181,12 +3837,24 @@ class RiverMigrationForecaster(object):
                 "out_metrics_table": out_metrics,
                 "out_figures_dir": out_figures,
             }
+            optional_map: Dict[str, Any] = {
+                "strict_causal_features": strict_causal,
+                "min_width_ratio": min_width_ratio,
+                "uncertainty_method": uncertainty_method,
+                "spatial_cv_folds": spatial_cv_folds,
+                "spatial_buffer_transects": spatial_buffer_transects,
+                "include_extended_models": include_extended_models,
+                "sample_weight_mode": sample_weight_mode,
+                "use_log_width": use_log_width,
+            }
             fm_sig = inspect.signature(forecast_migration)
             has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in fm_sig.parameters.values())
-            if has_var_kw or "strict_causal_features" in fm_sig.parameters:
-                fm_kwargs["strict_causal_features"] = strict_causal
-            if has_var_kw or "min_width_m" in fm_sig.parameters:
-                fm_kwargs["min_width_m"] = min_width_m
+            mw_param = fm_sig.parameters.get("min_width_m")
+            if min_width_m is not None:
+                optional_map["min_width_m"] = min_width_m
+            elif has_var_kw or (mw_param is not None and mw_param.default is None):
+                optional_map["min_width_m"] = None
+            fm_kwargs.update(_filter_supported_kwargs(forecast_migration, optional_map))
 
             res = forecast_migration(**fm_kwargs)
             _notify_output_parameter(6, getattr(res, "banklines_path", getattr(res, "out_forecast_banklines", out_banklines)))
@@ -3317,9 +3985,23 @@ class RiverSummaryStatistics(object):
                 out_csv_dir=out_csv,
             )
             if out_figures:
+                transects_df = None
+                try:
+                    from river_analysis.io import read_vector  # type: ignore
+
+                    transects_df = read_vector(in_transects).to_dataframe(include_geometry=False)
+                except Exception:
+                    transects_df = None
+                plot_kwargs = _filter_supported_kwargs(
+                    generate_insight_plots,
+                    {
+                        "exp_json_path": exp_json,
+                        "transects_df": transects_df,
+                    },
+                )
                 generate_insight_plots(
                     out_figures_dir=out_figures,
-                    exp_json_path=exp_json,
+                    **plot_kwargs,
                 )
             return tables
 

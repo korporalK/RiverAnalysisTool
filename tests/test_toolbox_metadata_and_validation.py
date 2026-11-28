@@ -237,9 +237,23 @@ def test_tool1_1_update_parameters_and_messages_modes_and_credentials(
     tool.updateParameters(params)
     assert pm["imagery_source"].enabled is False
     assert pm["buffer_km"].enabled is False
+    assert pm["metric_crs_mode"].enabled is False
+    assert pm["metric_crs_mode"].value == "dynamic_utm"
+    assert pm["hls_harmonize"].enabled is False
+    assert pm["hls_harmonize"].value is True
+    assert pm["min_corridor_missing_pct"].enabled is False
+    assert pm["min_corridor_missing_pct"].value == 0.5
+    assert pm["kernel_radius"].enabled is False
+    assert pm["kernel_radius"].value is None
+    assert pm["voronoi_step_m"].enabled is False
+    assert pm["voronoi_step_m"].value is None
+    assert pm["snap_search_dist_m"].enabled is False
+    assert pm["snap_search_dist_m"].value is None
     assert pm["use_dem_barrier"].enabled is False
     assert pm["dem_path"].enabled is False
     assert pm["barrier_relief_m"].enabled is False
+    assert pm["relief_mode"].enabled is False
+    assert pm["relief_mode"].value == "hand"
     assert pm["cdse_client_secret"].enabled is False
     assert pm["pc_subscription_key"].enabled is False
     tool.updateMessages(params)
@@ -250,13 +264,20 @@ def test_tool1_1_update_parameters_and_messages_modes_and_credentials(
     tool.updateParameters(params)
     assert pm["dem_path"].enabled is False
     assert pm["barrier_relief_m"].enabled is False
+    assert pm["relief_mode"].enabled is False
     pm["use_dem_barrier"].value = False
 
     # Enabling show_advanced_options unlocks algorithmic overrides & STAC PC key, keeping DEM nested
     pm["show_advanced_options"].value = True
     tool.updateParameters(params)
     assert pm["buffer_km"].enabled is True
+    assert pm["metric_crs_mode"].enabled is True
+    assert pm["voronoi_step_m"].enabled is True
+    assert pm["snap_search_dist_m"].enabled is True
     assert pm["water_index_method"].enabled is True
+    assert pm["hls_harmonize"].enabled is True
+    assert pm["min_corridor_missing_pct"].enabled is True
+    assert pm["kernel_radius"].enabled is True
     assert pm["use_dem_barrier"].enabled is True
     assert pm["parallel_cores"].enabled is True
     assert pm["credentials_json_file"].enabled is True
@@ -264,12 +285,14 @@ def test_tool1_1_update_parameters_and_messages_modes_and_credentials(
     assert pm["cdse_client_secret"].enabled is False
     assert pm["dem_path"].enabled is False
     assert pm["barrier_relief_m"].enabled is False
+    assert pm["relief_mode"].enabled is False
 
-    # Nested DEM gating unlocks dem_path and barrier_relief_m when both flags are True
+    # Nested DEM gating unlocks dem_path, barrier_relief_m, and relief_mode when both flags are True
     pm["use_dem_barrier"].value = True
     tool.updateParameters(params)
     assert pm["dem_path"].enabled is True
     assert pm["barrier_relief_m"].enabled is True
+    assert pm["relief_mode"].enabled is True
     pm["use_dem_barrier"].value = False
 
     # 2. Missing both guide and YAML -> error
@@ -333,6 +356,9 @@ def test_tool1_1_update_parameters_and_messages_modes_and_credentials(
     pm["buffer_km"].value = -5.0
     pm["trim_km"].value = -1.0
     pm["min_area_ha"].value = 0.0
+    pm["voronoi_step_m"].value = -2.0
+    pm["snap_search_dist_m"].value = 0.0
+    pm["min_corridor_missing_pct"].value = 120.0
     pm["use_dem_barrier"].value = True
     pm["barrier_relief_m"].value = -10.0
     tool.updateMessages(params)
@@ -340,6 +366,9 @@ def test_tool1_1_update_parameters_and_messages_modes_and_credentials(
     assert pm["buffer_km"].hasError()
     assert pm["trim_km"].hasError()
     assert pm["min_area_ha"].hasError()
+    assert pm["voronoi_step_m"].hasError()
+    assert pm["snap_search_dist_m"].hasError()
+    assert pm["min_corridor_missing_pct"].hasError()
     assert pm["barrier_relief_m"].hasError()
 
 
@@ -347,13 +376,21 @@ def test_tools_2_1_to_3_2_validation_and_updates(monkeypatch: pytest.MonkeyPatch
     _install_mock_arcpy(monkeypatch)
     pyt = _load_pyt()
 
-    # Tool 2.1: RiverBankChangeAnalysis
+    # Tool 2.1: RiverBankChangeAnalysis + advanced W-scaled parameters
     t1 = pyt.RiverBankChangeAnalysis()
     p1 = t1.getParameterInfo()
+    pm1 = {p.name: p for p in p1}
     p1[1].value = "right_bank.shp"
     t1.updateParameters(p1)
     assert "Year" in p1[2].filter.list
     assert p1[2].value == "DSAS_date"
+    assert pm1["show_advanced_options"].value is False
+    assert pm1["offset_w_mult"].enabled is False
+    assert pm1["multi_hit_policy"].enabled is False
+    pm1["show_advanced_options"].value = True
+    t1.updateParameters(p1)
+    assert pm1["offset_w_mult"].enabled is True
+    assert pm1["multi_hit_policy"].enabled is True
 
     # Also verify fallback to 'Year' when DSAS_date is absent
     _install_mock_arcpy(monkeypatch, fields=["OBJECTID", "Shape", "Year"])
@@ -367,7 +404,9 @@ def test_tools_2_1_to_3_2_validation_and_updates(monkeypatch: pytest.MonkeyPatch
     # Tool 2.2: CustomPeriodChangeCalculator + conditional period_combinations gating
     t2 = pyt.CustomPeriodChangeCalculator()
     p2 = t2.getParameterInfo()
+    pm2 = {p.name: p for p in p2}
     assert p2[5].enabled is True  # initial mode is Custom Selection
+    assert pm2["multi_hit_policy"].enabled is False
     p2[0].value = "transects.shp"
     p2[1].value = "intersects.shp"
     p2[4].value = "All Consecutive Periods (Step-by-Step)"
@@ -384,35 +423,78 @@ def test_tools_2_1_to_3_2_validation_and_updates(monkeypatch: pytest.MonkeyPatch
     t2.updateMessages(p2)
     assert p2[5].hasError()
 
-    # Tool 2.4: ChannelDynamicsCalculator conditional period_combinations gating
+    # Tool 2.3: BanklineMorphometricsCalculator advanced W-scaled parameters
+    t3 = pyt.BanklineMorphometricsCalculator()
+    p3 = t3.getParameterInfo()
+    pm3 = {p.name: p for p in p3}
+    assert pm3["curvature_smooth_window_w"].enabled is False
+    pm3["show_advanced_options"].value = True
+    t3.updateParameters(p3)
+    assert pm3["curvature_smooth_window_w"].enabled is True
+
+    # Tool 2.4: ChannelDynamicsCalculator conditional period_combinations & dynamics_config JSON validation
     t4 = pyt.ChannelDynamicsCalculator()
     p4 = t4.getParameterInfo()
+    pm4 = {p.name: p for p in p4}
     assert p4[2].enabled is False  # initial mode is All Available NBM Periods
+    assert pm4["dynamics_config"].enabled is False
     p4[1].value = "Custom Selection (Specify in Table Below)"
+    pm4["show_advanced_options"].value = True
     t4.updateParameters(p4)
     assert p4[2].enabled is True
+    assert pm4["dynamics_config"].enabled is True
+    pm4["dynamics_config"].value = "{bad json"
+    t4.updateMessages(p4)
+    assert pm4["dynamics_config"].hasError()
+    pm4["dynamics_config"].value = '{"high_rate_w_yr": 0.05}'
+    t4.updateMessages(p4)
+    assert not pm4["dynamics_config"].hasError()
     p4[1].value = "All Available NBM Periods (from layer)"
+    pm4["show_advanced_options"].value = False
     t4.updateParameters(p4)
     assert p4[2].enabled is False
+    assert pm4["dynamics_config"].enabled is False
 
-    # Tool 3.1: RiverMigrationForecaster invalid horizon & advanced params gating
+    # Tool 3.1: RiverMigrationForecaster Version 1 causal defaults, invalid horizon & advanced params gating
     t5 = pyt.RiverMigrationForecaster()
     p5 = t5.getParameterInfo()
     pm5 = {p.name: p for p in p5}
     assert pm5["show_advanced_options"].value is False
-    assert pm5["strict_causal_features"].value is False
+    assert pm5["strict_causal_features"].value is True
     assert pm5["strict_causal_features"].enabled is False
-    assert pm5["min_width_m"].value == 100.0
+    assert pm5["min_width_m"].value is None
     assert pm5["min_width_m"].enabled is False
+    assert pm5["min_width_ratio"].value == 0.10
+    assert pm5["uncertainty_method"].value == "Conformal Quantile (CQR)"
+    assert pm5["uncertainty_method"].filter.list == ["Conformal Quantile (CQR)", "EKF Hybrid", "Kalman / Empirical"]
+    assert pm5["spatial_cv_folds"].value == 5
+    assert pm5["spatial_buffer_transects"].value == 5
+    assert pm5["include_extended_models"].value is False
+    assert pm5["sample_weight_mode"].value == "inverse_dt_overlap"
+    assert pm5["use_log_width"].value is True
     pm5["show_advanced_options"].value = True
     t5.updateParameters(p5)
-    assert pm5["strict_causal_features"].enabled is True
-    assert pm5["min_width_m"].enabled is True
+    for adv_k in (
+        "strict_causal_features",
+        "min_width_m",
+        "min_width_ratio",
+        "uncertainty_method",
+        "spatial_cv_folds",
+        "spatial_buffer_transects",
+        "include_extended_models",
+        "sample_weight_mode",
+        "use_log_width",
+    ):
+        assert pm5[adv_k].enabled is True
     p5[4].value = "1800;2050"
     pm5["min_width_m"].value = -5.0
+    pm5["spatial_cv_folds"].value = 1
+    pm5["spatial_buffer_transects"].value = -1
     t5.updateMessages(p5)
     assert p5[4].hasError()
     assert pm5["min_width_m"].hasError()
+    assert pm5["spatial_cv_folds"].hasError()
+    assert pm5["spatial_buffer_transects"].hasError()
 
 
 def test_cli_help_and_validate_only(tmp_path: Any) -> None:
@@ -540,6 +622,10 @@ def test_all_7_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
     assert calls["extract_banklines"]["kwargs"]["source_mode"] == "m2m_download"
     assert calls["extract_banklines"]["kwargs"]["guide_polyline"] == "guide.shp"
     assert calls["extract_banklines"]["kwargs"]["use_dem_barrier"] is False
+    assert calls["extract_banklines"]["kwargs"]["relief_mode"] == "hand"
+    assert calls["extract_banklines"]["kwargs"]["metric_crs_mode"] == "dynamic_utm"
+    assert calls["extract_banklines"]["kwargs"]["hls_harmonize"] is True
+    assert calls["extract_banklines"]["kwargs"]["min_corridor_missing_pct"] == 0.5
     assert calls["extract_banklines"]["kwargs"]["out_polygon"] == "Annual_River_Polygons"
     assert calls["extract_banklines"]["kwargs"]["out_centerline"] == "Annual_Centerlines"
 
@@ -599,6 +685,12 @@ def test_all_7_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
     assert calls["forecast_migration"]["kwargs"]["out_forecast_banklines"] == "fb.gpkg"
     assert calls["forecast_migration"]["kwargs"]["strict_causal_features"] is True
     assert calls["forecast_migration"]["kwargs"]["min_width_m"] == 75.0
+    assert calls["forecast_migration"]["kwargs"]["uncertainty_method"] == "cqr"
+    assert calls["forecast_migration"]["kwargs"]["spatial_cv_folds"] == 5
+    assert calls["forecast_migration"]["kwargs"]["spatial_buffer_transects"] == 5
+    assert calls["forecast_migration"]["kwargs"]["include_extended_models"] is False
+    assert calls["forecast_migration"]["kwargs"]["sample_weight_mode"] == "inverse_dt_overlap"
+    assert calls["forecast_migration"]["kwargs"]["use_log_width"] is True
 
     # 6
     t6 = pyt.RiverSummaryStatistics()

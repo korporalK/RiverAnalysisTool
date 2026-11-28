@@ -109,8 +109,12 @@ def _coerce_param_value(param: Any, raw: Any) -> Any:
             return False
         raise ValueError(f"Invalid boolean for --{param.name}: {raw!r}")
     if "GPLong" in dt_str:
+        if str(raw).strip().lower() in ("", "none", "null"):
+            return None
         return int(raw)
     if "GPDouble" in dt_str:
+        if str(raw).strip().lower() in ("", "none", "null", "auto"):
+            return None
         return float(raw)
     if "GPValueTable" in dt_str and isinstance(raw, str):
         # Accept JSON list or semicolon-separated pairs "2000 2010; 2010 2020"

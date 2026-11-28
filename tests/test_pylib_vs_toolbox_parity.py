@@ -133,6 +133,7 @@ def test_pylib_gpkg_vs_toolbox_gdb_full_parity(
         out_hazard_corridor=gpkg_store,
         out_metrics_table=metrics_a,
         out_figures_dir=fig_a,
+        strict_causal_features=True,
         transects_layer="Transects",
         intersects_layer="Intersects",
         baseline_layer="Baseline",
@@ -325,21 +326,21 @@ def test_pylib_gpkg_vs_toolbox_gdb_full_parity(
     bench_a = pd.read_csv(metrics_a)
     bench_b = pd.read_csv(metrics_b)
     assert bench_a["Model"].tolist() == bench_b["Model"].tolist()
-    non_rf_mask = bench_a["Model"].astype(str) != "Random Forest"
+    smooth_mask = ~bench_a["Model"].astype(str).isin(["Random Forest", "Gradient Boosting (HistGBR)"])
     for col in bench_a.select_dtypes(include=[np.number]).columns:
         if col == "Train_Time_s":
             assert (bench_a[col] >= 0).all() and (bench_b[col] >= 0).all()
             continue
         va = bench_a[col].to_numpy(dtype=np.float64)
         vb = bench_b[col].to_numpy(dtype=np.float64)
-        # Deterministic/smooth models must match strictly (< 1e-2 / 1e-4);
-        # Random Forest axis-aligned splits can flip a single worst-case point under 0.1 mm FileGDB XY quantization.
+        # Smooth/continuous models must match strictly (< 1e-2 / 1e-4);
+        # Tree/histogram-bin split models (Random Forest, HistGBR) can flip a boundary bin under 0.1 mm FileGDB XY quantization.
         assert np.allclose(
-            va[non_rf_mask], vb[non_rf_mask], atol=1e-2, rtol=1e-4, equal_nan=True
+            va[smooth_mask], vb[smooth_mask], atol=1e-2, rtol=1e-4, equal_nan=True
         ), f"Deterministic benchmark metric mismatch in {col}"
         assert np.allclose(
-            va[~non_rf_mask], vb[~non_rf_mask], atol=1e-2, rtol=0.05, equal_nan=True
-        ), f"Random Forest benchmark metric mismatch in {col}"
+            va[~smooth_mask], vb[~smooth_mask], atol=1e-2, rtol=0.05, equal_nan=True
+        ), f"Tree/bin benchmark metric mismatch in {col}"
 
     # 5. Summary tables (CSV & DB) + 8 insight plots parity
     expected_csvs = [
@@ -357,13 +358,25 @@ def test_pylib_gpkg_vs_toolbox_gdb_full_parity(
         assert len(pa) == len(pb), f"Summary rows mismatch in {csv_name}"
         for col in pa.columns:
             if pd.api.types.is_numeric_dtype(pa[col]):
-                assert np.allclose(
-                    pd.to_numeric(pa[col], errors="coerce").to_numpy(dtype=np.float64),
-                    pd.to_numeric(pb[col], errors="coerce").to_numpy(dtype=np.float64),
-                    atol=1e-2,
-                    rtol=1e-4,
-                    equal_nan=True,
-                ), f"Summary numeric mismatch in {csv_name}:{col}"
+                va = pd.to_numeric(pa[col], errors="coerce").to_numpy(dtype=np.float64)
+                vb = pd.to_numeric(pb[col], errors="coerce").to_numpy(dtype=np.float64)
+                if csv_name == "Summary_Stats_Forecast_Projections.csv":
+                    # Reflects chosen HistGBR bin-split sensitivity (~0.1 m) under 0.1 mm FileGDB XY quantization.
+                    assert np.allclose(va, vb, atol=0.25, rtol=5e-3, equal_nan=True), (
+                        f"Summary numeric mismatch in {csv_name}:{col}"
+                    )
+                elif csv_name == "Master_Executive_Summary_Statistics.csv" and "Key_Indicator" in pa.columns:
+                    fc_mask = pa["Key_Indicator"].astype(str).str.contains("Forecast|RMSE|Buffer|Horizon", case=False, na=False).to_numpy()
+                    assert np.allclose(va[~fc_mask], vb[~fc_mask], atol=1e-2, rtol=1e-4, equal_nan=True), (
+                        f"Historical executive summary mismatch in {csv_name}:{col}"
+                    )
+                    assert np.allclose(va[fc_mask], vb[fc_mask], atol=0.25, rtol=5e-3, equal_nan=True), (
+                        f"Forecast executive summary mismatch in {csv_name}:{col}"
+                    )
+                else:
+                    assert np.allclose(va, vb, atol=1e-2, rtol=1e-4, equal_nan=True), (
+                        f"Summary numeric mismatch in {csv_name}:{col}"
+                    )
             else:
                 assert pa[col].fillna("").astype(str).tolist() == pb[col].fillna("").astype(str).tolist()
 
