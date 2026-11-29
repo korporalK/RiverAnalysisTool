@@ -1,0 +1,130 @@
+# Scale-adaptive RiverConfig for Yangtze River (Asia)
+# Derived strictly from SWORD v17c hydrography statistics (10.5281/zenodo.23870877)
+river:
+  id: yangtze
+  name: Yangtze River
+  basin: Yangtze
+  flow_direction: E
+  expected_flow_vector:
+  - 0.9976
+  - 0.0692
+  expected_flow_direction_deg: 86.0
+datum:
+  centerline_geojson: experiments/global_v1_full_rivers/polylines/yangtze_full_wgs84.geojson
+  stations_500m_geojson: experiments/global_v1_full_rivers/polylines/yangtze_stations_500m.geojson
+  dem_mosaic_vrt: auto_vsicurl
+  reference_ground_length_km: 6102.63
+  coordinate_systems:
+    base_geographic_epsg: 4326
+    planar_work_epsg: 3857
+    utm_zones:
+    - 32646
+    - 32647
+    - 32648
+    - 32649
+    - 32650
+    - 32651
+geomorphic_regimes:
+- name: Segment_1_braided
+  station_start_km: 0.0
+  station_end_km: 1095.41
+  confinement_type: braided
+  corridor_half_width_m: 2108.0
+  max_braid_proximity_m: 632.4
+  max_braid_gap_m: 1317.5
+  max_braid_dist_from_guide_m: 1897.2
+  macro_loop_departure_ceiling_m: 1581.0
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 1110916.0
+  bridge_width_m: 263.5
+  step2_max_prox_m: 289.9
+  is_mountain_gorge: false
+- name: Segment_2_alluvial
+  station_start_km: 1095.41
+  station_end_km: 2302.34
+  confinement_type: alluvial
+  corridor_half_width_m: 1500.0
+  max_braid_proximity_m: 308.2
+  max_braid_gap_m: 642.0
+  max_braid_dist_from_guide_m: 1350.0
+  macro_loop_departure_ceiling_m: 1125.0
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 263785.0
+  bridge_width_m: 150.0
+  step2_max_prox_m: 200.0
+  is_mountain_gorge: false
+- name: Segment_3_alluvial
+  station_start_km: 2302.34
+  station_end_km: 3222.87
+  confinement_type: alluvial
+  corridor_half_width_m: 1500.0
+  max_braid_proximity_m: 404.7
+  max_braid_gap_m: 843.1
+  max_braid_dist_from_guide_m: 1350.0
+  macro_loop_departure_ceiling_m: 1125.0
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 454950.2
+  bridge_width_m: 168.6
+  step2_max_prox_m: 200.0
+  is_mountain_gorge: false
+- name: Segment_4_braided
+  station_start_km: 3222.87
+  station_end_km: 4130.37
+  confinement_type: braided
+  corridor_half_width_m: 4113.0
+  max_braid_proximity_m: 1018.0
+  max_braid_gap_m: 2120.9
+  max_braid_dist_from_guide_m: 3701.7
+  macro_loop_departure_ceiling_m: 3084.8
+  closing_longitudinal_m: 171.4
+  closing_lateral_m: 41.1
+  max_island_area_m2: 2878960.6
+  bridge_width_m: 424.2
+  step2_max_prox_m: 466.6
+  is_mountain_gorge: false
+- name: Segment_5_braided
+  station_start_km: 4130.37
+  station_end_km: 5076.22
+  confinement_type: braided
+  corridor_half_width_m: 8090.0
+  max_braid_proximity_m: 2427.0
+  max_braid_gap_m: 5056.2
+  max_braid_dist_from_guide_m: 7281.0
+  macro_loop_departure_ceiling_m: 6067.5
+  closing_longitudinal_m: 295.2
+  closing_lateral_m: 70.9
+  max_island_area_m2: 16362025.0
+  bridge_width_m: 1011.2
+  step2_max_prox_m: 1112.4
+  is_mountain_gorge: false
+- name: Segment_6_braided
+  station_start_km: 5076.22
+  station_end_km: 6202.63
+  confinement_type: braided
+  corridor_half_width_m: 12905.6
+  max_braid_proximity_m: 3871.7
+  max_braid_gap_m: 8066.0
+  max_braid_dist_from_guide_m: 11615.0
+  macro_loop_departure_ceiling_m: 9679.2
+  closing_longitudinal_m: 500.8
+  closing_lateral_m: 120.2
+  max_island_area_m2: 41638627.8
+  bridge_width_m: 1613.2
+  step2_max_prox_m: 1774.5
+  is_mountain_gorge: false
+spatial_filters:
+  max_transect_channel_width_m: 16132.0
+  min_channel_clearance_m: 20.0
+  water_density_threshold: 0.15
+  negative_control_masks_geojson: null
+year_defaults:
+  season_start_mm_dd: 11-01
+  season_end_mm_dd: 02-28
+  max_cloud_cover_pct: 60.0
+  default_sensor: SENTINEL_2
+  adaptive_otsu_rails:
+  - -0.15
+  - 0.2

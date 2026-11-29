@@ -1,0 +1,127 @@
+# Scale-adaptive RiverConfig for Nile River (Africa)
+# Derived strictly from SWORD v17c hydrography statistics (10.5281/zenodo.23870877)
+river:
+  id: nile
+  name: Nile River
+  basin: Nile
+  flow_direction: N
+  expected_flow_vector:
+  - 0.0218
+  - 0.9998
+  expected_flow_direction_deg: 1.2
+datum:
+  centerline_geojson: experiments/global_v1_full_rivers/polylines/nile_full_wgs84.geojson
+  stations_500m_geojson: experiments/global_v1_full_rivers/polylines/nile_stations_500m.geojson
+  dem_mosaic_vrt: auto_vsicurl
+  reference_ground_length_km: 6894.71
+  coordinate_systems:
+    base_geographic_epsg: 4326
+    planar_work_epsg: 3857
+    utm_zones:
+    - 32735
+    - 32736
+    - 32636
+geomorphic_regimes:
+- name: Segment_1_semi_confined
+  station_start_km: 0.0
+  station_end_km: 1175.97
+  confinement_type: semi_confined
+  corridor_half_width_m: 1500.0
+  max_braid_proximity_m: 250.0
+  max_braid_gap_m: 400.0
+  max_braid_dist_from_guide_m: 1350.0
+  macro_loop_departure_ceiling_m: 1125.0
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 250000.0
+  bridge_width_m: 150.0
+  step2_max_prox_m: 200.0
+  is_mountain_gorge: true
+- name: Segment_2_braided
+  station_start_km: 1175.97
+  station_end_km: 2187.4
+  confinement_type: braided
+  corridor_half_width_m: 3453.2
+  max_braid_proximity_m: 1036.0
+  max_braid_gap_m: 2158.2
+  max_braid_dist_from_guide_m: 3107.9
+  macro_loop_departure_ceiling_m: 2589.9
+  closing_longitudinal_m: 85.8
+  closing_lateral_m: 20.6
+  max_island_area_m2: 2981147.6
+  bridge_width_m: 431.7
+  step2_max_prox_m: 474.8
+  is_mountain_gorge: false
+- name: Segment_3_braided
+  station_start_km: 2187.4
+  station_end_km: 3399.07
+  confinement_type: braided
+  corridor_half_width_m: 2186.0
+  max_braid_proximity_m: 655.8
+  max_braid_gap_m: 1366.2
+  max_braid_dist_from_guide_m: 1967.4
+  macro_loop_departure_ceiling_m: 1639.5
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 1194649.0
+  bridge_width_m: 273.2
+  step2_max_prox_m: 300.6
+  is_mountain_gorge: false
+- name: Segment_4_braided
+  station_start_km: 3399.07
+  station_end_km: 4555.2
+  confinement_type: braided
+  corridor_half_width_m: 5509.7
+  max_braid_proximity_m: 1652.9
+  max_braid_gap_m: 3443.6
+  max_braid_dist_from_guide_m: 4958.7
+  macro_loop_departure_ceiling_m: 4132.3
+  closing_longitudinal_m: 143.9
+  closing_lateral_m: 34.5
+  max_island_area_m2: 7589198.5
+  bridge_width_m: 688.7
+  step2_max_prox_m: 757.6
+  is_mountain_gorge: false
+- name: Segment_5_braided
+  station_start_km: 4555.2
+  station_end_km: 5691.86
+  confinement_type: braided
+  corridor_half_width_m: 3372.0
+  max_braid_proximity_m: 1000.5
+  max_braid_gap_m: 2084.4
+  max_braid_dist_from_guide_m: 3034.8
+  macro_loop_departure_ceiling_m: 2529.0
+  closing_longitudinal_m: 140.5
+  closing_lateral_m: 33.7
+  max_island_area_m2: 2780556.2
+  bridge_width_m: 416.9
+  step2_max_prox_m: 458.6
+  is_mountain_gorge: false
+- name: Segment_6_braided
+  station_start_km: 5691.86
+  station_end_km: 6994.71
+  confinement_type: braided
+  corridor_half_width_m: 2970.0
+  max_braid_proximity_m: 813.2
+  max_braid_gap_m: 1694.1
+  max_braid_dist_from_guide_m: 2673.0
+  macro_loop_departure_ceiling_m: 2227.5
+  closing_longitudinal_m: 123.8
+  closing_lateral_m: 29.7
+  max_island_area_m2: 1836838.1
+  bridge_width_m: 338.8
+  step2_max_prox_m: 372.7
+  is_mountain_gorge: false
+spatial_filters:
+  max_transect_channel_width_m: 6887.1
+  min_channel_clearance_m: 20.0
+  water_density_threshold: 0.15
+  negative_control_masks_geojson: null
+year_defaults:
+  season_start_mm_dd: 11-01
+  season_end_mm_dd: 02-28
+  max_cloud_cover_pct: 60.0
+  default_sensor: SENTINEL_2
+  adaptive_otsu_rails:
+  - -0.15
+  - 0.2

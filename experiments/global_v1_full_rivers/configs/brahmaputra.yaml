@@ -1,0 +1,127 @@
+# Scale-adaptive RiverConfig for Brahmaputra–Yarlung Tsangpo–Jamuna River (Asia)
+# Derived strictly from SWORD v17c hydrography statistics (10.5281/zenodo.23870877)
+river:
+  id: brahmaputra
+  name: Brahmaputra–Yarlung Tsangpo–Jamuna River
+  basin: Brahmaputra
+  flow_direction: SE
+  expected_flow_vector:
+  - 0.7363
+  - -0.6766
+  expected_flow_direction_deg: 132.6
+datum:
+  centerline_geojson: experiments/global_v1_full_rivers/polylines/brahmaputra_full_wgs84.geojson
+  stations_500m_geojson: experiments/global_v1_full_rivers/polylines/brahmaputra_stations_500m.geojson
+  dem_mosaic_vrt: auto_vsicurl
+  reference_ground_length_km: 3092.8
+  coordinate_systems:
+    base_geographic_epsg: 4326
+    planar_work_epsg: 3857
+    utm_zones:
+    - 32644
+    - 32645
+    - 32646
+geomorphic_regimes:
+- name: Segment_1_braided
+  station_start_km: 0.0
+  station_end_km: 511.8
+  confinement_type: braided
+  corridor_half_width_m: 1500.0
+  max_braid_proximity_m: 450.0
+  max_braid_gap_m: 937.5
+  max_braid_dist_from_guide_m: 1350.0
+  macro_loop_departure_ceiling_m: 1125.0
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 562500.0
+  bridge_width_m: 187.5
+  step2_max_prox_m: 206.3
+  is_mountain_gorge: false
+- name: Segment_2_braided
+  station_start_km: 511.8
+  station_end_km: 1094.97
+  confinement_type: braided
+  corridor_half_width_m: 4228.5
+  max_braid_proximity_m: 1268.5
+  max_braid_gap_m: 2642.8
+  max_braid_dist_from_guide_m: 3805.7
+  macro_loop_departure_ceiling_m: 3171.4
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 4470053.1
+  bridge_width_m: 528.6
+  step2_max_prox_m: 581.4
+  is_mountain_gorge: false
+- name: Segment_3_braided
+  station_start_km: 1094.97
+  station_end_km: 1666.9
+  confinement_type: braided
+  corridor_half_width_m: 4786.3
+  max_braid_proximity_m: 1435.9
+  max_braid_gap_m: 2991.4
+  max_braid_dist_from_guide_m: 4307.7
+  macro_loop_departure_ceiling_m: 3589.7
+  closing_longitudinal_m: 61.4
+  closing_lateral_m: 20.0
+  max_island_area_m2: 5727166.9
+  bridge_width_m: 598.3
+  step2_max_prox_m: 658.1
+  is_mountain_gorge: false
+- name: Segment_4_semi_confined
+  station_start_km: 1666.9
+  station_end_km: 2134.96
+  confinement_type: semi_confined
+  corridor_half_width_m: 1500.0
+  max_braid_proximity_m: 284.4
+  max_braid_gap_m: 592.5
+  max_braid_dist_from_guide_m: 1350.0
+  macro_loop_departure_ceiling_m: 1125.0
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 250000.0
+  bridge_width_m: 150.0
+  step2_max_prox_m: 200.0
+  is_mountain_gorge: false
+- name: Segment_5_braided
+  station_start_km: 2134.96
+  station_end_km: 2634.02
+  confinement_type: braided
+  corridor_half_width_m: 22376.3
+  max_braid_proximity_m: 6000.0
+  max_braid_gap_m: 13985.2
+  max_braid_dist_from_guide_m: 20138.7
+  macro_loop_departure_ceiling_m: 16782.2
+  closing_longitudinal_m: 600.0
+  closing_lateral_m: 150.0
+  max_island_area_m2: 120000000.0
+  bridge_width_m: 2000.0
+  step2_max_prox_m: 2500.0
+  is_mountain_gorge: false
+- name: Segment_6_braided
+  station_start_km: 2634.02
+  station_end_km: 3192.8
+  confinement_type: braided
+  corridor_half_width_m: 25000.0
+  max_braid_proximity_m: 6000.0
+  max_braid_gap_m: 15000.0
+  max_braid_dist_from_guide_m: 22000.0
+  macro_loop_departure_ceiling_m: 18000.0
+  closing_longitudinal_m: 600.0
+  closing_lateral_m: 150.0
+  max_island_area_m2: 120000000.0
+  bridge_width_m: 2000.0
+  step2_max_prox_m: 2500.0
+  is_mountain_gorge: false
+spatial_filters:
+  max_transect_channel_width_m: 31250.0
+  min_channel_clearance_m: 20.0
+  water_density_threshold: 0.15
+  negative_control_masks_geojson: null
+year_defaults:
+  season_start_mm_dd: 11-01
+  season_end_mm_dd: 02-28
+  max_cloud_cover_pct: 60.0
+  default_sensor: SENTINEL_2
+  adaptive_otsu_rails:
+  - -0.15
+  - 0.2

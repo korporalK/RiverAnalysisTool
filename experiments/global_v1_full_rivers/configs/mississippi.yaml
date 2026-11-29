@@ -1,0 +1,126 @@
+# Scale-adaptive RiverConfig for Mississippi River (North America)
+# Derived strictly from SWORD v17c hydrography statistics (10.5281/zenodo.23870877)
+river:
+  id: mississippi
+  name: Mississippi River
+  basin: Mississippi
+  flow_direction: S
+  expected_flow_vector:
+  - 0.2062
+  - -0.9785
+  expected_flow_direction_deg: 168.1
+datum:
+  centerline_geojson: experiments/global_v1_full_rivers/polylines/mississippi_full_wgs84.geojson
+  stations_500m_geojson: experiments/global_v1_full_rivers/polylines/mississippi_stations_500m.geojson
+  dem_mosaic_vrt: auto_vsicurl
+  reference_ground_length_km: 3276.57
+  coordinate_systems:
+    base_geographic_epsg: 4326
+    planar_work_epsg: 3857
+    utm_zones:
+    - 32615
+    - 32616
+geomorphic_regimes:
+- name: Segment_1_braided
+  station_start_km: 0.0
+  station_end_km: 471.68
+  confinement_type: braided
+  corridor_half_width_m: 1500.0
+  max_braid_proximity_m: 396.1
+  max_braid_gap_m: 825.2
+  max_braid_dist_from_guide_m: 1350.0
+  macro_loop_departure_ceiling_m: 1125.0
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 435864.0
+  bridge_width_m: 165.0
+  step2_max_prox_m: 200.0
+  is_mountain_gorge: false
+- name: Segment_2_braided
+  station_start_km: 471.68
+  station_end_km: 921.34
+  confinement_type: braided
+  corridor_half_width_m: 6785.6
+  max_braid_proximity_m: 2035.7
+  max_braid_gap_m: 4241.0
+  max_braid_dist_from_guide_m: 6107.0
+  macro_loop_departure_ceiling_m: 5089.2
+  closing_longitudinal_m: 186.1
+  closing_lateral_m: 44.7
+  max_island_area_m2: 11511091.8
+  bridge_width_m: 848.2
+  step2_max_prox_m: 933.0
+  is_mountain_gorge: false
+- name: Segment_3_braided
+  station_start_km: 921.34
+  station_end_km: 1306.11
+  confinement_type: braided
+  corridor_half_width_m: 5876.0
+  max_braid_proximity_m: 1762.8
+  max_braid_gap_m: 3672.5
+  max_braid_dist_from_guide_m: 5288.4
+  macro_loop_departure_ceiling_m: 4407.0
+  closing_longitudinal_m: 223.8
+  closing_lateral_m: 53.7
+  max_island_area_m2: 8631844.0
+  bridge_width_m: 734.5
+  step2_max_prox_m: 808.0
+  is_mountain_gorge: false
+- name: Segment_4_braided
+  station_start_km: 1306.11
+  station_end_km: 1921.82
+  confinement_type: braided
+  corridor_half_width_m: 5557.2
+  max_braid_proximity_m: 1667.2
+  max_braid_gap_m: 3473.2
+  max_braid_dist_from_guide_m: 5001.5
+  macro_loop_departure_ceiling_m: 4167.9
+  closing_longitudinal_m: 190.9
+  closing_lateral_m: 45.8
+  max_island_area_m2: 7720618.0
+  bridge_width_m: 694.6
+  step2_max_prox_m: 764.1
+  is_mountain_gorge: false
+- name: Segment_5_braided
+  station_start_km: 1921.82
+  station_end_km: 2622.38
+  confinement_type: braided
+  corridor_half_width_m: 5748.0
+  max_braid_proximity_m: 1724.4
+  max_braid_gap_m: 3592.5
+  max_braid_dist_from_guide_m: 5173.2
+  macro_loop_departure_ceiling_m: 4311.0
+  closing_longitudinal_m: 233.5
+  closing_lateral_m: 56.0
+  max_island_area_m2: 8259876.0
+  bridge_width_m: 718.5
+  step2_max_prox_m: 790.4
+  is_mountain_gorge: false
+- name: Segment_6_braided
+  station_start_km: 2622.38
+  station_end_km: 3376.57
+  confinement_type: braided
+  corridor_half_width_m: 4866.4
+  max_braid_proximity_m: 1459.9
+  max_braid_gap_m: 3041.5
+  max_braid_dist_from_guide_m: 4379.8
+  macro_loop_departure_ceiling_m: 3649.8
+  closing_longitudinal_m: 199.8
+  closing_lateral_m: 47.9
+  max_island_area_m2: 5920462.2
+  bridge_width_m: 608.3
+  step2_max_prox_m: 669.1
+  is_mountain_gorge: false
+spatial_filters:
+  max_transect_channel_width_m: 8482.0
+  min_channel_clearance_m: 20.0
+  water_density_threshold: 0.15
+  negative_control_masks_geojson: null
+year_defaults:
+  season_start_mm_dd: 07-01
+  season_end_mm_dd: 10-15
+  max_cloud_cover_pct: 50.0
+  default_sensor: SENTINEL_2
+  adaptive_otsu_rails:
+  - -0.15
+  - 0.2
