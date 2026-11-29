@@ -1233,12 +1233,30 @@ def run_9step_corridor_pure_python(
             cell_size_m = cache_res
         all_raw_polys.extend(cache_polys)
 
-    dem_vrt = dem_path or (cfg.resolve_path(cfg.datum.dem_mosaic_vrt) if cfg.datum.dem_mosaic_vrt else None)
-    if use_dem_barrier and dem_vrt and str(dem_vrt).strip().lower() == "auto_vsicurl":
-        dem_vrt = build_copernicus_vsicurl_vrt(
-            guide_line_wgs84=guide_wgs,
-            out_vrt_path=os.path.join(tiles_dir, "copernicus_dem_vsicurl.vrt"),
+    raw_dem = (
+        dem_path
+        if (dem_path is not None and str(dem_path).strip())
+        else (
+            cfg.datum.dem_mosaic_vrt
+            if (cfg.datum.dem_mosaic_vrt and str(cfg.datum.dem_mosaic_vrt).strip())
+            else None
         )
+    )
+    if raw_dem is None:
+        dem_vrt = None
+    elif str(raw_dem).strip().lower() == "auto_vsicurl":
+        dem_vrt = (
+            build_copernicus_vsicurl_vrt(
+                guide_line_wgs84=guide_wgs,
+                out_vrt_path=os.path.join(tiles_dir, "copernicus_dem_vsicurl.vrt"),
+            )
+            if use_dem_barrier
+            else "auto_vsicurl"
+        )
+    elif dem_path is not None or str(raw_dem).strip().lower().startswith(("/vsimem/", "/vsicurl/", "http://", "https://")):
+        dem_vrt = str(raw_dem).strip()
+    else:
+        dem_vrt = cfg.resolve_path(str(raw_dem).strip())
 
     eff_end_margin = min(max(100.0, float(trim_km) * 1000.0), max(100.0, 0.25 * guide_work.length))
     eff_start_margin = min(500.0, 0.5 * eff_end_margin, max(50.0, 0.1 * guide_work.length))

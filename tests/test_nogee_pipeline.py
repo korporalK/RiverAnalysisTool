@@ -728,3 +728,86 @@ def test_dem_auto_vsicurl_vrt_builder(tmp_path):
     assert ds.RasterXSize >= 3600 and ds.RasterYSize >= 3600
     ds = None
 
+
+def test_run_9step_preserves_config_auto_vsicurl_when_dem_path_none(tmp_path, monkeypatch):
+    """Verify cfg.datum.dem_mosaic_vrt='auto_vsicurl' with dem_path=None calls build_copernicus_vsicurl_vrt."""
+    import json
+    import pyproj
+    from shapely.geometry import Polygon
+    from shapely.ops import transform as shp_tf
+    from river_analysis import extraction as ext
+    from river_analysis.config import (
+        CoordinateSystemsConfig, DatumConfig, GeomorphicRegimeConfig,
+        RiverConfig, RiverMetaConfig, SpatialFiltersConfig, YearDefaultsConfig,
+    )
+
+    tiles_dir = tmp_path / "tiles"
+    tiles_dir.mkdir()
+    poly_cache = tiles_dir / "t1_2022_nogee_polys.geojson"
+    poly_cache.write_text(
+        json.dumps({
+            "type": "FeatureCollection",
+            "metadata": {"crs": "EPSG:32644", "res_m": 10.0},
+            "features": [{
+                "type": "Feature",
+                "properties": {"tile": "t1", "year": 2022},
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [[[250000, 3320000], [250500, 3320000], [250500, 3325000], [250000, 3325000], [250000, 3320000]]],
+                },
+            }],
+        }),
+        encoding="utf-8",
+    )
+
+    cfg = RiverConfig(
+        river=RiverMetaConfig(id="test_vsicurl", name="Test", basin="Test", flow_direction="N", expected_flow_vector=[0.0, 1.0], expected_flow_direction_deg=0.0),
+        datum=DatumConfig(centerline_geojson="cl.geojson", stations_500m_geojson="st.geojson", dem_mosaic_vrt="auto_vsicurl", reference_ground_length_km=5.0, coordinate_systems=CoordinateSystemsConfig(4326, 3857, [32644])),
+        geomorphic_regimes=[GeomorphicRegimeConfig(name="r1", station_start_km=0.0, station_end_km=10.0, confinement_type="alluvial", corridor_half_width_m=500.0, max_braid_proximity_m=150.0, max_braid_gap_m=300.0, max_braid_dist_from_guide_m=450.0, macro_loop_departure_ceiling_m=400.0, closing_longitudinal_m=40.0, closing_lateral_m=20.0, max_island_area_m2=50_000.0, bridge_width_m=100.0, step2_max_prox_m=100.0, is_mountain_gorge=False)],
+        spatial_filters=SpatialFiltersConfig(max_transect_channel_width_m=1000.0, min_channel_clearance_m=20.0, water_density_threshold=0.15),
+        year_defaults=YearDefaultsConfig(season_start_mm_dd="07-01", season_end_mm_dd="10-15", max_cloud_cover_pct=50.0, default_sensor="SENTINEL_2", adaptive_otsu_rails=[-0.15, 0.2]),
+        repo_root=str(tmp_path),
+    )
+
+    guide_wgs = LineString([(78.41, 29.98), (78.41, 30.02)])
+    tf_4326_3857 = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform
+    guide_3857 = shp_tf(tf_4326_3857, guide_wgs)
+
+    vrt_calls = []
+    seen_dem_vrt = []
+
+    def fake_builder(guide_line_wgs84, out_vrt_path=None, verify_urls=False):
+        vrt_calls.append(out_vrt_path)
+        return out_vrt_path
+
+    def fake_slice(**kwargs):
+        seen_dem_vrt.append(kwargs.get("dem_vrt"))
+        g = kwargs["guide_slice"]
+        c0 = g.coords[0]
+        c1 = g.coords[-1]
+        p = Polygon([(c0[0] - 50, c0[1]), (c0[0] + 50, c0[1]), (c1[0] + 50, c1[1]), (c1[0] - 50, c1[1])])
+        lb = LineString([(c0[0] - 50, c0[1]), (c1[0] - 50, c1[1])])
+        rb = LineString([(c0[0] + 50, c0[1]), (c1[0] + 50, c1[1])])
+        return {"polygon": p, "left_bank": lb, "right_bank": rb, "centerline": g, "step1_polys": [p], "s2_polys": [p]}
+
+    monkeypatch.setattr(ext, "build_copernicus_vsicurl_vrt", fake_builder)
+    monkeypatch.setattr(ext, "_run_9step_slice", fake_slice)
+
+    ext.run_9step_corridor_pure_python(
+        cfg=cfg,
+        guide_3857=guide_3857,
+        year=2022,
+        source_tag="NOGEE_STAC",
+        tiles_dir=str(tiles_dir),
+        out_path=str(tmp_path / "out.gpkg"),
+        dem_path=None,
+        use_dem_barrier=True,
+        write_intermediate_layers=False,
+        guide_wgs84=guide_wgs,
+    )
+
+    expected_vrt = str(tiles_dir / "copernicus_dem_vsicurl.vrt")
+    assert vrt_calls == [expected_vrt]
+    assert seen_dem_vrt == [expected_vrt]
+
+
