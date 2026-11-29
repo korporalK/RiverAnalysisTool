@@ -473,3 +473,258 @@ def test_dynamic_metric_crs_eliminates_web_mercator_area_bias(tmp_path):
     a1 = compute_polygon_utm_area_m2(p_utm, from_crs=spec_utm.crs_str)
     a2 = compute_polygon_utm_area_m2(p_3857, from_crs="EPSG:3857")
     assert abs(a1 - a2) / max(a1, 1.0) < 0.015
+
+
+def test_raster_storage_modes_full_compact_and_stream_cleanup(tmp_path, monkeypatch):
+    """
+    Verify:
+      1. 'compact' writes a 2-band compressed Byte GeoTIFF (water + n_obs) >=10x smaller
+         than 'full' 10-band Int16 and is recognized seamlessly by compute_water_mask_from_local_raster.
+      2. _vectorize_tile_mask_to_crs extracts identical water polygons from 'compact' vs 'full'.
+      3. 'stream_cleanup' persists raw tile polygons + per-tile stats JSON/CSV with 0 .tif files
+         remaining, and feeds run_9step_corridor_pure_python cleanly.
+    """
+    import glob
+    import json
+    from osgeo import gdal, osr
+    from shapely.ops import transform as shp_tf, unary_union
+    import pyproj
+
+    from river_analysis import _stac_ingest as si
+    from river_analysis.config import (
+        CoordinateSystemsConfig, DatumConfig, GeomorphicRegimeConfig,
+        RiverConfig, RiverMetaConfig, SpatialFiltersConfig, YearDefaultsConfig,
+    )
+    from river_analysis.extraction import _vectorize_tile_mask_to_crs, run_9step_corridor_pure_python
+    from river_analysis.io import write_vector
+
+    bbox = (78.40, 29.95, 78.48, 30.03)
+    grid = si.compute_snapped_utm_grid(bbox, crs_epsg=32644, res_m=10.0)
+    h, w = grid.height, grid.width
+    guide_wgs = LineString([(78.44, 29.955), (78.44, 30.025)])
+    tf_4326_3857 = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform
+    guide_3857 = shp_tf(tf_4326_3857, guide_wgs)
+
+    # Synthetic 10m bands on disk (so _warp_cog_to_grid reads real GeoTIFFs)
+    cog_dir = tmp_path / "cogs"
+    cog_dir.mkdir()
+    srs = osr.SpatialReference()
+    srs.ImportFromEPSG(int(grid.crs_epsg))
+    srs_wkt = srs.ExportToWkt()
+    drv = gdal.GetDriverByName("GTiff")
+
+    def _save_band(name: str, arr: np.ndarray, dtype: int) -> str:
+        p = str(cog_dir / f"{name}.tif")
+        ds = drv.Create(p, w, h, 1, dtype)
+        ds.SetGeoTransform(grid.gt)
+        ds.SetProjection(srs_wkt)
+        ds.GetRasterBand(1).WriteArray(arr)
+        ds.FlushCache()
+        ds = None
+        return p
+
+    # Channel strip down center columns
+    c_mid = w // 2
+    hw_px = max(6, w // 18)
+    blue = np.full((h, w), 900, dtype=np.uint16)
+    green = np.full((h, w), 1100, dtype=np.uint16)
+    red = np.full((h, w), 1400, dtype=np.uint16)
+    nir = np.full((h, w), 2800, dtype=np.uint16)
+    swir = np.full((h, w), 2600, dtype=np.uint16)
+    scl = np.full((h, w), 5, dtype=np.uint8)
+
+    blue[:, c_mid - hw_px : c_mid + hw_px] = 700
+    green[:, c_mid - hw_px : c_mid + hw_px] = 1600
+    red[:, c_mid - hw_px : c_mid + hw_px] = 800
+    nir[:, c_mid - hw_px : c_mid + hw_px] = 500
+    swir[:, c_mid - hw_px : c_mid + hw_px] = 250
+    scl[:, c_mid - hw_px : c_mid + hw_px] = 6
+
+    assets = {
+        "blue": {"href": _save_band("blue", blue, gdal.GDT_UInt16)},
+        "green": {"href": _save_band("green", green, gdal.GDT_UInt16)},
+        "red": {"href": _save_band("red", red, gdal.GDT_UInt16)},
+        "nir": {"href": _save_band("nir", nir, gdal.GDT_UInt16)},
+        "swir16": {"href": _save_band("swir16", swir, gdal.GDT_UInt16)},
+        "scl": {"href": _save_band("scl", scl, gdal.GDT_Byte)},
+    }
+    fake_search = {
+        "selected_dates": ["2022-10-20", "2022-10-25", "2022-11-01"],
+        "scenes_by_date": {
+            dt: [{"assets": assets, "properties": {"earthsearch:boa_offset_applied": True, "eo:cloud_cover": 1.0}}]
+            for dt in ("2022-10-20", "2022-10-25", "2022-11-01")
+        },
+    }
+    monkeypatch.setattr(si, "_search_s2_stac", lambda *a, **kw: fake_search)
+
+    full_dir = tmp_path / "full"
+    compact_dir = tmp_path / "compact"
+    stream_dir = tmp_path / "stream"
+
+    tif_full, csv_full = si.run_nogee_stac_tile(
+        "tile_01", bbox, 32644, "2022-10-15", "2022-11-30", str(full_dir), 2022, guide_3857,
+        enable_landsat_infill=False, raster_storage_mode="full",
+    )
+    tif_cmp, csv_cmp = si.run_nogee_stac_tile(
+        "tile_01", bbox, 32644, "2022-10-15", "2022-11-30", str(compact_dir), 2022, guide_3857,
+        enable_landsat_infill=False, raster_storage_mode="compact",
+    )
+    poly_cache, csv_strm = si.run_nogee_stac_tile(
+        "tile_01", bbox, 32644, "2022-10-15", "2022-11-30", str(stream_dir), 2022, guide_3857,
+        enable_landsat_infill=False, raster_storage_mode="stream_cleanup",
+    )
+
+    assert os.path.exists(tif_full) and os.path.exists(csv_full)
+    assert os.path.exists(tif_cmp) and os.path.exists(csv_cmp)
+    assert os.path.exists(poly_cache) and os.path.exists(csv_strm)
+    assert glob.glob(str(stream_dir / "*.tif")) == []  # 0 MB raster accumulation
+
+    # Verify compact file structure & >= 10x smaller size
+    sz_full = os.path.getsize(tif_full)
+    sz_cmp = os.path.getsize(tif_cmp)
+    assert sz_cmp * 10 <= sz_full, f"Expected >=10x size reduction, got full={sz_full}, compact={sz_cmp}"
+    ds_cmp = gdal.Open(tif_cmp, gdal.GA_ReadOnly)
+    assert ds_cmp.RasterCount == 2
+    assert ds_cmp.GetRasterBand(1).GetDescription() == "water"
+    assert ds_cmp.GetRasterBand(2).GetDescription() == "n_obs"
+    assert ds_cmp.GetRasterBand(1).DataType == gdal.GDT_Byte
+    ds_cmp = None
+
+    # compute_water_mask_from_local_raster recognizes 2-band compact GeoTIFFs seamlessly
+    assert si.compute_water_mask_from_local_raster(tif_cmp, str(tmp_path / "unused.tif")) == tif_cmp
+
+    # Identical vectorized polygons between full and compact
+    polys_full, _, _ = _vectorize_tile_mask_to_crs(tif_full, neg_controls=[], target_crs="EPSG:32644")
+    polys_cmp, _, _ = _vectorize_tile_mask_to_crs(tif_cmp, neg_controls=[], target_crs="EPSG:32644")
+    assert len(polys_full) == len(polys_cmp) >= 1
+    u_full = unary_union(polys_full)
+    u_cmp = unary_union(polys_cmp)
+    iou = u_full.intersection(u_cmp).area / max(1e-6, u_full.union(u_cmp).area)
+    assert iou > 0.9999
+
+    # Verify stream_cleanup stats JSON & end-to-end 9-step extraction with zero TIFFs
+    stats_path = str(stream_dir / "tile_01_2022_nogee_stats.json")
+    assert os.path.exists(stats_path)
+    stats_obj = json.loads(open(stats_path, encoding="utf-8").read())
+    assert stats_obj["n_polygons"] == len(polys_full)
+    assert abs(stats_obj["total_area_m2"] - u_full.area) < 1.0
+
+    guide_geojson = str(tmp_path / "guide.geojson")
+    write_vector(guide_geojson, [guide_wgs], [{"id": 1}], crs="EPSG:4326")
+    cfg = RiverConfig(
+        river=RiverMetaConfig("storage_test", "Storage Test", "Test", "upstream-to-downstream", [0.0, 1.0], 0.0),
+        datum=DatumConfig(guide_geojson, "", "", 8.0, CoordinateSystemsConfig(4326, 3857, [32644])),
+        geomorphic_regimes=[
+            GeomorphicRegimeConfig(
+                "Alluvial", 0.0, float("inf"), "alluvial",
+                2000.0, 700.0, 1000.0, 2000.0, 2000.0, 150.0, 40.0, 500_000.0, 400.0, 400.0, False,
+            )
+        ],
+        spatial_filters=SpatialFiltersConfig(4000.0, 20.0, 0.15, None),
+        year_defaults=YearDefaultsConfig("10-15", "11-30", 60.0, "SENTINEL_2", [-0.08, 0.15]),
+    )
+    rep_cmp = run_9step_corridor_pure_python(
+        cfg, guide_3857, 2022, "TEST", str(compact_dir), str(tmp_path / "out_cmp.gpkg"),
+        write_intermediate_layers=False, guide_wgs84=guide_wgs,
+    )
+    rep_strm = run_9step_corridor_pure_python(
+        cfg, guide_3857, 2022, "TEST", str(stream_dir), str(tmp_path / "out_strm.gpkg"),
+        write_intermediate_layers=False, guide_wgs84=guide_wgs,
+    )
+    assert rep_strm["cross_bank_intersections"] == 0
+    assert abs(rep_strm["area_utm_km2"] - rep_cmp["area_utm_km2"]) < 1e-4
+
+
+def test_stac_early_stop_date_coverage_and_pooled_session(tmp_path, monkeypatch):
+    """Verify early_stop_coverage_pct halts date scanning after >=2 clear scenes & pooled Session retries 429/5xx."""
+    from river_analysis import _stac_ingest as si
+    from shapely.ops import transform as shp_tf
+    import pyproj
+
+    sess = si.get_stac_http_session()
+    adapter = sess.get_adapter("https://")
+    assert set(adapter.max_retries.status_forcelist) >= {429, 500, 502, 503, 504}
+
+    bbox = (78.40, 29.95, 78.42, 29.97)
+    grid = si.compute_snapped_utm_grid(bbox, crs_epsg=32644, res_m=10.0)
+    h, w = grid.height, grid.width
+    guide_wgs = LineString([(78.41, 29.952), (78.41, 29.968)])
+    guide_3857 = shp_tf(pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform, guide_wgs)
+
+    dates = ["2022-10-16", "2022-10-21", "2022-10-26", "2022-11-01", "2022-11-06"]
+    fake_search = {
+        "selected_dates": dates,
+        "scenes_by_date": {
+            dt: [{
+                "assets": {b: {"href": f"mem://{dt}/{b}.tif"} for b in si.S2_BANDS},
+                "properties": {"earthsearch:boa_offset_applied": True, "eo:cloud_cover": 2.0},
+            }]
+            for dt in dates
+        },
+    }
+    monkeypatch.setattr(si, "_search_s2_stac", lambda *a, **kw: fake_search)
+
+    call_log = []
+
+    def _fake_warp(href: str, grid_arg, *args, **kwargs):
+        call_log.append(href)
+        if href.endswith("/scl.tif"):
+            return np.full((h, w), 6, dtype=np.uint8)
+        if href.endswith("/green.tif"):
+            arr = np.full((h, w), 1100, dtype=np.uint16)
+            arr[:, w // 2 - 4 : w // 2 + 4] = 1700
+            return arr
+        if href.endswith("/swir16.tif"):
+            arr = np.full((h, w), 2400, dtype=np.uint16)
+            arr[:, w // 2 - 4 : w // 2 + 4] = 250
+            return arr
+        return np.full((h, w), 1000, dtype=np.uint16)
+
+    monkeypatch.setattr(si, "_warp_cog_to_grid", _fake_warp)
+
+    out_early = tmp_path / "early"
+    si.run_nogee_stac_tile(
+        "t1", bbox, 32644, "2022-10-15", "2022-11-30", str(out_early), 2022, guide_3857,
+        max_dates=5, enable_landsat_infill=False, raster_storage_mode="compact",
+        early_stop_coverage_pct=99.0,
+    )
+    n_calls_early = len(call_log)
+    assert n_calls_early == 2 * 6  # Stopped strictly after 2 clear scenes (12 COG reads vs 30)
+
+    call_log.clear()
+    out_full = tmp_path / "no_early"
+    si.run_nogee_stac_tile(
+        "t1", bbox, 32644, "2022-10-15", "2022-11-30", str(out_full), 2022, guide_3857,
+        max_dates=5, enable_landsat_infill=False, raster_storage_mode="compact",
+        early_stop_coverage_pct=0.0,
+    )
+    assert len(call_log) == 5 * 6  # All 5 dates read when early stop disabled
+
+
+def test_dem_auto_vsicurl_vrt_builder(tmp_path):
+    """Verify auto_vsicurl builds a lightweight VRT referencing Copernicus GLO-30 /vsicurl/ COGs (~0 local storage)."""
+    from osgeo import gdal
+    from river_analysis._terrain import build_copernicus_vsicurl_vrt, is_virtual_or_remote_dem
+
+    assert is_virtual_or_remote_dem("auto_vsicurl") is True
+    assert is_virtual_or_remote_dem("/vsimem/test_dem.vrt") is True
+
+    guide_wgs = LineString([(78.2, 30.1), (78.8, 30.2)])
+    vrt_local = str(tmp_path / "copernicus_vsicurl.vrt")
+    res_path = build_copernicus_vsicurl_vrt(
+        guide_line_wgs84=guide_wgs,
+        out_vrt_path=vrt_local,
+        verify_urls=False,
+    )
+    assert res_path == vrt_local
+    assert os.path.exists(vrt_local)
+    assert os.path.getsize(vrt_local) < 16_384  # Tiny VRT metadata only (~1-3 KB)
+
+    xml_text = open(vrt_local, encoding="utf-8").read()
+    assert "/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N30_00_E078_00_DEM/" in xml_text
+
+    ds = gdal.Open(vrt_local, gdal.GA_ReadOnly)
+    assert ds is not None
+    assert ds.RasterXSize >= 3600 and ds.RasterYSize >= 3600
+    ds = None
+

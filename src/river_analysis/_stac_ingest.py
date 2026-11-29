@@ -11,8 +11,12 @@ from __future__ import annotations
 
 import csv
 import datetime
+import json
 import math
 import os
+import random
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
@@ -21,9 +25,11 @@ import numpy as np
 import pyproj
 import requests
 from osgeo import gdal, osr
+from requests.adapters import HTTPAdapter
 from scipy.ndimage import distance_transform_edt, label as ndimage_label
-from shapely.geometry import LineString, MultiLineString
+from shapely.geometry import LineString, MultiLineString, mapping
 from shapely.ops import transform as shp_transform
+from urllib3.util import Retry
 
 gdal.UseExceptions()
 
@@ -132,7 +138,7 @@ def _rasterize_corridor_mask(
         feat = None
 
         mask_ds = gdal.GetDriverByName("MEM").Create("", int(grid.width), int(grid.height), 1, gdal.GDT_Byte)
-        mask_ds.SetGeoTransform(grid.geotransform)
+        mask_ds.SetGeoTransform(grid.gt)
         mask_ds.SetProjection(srs.ExportToWkt())
         gdal.RasterizeLayer(mask_ds, [1], layer, burn_values=[1])
         arr = mask_ds.GetRasterBand(1).ReadAsArray() > 0
@@ -150,6 +156,56 @@ _CATEGORICAL_BAND_NAMES = frozenset({
 MASK_BAND_NAMES: Tuple[str, ...] = (
     "MNDWI", "NDVI", "BSI", "water", "veg", "bare", "built", "dw_bare", "dw_label", "n_obs",
 )
+COMPACT_MASK_BAND_NAMES: Tuple[str, ...] = ("water", "n_obs")
+VALID_RASTER_STORAGE_MODES: Tuple[str, ...] = ("full", "compact", "stream_cleanup")
+
+_SESSION_LOCK = threading.Lock()
+_SHARED_STAC_SESSION: Optional[requests.Session] = None
+
+
+def normalize_raster_storage_mode(mode: Optional[str]) -> str:
+    """Validate and normalize ``raster_storage_mode`` (full | compact | stream_cleanup)."""
+    norm = str(mode or "full").strip().lower()
+    if norm not in VALID_RASTER_STORAGE_MODES:
+        raise ValueError(
+            f"Unsupported raster_storage_mode {mode!r}; expected one of {VALID_RASTER_STORAGE_MODES}"
+        )
+    return norm
+
+
+def create_stac_http_session(
+    max_retries: int = 5,
+    backoff_factor: float = 1.5,
+    pool_connections: int = 16,
+    pool_maxsize: int = 32,
+) -> requests.Session:
+    """Create a pooled ``requests.Session`` with exponential backoff on HTTP 429/5xx."""
+    session = requests.Session()
+    retry_strategy = Retry(
+        total=max_retries,
+        backoff_factor=backoff_factor,
+        status_forcelist=[429, 500, 502, 503, 504],
+        allowed_methods=frozenset(["HEAD", "GET", "POST", "OPTIONS"]),
+        raise_on_status=False,
+        respect_retry_after_header=True,
+    )
+    adapter = HTTPAdapter(
+        max_retries=retry_strategy,
+        pool_connections=pool_connections,
+        pool_maxsize=pool_maxsize,
+    )
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
+
+
+def get_stac_http_session() -> requests.Session:
+    """Return the shared thread-safe pooled STAC HTTP session."""
+    global _SHARED_STAC_SESSION
+    with _SESSION_LOCK:
+        if _SHARED_STAC_SESSION is None:
+            _SHARED_STAC_SESSION = create_stac_http_session()
+        return _SHARED_STAC_SESSION
 
 
 @dataclass
@@ -161,6 +217,10 @@ class GridSpec:
     width: int
     height: int
     res_m: float
+
+    @property
+    def geotransform(self) -> Tuple[float, ...]:
+        return self.gt
 
     @property
     def bounds(self) -> Tuple[float, float, float, float]:
@@ -181,6 +241,8 @@ def configure_gdal_vsicurl() -> None:
         ("CPL_VSIL_CURL_ALLOWED_EXTENSIONS", ".tif,.tiff"),
         ("GDAL_HTTP_MULTIPLEX", "YES"),
         ("GDAL_HTTP_MERGE_CONSECUTIVE_RANGES", "YES"),
+        ("GDAL_HTTP_TIMEOUT", "30"),
+        ("GDAL_HTTP_CONNECTTIMEOUT", "15"),
         ("GDAL_HTTP_MAX_RETRY", "5"),
         ("GDAL_HTTP_RETRY_DELAY", "2"),
         ("VSI_CACHE", "TRUE"),
@@ -240,7 +302,9 @@ def _search_s2_stac(
     end_date: str,
     max_cloud_pct: float = 60.0,
     max_dates: int = 5,
+    session: Optional[requests.Session] = None,
 ) -> Dict[str, Any]:
+    http = session or get_stac_http_session()
     min_lon, min_lat, max_lon, max_lat = [float(v) for v in bbox_wgs84]
     payload: Dict[str, Any] = {
         "collections": [S2_COLLECTION],
@@ -257,9 +321,9 @@ def _search_s2_stac(
         if next_url is None:
             break
         resp = (
-            requests.post(next_url, json=next_body, timeout=30)
+            http.post(next_url, json=next_body, timeout=30)
             if next_method == "POST"
-            else requests.get(next_url, timeout=30)
+            else http.get(next_url, timeout=30)
         )
         resp.raise_for_status()
         data = resp.json()
@@ -392,6 +456,8 @@ def _warp_cog_to_grid(
     src_nodata: float = 0.0,
     band_name: Optional[str] = None,
     is_categorical: bool = False,
+    max_retries: int = 3,
+    retry_delay_s: float = 1.5,
 ) -> Optional[np.ndarray]:
     configure_gdal_vsicurl()
     eff_resample = (
@@ -399,26 +465,37 @@ def _warp_cog_to_grid(
         if (is_categorical or (band_name and band_name.strip().lower() in _CATEGORICAL_BAND_NAMES))
         else (resample if resample is not None else _resample_alg_for_band(band_name, is_categorical=False))
     )
-    src = href if href.startswith("/vsicurl/") or os.path.exists(href) else f"/vsicurl/{href}"
+    is_local = os.path.exists(href)
+    src = href if (href.startswith(("/vsicurl/", "/vsimem/")) or is_local) else f"/vsicurl/{href}"
+    is_remote = src.startswith("/vsicurl/") or href.startswith(("http://", "https://"))
     xmin, ymin, xmax, ymax = grid.bounds
-    ds = gdal.Warp(
-        "",
-        src,
-        format="MEM",
-        dstSRS=grid.epsg_str,
-        outputBounds=[xmin, ymin, xmax, ymax],
-        width=int(grid.width),
-        height=int(grid.height),
-        resampleAlg=eff_resample,
-        srcNodata=src_nodata,
-        dstNodata=src_nodata,
-    )
-    if ds is None:
-        return None
-    try:
-        return ds.GetRasterBand(1).ReadAsArray()
-    finally:
+    attempts = max(1, int(max_retries)) if is_remote else 1
+    for attempt in range(attempts):
         ds = None
+        try:
+            ds = gdal.Warp(
+                "",
+                src,
+                format="MEM",
+                dstSRS=grid.epsg_str,
+                outputBounds=[xmin, ymin, xmax, ymax],
+                width=int(grid.width),
+                height=int(grid.height),
+                resampleAlg=eff_resample,
+                srcNodata=src_nodata,
+                dstNodata=src_nodata,
+            )
+            if ds is not None:
+                arr = ds.GetRasterBand(1).ReadAsArray()
+                if arr is not None:
+                    return arr
+        except Exception:
+            pass
+        finally:
+            ds = None
+        if attempt < attempts - 1:
+            time.sleep(float(retry_delay_s) * (2 ** attempt) + random.uniform(0.05, 0.35))
+    return None
 
 
 def _otsu_256(vals: np.ndarray, rail_min: float, rail_max: float, fallback: float = 0.0) -> Tuple[float, float]:
@@ -482,6 +559,43 @@ def _write_10band_mask_tif(
         else:
             rb.SetNoDataValue(0 if bname == "n_obs" else 255)
             rb.WriteArray(arr.astype(np.int16))
+    ds.FlushCache()
+    ds = None
+    return out_tif_path
+
+
+def _write_2band_compact_mask_tif(
+    out_tif_path: str,
+    grid: GridSpec,
+    water: np.ndarray,
+    n_obs: np.ndarray,
+) -> str:
+    """Write a compact 2-band Byte GeoTIFF (``water``, ``n_obs``) with DEFLATE+PREDICTOR=2."""
+    os.makedirs(os.path.dirname(os.path.abspath(out_tif_path)), exist_ok=True)
+    srs = osr.SpatialReference()
+    srs.ImportFromEPSG(int(grid.crs_epsg))
+    drv = gdal.GetDriverByName("GTiff")
+    ds = drv.Create(
+        out_tif_path,
+        int(grid.width),
+        int(grid.height),
+        2,
+        gdal.GDT_Byte,
+        options=["COMPRESS=DEFLATE", "PREDICTOR=2", "TILED=YES"],
+    )
+    ds.SetGeoTransform(grid.gt)
+    ds.SetProjection(srs.ExportToWkt())
+
+    rb_w = ds.GetRasterBand(1)
+    rb_w.SetDescription("water")
+    rb_w.SetNoDataValue(255)
+    rb_w.WriteArray((np.asarray(water) > 0).astype(np.uint8))
+
+    rb_n = ds.GetRasterBand(2)
+    rb_n.SetDescription("n_obs")
+    rb_n.SetNoDataValue(255)
+    rb_n.WriteArray(np.clip(np.asarray(n_obs), 0, 254).astype(np.uint8))
+
     ds.FlushCache()
     ds = None
     return out_tif_path
@@ -599,23 +713,58 @@ def run_nogee_stac_tile(
     corridor_seed_radius_m: float = 6000.0,
     seed_radius_m: float = 250.0,
     guide_crs: str = "EPSG:3857",
+    raster_storage_mode: str = "full",
+    early_stop_coverage_pct: float = 99.0,
+    session: Optional[requests.Session] = None,
+    stream_target_crs: Optional[Any] = None,
+    stream_neg_controls: Optional[Sequence[Dict[str, Any]]] = None,
+    stream_kernel_radius: Optional[int] = None,
+    stream_min_area_m2: float = 15_000.0,
 ) -> Tuple[str, str]:
     """
     Ingests Sentinel-2 L2A STAC COGs + optional Planetary Computer Landsat void infill
-    and exports canonical 10-band Int16 mask GeoTIFF + companion config CSV.
+    and exports mask GeoTIFF (10-band ``full`` or 2-band Byte ``compact``) or streams
+    directly to vectorized tile polygons (``stream_cleanup``) + companion config CSV.
     """
+    storage_mode = normalize_raster_storage_mode(raster_storage_mode)
     out_tif = os.path.join(out_dir, f"{label}_{year}_nogee_masks.tif")
     out_csv = os.path.join(out_dir, f"{label}_{year}_nogee_config.csv")
-    if os.path.exists(out_tif) and os.path.exists(out_csv):
+    out_poly_cache = os.path.join(out_dir, f"{label}_{year}_nogee_polys.geojson")
+    out_stats_json = os.path.join(out_dir, f"{label}_{year}_nogee_stats.json")
+
+    if storage_mode == "stream_cleanup":
+        if os.path.exists(out_poly_cache) and os.path.exists(out_csv):
+            return out_poly_cache, out_csv
+    elif os.path.exists(out_tif) and os.path.exists(out_csv):
         return out_tif, out_csv
 
+    http = session or get_stac_http_session()
     grid = compute_snapped_utm_grid(bbox_wgs84, crs_epsg=crs_epsg, res_m=10.0)
-    search = _search_s2_stac(bbox_wgs84, start_date, end_date, max_cloud_pct=max_cloud_pct, max_dates=max_dates)
+    search = _search_s2_stac(
+        bbox_wgs84,
+        start_date,
+        end_date,
+        max_cloud_pct=max_cloud_pct,
+        max_dates=max_dates,
+        session=http,
+    )
+
+    corridor_mask = _rasterize_corridor_mask(
+        guide_line_3857,
+        grid,
+        buffer_m=float(corridor_seed_radius_m),
+        guide_crs=guide_crs,
+    )
+    has_corridor = corridor_mask is not None and bool(np.any(corridor_mask))
+    shape_2d = (grid.height, grid.width)
+    covered_mask = np.zeros(shape_2d, dtype=bool)
 
     per_band: Dict[str, List[np.ndarray]] = {b: [] for b in OPTICAL_BANDS}
     n_scenes = 0
+    dates_scanned = 0
 
     for dt_str in search["selected_dates"]:
+        dates_scanned += 1
         scenes = search["scenes_by_date"][dt_str]
         date_bands: Dict[str, List[np.ndarray]] = {b: [] for b in OPTICAL_BANDS}
         for feat in scenes:
@@ -641,7 +790,7 @@ def run_nogee_stac_tile(
                 return bname, arr
 
             sc_arrs: Dict[str, np.ndarray] = {}
-            with ThreadPoolExecutor(max_workers=min(len(OPTICAL_BANDS), max_workers)) as pool:
+            with ThreadPoolExecutor(max_workers=min(len(OPTICAL_BANDS), max(1, int(max_workers)))) as pool:
                 for bname, arr in pool.map(_fetch_b, OPTICAL_BANDS):
                     if arr is not None:
                         refl = harmonize_s2_reflectance(
@@ -661,8 +810,23 @@ def run_nogee_stac_tile(
             if date_bands[b]:
                 mosaic = date_bands[b][0] if len(date_bands[b]) == 1 else np.nanmedian(np.stack(date_bands[b], axis=0), axis=0)
                 per_band[b].append(mosaic)
+                if b == "green":
+                    covered_mask |= np.isfinite(mosaic)
 
-    shape_2d = (grid.height, grid.width)
+        if (
+            early_stop_coverage_pct is not None
+            and 0.0 < float(early_stop_coverage_pct) <= 100.0
+            and len(per_band["green"]) >= 2
+            and n_scenes >= 2
+        ):
+            cov_pct = (
+                100.0 * float(np.mean(covered_mask[corridor_mask]))
+                if has_corridor
+                else 100.0 * float(np.mean(covered_mask))
+            )
+            if cov_pct >= float(early_stop_coverage_pct):
+                break
+
     comp: Dict[str, np.ndarray] = {}
     if per_band["green"]:
         for b in OPTICAL_BANDS:
@@ -675,20 +839,14 @@ def run_nogee_stac_tile(
         n_obs = np.zeros(shape_2d, dtype=np.int16)
 
     # Planetary Computer Landsat infill if voids remain inside the active river corridor
-    corridor_mask = _rasterize_corridor_mask(
-        guide_line_3857,
-        grid,
-        buffer_m=float(corridor_seed_radius_m),
-        guide_crs=guide_crs,
-    )
-    if corridor_mask is not None and np.any(corridor_mask):
+    if has_corridor:
         missing_pct = float(np.mean(n_obs[corridor_mask] == 0)) * 100.0
     else:
         missing_pct = float(np.mean(n_obs == 0)) * 100.0
     if enable_landsat_infill and missing_pct >= float(min_corridor_missing_pct):
         try:
             headers = {"Ocp-Apim-Subscription-Key": pc_subscription_key} if pc_subscription_key else {}
-            r = requests.post(
+            r = http.post(
                 PC_STAC_SEARCH_URL,
                 json={
                     "collections": ["landsat-c2-l2"],
@@ -705,7 +863,7 @@ def run_nogee_stac_tile(
                     r.json().get("features", []),
                     key=lambda f: float((f.get("properties") or {}).get("eo:cloud_cover", 100.0)),
                 )[:2]
-                tok_r = requests.get(PC_SAS_TOKEN_URL, headers=headers, timeout=20)
+                tok_r = http.get(PC_SAS_TOKEN_URL, headers=headers, timeout=20)
                 sas = tok_r.json().get("token", "") if tok_r.status_code == 200 else ""
                 if feats and sas:
                     void_m = n_obs == 0
@@ -764,27 +922,6 @@ def run_nogee_stac_tile(
         water_index_method=water_index_method,
         guide_crs=guide_crs,
     )
-    veg = (np.isfinite(ndvi) & (ndvi >= 0.35) & (water == 0)).astype(np.uint8)
-    bare = (np.isfinite(bsi) & (bsi >= 0.05) & (water == 0) & (veg == 0)).astype(np.uint8)
-    built = np.zeros(shape_2d, dtype=np.uint8)
-    dw_label = np.where(water == 1, 0, np.where(veg == 1, 1, 5)).astype(np.uint8)
-
-    _write_10band_mask_tif(
-        out_tif,
-        grid,
-        {
-            "MNDWI": mndwi,
-            "NDVI": ndvi,
-            "BSI": bsi,
-            "water": water,
-            "veg": veg,
-            "bare": bare,
-            "built": built,
-            "dw_bare": bare,
-            "dw_label": dw_label,
-            "n_obs": n_obs,
-        },
-    )
 
     missing_pct = round(100.0 * float(np.mean(n_obs == 0)), 4)
     os.makedirs(os.path.dirname(os.path.abspath(out_csv)), exist_ok=True)
@@ -808,6 +945,96 @@ def run_nogee_stac_tile(
                 "missing_pct": missing_pct,
             }
         )
+
+    if storage_mode == "compact":
+        _write_2band_compact_mask_tif(out_tif, grid, water=water, n_obs=n_obs)
+        return out_tif, out_csv
+
+    if storage_mode == "stream_cleanup":
+        from river_analysis.extraction import _vectorize_tile_mask_to_crs
+
+        tmp_tif = os.path.join(out_dir, f"{label}_{year}_nogee_tmp_masks.tif")
+        target_crs_eff = stream_target_crs or grid.epsg_str
+        _write_2band_compact_mask_tif(tmp_tif, grid, water=water, n_obs=n_obs)
+        try:
+            polys, _, res_m = _vectorize_tile_mask_to_crs(
+                tmp_tif,
+                neg_controls=stream_neg_controls or (),
+                target_crs=target_crs_eff,
+                kernel_radius=stream_kernel_radius,
+                min_area_m2=float(stream_min_area_m2),
+            )
+        finally:
+            if os.path.exists(tmp_tif):
+                try:
+                    os.remove(tmp_tif)
+                except OSError:
+                    pass
+
+        crs_str = (
+            target_crs_eff.to_string()
+            if hasattr(target_crs_eff, "to_string")
+            else str(target_crs_eff)
+        )
+        fc_payload = {
+            "type": "FeatureCollection",
+            "metadata": {
+                "label": label,
+                "year": int(year),
+                "crs": crs_str,
+                "res_m": float(res_m),
+            },
+            "features": [
+                {
+                    "type": "Feature",
+                    "properties": {"tile": label, "year": int(year), "area_m2": round(float(pg.area), 2)},
+                    "geometry": mapping(pg),
+                }
+                for pg in polys
+            ],
+        }
+        with open(out_poly_cache, "w", encoding="utf-8") as pf:
+            json.dump(fc_payload, pf)
+
+        stats_payload = {
+            "label": label,
+            "year": int(year),
+            "tile_crs": grid.epsg_str,
+            "poly_crs": crs_str,
+            "n_scenes": int(n_scenes),
+            "dates_scanned": int(dates_scanned),
+            "n_polygons": len(polys),
+            "total_area_m2": round(sum(float(pg.area) for pg in polys), 2),
+            "res_m": float(res_m),
+            "mndwi_threshold_raw": round(t_raw, 4),
+            "mndwi_threshold_used": round(t_used, 4),
+            "missing_pct": missing_pct,
+        }
+        with open(out_stats_json, "w", encoding="utf-8") as sf:
+            json.dump(stats_payload, sf, indent=2)
+        return out_poly_cache, out_csv
+
+    veg = (np.isfinite(ndvi) & (ndvi >= 0.35) & (water == 0)).astype(np.uint8)
+    bare = (np.isfinite(bsi) & (bsi >= 0.05) & (water == 0) & (veg == 0)).astype(np.uint8)
+    built = np.zeros(shape_2d, dtype=np.uint8)
+    dw_label = np.where(water == 1, 0, np.where(veg == 1, 1, 5)).astype(np.uint8)
+
+    _write_10band_mask_tif(
+        out_tif,
+        grid,
+        {
+            "MNDWI": mndwi,
+            "NDVI": ndvi,
+            "BSI": bsi,
+            "water": water,
+            "veg": veg,
+            "bare": bare,
+            "built": built,
+            "dw_bare": bare,
+            "dw_label": dw_label,
+            "n_obs": n_obs,
+        },
+    )
     return out_tif, out_csv
 
 
@@ -816,21 +1043,27 @@ def compute_water_mask_from_local_raster(
     out_mask_tif: str,
     water_offset: float = 0.0,
     water_index_method: str = "Ensemble Consensus (MNDWI + AWEI + NDWI)",
+    raster_storage_mode: str = "full",
 ) -> str:
     """
     Pure-GDAL fallback converting any local 1-band binary or multi-band optical GeoTIFF
-    into a canonical 10-band mask GeoTIFF readable by the 9-Step Polygon-First Engine.
+    into a canonical 10-band (or 2-band ``compact``) mask GeoTIFF readable by the
+    9-Step Polygon-First Engine. Recognizes both existing 10-band and 2-band
+    (``water``/``n_obs``) mask stacks directly.
     """
+    storage_mode = normalize_raster_storage_mode(raster_storage_mode)
     ds = gdal.Open(raster_path, gdal.GA_ReadOnly)
     if ds is None:
         raise FileNotFoundError(f"Could not open local raster: {raster_path}")
     try:
         n_bands = ds.RasterCount
-        # Check if already a 10-band GEE/NoGEE mask stack
-        if n_bands >= 10:
-            for i in range(1, n_bands + 1):
-                if str(ds.GetRasterBand(i).GetDescription() or "").strip().lower() == "water":
-                    return raster_path
+        descs = {
+            str(ds.GetRasterBand(i).GetDescription() or "").strip().lower()
+            for i in range(1, n_bands + 1)
+        }
+        # Recognize both canonical 10-band stacks and 2-band compact (water, n_obs) GeoTIFFs
+        if "water" in descs and (n_bands >= 10 or (n_bands == 2 and "n_obs" in descs)):
+            return raster_path
         gt = ds.GetGeoTransform()
         proj_wkt = ds.GetProjection()
         epsg = None
@@ -882,6 +1115,9 @@ def compute_water_mask_from_local_raster(
             n_obs = np.where(np.isfinite(mndwi), 1, 0).astype(np.int16)
     finally:
         ds = None
+
+    if storage_mode == "compact":
+        return _write_2band_compact_mask_tif(out_mask_tif, grid, water=water, n_obs=n_obs)
 
     return _write_10band_mask_tif(
         out_mask_tif,

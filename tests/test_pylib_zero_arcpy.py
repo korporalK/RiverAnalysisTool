@@ -422,6 +422,10 @@ def test_cli_help_and_commands(tmp_path: Path) -> None:
         if sub == "forecast":
             assert "--min-width-m" in sub_res.output
             assert "--strict-causal-features" in sub_res.output
+        if sub == "extract":
+            assert "--raster-storage-mode" in sub_res.output
+            assert "--corridor-chunk-km" in sub_res.output
+            assert "--early-stop-coverage-pct" in sub_res.output
 
     cred_res = runner.invoke(main, ["check-credentials"])
     assert cred_res.exit_code == 0
@@ -1009,5 +1013,157 @@ def test_v1_complementary_bank_epoch_pairing_and_subannual_preservation(tmp_path
     )
     assert len(morph_b["years"]) == 4
     assert len(morph_b["dates"]) == 4
+
+
+def test_mega_corridor_chunk_stitching_and_parallel_vectorization(tmp_path: Path) -> None:
+    """
+    Verify:
+      1. Pe.plan_station_chunks + pe.splice_corridor_chunks stitches a 6,200 km
+         (7-chunk, 1000 km / 40 km overlap) sinuous river corridor into ONE continuous
+         Polygon, Left Bank, Right Bank, and Centerline with is_simple=True and 0 crossings.
+      2. run_9step_corridor_pure_python automatically triggers overlapping station-chunked
+         execution when guide_work.length > corridor_chunk_km * 1000, parallelizes
+         tile vectorization across workers, and outputs continuous simple non-crossing banks.
+    """
+    import math
+    import numpy as np
+    from osgeo import gdal, osr
+    from shapely.geometry import MultiLineString, Polygon
+    from shapely.ops import substring, transform as shp_tf
+    import pyproj
+
+    from river_analysis import _polygon_engine as pe
+    from river_analysis._stac_ingest import GridSpec, _write_2band_compact_mask_tif
+    from river_analysis.config import (
+        CoordinateSystemsConfig, DatumConfig, GeomorphicRegimeConfig,
+        RiverConfig, RiverMetaConfig, SpatialFiltersConfig, YearDefaultsConfig,
+    )
+    from river_analysis.extraction import run_9step_corridor_pure_python
+    from river_analysis.io import write_vector
+
+    # 1. Direct 6,200 km 7-chunk sinuous seam splicer benchmark
+    xs = np.linspace(0.0, 6_200_000.0, 2481)
+    ys = 4_000.0 * np.sin(xs / 80_000.0)
+    guide_6200 = LineString(list(zip(xs, ys)))
+    intervals, seams = pe.plan_station_chunks(guide_6200.length, chunk_m=1_000_000.0, overlap_m=40_000.0)
+    assert len(intervals) >= 6 and len(seams) == len(intervals) - 1
+
+    chunks = []
+    for idx, (s0, s1) in enumerate(intervals):
+        g_sub = substring(guide_6200, s0, s1)
+        poly_c = g_sub.buffer(300.0 + 10.0 * (idx % 2), cap_style=2)
+        lb_c = g_sub.parallel_offset(300.0 + 5.0 * (idx % 2), "left")
+        rb_c = g_sub.parallel_offset(300.0 + 5.0 * (idx % 2), "right")
+        if isinstance(lb_c, MultiLineString):
+            lb_c = max(lb_c.geoms, key=lambda g: g.length)
+        if isinstance(rb_c, MultiLineString):
+            rb_c = max(rb_c.geoms, key=lambda g: g.length)
+        chunks.append({
+            "polygon": poly_c,
+            "left_bank": lb_c,
+            "right_bank": rb_c,
+            "centerline": g_sub,
+        })
+
+    spliced = pe.splice_corridor_chunks(chunks, guide_line=guide_6200, seams=seams, min_clearance_m=10.0)
+    assert isinstance(spliced["polygon"], Polygon) and spliced["polygon"].is_valid
+    assert isinstance(spliced["left_bank"], LineString) and spliced["left_bank"].is_simple
+    assert isinstance(spliced["right_bank"], LineString) and spliced["right_bank"].is_simple
+    assert isinstance(spliced["centerline"], LineString) and spliced["centerline"].is_simple
+    assert not spliced["left_bank"].intersects(spliced["right_bank"])
+    assert spliced["left_bank"].length > 5_800_000.0
+    assert spliced["right_bank"].length > 5_800_000.0
+
+    # 2. Full end-to-end run_9step_corridor_pure_python on a multi-tile 60 km corridor
+    #    with corridor_chunk_km=25.0 (3 overlapping chunks) & 3 parallel compact tiles
+    bbox_all = (78.20, 29.80, 78.80, 29.92)
+    guide_wgs = LineString([(78.22 + 0.014 * i, 29.86 + 0.012 * math.sin(i * 0.4)) for i in range(41)])
+    tf_4326_3857 = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform
+    tf_4326_utm = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:32644", always_xy=True).transform
+    guide_3857 = shp_tf(tf_4326_3857, guide_wgs)
+    guide_utm = shp_tf(tf_4326_utm, guide_wgs)
+    assert guide_utm.length > 50_000.0
+
+    tiles_dir = tmp_path / "mega_tiles"
+    tiles_dir.mkdir()
+    poly_utm = guide_utm.buffer(260.0)
+
+    # Rasterize 3 overlapping compact 2-band tiles covering the corridor (res=30m for fast CI execution)
+    lon_edges = [(78.20, 78.44), (78.40, 78.64), (78.60, 78.80)]
+    for t_i, (lo0, lo1) in enumerate(lon_edges, start=1):
+        g_t = GridSpec(
+            crs_epsg=32644,
+            gt=(
+                math.floor(tf_4326_utm(lo0, 29.80)[0] / 30.0) * 30.0,
+                30.0,
+                0.0,
+                math.ceil(tf_4326_utm(lo1, 29.92)[1] / 30.0) * 30.0,
+                0.0,
+                -30.0,
+            ),
+            width=max(20, int(round((tf_4326_utm(lo1, 29.92)[0] - tf_4326_utm(lo0, 29.80)[0]) / 30.0))),
+            height=max(20, int(round((tf_4326_utm(lo1, 29.92)[1] - tf_4326_utm(lo0, 29.80)[1]) / 30.0))),
+            res_m=30.0,
+        )
+        xs_px = g_t.gt[0] + (np.arange(g_t.width) + 0.5) * g_t.gt[1]
+        ys_px = g_t.gt[3] + (np.arange(g_t.height) + 0.5) * g_t.gt[5]
+        xm, ym = np.meshgrid(xs_px, ys_px)
+        # Fast distance-to-guide mask inside UTM tile matching ~520m channel width
+        water_arr = np.zeros((g_t.height, g_t.width), dtype=np.uint8)
+        g_coords = np.asarray(guide_utm.coords)
+        for k_s in range(len(g_coords) - 1):
+            x0, y0 = g_coords[k_s]
+            x1, y1 = g_coords[k_s + 1]
+            dx, dy = x1 - x0, y1 - y0
+            l2 = dx * dx + dy * dy
+            if l2 <= 1e-6:
+                continue
+            t_proj = np.clip(((xm - x0) * dx + (ym - y0) * dy) / l2, 0.0, 1.0)
+            px_d = np.hypot(xm - (x0 + t_proj * dx), ym - (y0 + t_proj * dy))
+            water_arr[px_d <= 260.0] = 1
+        n_obs_arr = np.full((g_t.height, g_t.width), 3, dtype=np.uint8)
+        _write_2band_compact_mask_tif(
+            str(tiles_dir / f"tile_{t_i:02d}_2022_nogee_masks.tif"),
+            g_t,
+            water=water_arr,
+            n_obs=n_obs_arr,
+        )
+
+    guide_geojson = str(tmp_path / "mega_guide.geojson")
+    write_vector(guide_geojson, [guide_wgs], [{"id": 1}], crs="EPSG:4326")
+    cfg = RiverConfig(
+        river=RiverMetaConfig("mega_test", "Mega Test", "Test", "upstream-to-downstream", [1.0, 0.0], 90.0),
+        datum=DatumConfig(guide_geojson, "", "", round(guide_utm.length / 1000.0, 2), CoordinateSystemsConfig(4326, 3857, [32644])),
+        geomorphic_regimes=[
+            GeomorphicRegimeConfig(
+                "Alluvial", 0.0, float("inf"), "alluvial",
+                2500.0, 700.0, 1200.0, 2500.0, 2500.0, 150.0, 40.0, 1_000_000.0, 400.0, 400.0, False,
+            )
+        ],
+        spatial_filters=SpatialFiltersConfig(5000.0, 20.0, 0.15, None),
+        year_defaults=YearDefaultsConfig("10-15", "11-30", 60.0, "SENTINEL_2", [-0.08, 0.15]),
+    )
+
+    rep = run_9step_corridor_pure_python(
+        cfg,
+        guide_3857,
+        2022,
+        "TEST",
+        str(tiles_dir),
+        str(tmp_path / "mega_out.gpkg"),
+        write_intermediate_layers=False,
+        guide_wgs84=guide_wgs,
+        corridor_chunk_km=25.0,
+        corridor_overlap_km=6.0,
+        max_workers=3,
+    )
+    assert rep["chunked"] is True
+    assert rep["n_chunks"] >= 3
+    assert rep["cross_bank_intersections"] == 0
+    assert rep["min_clearance_m"] > 50.0
+    assert rep["qa_left"]["is_simple"] is True
+    assert rep["qa_right"]["is_simple"] is True
+    assert rep["centerline"].is_simple is True
+
 
 

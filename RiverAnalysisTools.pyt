@@ -1880,6 +1880,41 @@ class RiverBodyExtractor(object):
         p_cores.value = -1
         p_cores.enabled = False
 
+        p_storage_mode = arcpy.Parameter(
+            displayName="Raster Tile Storage Mode",
+            name="raster_storage_mode",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="Performance and Parallelism",
+        )
+        p_storage_mode.filter.type = "ValueList"
+        p_storage_mode.filter.list = ["full", "compact", "stream_cleanup"]
+        p_storage_mode.value = "full"
+        p_storage_mode.enabled = False
+
+        p_chunk_km = arcpy.Parameter(
+            displayName="Mega-Corridor Chunk Length (km, empty = Disable)",
+            name="corridor_chunk_km",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Corridor Geometry",
+        )
+        p_chunk_km.value = 1000.0
+        p_chunk_km.enabled = False
+
+        p_early_cov = arcpy.Parameter(
+            displayName="STAC Early-Stop Corridor Coverage (%)",
+            name="early_stop_coverage_pct",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="Performance and Parallelism",
+        )
+        p_early_cov.value = 99.0
+        p_early_cov.enabled = False
+
         # API Credentials & Authentication (All secrets MUST use GPStringHidden)
         p_creds_json = arcpy.Parameter(
             displayName="Credentials JSON File (Optional)",
@@ -1994,6 +2029,9 @@ class RiverBodyExtractor(object):
             p_relief,
             p_relief_mode,
             p_cores,
+            p_storage_mode,
+            p_chunk_km,
+            p_early_cov,
             p_creds_json,
             p_cdse_cid,
             p_cdse_csec,
@@ -2034,6 +2072,9 @@ class RiverBodyExtractor(object):
             "kernel_radius",
             "use_dem_barrier",
             "parallel_cores",
+            "raster_storage_mode",
+            "corridor_chunk_km",
+            "early_stop_coverage_pct",
         ):
             if adv_name in pm:
                 pm[adv_name].enabled = show_adv
@@ -2113,6 +2154,12 @@ class RiverBodyExtractor(object):
                 pm["min_corridor_missing_pct"].setErrorMessage("Minimum Corridor Cloud/Void % must be in [0.0, 100.0].")
         if "kernel_radius" in pm and pm["kernel_radius"].value is not None and int(pm["kernel_radius"].value) < 1:
             pm["kernel_radius"].setErrorMessage("Morphological Kernel Radius must be >= 1 pixel (or empty for auto).")
+        if "corridor_chunk_km" in pm and pm["corridor_chunk_km"].value is not None and float(pm["corridor_chunk_km"].value) <= 0:
+            pm["corridor_chunk_km"].setErrorMessage("Mega-Corridor Chunk Length must be > 0 km (or empty to disable).")
+        if "early_stop_coverage_pct" in pm and pm["early_stop_coverage_pct"].value is not None:
+            cov_v = float(pm["early_stop_coverage_pct"].value)
+            if cov_v <= 0.0 or cov_v > 100.0:
+                pm["early_stop_coverage_pct"].setErrorMessage("STAC Early-Stop Corridor Coverage % must be in (0.0, 100.0].")
         if bool(pm["use_dem_barrier"].value) and pm["barrier_relief_m"].value is not None and float(pm["barrier_relief_m"].value) <= 0:
             pm["barrier_relief_m"].setErrorMessage("Barrier Relative Relief Threshold must be greater than 0 meters.")
 
@@ -2206,6 +2253,15 @@ class RiverBodyExtractor(object):
         out_cl = _param_text(pm.get("out_centerline")) or "Annual_Centerlines"
         save_monthly = bool(pm["save_monthly"].value) if pm["save_monthly"].value is not None else True
         parallel_cores = int(pm["parallel_cores"].value) if pm["parallel_cores"].value is not None else -1
+        raster_storage_mode = _param_text(pm.get("raster_storage_mode")) or "full"
+        raw_chunk_km = pm["corridor_chunk_km"].value if "corridor_chunk_km" in pm else 1000.0
+        corridor_chunk_km = (
+            float(raw_chunk_km)
+            if raw_chunk_km is not None and str(raw_chunk_km).strip() != "" and float(raw_chunk_km) > 0
+            else None
+        )
+        raw_early_cov = pm["early_stop_coverage_pct"].value if "early_stop_coverage_pct" in pm else 99.0
+        early_stop_coverage_pct = float(raw_early_cov) if raw_early_cov is not None and str(raw_early_cov).strip() != "" else 99.0
 
         creds = resolve_credentials(
             credentials_json_file=_param_text(pm["credentials_json_file"]),
@@ -2246,6 +2302,9 @@ class RiverBodyExtractor(object):
                     "voronoi_step_m": voronoi_step_m,
                     "relief_mode": relief_mode,
                     "snap_search_dist_m": snap_search_dist_m,
+                    "raster_storage_mode": raster_storage_mode,
+                    "corridor_chunk_km": corridor_chunk_km,
+                    "early_stop_coverage_pct": early_stop_coverage_pct,
                 },
             )
             result = extract_banklines(

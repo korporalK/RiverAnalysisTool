@@ -254,6 +254,12 @@ def test_tool1_1_update_parameters_and_messages_modes_and_credentials(
     assert pm["barrier_relief_m"].enabled is False
     assert pm["relief_mode"].enabled is False
     assert pm["relief_mode"].value == "hand"
+    assert pm["raster_storage_mode"].enabled is False
+    assert pm["raster_storage_mode"].value == "full"
+    assert pm["corridor_chunk_km"].enabled is False
+    assert pm["corridor_chunk_km"].value == 1000.0
+    assert pm["early_stop_coverage_pct"].enabled is False
+    assert pm["early_stop_coverage_pct"].value == 99.0
     assert pm["cdse_client_secret"].enabled is False
     assert pm["pc_subscription_key"].enabled is False
     tool.updateMessages(params)
@@ -280,6 +286,9 @@ def test_tool1_1_update_parameters_and_messages_modes_and_credentials(
     assert pm["kernel_radius"].enabled is True
     assert pm["use_dem_barrier"].enabled is True
     assert pm["parallel_cores"].enabled is True
+    assert pm["raster_storage_mode"].enabled is True
+    assert pm["corridor_chunk_km"].enabled is True
+    assert pm["early_stop_coverage_pct"].enabled is True
     assert pm["credentials_json_file"].enabled is True
     assert pm["pc_subscription_key"].enabled is True
     assert pm["cdse_client_secret"].enabled is False
@@ -626,6 +635,9 @@ def test_all_7_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
     assert calls["extract_banklines"]["kwargs"]["metric_crs_mode"] == "dynamic_utm"
     assert calls["extract_banklines"]["kwargs"]["hls_harmonize"] is True
     assert calls["extract_banklines"]["kwargs"]["min_corridor_missing_pct"] == 0.5
+    assert calls["extract_banklines"]["kwargs"]["raster_storage_mode"] == "full"
+    assert calls["extract_banklines"]["kwargs"]["corridor_chunk_km"] == 1000.0
+    assert calls["extract_banklines"]["kwargs"]["early_stop_coverage_pct"] == 99.0
     assert calls["extract_banklines"]["kwargs"]["out_polygon"] == "Annual_River_Polygons"
     assert calls["extract_banklines"]["kwargs"]["out_centerline"] == "Annual_Centerlines"
 

@@ -24,7 +24,7 @@ from scipy import ndimage
 from scipy.spatial import Voronoi
 from shapely import wkt
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon, box, shape
-from shapely.ops import linemerge, nearest_points, substring, transform, unary_union
+from shapely.ops import linemerge, nearest_points, split as shp_split, substring, transform, unary_union
 from shapely.prepared import prep
 from shapely.strtree import STRtree
 
@@ -4378,3 +4378,295 @@ def excise_utm_tentacles(
     if not res.is_simple:
         res = untangle_bankline_self_intersections(res)
     return res, len(remove_ranges)
+
+
+def plan_station_chunks(
+    total_length_m: float,
+    chunk_m: float = 1_000_000.0,
+    overlap_m: float = 40_000.0,
+) -> Tuple[List[Tuple[float, float]], List[float]]:
+    """
+    Partition a corridor of length ``total_length_m`` into overlapping station
+    intervals ``[(s0, s1), ...]`` and seam midpoints ``[s_mid_0, ...]``.
+    """
+    L = float(total_length_m)
+    c_m = float(chunk_m)
+    if L <= 0.0 or c_m <= 0.0 or L <= c_m:
+        return [(0.0, max(0.0, L))], []
+
+    eff_overlap = min(float(overlap_m), 0.25 * c_m)
+    step = max(1000.0, c_m - eff_overlap)
+    intervals: List[Tuple[float, float]] = []
+    s = 0.0
+    while s < L:
+        s_end = min(L, s + c_m)
+        if (L - s_end) < max(eff_overlap * 1.5, 0.15 * c_m):
+            s_end = L
+        intervals.append((float(s), float(s_end)))
+        if s_end >= L:
+            break
+        s += step
+
+    seams = [0.5 * (intervals[i + 1][0] + intervals[i][1]) for i in range(len(intervals) - 1)]
+    return intervals, seams
+
+
+def _orient_line_downstream(line: LineString, guide_line: LineString) -> LineString:
+    coords = list(line.coords)
+    if len(coords) < 2:
+        return line
+    if guide_line.project(Point(coords[0])) > guide_line.project(Point(coords[-1])):
+        return LineString(coords[::-1])
+    return line
+
+
+def _splice_chunk_linestrings(
+    lines: Sequence[LineString],
+    guide_line: LineString,
+    seams: Sequence[float],
+) -> LineString:
+    """Splice consecutive overlapping chunk linestrings at overlap midpoints ``seams``."""
+    if not lines:
+        return LineString()
+    if len(lines) == 1:
+        return _orient_line_downstream(lines[0], guide_line)
+
+    g_len = float(guide_line.length)
+    acc = list(_orient_line_downstream(lines[0], guide_line).coords)
+
+    for idx, s_mid in enumerate(seams):
+        if idx + 1 >= len(lines):
+            break
+        nxt = list(_orient_line_downstream(lines[idx + 1], guide_line).coords)
+        if len(nxt) < 2:
+            continue
+
+        s_win0 = max(0.0, float(s_mid) - 25_000.0)
+        s_win1 = min(g_len, float(s_mid) + 25_000.0)
+        guide_loc = substring(guide_line, s_win0, s_win1)
+        s_target = float(s_mid) - s_win0
+        p_mid = guide_line.interpolate(float(s_mid))
+
+        # Locate tail vertex in accumulated line closest to s_mid (upstream side preferred)
+        tail_indices: List[int] = []
+        for k in range(len(acc) - 1, -1, -1):
+            d_eucl = math.hypot(acc[k][0] - p_mid.x, acc[k][1] - p_mid.y)
+            if d_eucl <= 45_000.0:
+                tail_indices.append(k)
+            elif tail_indices:
+                break
+        if not tail_indices:
+            tail_indices = list(range(max(0, len(acc) - 200), len(acc)))
+        tail_indices.reverse()
+
+        ia = tail_indices[-1]
+        best_a_diff = float("inf")
+        s_a_vals: Dict[int, float] = {}
+        for k in tail_indices:
+            sk = float(guide_loc.project(Point(acc[k])))
+            s_a_vals[k] = sk
+            if sk <= s_target + 50.0 and (s_target - sk) < best_a_diff:
+                best_a_diff = s_target - sk
+                ia = k
+        if best_a_diff == float("inf"):
+            ia = min(tail_indices, key=lambda k: abs(s_a_vals[k] - s_target))
+
+        p_seam = acc[ia]
+        s_seam = s_a_vals.get(ia, s_target)
+
+        # Locate head vertex in next chunk closest in XY near the seam station
+        head_indices: List[int] = []
+        for k in range(len(nxt)):
+            d_eucl = math.hypot(nxt[k][0] - p_mid.x, nxt[k][1] - p_mid.y)
+            if d_eucl <= 45_000.0:
+                head_indices.append(k)
+            elif head_indices:
+                break
+        if not head_indices:
+            head_indices = list(range(min(len(nxt), 200)))
+
+        s_b_vals = {k: float(guide_loc.project(Point(nxt[k]))) for k in head_indices}
+        band_cands = [
+            k for k in head_indices
+            if (s_seam - 200.0) <= s_b_vals[k] <= (s_seam + 3000.0)
+        ]
+        if not band_cands:
+            band_cands = [k for k in head_indices if abs(s_b_vals[k] - s_target) <= 5000.0] or head_indices
+
+        ib = min(
+            band_cands,
+            key=lambda k: (
+                math.hypot(nxt[k][0] - p_seam[0], nxt[k][1] - p_seam[1]),
+                abs(s_b_vals[k] - s_seam),
+            ),
+        )
+        # Advance past any tiny station reversal right at the join point
+        while ib + 1 < len(nxt) and ib + 1 in s_b_vals and s_b_vals[ib] < s_seam - 10.0:
+            if math.hypot(nxt[ib + 1][0] - p_seam[0], nxt[ib + 1][1] - p_seam[1]) <= 2.0 * math.hypot(
+                nxt[ib][0] - p_seam[0], nxt[ib][1] - p_seam[1]
+            ) + 50.0:
+                ib += 1
+            else:
+                break
+
+        merged = acc[: ia + 1]
+        tail_slice = nxt[ib:]
+        if merged and tail_slice and math.hypot(merged[-1][0] - tail_slice[0][0], merged[-1][1] - tail_slice[0][1]) < 1e-3:
+            tail_slice = tail_slice[1:]
+        merged.extend(tail_slice)
+        acc = merged
+
+    res = LineString(_dedup_coords_seq(acc))
+    if not res.is_simple:
+        res = untangle_bankline_self_intersections(res)
+    return res
+
+
+def _cut_polygon_at_station(
+    poly: Polygon,
+    guide_line: LineString,
+    s_cut: float,
+    keep_side: str,
+    corridor_half_width_m: float = 10_000.0,
+) -> Any:
+    g_len = float(guide_line.length)
+    s_c = max(0.0, min(g_len, float(s_cut)))
+    p_c = guide_line.interpolate(s_c)
+    p0 = guide_line.interpolate(max(0.0, s_c - 250.0))
+    p1 = guide_line.interpolate(min(g_len, s_c + 250.0))
+    dx, dy = p1.x - p0.x, p1.y - p0.y
+    nm = math.hypot(dx, dy)
+    nx, ny = (-dy / nm, dx / nm) if nm > 1e-6 else (0.0, 1.0)
+    cut_w = max(15_000.0, float(corridor_half_width_m) * 1.6)
+    cut_line = LineString([(p_c.x - nx * cut_w, p_c.y - ny * cut_w), (p_c.x + nx * cut_w, p_c.y + ny * cut_w)])
+    if not poly.intersects(cut_line):
+        return poly
+
+    s_win0 = max(0.0, s_c - 30_000.0)
+    s_win1 = min(g_len, s_c + 30_000.0)
+    guide_loc = substring(guide_line, s_win0, s_win1)
+    s_target = s_c - s_win0
+
+    parts = [g for g in _iter_polygons_local(shp_split(poly, cut_line)) if not g.is_empty and g.area > 0]
+    if not parts:
+        return poly
+    kept: List[Polygon] = []
+    for part in parts:
+        sp = float(guide_loc.project(part.representative_point()))
+        if keep_side == "upstream":
+            if sp <= s_target + 1e-3:
+                kept.append(part)
+        else:
+            if sp >= s_target - 1e-3:
+                kept.append(part)
+    if not kept:
+        kept = parts
+    u = kept[0] if len(kept) == 1 else unary_union(kept)
+    return u if u.is_valid else u.buffer(0)
+
+
+def _splice_chunk_polygons(
+    polys: Sequence[Polygon],
+    guide_line: LineString,
+    seams: Sequence[float],
+    corridor_half_width_m: float = 10_000.0,
+) -> Polygon:
+    """Splice consecutive overlapping chunk polygons across seams using a 100 m weld strip."""
+    if not polys:
+        return Polygon()
+    if len(polys) == 1:
+        return polys[0]
+
+    seam_pad_m = 50.0
+    clipped: List[Any] = []
+    for i, pg in enumerate(polys):
+        cur = pg
+        if i > 0:
+            cur = _cut_polygon_at_station(
+                cur,
+                guide_line,
+                s_cut=float(seams[i - 1]) - seam_pad_m,
+                keep_side="downstream",
+                corridor_half_width_m=corridor_half_width_m,
+            )
+        if i < len(seams):
+            # Cut sequentially over each piece if MultiPolygon
+            sub_parts = _iter_polygons_local(cur)
+            cut_subs = [
+                _cut_polygon_at_station(
+                    sp,
+                    guide_line,
+                    s_cut=float(seams[i]) + seam_pad_m,
+                    keep_side="upstream",
+                    corridor_half_width_m=corridor_half_width_m,
+                )
+                for sp in sub_parts
+            ]
+            cur = unary_union(cut_subs) if len(cut_subs) > 1 else (cut_subs[0] if cut_subs else cur)
+        if cur is not None and not cur.is_empty:
+            clipped.append(cur)
+
+    merged = unary_union(clipped)
+    if not merged.is_valid:
+        merged = merged.buffer(0)
+    cand_polys = [p for p in _iter_polygons_local(merged) if not p.is_empty and p.area > 0]
+    if not cand_polys:
+        return polys[0]
+    if len(cand_polys) == 1:
+        return cand_polys[0]
+    return max(cand_polys, key=lambda p: (p.intersection(guide_line).length, p.area))
+
+
+def splice_corridor_chunks(
+    chunks: Sequence[Dict[str, Any]],
+    guide_line: LineString,
+    seams: Sequence[float],
+    min_clearance_m: float = 10.0,
+    corridor_half_width_m: float = 10_000.0,
+) -> Dict[str, Any]:
+    """
+    Splice overlapping 9-step chunk outputs (``polygon``, ``left_bank``, ``right_bank``,
+    ``centerline``) across overlap midpoints ``seams`` into one continuous, simple,
+    non-crossing source-to-mouth river geometry set.
+    """
+    if not chunks:
+        raise ValueError("splice_corridor_chunks requires at least one chunk")
+    if len(chunks) == 1:
+        c0 = chunks[0]
+        return {
+            "polygon": c0["polygon"],
+            "left_bank": _orient_line_downstream(c0["left_bank"], guide_line),
+            "right_bank": _orient_line_downstream(c0["right_bank"], guide_line),
+            "centerline": _orient_line_downstream(c0["centerline"], guide_line),
+        }
+
+    poly_full = _splice_chunk_polygons(
+        [c["polygon"] for c in chunks],
+        guide_line=guide_line,
+        seams=seams,
+        corridor_half_width_m=corridor_half_width_m,
+    )
+    lb_full = _splice_chunk_linestrings([c["left_bank"] for c in chunks], guide_line=guide_line, seams=seams)
+    rb_full = _splice_chunk_linestrings([c["right_bank"] for c in chunks], guide_line=guide_line, seams=seams)
+    cl_full = _splice_chunk_linestrings([c["centerline"] for c in chunks], guide_line=guide_line, seams=seams)
+
+    lb_full = untangle_bankline_self_intersections(lb_full)
+    rb_full = untangle_bankline_self_intersections(rb_full)
+    cl_full = untangle_bankline_self_intersections(cl_full)
+    lb_full, rb_full = enforce_non_crossing_banks(
+        lb_full,
+        rb_full,
+        guide_line=guide_line,
+        min_clearance_m=float(min_clearance_m),
+    )
+
+    lb_full = _orient_line_downstream(lb_full, guide_line)
+    rb_full = _orient_line_downstream(rb_full, guide_line)
+    cl_full = _orient_line_downstream(cl_full, guide_line)
+
+    return {
+        "polygon": poly_full,
+        "left_bank": lb_full,
+        "right_bank": rb_full,
+        "centerline": cl_full,
+    }

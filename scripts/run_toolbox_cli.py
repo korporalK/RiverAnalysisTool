@@ -113,7 +113,7 @@ def _coerce_param_value(param: Any, raw: Any) -> Any:
             return None
         return int(raw)
     if "GPDouble" in dt_str:
-        if str(raw).strip().lower() in ("", "none", "null", "auto"):
+        if str(raw).strip().lower() in ("", "none", "null", "auto", "disable", "disabled", "off"):
             return None
         return float(raw)
     if "GPValueTable" in dt_str and isinstance(raw, str):

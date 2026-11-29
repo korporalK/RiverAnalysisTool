@@ -217,6 +217,13 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "Sets maximum wet-edge snapping radius when sealing extracted banks to polygon exteriors.",
             "snap_search_dist_m=None",
         ),
+        "corridor_chunk_km": _make_doc(
+            "Automatic overlapping station chunk length (km) for mega-corridors (> 1,000 km) spliced cleanly across 40 km overlap midpoints. Leave empty to disable chunking.",
+            "GPDouble > 0.0 km or empty/None (enabled when show_advanced_options is True).",
+            "1000.0",
+            "Prevents Voronoi and polygon-union OOM/stalls on 2,000-6,650 km continental rivers while preserving 0 cross-bank intersections and continuous simple banklines.",
+            "corridor_chunk_km=1000.0",
+        ),
         "water_offset": _make_doc(
             "Manual sensitivity shift added to the dynamically computed corridor-seeded Otsu water threshold.",
             "GPDouble in [-0.25, +0.25].",
@@ -342,6 +349,20 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "-1",
             "Controls parallel tile ingestion and compositing speed; reduce if memory is constrained on large corridors.",
             "parallel_cores=6",
+        ),
+        "raster_storage_mode": _make_doc(
+            "Controls tile raster persistence: full (10-band Int16 LZW), compact (2-band Byte DEFLATE water+n_obs, ~1-4 MB/tile), or stream_cleanup (vectorizes immediately and deletes temp TIFFs for 0 MB raster accumulation).",
+            "ValueList GPString: full | compact | stream_cleanup (enabled when show_advanced_options is True).",
+            "full",
+            "Enables running 2,000-6,650 km continental rivers within tight disk budgets without losing any vector extraction precision.",
+            "raster_storage_mode='compact'",
+        ),
+        "early_stop_coverage_pct": _make_doc(
+            "Stop scanning extra STAC dates once corridor valid coverage reaches this percentage after at least 2 clear scenes.",
+            "GPDouble in (0.0, 100.0] percent (enabled when show_advanced_options is True).",
+            "99.0",
+            "Cuts redundant HTTP COG reads by 2x-3x on clear seasons once the active river corridor is >=99% covered.",
+            "early_stop_coverage_pct=99.0",
         ),
         "credentials_json_file": _make_doc(
             "Optional path to a user-managed JSON credentials file (modeled after scripts/api_credentials.json.example) containing cdse, usgs_m2m, pc, and gee keys.",

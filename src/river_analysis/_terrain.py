@@ -10,11 +10,14 @@ valley confinement, and flow/stream-conditioned HAND topographic barriers).
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import math
 import os
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from xml.sax.saxutils import escape as xml_escape
 
 import numpy as np
 import pyproj
@@ -116,6 +119,170 @@ def get_tiles_along_polyline(
             if buffered.intersects(box(lon, lat, lon + 1.0, lat + 1.0)):
                 tiles.append((float(lat), float(lon)))
     return sorted(tiles)
+
+
+def is_virtual_or_remote_dem(dem_path: Optional[str]) -> bool:
+    """Return True if ``dem_path`` is an existing local file, GDAL virtual/remote path, or ``auto_vsicurl``."""
+    if not dem_path:
+        return False
+    s = str(dem_path).strip()
+    low = s.lower()
+    if low == "auto_vsicurl" or low.startswith(("/vsimem/", "/vsicurl/", "http://", "https://")):
+        return True
+    return os.path.exists(s)
+
+
+def _configure_vsicurl() -> None:
+    from river_analysis._stac_ingest import configure_gdal_vsicurl
+
+    configure_gdal_vsicurl()
+
+
+def _build_copernicus_vrt_xml(
+    tile_entries: Sequence[Tuple[int, int, str, str]],
+) -> str:
+    """Construct a lightweight GDAL VRT XML pointing directly to Copernicus GLO-30 ``/vsicurl/`` COGs."""
+    min_lon = min(lon for _, lon, _, _ in tile_entries)
+    max_lon = max(lon + 1 for _, lon, _, _ in tile_entries)
+    min_lat = min(lat for lat, _, _, _ in tile_entries)
+    max_lat = max(lat + 1 for lat, _, _, _ in tile_entries)
+
+    px_per_deg = 3600
+    step = 1.0 / float(px_per_deg)
+    width = max(1, (max_lon - min_lon) * px_per_deg)
+    height = max(1, (max_lat - min_lat) * px_per_deg)
+
+    srs = osr.SpatialReference()
+    srs.ImportFromEPSG(4326)
+    srs_wkt = xml_escape(srs.ExportToWkt())
+
+    sources: List[str] = []
+    for lat_f, lon_f, _, vsi_url in tile_entries:
+        x_off = (lon_f - min_lon) * px_per_deg
+        y_off = (max_lat - (lat_f + 1)) * px_per_deg
+        sources.append(
+            "    <SimpleSource>\n"
+            f"      <SourceFilename relativeToVRT=\"0\">{xml_escape(vsi_url)}</SourceFilename>\n"
+            "      <SourceBand>1</SourceBand>\n"
+            f"      <SourceProperties RasterXSize=\"{px_per_deg}\" RasterYSize=\"{px_per_deg}\" DataType=\"Float32\" BlockXSize=\"512\" BlockYSize=\"512\" />\n"
+            f"      <SrcRect xOff=\"0\" yOff=\"0\" xSize=\"{px_per_deg}\" ySize=\"{px_per_deg}\" />\n"
+            f"      <DstRect xOff=\"{x_off}\" yOff=\"{y_off}\" xSize=\"{px_per_deg}\" ySize=\"{px_per_deg}\" />\n"
+            "    </SimpleSource>"
+        )
+
+    return (
+        f"<VRTDataset rasterXSize=\"{width}\" rasterYSize=\"{height}\">\n"
+        f"  <SRS dataAxisToSRSAxisMapping=\"2,1\">{srs_wkt}</SRS>\n"
+        f"  <GeoTransform>{float(min_lon)}, {step}, 0.0, {float(max_lat)}, 0.0, {-step}</GeoTransform>\n"
+        "  <VRTRasterBand dataType=\"Float32\" band=\"1\">\n"
+        "    <NoDataValue>-9999</NoDataValue>\n"
+        + "\n".join(sources)
+        + "\n  </VRTRasterBand>\n"
+        "</VRTDataset>\n"
+    )
+
+
+def build_copernicus_vsicurl_vrt(
+    guide_line_wgs84: Optional[Union[LineString, MultiLineString]] = None,
+    bbox_wgs84: Optional[Tuple[float, float, float, float]] = None,
+    out_vrt_path: Optional[str] = None,
+    buffer_deg: float = 0.08,
+    verify_urls: bool = True,
+) -> Optional[str]:
+    """
+    Build a lightweight in-memory (``/vsimem/``) or local ``.vrt`` mosaic pointing
+    directly to ``/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/...`` COGs
+    with ``configure_gdal_vsicurl()`` enabled (~0 local DEM storage).
+    """
+    _configure_vsicurl()
+
+    if guide_line_wgs84 is not None and not guide_line_wgs84.is_empty:
+        tiles = get_tiles_along_polyline(guide_line_wgs84, buffer_deg=buffer_deg)
+    elif bbox_wgs84 is not None:
+        tiles = get_required_tile_indices(bbox_wgs84)
+    else:
+        return None
+    if not tiles:
+        return None
+
+    entries: List[Tuple[int, int, str, str]] = []
+    https_urls: List[str] = []
+    for lat_f, lon_f in tiles:
+        tid, url = get_copernicus_tile_id(lat_f, lon_f)
+        entries.append((int(math.floor(lat_f)), int(math.floor(lon_f)), tid, f"/vsicurl/{url}"))
+        https_urls.append(url)
+
+    active_entries = list(entries)
+    if verify_urls:
+        try:
+            from river_analysis._stac_ingest import get_stac_http_session
+
+            http = get_stac_http_session()
+
+            def _head_ok(item: Tuple[Tuple[int, int, str, str], str]) -> Optional[Tuple[int, int, str, str]]:
+                entry, url = item
+                try:
+                    r = http.head(url, timeout=6)
+                    if r.status_code == 200:
+                        return entry
+                except Exception:
+                    return None
+                return None
+
+            with ThreadPoolExecutor(max_workers=min(8, len(entries))) as pool:
+                checked = list(pool.map(_head_ok, zip(entries, https_urls)))
+            found = [c for c in checked if c is not None]
+            if not found:
+                return None
+            active_entries = found
+        except Exception:
+            active_entries = list(entries)
+
+    if out_vrt_path is None:
+        key = hashlib.sha1("|".join(e[2] for e in active_entries).encode("utf-8")).hexdigest()[:12]
+        out_vrt_path = f"/vsimem/copernicus_glo30_{key}.vrt"
+    elif not out_vrt_path.startswith("/vsimem/"):
+        os.makedirs(os.path.dirname(os.path.abspath(out_vrt_path)), exist_ok=True)
+
+    active_vsi_urls = [e[3] for e in active_entries]
+    if verify_urls:
+        try:
+            ds = gdal.BuildVRT(out_vrt_path, active_vsi_urls)
+            if ds is not None:
+                ds.FlushCache()
+                ds = None
+                return out_vrt_path
+        except Exception as exc:
+            _log(f"gdal.BuildVRT failed for vsicurl tiles, falling back to VRT XML: {exc}", level="WARNING")
+
+    vrt_xml = _build_copernicus_vrt_xml(active_entries)
+    if out_vrt_path.startswith("/vsimem/"):
+        gdal.FileFromMemBuffer(out_vrt_path, vrt_xml.encode("utf-8"))
+    else:
+        with open(out_vrt_path, "w", encoding="utf-8") as f:
+            f.write(vrt_xml)
+    return out_vrt_path
+
+
+def _resolve_dem_input(
+    dem_path: Optional[str],
+    guide_line: Optional[Union[LineString, MultiLineString]],
+    proj_crs: str,
+) -> Optional[str]:
+    if not dem_path:
+        return None
+    s = str(dem_path).strip()
+    if s.lower() == "auto_vsicurl":
+        if guide_line is None or guide_line.is_empty:
+            return None
+        tf = pyproj.Transformer.from_crs(proj_crs, "EPSG:4326", always_xy=True).transform
+        guide_wgs = transform(tf, guide_line)
+        return build_copernicus_vsicurl_vrt(guide_line_wgs84=guide_wgs)
+    if is_virtual_or_remote_dem(s):
+        if "/vsicurl/" in s.lower() or s.lower().endswith(".vrt"):
+            _configure_vsicurl()
+        return s
+    return None
 
 
 def fetch_or_load_dem(
@@ -301,7 +468,8 @@ def detect_valley_confinement(
     flank probes are placed outside the active channel (`0.5 * W + 200 m`) so wide
     braided/gorge reaches never sample open water as valley flank.
     """
-    if not dem_path or not os.path.exists(dem_path):
+    eff_dem_path = _resolve_dem_input(dem_path, guide_line, proj_crs)
+    if not eff_dem_path:
         return {
             "regime": "Alluvial_Plain",
             "mean_relief_m": 0.0,
@@ -313,7 +481,7 @@ def detect_valley_confinement(
     if isinstance(guide_line, MultiLineString):
         guide_line = LineString([pt for part in guide_line.geoms for pt in part.coords])
 
-    dem_ds = gdal.Open(dem_path)
+    dem_ds = gdal.Open(eff_dem_path)
     try:
         proj_to_dem, _ = get_srs_transformer(proj_crs, dem_ds)
         eff_interval_m = max(sample_interval_m, guide_line.length / 500.0)
@@ -546,7 +714,8 @@ def build_topographic_barrier_polygon(
         normalization preventing cross-divide elevation bleed.
       - `relief_mode="euclidean"`: legacy nearest-station cKDTree difference.
     """
-    if not dem_path or not os.path.exists(dem_path):
+    eff_dem_path = _resolve_dem_input(dem_path, guide_line, proj_crs)
+    if not eff_dem_path:
         return None
     if isinstance(guide_line, MultiLineString):
         coords = [pt for part in guide_line.geoms for pt in part.coords]
@@ -573,7 +742,7 @@ def build_topographic_barrier_polygon(
             chunk_box = chunk_line.buffer(chunk_pad).bounds
             b_chunk = build_topographic_barrier_polygon(
                 guide_line=chunk_line,
-                dem_path=dem_path,
+                dem_path=eff_dem_path,
                 corridor_bbox_proj=chunk_box,
                 proj_crs=proj_crs,
                 barrier_relief_m=barrier_relief_m,
@@ -596,7 +765,7 @@ def build_topographic_barrier_polygon(
     else:
         minx, miny, maxx, maxy = corridor_bbox_proj
 
-    dem_ds = gdal.Open(dem_path)
+    dem_ds = gdal.Open(eff_dem_path)
     try:
         gt = dem_ds.GetGeoTransform()
         dem_proj_wkt = dem_ds.GetProjection()

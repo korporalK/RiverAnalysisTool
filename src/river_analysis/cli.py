@@ -97,6 +97,27 @@ def main() -> None:
     default=False,
     help="Enable optional 3D DEM topographic barrier for mountain/gorge rivers (off by default).",
 )
+@click.option(
+    "--raster-storage-mode",
+    default="full",
+    show_default=True,
+    type=click.Choice(["full", "compact", "stream_cleanup"]),
+    help="Raster tile storage mode: full (10-band Int16), compact (2-band Byte), or stream_cleanup (0 MB raster retention).",
+)
+@click.option(
+    "--corridor-chunk-km",
+    default=1000.0,
+    type=float,
+    show_default=True,
+    help="Automatic overlapping station chunk length in km for mega-corridors (<=0 disables chunking).",
+)
+@click.option(
+    "--early-stop-coverage-pct",
+    default=99.0,
+    type=float,
+    show_default=True,
+    help="Stop scanning extra STAC dates once corridor valid coverage reaches this % after >=2 clear scenes.",
+)
 @click.option("--credentials-file", default=None, help="Path to api_credentials.json.")
 def cmd_extract(
     guide: Optional[str],
@@ -116,9 +137,13 @@ def cmd_extract(
     tiles_dir: Optional[str],
     dem_path: Optional[str],
     use_dem_barrier: bool,
+    raster_storage_mode: str,
+    corridor_chunk_km: float,
+    early_stop_coverage_pct: float,
     credentials_file: Optional[str],
 ) -> None:
     creds = CredentialsConfig.resolve(credentials_file=credentials_file)
+    eff_chunk_km = None if corridor_chunk_km is None or float(corridor_chunk_km) <= 0.0 else float(corridor_chunk_km)
     res = extract_banklines(
         guide_polyline=guide,
         river_config=river_config,
@@ -137,6 +162,9 @@ def cmd_extract(
         tiles_dir=tiles_dir,
         dem_path=dem_path,
         use_dem_barrier=use_dem_barrier,
+        raster_storage_mode=raster_storage_mode,
+        corridor_chunk_km=eff_chunk_km,
+        early_stop_coverage_pct=early_stop_coverage_pct,
         credentials=creds,
     )
     click.echo(json.dumps({
