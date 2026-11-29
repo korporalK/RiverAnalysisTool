@@ -124,6 +124,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=99.0,
         help="Early-stop STAC date scan coverage %% (default: 99.0)",
     )
+    p.add_argument(
+        "--min-scenes-early-stop",
+        type=int,
+        default=2,
+        help="Minimum clear scenes/dates required before early-stop triggers (default: 2)",
+    )
+    p.add_argument(
+        "--resolution-m",
+        type=str,
+        default="10.0",
+        help="Target tile raster resolution in meters or 'adaptive' (20m/40m) (default: 10.0)",
+    )
     p.add_argument("--max-dates", type=int, default=5, help="Max STAC dates per tile (default: 5)")
     p.add_argument("--barrier-relief-m", type=float, default=30.0, help="DEM HAND barrier relief in m (default: 30.0)")
     p.add_argument("--min-free-gb", type=float, default=5.0, help="Abort safely if free disk < threshold (default: 5.0)")
@@ -192,6 +204,12 @@ def run_batch(args: argparse.Namespace) -> int:
                 corridor_chunk_km=chunk_km,
                 early_stop_coverage_pct=float(args.early_stop_coverage_pct),
                 max_tile_workers=int(args.max_tile_workers),
+                target_resolution_m=(
+                    "adaptive"
+                    if str(args.resolution_m).strip().lower() == "adaptive"
+                    else float(args.resolution_m)
+                ),
+                min_scenes_early_stop=int(args.min_scenes_early_stop),
             )
             wall_s = round(time.perf_counter() - t0, 2)
             size_bytes = _dir_size_bytes(run_dir)
@@ -221,6 +239,12 @@ def run_batch(args: argparse.Namespace) -> int:
                     "raster_storage_mode": str(args.storage_mode),
                     "corridor_chunk_km": chunk_km,
                     "early_stop_coverage_pct": float(args.early_stop_coverage_pct),
+                    "min_scenes_early_stop": int(args.min_scenes_early_stop),
+                    "target_resolution_m": (
+                        "adaptive"
+                        if str(args.resolution_m).strip().lower() == "adaptive"
+                        else float(args.resolution_m)
+                    ),
                     "metric_crs_mode": "dynamic_utm",
                     "relief_mode": "hand",
                     "write_intermediate_layers": True,

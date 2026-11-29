@@ -833,7 +833,7 @@ def _load_persisted_tile_polygons(
     """Load persisted raw tile polygons created by ``stream_cleanup`` storage mode."""
     target_c = pyproj.CRS.from_user_input(target_crs)
     all_polys: List[Polygon] = []
-    cell_size_m = 10.0
+    res_values: List[float] = []
     tf_cache: Dict[str, Any] = {}
 
     for cache_path in poly_caches:
@@ -841,7 +841,7 @@ def _load_persisted_tile_polygons(
             payload = json.load(f)
         meta = payload.get("metadata") or {}
         if "res_m" in meta and meta["res_m"]:
-            cell_size_m = float(meta["res_m"])
+            res_values.append(float(meta["res_m"]))
         src_crs_str = str(meta.get("crs") or target_c.to_string())
         tf_fn = None
         if src_crs_str not in tf_cache:
@@ -865,7 +865,7 @@ def _load_persisted_tile_polygons(
             for pg in _iter_polygons(g):
                 if pg.area >= min_area_m2:
                     all_polys.append(pg)
-    return all_polys, cell_size_m
+    return all_polys, (min(res_values) if res_values else 10.0)
 
 
 def _shift_river_config_for_chunk(cfg: RiverConfig, station_offset_km: float) -> RiverConfig:
@@ -1180,6 +1180,8 @@ def run_9step_corridor_pure_python(
     corridor_chunk_km: Optional[float] = 1000.0,
     corridor_overlap_km: float = 40.0,
     max_workers: Optional[int] = None,
+    target_resolution_m: Union[float, str] = 10.0,
+    min_scenes_early_stop: int = 2,
 ) -> Dict[str, Any]:
     """
     Executes the full 9-Step Polygon-First Whole-Corridor Engine in pure Python
@@ -1398,6 +1400,8 @@ def run_9step_corridor_pure_python(
         "chunked": bool(use_chunking),
         "n_chunks": int(n_chunks),
         "corridor_chunk_km": float(corridor_chunk_km) if corridor_chunk_km is not None else None,
+        "target_resolution_m": target_resolution_m,
+        "min_scenes_early_stop": int(min_scenes_early_stop),
     }
 
 
@@ -1501,6 +1505,8 @@ def extract_banklines(
     corridor_chunk_km: Optional[float] = 1000.0,
     early_stop_coverage_pct: float = 99.0,
     max_tile_workers: int = 3,
+    target_resolution_m: Union[float, str] = 10.0,
+    min_scenes_early_stop: int = 2,
 ) -> ExtractionResult:
     """
     Tool 1.1: Extracts clean multi-year River Polygons, Left/Right banklines,
@@ -1569,7 +1575,7 @@ def extract_banklines(
             else:
                 bbox = get_polyline_bbox_wgs84(guide_wgs, buffer_km=buffer_km)
                 _, epsg = DynamicUTMTransformer.get_zone_and_epsg(0.5 * (bbox[0] + bbox[2]), 0.5 * (bbox[1] + bbox[3]))
-                tiles = [{"label": "tile_01", "bbox": list(bbox), "crs": f"EPSG:{epsg}"}]
+                tiles = [{"label": "tile_01", "bbox": list(bbox), "crs": f"EPSG:{epsg}", "half_width_m": float(buffer_km) * 1000.0}]
 
             rails = (float(cfg.year_defaults.adaptive_otsu_rails[0]), float(cfg.year_defaults.adaptive_otsu_rails[1]))
             tile_workers = max(1, min(int(max_tile_workers), len(tiles)))
@@ -1596,6 +1602,9 @@ def extract_banklines(
                     min_corridor_missing_pct=min_corridor_missing_pct,
                     raster_storage_mode=storage_mode,
                     early_stop_coverage_pct=early_stop_coverage_pct,
+                    min_scenes_early_stop=min_scenes_early_stop,
+                    target_resolution_m=target_resolution_m,
+                    tile_half_width_m=tinfo.get("half_width_m"),
                     stream_target_crs=metric_spec.crs,
                     stream_neg_controls=neg_controls,
                     stream_kernel_radius=kernel_radius,
@@ -1703,6 +1712,8 @@ def extract_banklines(
             relief_mode=relief_mode,
             corridor_chunk_km=corridor_chunk_km,
             max_workers=max_workers,
+            target_resolution_m=target_resolution_m,
+            min_scenes_early_stop=min_scenes_early_stop,
         )
         qa_reports[yr] = {k: v for k, v in rep.items() if k not in ("polygon", "left_bank", "right_bank", "centerline")}
         out_crs = rep["metric_crs"]
@@ -1756,6 +1767,8 @@ def extract_banklines(
             "raster_storage_mode": storage_mode,
             "corridor_chunk_km": corridor_chunk_km,
             "early_stop_coverage_pct": early_stop_coverage_pct,
+            "min_scenes_early_stop": min_scenes_early_stop,
+            "target_resolution_m": target_resolution_m,
             "max_tile_workers": max_tile_workers,
         },
     )

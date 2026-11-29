@@ -811,3 +811,76 @@ def test_run_9step_preserves_config_auto_vsicurl_when_dem_path_none(tmp_path, mo
     assert seen_dem_vrt == [expected_vrt]
 
 
+def test_gdal_vsicurl_config_and_resolution_early_stop(tmp_path, monkeypatch):
+    """Verify GDAL low-speed/timeout config, adaptive 20m/40m resolution, and min_scenes_early_stop=1."""
+    import json
+    import pyproj
+    from osgeo import gdal
+    from shapely.ops import transform as shp_tf
+    from river_analysis import _stac_ingest as si
+
+    si.configure_gdal_vsicurl()
+    assert gdal.GetConfigOption("GDAL_HTTP_TIMEOUT") == "180"
+    assert gdal.GetConfigOption("GDAL_HTTP_LOW_SPEED_LIMIT") == "1024"
+    assert gdal.GetConfigOption("GDAL_HTTP_LOW_SPEED_TIME") == "30"
+    assert gdal.GetConfigOption("GDAL_HTTP_MERGE_CONSECUTIVE_RANGES") == "YES"
+    assert gdal.GetConfigOption("GDAL_HTTP_MULTIPLEX") == "NO"
+    assert gdal.GetConfigOption("CPL_VSIL_CURL_CHUNK_SIZE") == "262144"
+
+    assert si.resolve_tile_resolution_m(20.0) == 20.0
+    assert si.resolve_tile_resolution_m("adaptive", tile_half_width_m=3500.0) == 20.0
+    assert si.resolve_tile_resolution_m("adaptive", tile_half_width_m=4000.0) == 40.0
+    assert si.resolve_tile_resolution_m("adaptive", tile_half_width_m=12000.0) == 40.0
+
+    bbox = (78.40, 29.95, 78.46, 30.01)
+    guide_wgs = LineString([(78.43, 29.955), (78.43, 30.005)])
+    guide_3857 = shp_tf(pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform, guide_wgs)
+
+    dates = ["2022-10-20", "2022-10-25", "2022-10-30"]
+    monkeypatch.setattr(
+        si,
+        "_search_s2_stac",
+        lambda *a, **kw: {
+            "selected_dates": dates,
+            "scenes_by_date": {
+                dt: [{"properties": {"datetime": f"{dt}T05:00:00Z"}, "assets": {b: {"href": f"{dt}_{b}"} for b in si.S2_BANDS}}]
+                for dt in dates
+            },
+        },
+    )
+
+    seen_res = []
+    warp_calls = []
+
+    def fake_warp(href, grid, *args, **kwargs):
+        seen_res.append(grid.res_m)
+        warp_calls.append(href)
+        h, w = grid.height, grid.width
+        band_name = kwargs.get("band_name")
+        if band_name == "scl":
+            return np.full((h, w), 5, dtype=np.uint8)
+        arr = np.full((h, w), 1100, dtype=np.uint16)
+        if band_name in ("green", "blue"):
+            arr[:, w // 3 : (2 * w) // 3] = 2400
+        elif band_name in ("nir", "swir16", "red"):
+            arr[:, w // 3 : (2 * w) // 3] = 350
+        return arr
+
+    monkeypatch.setattr(si, "_warp_cog_to_grid", fake_warp)
+
+    out_1 = tmp_path / "early1"
+    out_poly, _ = si.run_nogee_stac_tile(
+        "t1", bbox, 32644, "2022-10-15", "2022-11-30", str(out_1), 2022, guide_3857,
+        max_dates=3, enable_landsat_infill=False, raster_storage_mode="stream_cleanup",
+        early_stop_coverage_pct=98.0, min_scenes_early_stop=1,
+        target_resolution_m="adaptive", tile_half_width_m=5000.0,
+    )
+    stats = json.loads((out_1 / "t1_2022_nogee_stats.json").read_text(encoding="utf-8"))
+    assert stats["res_m"] == 40.0
+    assert stats["dates_scanned"] == 1
+    assert len(warp_calls) == 6
+    assert set(seen_res) == {40.0}
+    assert out_poly.endswith("_nogee_polys.geojson")
+
+
+

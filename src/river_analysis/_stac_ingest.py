@@ -239,16 +239,38 @@ def configure_gdal_vsicurl() -> None:
     for k, v in (
         ("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR"),
         ("CPL_VSIL_CURL_ALLOWED_EXTENSIONS", ".tif,.tiff"),
-        ("GDAL_HTTP_MULTIPLEX", "YES"),
+        ("CPL_VSIL_CURL_CHUNK_SIZE", "262144"),
+        ("GDAL_HTTP_MULTIPLEX", "NO"),
         ("GDAL_HTTP_MERGE_CONSECUTIVE_RANGES", "YES"),
-        ("GDAL_HTTP_TIMEOUT", "30"),
+        ("GDAL_HTTP_TIMEOUT", "180"),
         ("GDAL_HTTP_CONNECTTIMEOUT", "15"),
+        ("GDAL_HTTP_LOW_SPEED_LIMIT", "1024"),
+        ("GDAL_HTTP_LOW_SPEED_TIME", "30"),
         ("GDAL_HTTP_MAX_RETRY", "5"),
         ("GDAL_HTTP_RETRY_DELAY", "2"),
         ("VSI_CACHE", "TRUE"),
         ("VSI_CACHE_SIZE", "67108864"),
     ):
         gdal.SetConfigOption(k, v)
+
+
+def resolve_tile_resolution_m(
+    target_resolution_m: Union[float, str] = 10.0,
+    tile_half_width_m: Optional[float] = None,
+) -> float:
+    """Resolve per-tile raster grid resolution (m) from float or ``'adaptive'``."""
+    if isinstance(target_resolution_m, str):
+        token = target_resolution_m.strip().lower()
+        if token == "adaptive":
+            if tile_half_width_m is not None and float(tile_half_width_m) >= 4000.0:
+                return 40.0
+            return 20.0
+        val = float(token)
+    else:
+        val = float(target_resolution_m)
+    if not math.isfinite(val) or val <= 0.0:
+        raise ValueError(f"target_resolution_m must be > 0 or 'adaptive', got {target_resolution_m!r}")
+    return val
 
 
 def compute_snapped_utm_grid(
@@ -715,6 +737,9 @@ def run_nogee_stac_tile(
     guide_crs: str = "EPSG:3857",
     raster_storage_mode: str = "full",
     early_stop_coverage_pct: float = 99.0,
+    min_scenes_early_stop: int = 2,
+    target_resolution_m: Union[float, str] = 10.0,
+    tile_half_width_m: Optional[float] = None,
     session: Optional[requests.Session] = None,
     stream_target_crs: Optional[Any] = None,
     stream_neg_controls: Optional[Sequence[Dict[str, Any]]] = None,
@@ -727,6 +752,7 @@ def run_nogee_stac_tile(
     directly to vectorized tile polygons (``stream_cleanup``) + companion config CSV.
     """
     storage_mode = normalize_raster_storage_mode(raster_storage_mode)
+    res_m = resolve_tile_resolution_m(target_resolution_m, tile_half_width_m=tile_half_width_m)
     out_tif = os.path.join(out_dir, f"{label}_{year}_nogee_masks.tif")
     out_csv = os.path.join(out_dir, f"{label}_{year}_nogee_config.csv")
     out_poly_cache = os.path.join(out_dir, f"{label}_{year}_nogee_polys.geojson")
@@ -739,7 +765,7 @@ def run_nogee_stac_tile(
         return out_tif, out_csv
 
     http = session or get_stac_http_session()
-    grid = compute_snapped_utm_grid(bbox_wgs84, crs_epsg=crs_epsg, res_m=10.0)
+    grid = compute_snapped_utm_grid(bbox_wgs84, crs_epsg=crs_epsg, res_m=res_m)
     search = _search_s2_stac(
         bbox_wgs84,
         start_date,
@@ -813,11 +839,12 @@ def run_nogee_stac_tile(
                 if b == "green":
                     covered_mask |= np.isfinite(mosaic)
 
+        min_early_scenes = max(1, int(min_scenes_early_stop))
         if (
             early_stop_coverage_pct is not None
             and 0.0 < float(early_stop_coverage_pct) <= 100.0
-            and len(per_band["green"]) >= 2
-            and n_scenes >= 2
+            and len(per_band["green"]) >= min_early_scenes
+            and n_scenes >= min_early_scenes
         ):
             cov_pct = (
                 100.0 * float(np.mean(covered_mask[corridor_mask]))
