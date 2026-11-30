@@ -27,6 +27,7 @@ from scipy.ndimage import median_filter
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
+import shapely
 from shapely import wkt
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon, box
 from shapely.geometry.base import BaseGeometry
@@ -793,6 +794,98 @@ def _rasterize_polys_mask(
     return mask
 
 
+def _iter_polygonal_parts(geom: Optional[BaseGeometry]) -> List[Polygon]:
+    """Extract valid non-empty Polygon parts from any Shapely geometry."""
+    if geom is None or geom.is_empty:
+        return []
+    if isinstance(geom, Polygon):
+        return [geom] if geom.area > 0.0 else []
+    if isinstance(geom, (MultiPolygon,)) or hasattr(geom, "geoms"):
+        parts: List[Polygon] = []
+        for sub in geom.geoms:
+            parts.extend(_iter_polygonal_parts(sub))
+        return parts
+    return []
+
+
+def _repair_polygon_geom(geom: Optional[BaseGeometry]) -> List[Polygon]:
+    """Repair invalid/self-touching polygon geometry via make_valid + buffer(0)."""
+    if geom is None or geom.is_empty:
+        return []
+    cand = geom
+    if not cand.is_valid:
+        make_valid_fn = getattr(shapely, "make_valid", None)
+        if callable(make_valid_fn):
+            try:
+                cand = make_valid_fn(cand)
+            except Exception:
+                cand = cand.buffer(0)
+        else:
+            cand = cand.buffer(0)
+    parts: List[Polygon] = []
+    for pg in _iter_polygonal_parts(cand):
+        if not pg.is_valid:
+            try:
+                pg = pg.buffer(0)
+            except Exception:
+                continue
+        for sub in _iter_polygonal_parts(pg):
+            if sub.is_valid and sub.area > 0.0:
+                parts.append(sub)
+    return parts
+
+
+def _safe_union_polygons(geoms: Sequence[BaseGeometry]) -> Optional[BaseGeometry]:
+    """Safely union polygonal geometries with make_valid and precision-grid fallback."""
+    cleaned: List[Polygon] = []
+    for g in geoms:
+        cleaned.extend(_repair_polygon_geom(g))
+    if not cleaned:
+        return None
+    if len(cleaned) == 1:
+        return cleaned[0]
+
+    try:
+        merged = unary_union(cleaned)
+        if merged is not None and not merged.is_empty:
+            if merged.is_valid:
+                return merged
+            repaired = _repair_polygon_geom(merged)
+            return unary_union(repaired) if len(repaired) > 1 else (repaired[0] if repaired else None)
+    except Exception as exc:
+        _log(f"unary_union failed ({exc}); retrying with precision grid + iterative repair", "WARNING")
+
+    set_prec_fn = getattr(shapely, "set_precision", None)
+    for grid_size in (0.01, 0.1):
+        if callable(set_prec_fn):
+            try:
+                snapped = []
+                for g in cleaned:
+                    sg = set_prec_fn(g, grid_size)
+                    snapped.extend(_repair_polygon_geom(sg))
+                if snapped:
+                    merged = unary_union(snapped)
+                    if merged is not None and not merged.is_empty:
+                        return merged if merged.is_valid else merged.buffer(0)
+            except Exception:
+                continue
+
+    acc: Optional[BaseGeometry] = None
+    for g in cleaned:
+        try:
+            acc = g if acc is None else acc.union(g)
+        except Exception:
+            if callable(set_prec_fn) and acc is not None:
+                try:
+                    acc = set_prec_fn(acc, 0.1).union(set_prec_fn(g, 0.1))
+                except Exception:
+                    continue
+    if acc is not None and not acc.is_empty and not acc.is_valid:
+        repaired = _repair_polygon_geom(acc)
+        return MultiPolygon(repaired) if len(repaired) > 1 else (repaired[0] if repaired else None)
+    return acc
+
+
 def build_topographic_barrier_polygon(
     guide_line: Union[LineString, MultiLineString],
     dem_path: str,
@@ -853,8 +946,7 @@ def build_topographic_barrier_polygon(
                 barriers.append(b_chunk)
         if not barriers:
             return None
-        merged = unary_union(barriers)
-        return merged if merged.is_valid else merged.buffer(0)
+        return _safe_union_polygons(barriers)
 
     if corridor_bbox_proj is None:
         minx, miny, maxx, maxy = guide_line.buffer(pad_m).bounds
@@ -990,5 +1082,4 @@ def build_topographic_barrier_polygon(
     ogr_ds = None
     if not barrier_geoms:
         return None
-    unified = unary_union(barrier_geoms)
-    return unified if unified.is_valid else unified.buffer(0)
+    return _safe_union_polygons(barrier_geoms)

@@ -936,5 +936,23 @@ def test_terrain_dem_read_retry_and_reopen(monkeypatch):
     assert sleeps == [1.0, 2.0]
 
 
+def test_terrain_safe_union_polygons_handles_bowtie_and_self_touch():
+    """Verify _safe_union_polygons repairs bowtie/self-touching barrier geometries without TopologyException."""
+    from shapely.geometry import Polygon
+    from river_analysis._terrain import _safe_union_polygons
+
+    bowtie = Polygon([(0, 0), (10, 10), (10, 0), (0, 10), (0, 0)])
+    self_touch = Polygon([(5, 0), (15, 0), (15, 10), (5, 10), (10, 5), (5, 0)])
+    clean = Polygon([(12, 2), (20, 2), (20, 8), (12, 8), (12, 2)])
+    assert not bowtie.is_valid
+
+    merged = _safe_union_polygons([bowtie, self_touch, clean])
+    assert merged is not None
+    assert not merged.is_empty
+    assert merged.is_valid
+    assert merged.area > 100.0
+
+
+
 
 
