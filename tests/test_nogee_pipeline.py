@@ -883,4 +883,58 @@ def test_gdal_vsicurl_config_and_resolution_early_stop(tmp_path, monkeypatch):
     assert out_poly.endswith("_nogee_polys.geojson")
 
 
+def test_terrain_dem_read_retry_and_reopen(monkeypatch):
+    """Verify _terrain retries transient GDAL IReadBlock/low-speed errors and reopens the dataset."""
+    from osgeo import gdal
+    from river_analysis import _terrain as tr
+
+    tr._configure_vsicurl()
+    assert gdal.GetConfigOption("GDAL_HTTP_MAX_RETRY") == "6"
+    assert gdal.GetConfigOption("GDAL_HTTP_RETRY_DELAY") == "3"
+    assert gdal.GetConfigOption("GDAL_HTTP_LOW_SPEED_TIME") == "60"
+
+    attempts = {"n": 0}
+    reopens = {"n": 0}
+    sleeps = []
+
+    class FakeBand:
+        def GetNoDataValue(self):
+            return -9999.0
+
+        def ReadAsArray(self, x0, y0, w, h):
+            attempts["n"] += 1
+            if attempts["n"] <= 2:
+                raise RuntimeError("IReadBlock failed: TIFFFillTile:Read error")
+            return np.full((h, w), 123.5, dtype=np.float32)
+
+    class FakeDS:
+        RasterXSize = 64
+        RasterYSize = 64
+
+        def GetGeoTransform(self):
+            return (0.0, 1.0, 0.0, 64.0, 0.0, -1.0)
+
+        def GetDescription(self):
+            return "/vsicurl/https://example.invalid/dem.tif"
+
+        def GetRasterBand(self, idx):
+            return FakeBand()
+
+    def fake_open(path):
+        reopens["n"] += 1
+        return FakeDS()
+
+    monkeypatch.setattr(tr.time, "sleep", lambda s: sleeps.append(s))
+    monkeypatch.setattr(tr.gdal, "Open", fake_open)
+    monkeypatch.setattr(tr.gdal, "VSICurlClearCache", lambda: None)
+
+    sampler = tr._CachedDEMSampler(FakeDS(), block_size=32, dem_path="/vsicurl/https://example.invalid/dem.tif", max_attempts=4, base_delay_s=1.0)
+    val = sampler.sample_xy(5.0, 60.0)
+    assert val == pytest.approx(123.5)
+    assert attempts["n"] == 3
+    assert reopens["n"] == 2
+    assert sleeps == [1.0, 2.0]
+
+
+
 

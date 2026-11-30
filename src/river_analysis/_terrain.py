@@ -14,6 +14,7 @@ import hashlib
 import logging
 import math
 import os
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
@@ -136,6 +137,14 @@ def _configure_vsicurl() -> None:
     from river_analysis._stac_ingest import configure_gdal_vsicurl
 
     configure_gdal_vsicurl()
+    for k, v in (
+        ("GDAL_HTTP_MAX_RETRY", "6"),
+        ("GDAL_HTTP_RETRY_DELAY", "3"),
+        ("GDAL_HTTP_TIMEOUT", "240"),
+        ("GDAL_HTTP_LOW_SPEED_LIMIT", "512"),
+        ("GDAL_HTTP_LOW_SPEED_TIME", "60"),
+    ):
+        gdal.SetConfigOption(k, v)
 
 
 def _build_copernicus_vrt_xml(
@@ -358,9 +367,81 @@ def fetch_or_load_dem(
         return tile_files[0] if tile_files else None
 
 
+def _read_dem_window_with_retry(
+    dem_ds: Any,
+    xoff: int,
+    yoff: int,
+    xsize: int,
+    ysize: int,
+    *,
+    dem_path: Optional[str] = None,
+    max_attempts: int = 4,
+    base_delay_s: float = 2.0,
+) -> Tuple[Optional[np.ndarray], Any]:
+    """Read a DEM raster window with exponential-backoff retry and fresh dataset reopen on I/O errors."""
+    attempts = max(1, int(max_attempts))
+    reopen_path = dem_path
+    if not reopen_path and hasattr(dem_ds, "GetDescription"):
+        try:
+            desc = dem_ds.GetDescription()
+            if desc:
+                reopen_path = str(desc)
+        except Exception:
+            reopen_path = None
+
+    cur_ds = dem_ds
+    last_exc: Optional[BaseException] = None
+    for attempt in range(attempts):
+        try:
+            arr = cur_ds.GetRasterBand(1).ReadAsArray(xoff, yoff, xsize, ysize)
+            if arr is not None:
+                return arr, cur_ds
+            last_exc = RuntimeError(f"GDAL ReadAsArray returned None for window ({xoff},{yoff},{xsize},{ysize})")
+        except Exception as exc:
+            last_exc = exc
+
+        if attempt >= attempts - 1:
+            break
+
+        delay = float(base_delay_s) * (2 ** attempt)
+        _log(
+            f"Transient DEM window read error (attempt {attempt + 1}/{attempts}, retry in {delay:.1f}s): {last_exc}",
+            "WARNING",
+        )
+        time.sleep(delay)
+        try:
+            gdal.VSICurlClearCache()
+        except Exception:
+            pass
+        if reopen_path:
+            try:
+                _configure_vsicurl()
+                fresh_ds = gdal.Open(reopen_path)
+                if fresh_ds is not None:
+                    cur_ds = fresh_ds
+            except Exception as reopen_exc:
+                _log(f"DEM dataset reopen warning ({reopen_path}): {reopen_exc}", "WARNING")
+
+    if last_exc is not None:
+        raise last_exc
+    return None, cur_ds
+
+
 class _CachedDEMSampler:
-    def __init__(self, dem_ds: Any, block_size: int = 512, max_blocks: int = 64):
+    def __init__(
+        self,
+        dem_ds: Any,
+        block_size: int = 512,
+        max_blocks: int = 64,
+        *,
+        dem_path: Optional[str] = None,
+        max_attempts: int = 4,
+        base_delay_s: float = 2.0,
+    ):
         self.dem_ds = dem_ds
+        self.dem_path = dem_path
+        self.max_attempts = max_attempts
+        self.base_delay_s = base_delay_s
         self.gt = dem_ds.GetGeoTransform()
         self.rb = dem_ds.GetRasterBand(1)
         self.x_size = dem_ds.RasterXSize
@@ -385,7 +466,19 @@ class _CachedDEMSampler:
             y0 = by * self.block_size
             w = min(self.block_size, self.x_size - x0)
             h = min(self.block_size, self.y_size - y0)
-            arr = self.rb.ReadAsArray(x0, y0, w, h)
+            arr, new_ds = _read_dem_window_with_retry(
+                self.dem_ds,
+                x0,
+                y0,
+                w,
+                h,
+                dem_path=self.dem_path,
+                max_attempts=self.max_attempts,
+                base_delay_s=self.base_delay_s,
+            )
+            if new_ds is not self.dem_ds:
+                self.dem_ds = new_ds
+                self.rb = new_ds.GetRasterBand(1)
             if arr is None:
                 return float("nan")
             if len(self._lru) >= self.max_blocks:
@@ -420,6 +513,8 @@ def extract_riverbed_profile(
     sample_interval_m: float = 50.0,
     proj_to_dem: Optional[Callable] = None,
     smoothing_window: int = 11,
+    *,
+    dem_path: Optional[str] = None,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     if isinstance(guide_line, MultiLineString):
         coords = [pt for part in guide_line.geoms for pt in part.coords]
@@ -433,7 +528,7 @@ def extract_riverbed_profile(
     pts = [guide_line.interpolate(s) for s in stations]
     coords_proj = np.array([[p.x, p.y] for p in pts])
 
-    sampler = _CachedDEMSampler(dem_ds)
+    sampler = _CachedDEMSampler(dem_ds, dem_path=dem_path)
     z_raw = np.array(
         [sampler.sample_xy(*(proj_to_dem(x, y) if proj_to_dem else (x, y))) for x, y in coords_proj],
         dtype=float,
@@ -481,11 +576,14 @@ def detect_valley_confinement(
     if isinstance(guide_line, MultiLineString):
         guide_line = LineString([pt for part in guide_line.geoms for pt in part.coords])
 
+    _configure_vsicurl()
     dem_ds = gdal.Open(eff_dem_path)
     try:
         proj_to_dem, _ = get_srs_transformer(proj_crs, dem_ds)
         eff_interval_m = max(sample_interval_m, guide_line.length / 500.0)
-        stations, coords_proj, z_talweg = extract_riverbed_profile(guide_line, dem_ds, eff_interval_m, proj_to_dem)
+        stations, coords_proj, z_talweg = extract_riverbed_profile(
+            guide_line, dem_ds, eff_interval_m, proj_to_dem, dem_path=eff_dem_path
+        )
         if len(stations) < 2:
             return {
                 "regime": "Alluvial_Plain",
@@ -495,7 +593,7 @@ def detect_valley_confinement(
                 "recommended_closing_m": 800.0,
             }
 
-        sampler = _CachedDEMSampler(dem_ds)
+        sampler = _CachedDEMSampler(dem_ds, dem_path=eff_dem_path)
         reliefs: List[float] = []
         for i in range(1, len(stations) - 1):
             x, y = coords_proj[i]
@@ -765,6 +863,7 @@ def build_topographic_barrier_polygon(
     else:
         minx, miny, maxx, maxy = corridor_bbox_proj
 
+    _configure_vsicurl()
     dem_ds = gdal.Open(eff_dem_path)
     try:
         gt = dem_ds.GetGeoTransform()
@@ -773,7 +872,7 @@ def build_topographic_barrier_polygon(
         nodata_val = dem_ds.GetRasterBand(1).GetNoDataValue()
         proj_to_dem, dem_to_proj = get_srs_transformer(proj_crs, dem_ds)
         stations, coords_proj, z_talweg = extract_riverbed_profile(
-            guide_line=guide_line, dem_ds=dem_ds, sample_interval_m=50.0, proj_to_dem=proj_to_dem
+            guide_line=guide_line, dem_ds=dem_ds, sample_interval_m=50.0, proj_to_dem=proj_to_dem, dem_path=eff_dem_path
         )
         if len(stations) < 2:
             return None
@@ -799,7 +898,9 @@ def build_topographic_barrier_polygon(
         if px1 <= px0 or py1 <= py0:
             return None
 
-        sub_dem = dem_ds.GetRasterBand(1).ReadAsArray(px0, py0, px1 - px0, py1 - py0)
+        sub_dem, dem_ds = _read_dem_window_with_retry(
+            dem_ds, px0, py0, px1 - px0, py1 - py0, dem_path=eff_dem_path
+        )
         if sub_dem is None:
             return None
         sub_dem = sub_dem.astype(np.float64)
