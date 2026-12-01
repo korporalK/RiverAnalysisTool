@@ -984,6 +984,42 @@ def test_splice_corridor_chunks_repairs_seam_crossing():
     assert out["left_bank"].distance(out["right_bank"]) >= 20.0
 
 
+def test_splice_corridor_chunks_sinuous_river_local_repair():
+    """Verify local-window repair fixes crossings on a sinuous river where global offset_curve self-intersects."""
+    import math
+    from shapely.geometry import Polygon
+    from river_analysis._polygon_engine import splice_corridor_chunks
+
+    # Tight hairpin bends (amplitude 20m, wavelength 60m) cause global offset_curve(15m) to cross itself
+    xs = [i * 15.0 for i in range(160)]
+    guide_pts = [(x, 22.0 * math.sin(x / 12.0)) for x in xs]
+    guide = LineString(guide_pts)
+
+    p1 = Polygon([(0, -250), (1300, -250), (1300, 250), (0, 250)])
+    p2 = Polygon([(1100, -250), (2400, -250), (2400, 250), (1100, 250)])
+    lb1 = LineString([(x, 120.0 if x < 900 else (-80.0 if x < 1050 else 120.0)) for x in xs[:90]])
+    rb1 = LineString([(x, -120.0 if x < 900 else (80.0 if x < 1050 else -120.0)) for x in xs[:90]])
+    lb2 = LineString([(x, 120.0) for x in xs[72:]])
+    rb2 = LineString([(x, -120.0) for x in xs[72:]])
+
+    out = splice_corridor_chunks(
+        [
+            {"polygon": p1, "left_bank": lb1, "right_bank": rb1, "centerline": LineString(guide_pts[:90])},
+            {"polygon": p2, "left_bank": lb2, "right_bank": rb2, "centerline": LineString(guide_pts[72:])},
+        ],
+        guide_line=guide,
+        seams=[1200.0],
+        min_clearance_m=20.0,
+        corridor_half_width_m=250.0,
+    )
+    assert out["left_bank"].is_simple
+    assert out["right_bank"].is_simple
+    assert not out["left_bank"].intersects(out["right_bank"])
+    assert out["left_bank"].distance(out["right_bank"]) >= 20.0
+    assert out["left_bank"].length > 2000.0
+
+
+
 
 
 

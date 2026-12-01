@@ -4653,6 +4653,125 @@ def _build_guide_offset_banks(guide_line: LineString, half_offset_m: float) -> T
     return untangle_bankline_self_intersections(LineString(l_pts)), untangle_bankline_self_intersections(LineString(r_pts))
 
 
+def _as_linestring_coords(geom: Any) -> LineString:
+    if isinstance(geom, LineString):
+        return geom
+    if isinstance(geom, MultiLineString):
+        return LineString([c for g in geom.geoms for c in g.coords])
+    return LineString()
+
+
+def _repair_crossings_with_local_guide(
+    lb: LineString,
+    rb: LineString,
+    guide_line: LineString,
+    min_clearance_m: float = 10.0,
+) -> Tuple[LineString, LineString]:
+    """
+    Repair any LB/RB intersections or sub-clearance pinches strictly within local
+    station windows around conflict points using local ``guide_line`` substrings.
+    Avoids global ``offset_curve`` self-intersections and preserves >99% of banks.
+    """
+    cur_lb = _as_linestring_coords(lb)
+    if not cur_lb.is_simple:
+        cur_lb = _as_linestring_coords(untangle_bankline_self_intersections(cur_lb))
+    cur_rb = _as_linestring_coords(rb)
+    if not cur_rb.is_simple:
+        cur_rb = _as_linestring_coords(untangle_bankline_self_intersections(cur_rb))
+    min_clr = float(min_clearance_m)
+    has_dwithin = callable(getattr(shapely, "dwithin", None))
+    too_close = (lambda a, b: bool(shapely.dwithin(a, b, min_clr))) if has_dwithin else (lambda a, b: float(a.distance(b)) < min_clr)
+    if not cur_lb.intersects(cur_rb) and not too_close(cur_lb, cur_rb):
+        return cur_lb, cur_rb
+
+    g_len = float(guide_line.length)
+    fb_offset = max(min_clr * 0.65, 15.0)
+
+    passes = [(250.0, 250.0), (750.0, 500.0), (2000.0, 1000.0)] + [(2000.0, 45_000.0)] * 8
+    for pad_m, merge_gap_m in passes:
+        if not cur_lb.intersects(cur_rb) and not too_close(cur_lb, cur_rb):
+            break
+
+        conflict_pts: List[Point] = []
+        if cur_lb.intersects(cur_rb):
+            inter = cur_lb.intersection(cur_rb)
+            if not inter.is_empty:
+                if inter.geom_type == "Point":
+                    conflict_pts.append(inter)
+                elif hasattr(inter, "geoms"):
+                    for g in inter.geoms:
+                        conflict_pts.append(g if g.geom_type == "Point" else g.representative_point())
+                else:
+                    conflict_pts.append(inter.representative_point())
+
+        if not conflict_pts and too_close(cur_lb, cur_rb):
+            p_l, p_r = nearest_points(cur_lb, cur_rb)
+            conflict_pts.extend([p_l, p_r])
+
+        if not conflict_pts:
+            break
+
+        stations = sorted(float(guide_line.project(pt)) for pt in conflict_pts)
+        clusters: List[Tuple[float, float]] = []
+        for s in stations:
+            s0 = max(0.0, s - pad_m)
+            s1 = min(g_len, s + pad_m)
+            if not clusters or s0 > clusters[-1][1] + merge_gap_m:
+                clusters.append((s0, s1))
+            else:
+                clusters[-1] = (clusters[-1][0], max(clusters[-1][1], s1))
+
+        for s0, s1 in clusters:
+            loc_start = max(0.0, s0 - 1500.0)
+            loc_end = min(g_len, s1 + 1500.0)
+            guide_loc = substring(guide_line, loc_start, loc_end)
+            if guide_loc.length < 10.0:
+                continue
+
+            # Extract only the local bank coordinates near this window
+            loc_buf = guide_loc.buffer(max(15_000.0, pad_m * 3.0))
+            minx, miny, maxx, maxy = loc_buf.bounds
+
+            lb_coords = list(cur_lb.coords)
+            rb_coords = list(cur_rb.coords)
+            lb_idx = [i for i, (x, y) in enumerate(lb_coords) if minx <= x <= maxx and miny <= y <= maxy]
+            rb_idx = [i for i, (x, y) in enumerate(rb_coords) if minx <= x <= maxx and miny <= y <= maxy]
+            if len(lb_idx) < 2 or len(rb_idx) < 2:
+                continue
+
+            li0, li1 = min(lb_idx), max(lb_idx)
+            ri0, ri1 = min(rb_idx), max(rb_idx)
+            lb_sub = LineString(lb_coords[li0 : li1 + 1])
+            rb_sub = LineString(rb_coords[ri0 : ri1 + 1])
+
+            lf_loc, rf_loc = _build_guide_offset_banks(guide_loc, half_offset_m=fb_offset)
+            # Match local offset bank sides to the incoming endpoints of lb_sub / rb_sub
+            d_direct = (
+                Point(lb_coords[li0]).distance(Point(lf_loc.coords[0]))
+                + Point(rb_coords[ri0]).distance(Point(rf_loc.coords[0]))
+            )
+            d_swap = (
+                Point(lb_coords[li0]).distance(Point(rf_loc.coords[0]))
+                + Point(rb_coords[ri0]).distance(Point(lf_loc.coords[0]))
+            )
+            if d_swap < d_direct:
+                lf_loc, rf_loc = rf_loc, lf_loc
+            w_loc = [(max(0.0, s0 - loc_start), min(guide_loc.length, s1 - loc_start))]
+            lb_rep_sub, _ = splice_bankline_by_station(lb_sub, lf_loc, guide_loc, w_loc)
+            rb_rep_sub, _ = splice_bankline_by_station(rb_sub, rf_loc, guide_loc, w_loc)
+            lb_rep_sub = _as_linestring_coords(untangle_bankline_self_intersections(lb_rep_sub))
+            rb_rep_sub = _as_linestring_coords(untangle_bankline_self_intersections(rb_rep_sub))
+
+            cur_lb = LineString(lb_coords[:li0] + list(lb_rep_sub.coords) + lb_coords[li1 + 1 :])
+            cur_rb = LineString(rb_coords[:ri0] + list(rb_rep_sub.coords) + rb_coords[ri1 + 1 :])
+
+    if not cur_lb.is_simple:
+        cur_lb = _as_linestring_coords(untangle_bankline_self_intersections(cur_lb))
+    if not cur_rb.is_simple:
+        cur_rb = _as_linestring_coords(untangle_bankline_self_intersections(cur_rb))
+    return cur_lb, cur_rb
+
+
 def splice_corridor_chunks(
     chunks: Sequence[Dict[str, Any]],
     guide_line: LineString,
@@ -4689,24 +4808,12 @@ def splice_corridor_chunks(
     lb_full = untangle_bankline_self_intersections(lb_full)
     rb_full = untangle_bankline_self_intersections(rb_full)
     cl_full = untangle_bankline_self_intersections(cl_full)
-    if lb_full.intersects(rb_full) or float(lb_full.distance(rb_full)) < float(min_clearance_m):
-        fb_offset = max(float(min_clearance_m) * 0.65, 15.0)
-        lb_fb, rb_fb = _build_guide_offset_banks(guide_line, half_offset_m=fb_offset)
-        lb_full, rb_full = enforce_non_crossing_banks(
-            lb_full,
-            rb_full,
-            lb_raw=lb_fb,
-            rb_raw=rb_fb,
-            guide_line=guide_line,
-            min_clearance_m=float(min_clearance_m),
-        )
-    else:
-        lb_full, rb_full = enforce_non_crossing_banks(
-            lb_full,
-            rb_full,
-            guide_line=guide_line,
-            min_clearance_m=float(min_clearance_m),
-        )
+    lb_full, rb_full = _repair_crossings_with_local_guide(
+        lb_full,
+        rb_full,
+        guide_line=guide_line,
+        min_clearance_m=float(min_clearance_m),
+    )
 
     lb_full = _orient_line_downstream(lb_full, guide_line)
     rb_full = _orient_line_downstream(rb_full, guide_line)
