@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pyproj
 import shapely
-from shapely.geometry import LineString, MultiLineString, Point
+from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon
 from shapely.ops import transform as shp_transform, unary_union
 from shapely.strtree import STRtree
 
@@ -23,6 +23,18 @@ EXP_ROOT = REPO_ROOT / "experiments" / "global_v1_full_rivers"
 SRC_DIR = REPO_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
+
+
+def _fill_polygon_holes(geom: Any) -> Any:
+    """Return outer-ring (hole-filled) polygonal geometry for corridor coverage checks."""
+    if geom is None or geom.is_empty:
+        return geom
+    if isinstance(geom, Polygon):
+        return Polygon(geom.exterior)
+    if isinstance(geom, MultiPolygon) or hasattr(geom, "geoms"):
+        polys = [Polygon(g.exterior) for g in geom.geoms if isinstance(g, Polygon) and not g.is_empty]
+        return unary_union(polys) if polys else geom
+    return geom
 
 
 def _as_single_linestring(geom: Any) -> LineString:
@@ -174,13 +186,24 @@ def evaluate_river(rid: str, manifest_entry: Dict[str, Any]) -> Optional[Dict[st
     cl_vl = read_vector(str(gpkg_path), layer="Annual_Centerlines")
     env_vl = read_vector(str(gpkg_path), layer="Annual_River_Polygons")
     s2_vl = read_vector(str(gpkg_path), layer="Step2_Reach_Span_Filtered")
+    try:
+        s5_vl = read_vector(str(gpkg_path), layer="Step5_Pruned_Channel_Envelope")
+        s5_geom = unary_union([g for g in s5_vl.geometries if g is not None and not g.is_empty])
+    except Exception:
+        s5_geom = None
 
     work_crs = lb_vl.crs
     lb = _as_single_linestring(lb_vl.geometries[0])
     rb = _as_single_linestring(rb_vl.geometries[0])
     cl = _as_single_linestring(cl_vl.geometries[0])
     env_geom = unary_union([g for g in env_vl.geometries if g is not None and not g.is_empty])
-    env_buf = env_geom.buffer(25.0) if not env_geom.is_empty else None
+    wetted_buf = env_geom.buffer(25.0) if not env_geom.is_empty else None
+    if wetted_buf is not None:
+        shapely.prepare(wetted_buf)
+
+    corridor_base = s5_geom if (s5_geom is not None and not s5_geom.is_empty) else env_geom
+    corridor_filled = _fill_polygon_holes(corridor_base)
+    env_buf = corridor_filled.buffer(25.0) if (corridor_filled is not None and not corridor_filled.is_empty) else None
     if env_buf is not None:
         shapely.prepare(env_buf)
 
@@ -226,6 +249,7 @@ def evaluate_river(rid: str, manifest_entry: Dict[str, Any]) -> Optional[Dict[st
         tr_line = LineString([(pt.x - nx * half_tr, pt.y - ny * half_tr), (pt.x + nx * half_tr, pt.y + ny * half_tr)])
 
         in_env = bool(env_buf.contains(pt)) if env_buf is not None else False
+        in_wetted = bool(wetted_buf.contains(pt)) if wetted_buf is not None else False
         d_l = _ray_transect_side_dist(pt, tr_line, lb_tree, lb_segs, +1, nx, ny)
         d_r = _ray_transect_side_dist(pt, tr_line, rb_tree, rb_segs, -1, nx, ny)
         if d_l is None or d_r is None:
@@ -258,6 +282,7 @@ def evaluate_river(rid: str, manifest_entry: Dict[str, Any]) -> Optional[Dict[st
                 "step2_w_m": step2_w,
                 "cl_offset_m": cl_off,
                 "in_envelope": in_env,
+                "in_wetted": in_wetted,
                 "wet_edge_m": wet_err,
             }
         )
@@ -272,6 +297,7 @@ def evaluate_river(rid: str, manifest_entry: Dict[str, Any]) -> Optional[Dict[st
     n_int_gap = sum(1 for r in station_records if not r["in_envelope"] and first_cov_km <= r["station_km"] <= last_cov_km)
 
     longitudinal_cov_pct = round(100.0 * n_cov / max(1, n_total), 2)
+    in_wetted_channel_pct = round(100.0 * sum(1 for r in station_records if r["in_wetted"]) / max(1, n_total), 2)
     headwater_trunc_km = round(n_hw_trunc * 0.5, 1)
     mouth_trunc_km = round(n_mouth_trunc * 0.5, 1)
     interior_gap_km = round(n_int_gap * 0.5, 1)
@@ -365,6 +391,7 @@ def evaluate_river(rid: str, manifest_entry: Dict[str, Any]) -> Optional[Dict[st
         "wet_rb_p50_m": ar.get("p50_m"),
         "wet_rb_p90_m": ar.get("p90_m"),
         "longitudinal_cov_pct": longitudinal_cov_pct,
+        "in_wetted_channel_pct": in_wetted_channel_pct,
         "headwater_trunc_km": headwater_trunc_km,
         "mouth_trunc_km": mouth_trunc_km,
         "interior_gap_km": interior_gap_km,
@@ -405,7 +432,7 @@ def main() -> int:
         summaries.append(s)
         all_reaches.extend(res["reaches"])
         print(
-            f"[EVAL] {rid:12s} | cov={s['longitudinal_cov_pct']:5.1f}% (hw_trunc={s['headwater_trunc_km']}km gap={s['interior_gap_km']}km) | "
+            f"[EVAL] {rid:12s} | cov={s['longitudinal_cov_pct']:5.1f}% (wet={s['in_wetted_channel_pct']:5.1f}% hw_trunc={s['headwater_trunc_km']}km gap={s['interior_gap_km']}km) | "
             f"SWORD(cov lake0 n={ro['n_covered']}): sw={ro['sword_w_p50_m']}m | "
             f"step2={ro['step2_w_p50_m']}m ({ro['step2_rel_err_pct']}%) | "
             f"bankfull={ro['bankfull_w_p50_m']}m ({ro['bankfull_rel_err_pct']}%) clOff={ro['cl_offset_p50_m']}m",
@@ -433,6 +460,7 @@ def main() -> int:
                     "wet_lb_p50_m": s["wet_lb_p50_m"],
                     "wet_rb_p50_m": s["wet_rb_p50_m"],
                     "longitudinal_cov_pct": s["longitudinal_cov_pct"],
+                    "in_wetted_channel_pct": s["in_wetted_channel_pct"],
                     "headwater_trunc_km": s["headwater_trunc_km"],
                     "mouth_trunc_km": s["mouth_trunc_km"],
                     "interior_gap_km": s["interior_gap_km"],
