@@ -4617,6 +4617,42 @@ def _splice_chunk_polygons(
     return max(cand_polys, key=lambda p: (p.intersection(guide_line).length, p.area))
 
 
+def _build_guide_offset_banks(guide_line: LineString, half_offset_m: float) -> Tuple[LineString, LineString]:
+    """Construct simple left/right offset bank fallbacks from ``guide_line``."""
+    d = max(10.0, float(half_offset_m))
+    coords = list(guide_line.coords)
+    if len(coords) < 2:
+        return guide_line, guide_line
+
+    try:
+        ol = guide_line.offset_curve(d)
+        or_ = guide_line.offset_curve(-d)
+        if not ol.is_empty and not or_.is_empty:
+            if isinstance(ol, MultiLineString):
+                ol = LineString([c for g in ol.geoms for c in g.coords])
+            if isinstance(or_, MultiLineString):
+                or_ = LineString([c for g in or_.geoms for c in g.coords])
+            ol = _orient_line_downstream(untangle_bankline_self_intersections(ol), guide_line)
+            or_ = _orient_line_downstream(untangle_bankline_self_intersections(or_), guide_line)
+            if isinstance(ol, LineString) and isinstance(or_, LineString) and len(ol.coords) >= 2 and len(or_.coords) >= 2:
+                return ol, or_
+    except Exception:
+        pass
+
+    l_pts: List[Tuple[float, float]] = []
+    r_pts: List[Tuple[float, float]] = []
+    n_pts = len(coords)
+    for i, (x, y) in enumerate(coords):
+        x0, y0 = coords[max(0, i - 1)]
+        x1, y1 = coords[min(n_pts - 1, i + 1)]
+        dx, dy = x1 - x0, y1 - y0
+        nm = math.hypot(dx, dy)
+        nx, ny = (-dy / nm, dx / nm) if nm > 1e-6 else (0.0, 1.0)
+        l_pts.append((x + nx * d, y + ny * d))
+        r_pts.append((x - nx * d, y - ny * d))
+    return untangle_bankline_self_intersections(LineString(l_pts)), untangle_bankline_self_intersections(LineString(r_pts))
+
+
 def splice_corridor_chunks(
     chunks: Sequence[Dict[str, Any]],
     guide_line: LineString,
@@ -4653,12 +4689,24 @@ def splice_corridor_chunks(
     lb_full = untangle_bankline_self_intersections(lb_full)
     rb_full = untangle_bankline_self_intersections(rb_full)
     cl_full = untangle_bankline_self_intersections(cl_full)
-    lb_full, rb_full = enforce_non_crossing_banks(
-        lb_full,
-        rb_full,
-        guide_line=guide_line,
-        min_clearance_m=float(min_clearance_m),
-    )
+    if lb_full.intersects(rb_full) or float(lb_full.distance(rb_full)) < float(min_clearance_m):
+        fb_offset = max(float(min_clearance_m) * 0.65, 15.0)
+        lb_fb, rb_fb = _build_guide_offset_banks(guide_line, half_offset_m=fb_offset)
+        lb_full, rb_full = enforce_non_crossing_banks(
+            lb_full,
+            rb_full,
+            lb_raw=lb_fb,
+            rb_raw=rb_fb,
+            guide_line=guide_line,
+            min_clearance_m=float(min_clearance_m),
+        )
+    else:
+        lb_full, rb_full = enforce_non_crossing_banks(
+            lb_full,
+            rb_full,
+            guide_line=guide_line,
+            min_clearance_m=float(min_clearance_m),
+        )
 
     lb_full = _orient_line_downstream(lb_full, guide_line)
     rb_full = _orient_line_downstream(rb_full, guide_line)

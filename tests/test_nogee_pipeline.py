@@ -953,6 +953,38 @@ def test_terrain_safe_union_polygons_handles_bowtie_and_self_touch():
     assert merged.area > 100.0
 
 
+def test_splice_corridor_chunks_repairs_seam_crossing():
+    """Verify splice_corridor_chunks resolves inter-chunk LB/RB seam crossings cleanly (cross==0)."""
+    from shapely.geometry import Polygon
+    from river_analysis._polygon_engine import splice_corridor_chunks
+
+    guide = LineString([(0.0, 0.0), (2000.0, 0.0)])
+    # Chunk 1 ends near x=1050; Chunk 2 starts near x=950 with a deliberate seam crossover
+    p1 = Polygon([(0, -100), (1050, -100), (1050, 100), (0, 100)])
+    lb1 = LineString([(0, 100), (980, 100), (1010, -40), (1050, 100)])
+    rb1 = LineString([(0, -100), (980, -100), (1010, 40), (1050, -100)])
+
+    p2 = Polygon([(950, -100), (2000, -100), (2000, 100), (950, 100)])
+    lb2 = LineString([(950, 100), (1000, -30), (1040, 100), (2000, 100)])
+    rb2 = LineString([(950, -100), (1000, 30), (1040, -100), (2000, -100)])
+
+    out = splice_corridor_chunks(
+        [
+            {"polygon": p1, "left_bank": lb1, "right_bank": rb1, "centerline": LineString([(0, 0), (1050, 0)])},
+            {"polygon": p2, "left_bank": lb2, "right_bank": rb2, "centerline": LineString([(950, 0), (2000, 0)])},
+        ],
+        guide_line=guide,
+        seams=[1000.0],
+        min_clearance_m=20.0,
+        corridor_half_width_m=200.0,
+    )
+    assert out["left_bank"].is_simple
+    assert out["right_bank"].is_simple
+    assert not out["left_bank"].intersects(out["right_bank"])
+    assert out["left_bank"].distance(out["right_bank"]) >= 20.0
+
+
+
 
 
 
