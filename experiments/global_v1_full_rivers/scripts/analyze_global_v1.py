@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pyproj
 import shapely
-from shapely.geometry import LineString, MultiLineString, MultiPoint, Point, Polygon
+from shapely.geometry import LineString, MultiLineString, Point
 from shapely.ops import transform as shp_transform, unary_union
 from shapely.strtree import STRtree
 
@@ -40,17 +40,23 @@ def _segment_index_tree(line: LineString) -> Tuple[List[LineString], STRtree]:
     return segs, STRtree(segs)
 
 
-def _nearest_transect_dist(pt: Point, transect: LineString, tree: STRtree, segs: List[LineString], side_sign: int, nx: float, ny: float) -> Tuple[float, bool]:
-    """Return distance along normal/nearest segment on one side of station."""
+def _ray_transect_side_dist(
+    pt: Point,
+    transect: LineString,
+    tree: STRtree,
+    segs: List[LineString],
+    side_sign: int,
+    nx: float,
+    ny: float,
+) -> Optional[float]:
+    """Return orthogonal intersection distance along ``transect`` on ``side_sign`` (no endpoint fallback)."""
     cand_idx = tree.query(transect)
     best_d = float("inf")
-    hit = False
     for idx in cand_idx:
         seg = segs[int(idx)]
         inter = transect.intersection(seg)
         if inter.is_empty:
             continue
-        pts = []
         if inter.geom_type == "Point":
             pts = [inter]
         elif inter.geom_type == "MultiPoint":
@@ -65,12 +71,20 @@ def _nearest_transect_dist(pt: Point, transect: LineString, tree: STRtree, segs:
                 d = math.hypot(p.x - pt.x, p.y - pt.y)
                 if d < best_d:
                     best_d = d
-                    hit = True
-    if hit:
-        return best_d, True
-    # Fallback to nearest point on bankline
-    near_idx = tree.nearest(pt)
-    return float(pt.distance(segs[int(near_idx)])), False
+    return best_d if math.isfinite(best_d) else None
+
+
+def _step2_water_transect_width(transect: LineString, s2_tree: Optional[STRtree], s2_polys: List[Any]) -> float:
+    """Return total open-water wetted width (m) of Step 2 polygons intersected by ``transect``."""
+    if s2_tree is None or not s2_polys:
+        return float("nan")
+    total_len = 0.0
+    for idx in s2_tree.query(transect):
+        pg = s2_polys[int(idx)]
+        inter = transect.intersection(pg)
+        if not inter.is_empty:
+            total_len += float(inter.length)
+    return total_len
 
 
 def _load_sword_reaches(csv_path: Path) -> Tuple[np.ndarray, List[Dict[str, Any]]]:
@@ -91,38 +105,53 @@ def _load_sword_reaches(csv_path: Path) -> Tuple[np.ndarray, List[Dict[str, Any]
     return stns, rows
 
 
-def _summarize_subset(records: List[Dict[str, Any]]) -> Dict[str, Any]:
-    if not records:
+def _summarize_covered(records: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Summarize orthogonal width accuracy on covered stations (separating Step2 open-water & V1 bankfull)."""
+    cov = [r for r in records if r["in_envelope"] and r["bankfull_w_m"] is not None]
+    if not cov:
         return {
-            "n_valid": 0,
+            "n_covered": 0,
             "sword_w_p50_m": None,
-            "ext_w_p50_m": None,
-            "median_abs_err_m": None,
-            "bias_m": None,
-            "p90_abs_err_m": None,
-            "rel_pct_err_p50": None,
+            "step2_w_p50_m": None,
+            "step2_abs_err_m": None,
+            "step2_bias_m": None,
+            "step2_rel_err_pct": None,
+            "bankfull_w_p50_m": None,
+            "bankfull_abs_err_m": None,
+            "bankfull_bias_m": None,
+            "bankfull_p90_err_m": None,
+            "bankfull_rel_err_pct": None,
             "cl_offset_p50_m": None,
             "cl_offset_p90_m": None,
-            "poly_cov_pct": None,
         }
-    sw = np.array([r["sword_w_m"] for r in records], dtype=float)
-    ew = np.array([r["ext_w_m"] for r in records], dtype=float)
-    err = ew - sw
-    abs_err = np.abs(err)
-    rel_pct = np.where(sw > 0, (abs_err / sw) * 100.0, np.nan)
-    cl_off = np.array([r["cl_offset_m"] for r in records], dtype=float)
-    in_env = np.array([1.0 if r["in_envelope"] else 0.0 for r in records], dtype=float)
+    sw = np.array([r["sword_w_m"] for r in cov], dtype=float)
+    bf = np.array([r["bankfull_w_m"] for r in cov], dtype=float)
+    s2 = np.array([r["step2_w_m"] for r in cov], dtype=float)
+
+    bf_err = bf - sw
+    bf_abs = np.abs(bf_err)
+    bf_rel = np.where(sw > 0, (bf_abs / sw) * 100.0, np.nan)
+
+    s2_ok = np.isfinite(s2) & (s2 > 0)
+    s2_err = s2[s2_ok] - sw[s2_ok]
+    s2_abs = np.abs(s2_err)
+    s2_rel = np.where(sw[s2_ok] > 0, (s2_abs / sw[s2_ok]) * 100.0, np.nan)
+
+    cl_off = np.array([r["cl_offset_m"] for r in cov], dtype=float)
     return {
-        "n_valid": int(len(records)),
+        "n_covered": int(len(cov)),
         "sword_w_p50_m": round(float(np.nanmedian(sw)), 1),
-        "ext_w_p50_m": round(float(np.nanmedian(ew)), 1),
-        "median_abs_err_m": round(float(np.nanmedian(abs_err)), 1),
-        "bias_m": round(float(np.nanmedian(err)), 1),
-        "p90_abs_err_m": round(float(np.nanpercentile(abs_err, 90)), 1),
-        "rel_pct_err_p50": round(float(np.nanmedian(rel_pct)), 1),
+        "step2_w_p50_m": round(float(np.nanmedian(s2[s2_ok])), 1) if np.any(s2_ok) else None,
+        "step2_abs_err_m": round(float(np.nanmedian(s2_abs)), 1) if np.any(s2_ok) else None,
+        "step2_bias_m": round(float(np.nanmedian(s2_err)), 1) if np.any(s2_ok) else None,
+        "step2_rel_err_pct": round(float(np.nanmedian(s2_rel)), 1) if np.any(s2_ok) else None,
+        "bankfull_w_p50_m": round(float(np.nanmedian(bf)), 1),
+        "bankfull_abs_err_m": round(float(np.nanmedian(bf_abs)), 1),
+        "bankfull_bias_m": round(float(np.nanmedian(bf_err)), 1),
+        "bankfull_p90_err_m": round(float(np.nanpercentile(bf_abs, 90)), 1),
+        "bankfull_rel_err_pct": round(float(np.nanmedian(bf_rel)), 1),
         "cl_offset_p50_m": round(float(np.nanmedian(cl_off)), 1),
         "cl_offset_p90_m": round(float(np.nanpercentile(cl_off, 90)), 1),
-        "poly_cov_pct": round(float(np.mean(in_env) * 100.0), 2),
     }
 
 
@@ -151,6 +180,9 @@ def evaluate_river(rid: str, manifest_entry: Dict[str, Any]) -> Optional[Dict[st
     rb = _as_single_linestring(rb_vl.geometries[0])
     cl = _as_single_linestring(cl_vl.geometries[0])
     env_geom = unary_union([g for g in env_vl.geometries if g is not None and not g.is_empty])
+    env_buf = env_geom.buffer(25.0) if not env_geom.is_empty else None
+    if env_buf is not None:
+        shapely.prepare(env_buf)
 
     s2_polys = [g for g in s2_vl.geometries if g is not None and not g.is_empty]
     s2_tree = STRtree(s2_polys) if s2_polys else None
@@ -170,9 +202,6 @@ def evaluate_river(rid: str, manifest_entry: Dict[str, Any]) -> Optional[Dict[st
 
     max_tr_hw = max(float(cfg.spatial_filters.max_transect_channel_width_m), 3000.0)
     guide_len = float(guide_work.length)
-    env_buf = env_geom.buffer(5.0) if not env_geom.is_empty else None
-    if env_buf is not None:
-        shapely.prepare(env_buf)
 
     station_records: List[Dict[str, Any]] = []
     for geom, props in zip(stations_vl.geometries, stations_vl.records):
@@ -196,16 +225,23 @@ def evaluate_river(rid: str, manifest_entry: Dict[str, Any]) -> Optional[Dict[st
         half_tr = max(max_tr_hw, 2.0 * sw_row["width_m"], 2500.0)
         tr_line = LineString([(pt.x - nx * half_tr, pt.y - ny * half_tr), (pt.x + nx * half_tr, pt.y + ny * half_tr)])
 
-        d_l, hit_l = _nearest_transect_dist(pt, tr_line, lb_tree, lb_segs, +1, nx, ny)
-        d_r, hit_r = _nearest_transect_dist(pt, tr_line, rb_tree, rb_segs, -1, nx, ny)
-        ext_w = d_l + d_r
+        in_env = bool(env_buf.contains(pt)) if env_buf is not None else False
+        d_l = _ray_transect_side_dist(pt, tr_line, lb_tree, lb_segs, +1, nx, ny)
+        d_r = _ray_transect_side_dist(pt, tr_line, rb_tree, rb_segs, -1, nx, ny)
+        if d_l is None or d_r is None:
+            # Check opposite sign convention if river orientation locally flips
+            d_l2 = _ray_transect_side_dist(pt, tr_line, lb_tree, lb_segs, -1, nx, ny)
+            d_r2 = _ray_transect_side_dist(pt, tr_line, rb_tree, rb_segs, +1, nx, ny)
+            if d_l2 is not None and d_r2 is not None:
+                d_l, d_r = d_l2, d_r2
+        bankfull_w = (d_l + d_r) if (in_env and d_l is not None and d_r is not None) else None
+        step2_w = _step2_water_transect_width(tr_line, s2_tree, s2_polys)
 
         cl_idx = cl_tree.nearest(pt)
-        cl_off = float(pt.distance(cl_segs[int(cl_idx)]))
-        in_env = bool(env_buf.contains(pt)) if env_buf is not None else False
+        cl_off = float(pt.distance(cl_segs[int(cl_idx)])) if in_env else float("nan")
 
         wet_err = float("nan")
-        if s2_tree is not None:
+        if in_env and s2_tree is not None:
             lb_near = lb_segs[int(lb_tree.nearest(pt))].representative_point()
             rb_near = rb_segs[int(rb_tree.nearest(pt))].representative_point()
             w_l = float(lb_near.distance(s2_polys[int(s2_tree.nearest(lb_near))]))
@@ -218,15 +254,27 @@ def evaluate_river(rid: str, manifest_entry: Dict[str, Any]) -> Optional[Dict[st
                 "reach_50km": int(stn_km // 50.0) * 50,
                 "sword_w_m": sw_row["width_m"],
                 "lakeflag": sw_row["lakeflag"],
-                "ext_w_m": ext_w,
-                "d_l_m": d_l,
-                "d_r_m": d_r,
-                "orth_both": bool(hit_l and hit_r),
+                "bankfull_w_m": bankfull_w,
+                "step2_w_m": step2_w,
                 "cl_offset_m": cl_off,
                 "in_envelope": in_env,
                 "wet_edge_m": wet_err,
             }
         )
+
+    cov_stns = [r["station_km"] for r in station_records if r["in_envelope"]]
+    first_cov_km = min(cov_stns) if cov_stns else 0.0
+    last_cov_km = max(cov_stns) if cov_stns else 0.0
+    n_total = len(station_records)
+    n_cov = len(cov_stns)
+    n_hw_trunc = sum(1 for r in station_records if not r["in_envelope"] and r["station_km"] < first_cov_km)
+    n_mouth_trunc = sum(1 for r in station_records if not r["in_envelope"] and r["station_km"] > last_cov_km)
+    n_int_gap = sum(1 for r in station_records if not r["in_envelope"] and first_cov_km <= r["station_km"] <= last_cov_km)
+
+    longitudinal_cov_pct = round(100.0 * n_cov / max(1, n_total), 2)
+    headwater_trunc_km = round(n_hw_trunc * 0.5, 1)
+    mouth_trunc_km = round(n_mouth_trunc * 0.5, 1)
+    interior_gap_km = round(n_int_gap * 0.5, 1)
 
     river_only = [r for r in station_records if r["lakeflag"] == 0]
     lake_only = [r for r in station_records if r["lakeflag"] > 0]
@@ -239,34 +287,53 @@ def evaluate_river(rid: str, manifest_entry: Dict[str, Any]) -> Optional[Dict[st
     reach_rows: List[Dict[str, Any]] = []
     for rk in sorted(reach_bins.keys()):
         recs = reach_bins[rk]
-        sw = np.array([x["sword_w_m"] for x in recs], dtype=float)
-        ew = np.array([x["ext_w_m"] for x in recs], dtype=float)
-        abs_e = np.abs(ew - sw)
-        rel_e = np.where(sw > 0, (abs_e / sw) * 100.0, np.nan)
-        wet = np.array([x["wet_edge_m"] for x in recs], dtype=float)
-        cl_o = np.array([x["cl_offset_m"] for x in recs], dtype=float)
-        gap_pct = 100.0 * (1.0 - float(np.mean([1.0 if x["in_envelope"] else 0.0 for x in recs])))
-        lake_pct = 100.0 * float(np.mean([1.0 if x["lakeflag"] > 0 else 0.0 for x in recs]))
+        cov_r = [x for x in recs if x["in_envelope"] and x["bankfull_w_m"] is not None]
+        cov_pct = 100.0 * sum(1 for x in recs if x["in_envelope"]) / max(1, len(recs))
+        lake_pct = 100.0 * sum(1 for x in recs if x["lakeflag"] > 0) / max(1, len(recs))
+        sw_all = np.array([x["sword_w_m"] for x in recs], dtype=float)
+        if cov_r:
+            sw = np.array([x["sword_w_m"] for x in cov_r], dtype=float)
+            bf = np.array([x["bankfull_w_m"] for x in cov_r], dtype=float)
+            s2 = np.array([x["step2_w_m"] for x in cov_r], dtype=float)
+            bf_rel = np.where(sw > 0, np.abs(bf - sw) / sw * 100.0, np.nan)
+            s2_ok = np.isfinite(s2) & (s2 > 0)
+            s2_rel = np.where(sw[s2_ok] > 0, np.abs(s2[s2_ok] - sw[s2_ok]) / sw[s2_ok] * 100.0, np.nan)
+            wet = np.array([x["wet_edge_m"] for x in cov_r], dtype=float)
+            cl_o = np.array([x["cl_offset_m"] for x in cov_r], dtype=float)
+            bf_med = round(float(np.nanmedian(bf)), 1)
+            s2_med = round(float(np.nanmedian(s2[s2_ok])), 1) if np.any(s2_ok) else None
+            bf_rel_med = round(float(np.nanmedian(bf_rel)), 1)
+            s2_rel_med = round(float(np.nanmedian(s2_rel)), 1) if np.any(s2_ok) else None
+            cl_med = round(float(np.nanmedian(cl_o)), 1)
+            wet_p50 = round(float(np.nanmedian(wet)), 1)
+            wet_p90 = round(float(np.nanpercentile(wet, 90)), 1)
+        else:
+            bf_med = s2_med = bf_rel_med = s2_rel_med = cl_med = wet_p50 = wet_p90 = None
+
         reach_rows.append(
             {
                 "river_id": rid,
                 "reach_start_km": rk,
                 "reach_end_km": rk + 50,
                 "n_stations": len(recs),
+                "covered_pct": round(cov_pct, 1),
                 "lake_pct": round(lake_pct, 1),
-                "sword_w_med_m": round(float(np.nanmedian(sw)), 1),
-                "ext_w_med_m": round(float(np.nanmedian(ew)), 1),
-                "w_abs_err_med_m": round(float(np.nanmedian(abs_e)), 1),
-                "w_rel_err_med_pct": round(float(np.nanmedian(rel_e)), 1),
-                "cl_offset_med_m": round(float(np.nanmedian(cl_o)), 1),
-                "wet_edge_p50_m": round(float(np.nanmedian(wet)), 1),
-                "wet_edge_p90_m": round(float(np.nanpercentile(wet, 90)), 1),
-                "poly_gap_pct": round(gap_pct, 1),
+                "sword_w_med_m": round(float(np.nanmedian(sw_all)), 1),
+                "step2_w_med_m": s2_med,
+                "bankfull_w_med_m": bf_med,
+                "step2_rel_err_pct": s2_rel_med,
+                "bankfull_rel_err_pct": bf_rel_med,
+                "cl_offset_med_m": cl_med,
+                "wet_edge_p50_m": wet_p50,
+                "wet_edge_p90_m": wet_p90,
             }
         )
 
-    pure_reaches = [rr for rr in reach_rows if rr["lake_pct"] < 50.0] or reach_rows
-    sorted_by_err = sorted(pure_reaches, key=lambda x: x["w_rel_err_med_pct"])
+    cov_pure_reaches = [
+        rr for rr in reach_rows
+        if rr["lake_pct"] < 50.0 and rr["covered_pct"] >= 50.0 and rr["bankfull_rel_err_pct"] is not None
+    ] or [rr for rr in reach_rows if rr["bankfull_rel_err_pct"] is not None]
+    sorted_by_err = sorted(cov_pure_reaches, key=lambda x: x["bankfull_rel_err_pct"])
     best_reach = sorted_by_err[0]
     med_reach = sorted_by_err[len(sorted_by_err) // 2]
     worst_reach = sorted_by_err[-1]
@@ -297,11 +364,13 @@ def evaluate_river(rid: str, manifest_entry: Dict[str, Any]) -> Optional[Dict[st
         "wet_lb_p90_m": al.get("p90_m"),
         "wet_rb_p50_m": ar.get("p50_m"),
         "wet_rb_p90_m": ar.get("p90_m"),
-        "wet_lb_le50_pct": al.get("pct_within_50m"),
-        "wet_rb_le50_pct": ar.get("pct_within_50m"),
-        "river_only": _summarize_subset(river_only),
-        "lake_only": _summarize_subset(lake_only),
-        "all_reaches": _summarize_subset(station_records),
+        "longitudinal_cov_pct": longitudinal_cov_pct,
+        "headwater_trunc_km": headwater_trunc_km,
+        "mouth_trunc_km": mouth_trunc_km,
+        "interior_gap_km": interior_gap_km,
+        "river_only": _summarize_covered(river_only),
+        "lake_only": _summarize_covered(lake_only),
+        "all_reaches": _summarize_covered(station_records),
         "best_50km": best_reach,
         "median_50km": med_reach,
         "worst_50km": worst_reach,
@@ -336,20 +405,18 @@ def main() -> int:
         summaries.append(s)
         all_reaches.extend(res["reaches"])
         print(
-            f"[EVAL] {rid:12s} | simple={s['is_simple_lb'] and s['is_simple_rb']} cross={s['cross_intersections']} clr={s['min_clearance_m']:.1f}m | "
-            f"wetP50={s['wet_lb_p50_m']}/{s['wet_rb_p50_m']}m | "
-            f"SWORD(lake0 n={ro['n_valid']}): sw={ro['sword_w_p50_m']}m ext={ro['ext_w_p50_m']}m "
-            f"absErr={ro['median_abs_err_m']}m ({ro['rel_pct_err_p50']}%) bias={ro['bias_m']}m clOff={ro['cl_offset_p50_m']}m",
+            f"[EVAL] {rid:12s} | cov={s['longitudinal_cov_pct']:5.1f}% (hw_trunc={s['headwater_trunc_km']}km gap={s['interior_gap_km']}km) | "
+            f"SWORD(cov lake0 n={ro['n_covered']}): sw={ro['sword_w_p50_m']}m | "
+            f"step2={ro['step2_w_p50_m']}m ({ro['step2_rel_err_pct']}%) | "
+            f"bankfull={ro['bankfull_w_p50_m']}m ({ro['bankfull_rel_err_pct']}%) clOff={ro['cl_offset_p50_m']}m",
             flush=True,
         )
 
-    # Write flat summary CSV
     if summaries:
         sum_csv = out_dir / "global_v1_summary.csv"
         flat_rows = []
         for s in summaries:
             ro = s["river_only"]
-            al = s["all_reaches"]
             flat_rows.append(
                 {
                     "river_id": s["river_id"],
@@ -359,34 +426,29 @@ def main() -> int:
                     "disk_mb": s["disk_mb"],
                     "area_km2": s["area_km2"],
                     "islands": s["islands"],
-                    "lb_km": s["lb_km"],
-                    "rb_km": s["rb_km"],
                     "is_simple_lb": s["is_simple_lb"],
                     "is_simple_rb": s["is_simple_rb"],
                     "cross_intersections": s["cross_intersections"],
                     "min_clearance_m": s["min_clearance_m"],
-                    "tentacles_lb": s["tentacles_lb"],
-                    "tentacles_rb": s["tentacles_rb"],
                     "wet_lb_p50_m": s["wet_lb_p50_m"],
-                    "wet_lb_p90_m": s["wet_lb_p90_m"],
                     "wet_rb_p50_m": s["wet_rb_p50_m"],
-                    "wet_rb_p90_m": s["wet_rb_p90_m"],
-                    "river0_n": ro["n_valid"],
+                    "longitudinal_cov_pct": s["longitudinal_cov_pct"],
+                    "headwater_trunc_km": s["headwater_trunc_km"],
+                    "mouth_trunc_km": s["mouth_trunc_km"],
+                    "interior_gap_km": s["interior_gap_km"],
+                    "river0_covered_n": ro["n_covered"],
                     "river0_sword_w_p50_m": ro["sword_w_p50_m"],
-                    "river0_ext_w_p50_m": ro["ext_w_p50_m"],
-                    "river0_med_abs_err_m": ro["median_abs_err_m"],
-                    "river0_bias_m": ro["bias_m"],
-                    "river0_p90_abs_err_m": ro["p90_abs_err_m"],
-                    "river0_rel_pct_err_p50": ro["rel_pct_err_p50"],
+                    "river0_step2_w_p50_m": ro["step2_w_p50_m"],
+                    "river0_step2_bias_m": ro["step2_bias_m"],
+                    "river0_step2_rel_err_pct": ro["step2_rel_err_pct"],
+                    "river0_bankfull_w_p50_m": ro["bankfull_w_p50_m"],
+                    "river0_bankfull_bias_m": ro["bankfull_bias_m"],
+                    "river0_bankfull_rel_err_pct": ro["bankfull_rel_err_pct"],
                     "river0_cl_offset_p50_m": ro["cl_offset_p50_m"],
-                    "river0_poly_cov_pct": ro["poly_cov_pct"],
-                    "all_n": al["n_valid"],
-                    "all_med_abs_err_m": al["median_abs_err_m"],
-                    "all_rel_pct_err_p50": al["rel_pct_err_p50"],
-                    "worst_50km_stn": f"{s['worst_50km']['reach_start_km']}-{s['worst_50km']['reach_end_km']}km",
-                    "worst_50km_rel_pct": s["worst_50km"]["w_rel_err_med_pct"],
-                    "best_50km_stn": f"{s['best_50km']['reach_start_km']}-{s['best_50km']['reach_end_km']}km",
-                    "best_50km_rel_pct": s["best_50km"]["w_rel_err_med_pct"],
+                    "best_50km": f"{s['best_50km']['reach_start_km']}-{s['best_50km']['reach_end_km']}km",
+                    "best_50km_rel_pct": s["best_50km"]["bankfull_rel_err_pct"],
+                    "worst_50km": f"{s['worst_50km']['reach_start_km']}-{s['worst_50km']['reach_end_km']}km",
+                    "worst_50km_rel_pct": s["worst_50km"]["bankfull_rel_err_pct"],
                 }
             )
         with open(sum_csv, "w", newline="", encoding="utf-8") as f:
