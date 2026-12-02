@@ -101,15 +101,17 @@ def _plot_archetype_zooms(manifest_path: Path, out_png: Path) -> None:
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     archetypes: List[Tuple[str, float, float, str]] = [
-        ("danube", 950.0, 1000.0, "Danube 950-1000 km (Alluvial Match ~6%)"),
+        ("danube", 950.0, 1000.0, "Danube 950-1000 km (Alluvial Match 6.3%)"),
         ("ganga", 1750.0, 1800.0, "Ganga 1750-1800 km (Braided Barbelt 2.06x)"),
+        ("amazon", 2500.0, 2550.0, "Amazon 2500-2550 km (Anabranching Mainstem)"),
+        ("nile", 1450.0, 1500.0, "Nile 1450-1500 km (Alluvial Match 9.9%)"),
         ("loire", 0.0, 50.0, "Loire 0-50 km (Headwater Truncation)"),
         ("mississippi", 0.0, 50.0, "Mississippi 0-50 km (Headwater Truncation)"),
         ("murray", 950.0, 1000.0, "Murray 950-1000 km (Semi-Arid Dry Gap)"),
-        ("brahmaputra", 1930.0, 1985.0, "Brahmaputra 1930-1985 km (Seam 2 Crossing)"),
+        ("brahmaputra", 1930.0, 1985.0, "Brahmaputra 1930-1985 km (Seam 2 Repaired, cross=0)"),
     ]
 
-    fig, axes = plt.subplots(2, 3, figsize=(16, 10), dpi=300)
+    fig, axes = plt.subplots(2, 4, figsize=(20, 10), dpi=300)
     for ax, (rid, s0, s1, title) in zip(axes.ravel(), archetypes):
         gpkg = EXP_ROOT / "runs" / rid / "2022" / f"{rid}_2022_v1.gpkg"
         if not gpkg.exists():
