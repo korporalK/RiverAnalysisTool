@@ -1019,6 +1019,84 @@ def test_splice_corridor_chunks_sinuous_river_local_repair():
     assert out["left_bank"].length > 2000.0
 
 
+def test_chunk_checkpoint_write_and_resume(tmp_path, monkeypatch):
+    """Verify run_9step_corridor_pure_python writes per-chunk WKB checkpoints and reuses them on resume."""
+    import json
+    import pyproj
+    from shapely.geometry import Polygon
+    from shapely.ops import transform as shp_tf
+    from river_analysis import extraction as ext
+    from river_analysis.config import (
+        CoordinateSystemsConfig, DatumConfig, GeomorphicRegimeConfig,
+        RiverConfig, RiverMetaConfig, SpatialFiltersConfig, YearDefaultsConfig,
+    )
+
+    tiles_dir = tmp_path / "tiles"
+    tiles_dir.mkdir()
+    # Two polygons along a ~22 km corridor so corridor_chunk_km=12.0 creates 2 chunks
+    (tiles_dir / "t1_2022_nogee_polys.geojson").write_text(
+        json.dumps({
+            "type": "FeatureCollection",
+            "metadata": {"crs": "EPSG:32644", "res_m": 20.0},
+            "features": [{
+                "type": "Feature",
+                "properties": {"tile": "t1", "year": 2022},
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [[[250000, 3320000], [250500, 3320000], [250500, 3345000], [250000, 3345000], [250000, 3320000]]],
+                },
+            }],
+        }),
+        encoding="utf-8",
+    )
+
+    cfg = RiverConfig(
+        river=RiverMetaConfig(id="test_ckpt", name="Test", basin="Test", flow_direction="N", expected_flow_vector=[0.0, 1.0], expected_flow_direction_deg=0.0),
+        datum=DatumConfig(centerline_geojson="cl.geojson", stations_500m_geojson="st.geojson", dem_mosaic_vrt="", reference_ground_length_km=22.0, coordinate_systems=CoordinateSystemsConfig(4326, 3857, [32644])),
+        geomorphic_regimes=[GeomorphicRegimeConfig(name="r1", station_start_km=0.0, station_end_km=30.0, confinement_type="alluvial", corridor_half_width_m=500.0, max_braid_proximity_m=150.0, max_braid_gap_m=300.0, max_braid_dist_from_guide_m=450.0, macro_loop_departure_ceiling_m=400.0, closing_longitudinal_m=40.0, closing_lateral_m=20.0, max_island_area_m2=50_000.0, bridge_width_m=100.0, step2_max_prox_m=100.0, is_mountain_gorge=False)],
+        spatial_filters=SpatialFiltersConfig(max_transect_channel_width_m=1000.0, min_channel_clearance_m=20.0, water_density_threshold=0.15),
+        year_defaults=YearDefaultsConfig(season_start_mm_dd="07-01", season_end_mm_dd="10-15", max_cloud_cover_pct=50.0, default_sensor="SENTINEL_2", adaptive_otsu_rails=[-0.15, 0.2]),
+        repo_root=str(tmp_path),
+    )
+
+    guide_wgs = LineString([(78.41, 29.98), (78.41, 30.18)])
+    guide_3857 = shp_tf(pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform, guide_wgs)
+
+    slice_calls = {"n": 0}
+
+    def fake_slice(**kwargs):
+        slice_calls["n"] += 1
+        g = kwargs["guide_slice"]
+        c0, c1 = g.coords[0], g.coords[-1]
+        p = Polygon([(c0[0] - 50, c0[1]), (c0[0] + 50, c0[1]), (c1[0] + 50, c1[1]), (c1[0] - 50, c1[1])])
+        lb = LineString([(c0[0] - 50, c0[1]), (c1[0] - 50, c1[1])])
+        rb = LineString([(c0[0] + 50, c0[1]), (c1[0] + 50, c1[1])])
+        return {"polygon": p, "left_bank": lb, "right_bank": rb, "centerline": g, "step1_polys": [p], "s2_polys": [p]}
+
+    monkeypatch.setattr(ext, "_run_9step_slice", fake_slice)
+
+    ext.run_9step_corridor_pure_python(
+        cfg=cfg, guide_3857=guide_3857, year=2022, source_tag="NOGEE_STAC",
+        tiles_dir=str(tiles_dir), out_path=str(tmp_path / "out1.gpkg"),
+        use_dem_barrier=False, write_intermediate_layers=False, guide_wgs84=guide_wgs,
+        corridor_chunk_km=12.0, corridor_overlap_km=2.0,
+    )
+    assert slice_calls["n"] >= 2
+    assert (tiles_dir / "chunks" / "chunk_00.json").exists()
+    assert (tiles_dir / "chunks" / "chunk_01.json").exists()
+
+    # Second run with same inputs should load all chunks from checkpoints (0 _run_9step_slice calls)
+    slice_calls["n"] = 0
+    ext.run_9step_corridor_pure_python(
+        cfg=cfg, guide_3857=guide_3857, year=2022, source_tag="NOGEE_STAC",
+        tiles_dir=str(tiles_dir), out_path=str(tmp_path / "out2.gpkg"),
+        use_dem_barrier=False, write_intermediate_layers=False, guide_wgs84=guide_wgs,
+        corridor_chunk_km=12.0, corridor_overlap_km=2.0,
+    )
+    assert slice_calls["n"] == 0
+
+
+
 
 
 

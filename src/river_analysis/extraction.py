@@ -1152,6 +1152,45 @@ def _run_9step_slice(
     }
 
 
+def _load_chunk_checkpoint(ckpt_path: str, expected_fp: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Load a persisted chunk result if its fingerprint matches ``expected_fp``."""
+    if not os.path.exists(ckpt_path):
+        return None
+    try:
+        with open(ckpt_path, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        if payload.get("fingerprint") != expected_fp:
+            return None
+        return {
+            "polygon": shp_wkb.loads(bytes.fromhex(payload["polygon_wkb"])),
+            "left_bank": shp_wkb.loads(bytes.fromhex(payload["left_bank_wkb"])),
+            "right_bank": shp_wkb.loads(bytes.fromhex(payload["right_bank_wkb"])),
+            "centerline": shp_wkb.loads(bytes.fromhex(payload["centerline_wkb"])),
+            "step1_polys": [shp_wkb.loads(bytes.fromhex(h)) for h in payload.get("step1_wkb", [])],
+            "s2_polys": [shp_wkb.loads(bytes.fromhex(h)) for h in payload.get("s2_wkb", [])],
+        }
+    except Exception:
+        return None
+
+
+def _save_chunk_checkpoint(ckpt_path: str, fingerprint: Dict[str, Any], c_res: Dict[str, Any]) -> None:
+    """Atomically persist a completed chunk's geometries as WKB hex JSON."""
+    os.makedirs(os.path.dirname(ckpt_path), exist_ok=True)
+    payload = {
+        "fingerprint": fingerprint,
+        "polygon_wkb": c_res["polygon"].wkb_hex,
+        "left_bank_wkb": c_res["left_bank"].wkb_hex,
+        "right_bank_wkb": c_res["right_bank"].wkb_hex,
+        "centerline_wkb": c_res["centerline"].wkb_hex,
+        "step1_wkb": [p.wkb_hex for p in c_res.get("step1_polys", ())],
+        "s2_wkb": [p.wkb_hex for p in c_res.get("s2_polys", ())],
+    }
+    tmp_path = f"{ckpt_path}.tmp.{os.getpid()}"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f)
+    os.replace(tmp_path, ckpt_path)
+
+
 def run_9step_corridor_pure_python(
     cfg: RiverConfig,
     guide_3857: LineString,
@@ -1280,6 +1319,7 @@ def run_9step_corridor_pure_python(
         chunk_outputs: List[Dict[str, Any]] = []
         step1_polys: List[Polygon] = []
         s2_polys: List[Polygon] = []
+        chunks_dir = os.path.join(tiles_dir, "chunks") if (tiles_dir and len(intervals) > 1) else None
         for idx, (s0, s1) in enumerate(intervals):
             guide_chunk = _ensure_single_linestring(substring(guide_work, s0, s1))
             cfg_chunk = _shift_river_config_for_chunk(cfg, (s0 * scale_ground) / 1000.0)
@@ -1289,34 +1329,52 @@ def run_9step_corridor_pure_python(
             else:
                 chunk_raw = []
 
-            c_start_trim = eff_start_margin if idx == 0 else min(500.0, 0.1 * guide_chunk.length)
-            c_end_trim = eff_end_margin if idx == (len(intervals) - 1) else min(500.0, 0.1 * guide_chunk.length)
-            c_res = _run_9step_slice(
-                cfg_slice=cfg_chunk,
-                guide_slice=guide_chunk,
-                year=year,
-                raw_polys=chunk_raw,
-                metric_crs=metric_spec.crs,
-                work_crs=work_crs,
-                scale_ground=scale_ground,
-                neg_controls=neg_controls,
-                excl_union=excl_union,
-                cell_size_m=cell_size_m,
-                dem_vrt=dem_vrt,
-                use_dem_barrier=use_dem_barrier,
-                barrier_relief_m=barrier_relief_m,
-                min_area_m2=min_area_m2,
-                start_margin_m=c_start_trim,
-                end_margin_m=c_end_trim,
-                voronoi_step_m=voronoi_step_m,
-                snap_search_dist_m=snap_search_dist_m,
-                relief_mode=relief_mode,
-                bridge_width_scale=bridge_width_scale,
-                max_bridge_gap_m=max_bridge_gap_m,
-                tighten_dry_bulges=tighten_dry_bulges,
-                excise_tentacles=excise_tentacles,
-                route_neg_controls=route_neg_controls,
-            )
+            ckpt_path = os.path.join(chunks_dir, f"chunk_{idx:02d}.json") if chunks_dir else None
+            ckpt_fp = {
+                "river_id": cfg.river.id,
+                "year": int(year),
+                "start_km": round(float(s0) / 1000.0, 3),
+                "end_km": round(float(s1) / 1000.0, 3),
+                "use_dem_barrier": bool(use_dem_barrier),
+                "barrier_relief_m": float(barrier_relief_m),
+                "relief_mode": str(relief_mode),
+                "n_chunk_tiles": len(chunk_raw),
+            }
+            c_res = _load_chunk_checkpoint(ckpt_path, ckpt_fp) if ckpt_path else None
+            if c_res is not None:
+                pe.log_msg(f"[chunk {idx + 1}/{len(intervals)}] Loaded checkpoint: {ckpt_path}")
+            else:
+                c_start_trim = eff_start_margin if idx == 0 else min(500.0, 0.1 * guide_chunk.length)
+                c_end_trim = eff_end_margin if idx == (len(intervals) - 1) else min(500.0, 0.1 * guide_chunk.length)
+                c_res = _run_9step_slice(
+                    cfg_slice=cfg_chunk,
+                    guide_slice=guide_chunk,
+                    year=year,
+                    raw_polys=chunk_raw,
+                    metric_crs=metric_spec.crs,
+                    work_crs=work_crs,
+                    scale_ground=scale_ground,
+                    neg_controls=neg_controls,
+                    excl_union=excl_union,
+                    cell_size_m=cell_size_m,
+                    dem_vrt=dem_vrt,
+                    use_dem_barrier=use_dem_barrier,
+                    barrier_relief_m=barrier_relief_m,
+                    min_area_m2=min_area_m2,
+                    start_margin_m=c_start_trim,
+                    end_margin_m=c_end_trim,
+                    voronoi_step_m=voronoi_step_m,
+                    snap_search_dist_m=snap_search_dist_m,
+                    relief_mode=relief_mode,
+                    bridge_width_scale=bridge_width_scale,
+                    max_bridge_gap_m=max_bridge_gap_m,
+                    tighten_dry_bulges=tighten_dry_bulges,
+                    excise_tentacles=excise_tentacles,
+                    route_neg_controls=route_neg_controls,
+                )
+                if ckpt_path:
+                    _save_chunk_checkpoint(ckpt_path, ckpt_fp, c_res)
+                    pe.log_msg(f"[chunk {idx + 1}/{len(intervals)}] Saved checkpoint: {ckpt_path}")
             chunk_outputs.append(c_res)
             step1_polys.extend(c_res["step1_polys"])
             s2_polys.extend(c_res["s2_polys"])
