@@ -21,6 +21,7 @@ import platform
 from importlib import metadata as importlib_metadata
 import sys
 import tempfile
+import threading
 import warnings
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -77,7 +78,8 @@ class _ArcPyLogHandler(logging.Handler):
             if callable(fn):
                 fn(msg)
         except Exception:
-            self.handleError(record)
+            if threading.current_thread() is threading.main_thread():
+                self.handleError(record)
 
 
 def _close_and_remove_handler(logger: logging.Logger, handler: logging.Handler) -> None:

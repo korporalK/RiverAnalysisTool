@@ -78,32 +78,37 @@ def _slice_centerline_by_distance(
     return out
 
 
-def generate_corridor_tiles(
-    cfg: RiverConfig,
+def generate_corridor_tiles_from_coords(
+    coords: Sequence[Tuple[float, float]],
     tile_length_km: float = 120.0,
     overlap_km: float = 10.0,
     buffer_margin_m: float = 2000.0,
     corridor_buffer_km: Optional[float] = None,
+    cfg: Optional[RiverConfig] = None,
 ) -> List[Dict[str, Any]]:
-    """Partitions a river's oriented WGS84 guide polyline into overlapping corridor tiles."""
+    """Partitions WGS84 `(lon, lat)` vertices into overlapping UTM-aligned corridor tiles."""
     if tile_length_km <= 0.0:
         raise ValueError(f"tile_length_km must be > 0, got {tile_length_km}")
     if overlap_km < 0.0 or overlap_km >= tile_length_km:
         raise ValueError(f"overlap_km ({overlap_km}) must satisfy 0 <= overlap_km < tile_length_km ({tile_length_km})")
 
-    cl_path = cfg.resolve_path(cfg.datum.centerline_geojson)
-    coords = load_centerline_coords_wgs84(cl_path)
+    pts = [(float(c[0]), float(c[1])) for c in coords]
+    if len(pts) < 2:
+        raise ValueError("Guide polyline has < 2 vertices for corridor tiling.")
 
     utm_tf = DynamicUTMTransformer("EPSG:4326")
     cum_utm_m: List[float] = [0.0]
-    for i in range(len(coords) - 1):
-        p1, p2 = coords[i], coords[i + 1]
+    for i in range(len(pts) - 1):
+        p1, p2 = pts[i], pts[i + 1]
         tf = utm_tf.get_forward_transform(0.5 * (p1[0] + p2[0]), 0.5 * (p1[1] + p2[1]))
         x1, y1 = tf(p1[0], p1[1])
         x2, y2 = tf(p2[0], p2[1])
         cum_utm_m.append(cum_utm_m[-1] + math.hypot(x2 - x1, y2 - y1))
 
     total_m = cum_utm_m[-1]
+    if total_m <= 1e-6:
+        raise ValueError("Guide polyline has zero metric length for corridor tiling.")
+
     tile_len_m = tile_length_km * 1000.0
     step_m = (tile_length_km - overlap_km) * 1000.0
 
@@ -118,18 +123,20 @@ def generate_corridor_tiles(
 
     tiles: List[Dict[str, Any]] = []
     for idx, (s_start, s_end) in enumerate(intervals, start=1):
-        sub_coords = _slice_centerline_by_distance(coords, cum_utm_m, s_start, s_end)
+        sub_coords = _slice_centerline_by_distance(pts, cum_utm_m, s_start, s_end)
         mid_pt = sub_coords[len(sub_coords) // 2]
 
         if corridor_buffer_km is not None:
             half_width_m = float(corridor_buffer_km) * 1000.0
-        else:
+        elif cfg is not None and cfg.geomorphic_regimes:
             overlapping_regimes = [
                 r for r in cfg.geomorphic_regimes if r.station_end_m > s_start and r.station_start_m < s_end
             ]
             if not overlapping_regimes:
                 overlapping_regimes = [cfg.get_regime_at_station(0.5 * (s_start + s_end))]
             half_width_m = max(r.corridor_half_width_m for r in overlapping_regimes) + buffer_margin_m
+        else:
+            half_width_m = 10_000.0 + float(buffer_margin_m)
 
         sub_line_utm = utm_tf.project_geometry_to_local_utm(LineString(sub_coords), mid_pt[0], mid_pt[1])
         env_wgs84 = utm_tf.project_geometry_from_local_utm(sub_line_utm.buffer(half_width_m).envelope, mid_pt[0], mid_pt[1])
@@ -149,3 +156,23 @@ def generate_corridor_tiles(
             }
         )
     return tiles
+
+
+def generate_corridor_tiles(
+    cfg: RiverConfig,
+    tile_length_km: float = 120.0,
+    overlap_km: float = 10.0,
+    buffer_margin_m: float = 2000.0,
+    corridor_buffer_km: Optional[float] = None,
+) -> List[Dict[str, Any]]:
+    """Partitions a river's oriented WGS84 guide polyline into overlapping corridor tiles."""
+    cl_path = cfg.resolve_path(cfg.datum.centerline_geojson)
+    coords = load_centerline_coords_wgs84(cl_path)
+    return generate_corridor_tiles_from_coords(
+        coords,
+        tile_length_km=tile_length_km,
+        overlap_km=overlap_km,
+        buffer_margin_m=buffer_margin_m,
+        corridor_buffer_km=corridor_buffer_km,
+        cfg=cfg,
+    )

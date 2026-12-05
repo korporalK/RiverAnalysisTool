@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import datetime
 import json
+import logging
 import math
 import os
 import random
@@ -32,6 +33,8 @@ from shapely.ops import transform as shp_transform
 from urllib3.util import Retry
 
 gdal.UseExceptions()
+
+logger = logging.getLogger(__name__)
 
 STAC_SEARCH_URL = "https://earth-search.aws.element84.com/v1/search"
 PC_STAC_SEARCH_URL = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
@@ -73,6 +76,59 @@ def is_ensemble_water_method(water_index_method: str) -> bool:
     if label in ("mndwi", "mndwi (otsu)", "otsu"):
         return False
     return bool(re.search(r"(?<![a-z])ndwi(?![a-z])", label))
+
+
+def _chunked_nanmedian(
+    arrays: Sequence[np.ndarray],
+    *,
+    chunk_rows: Optional[int] = None,
+    max_elements_per_chunk: int = 32_000_000,
+) -> np.ndarray:
+    """
+    Thread-safe, memory-bounded NaN-aware median across equal-shape 2D arrays.
+
+    NumPy's `np.nanmedian(np.stack(arrays, axis=0), axis=0)` internally allocates
+    an `int64` sort-index buffer of the full 3D stack shape (which can exceed
+    14 GiB on wide river corridors). Processing horizontal row strips and
+    filtering to pixels with at least one finite sample caps working memory
+    at `max_elements_per_chunk` (~128 MB float32 + ~256 MB int64) and emits
+    zero all-NaN slice warnings without `warnings.catch_warnings`.
+    """
+    if not arrays:
+        raise ValueError("_chunked_nanmedian requires at least one array.")
+    first = arrays[0]
+    if first.ndim != 2:
+        raise ValueError(f"_chunked_nanmedian expects 2D arrays, got shape {first.shape}.")
+    h, w = first.shape
+    for idx, arr in enumerate(arrays[1:], start=1):
+        if arr.shape != (h, w):
+            raise ValueError(
+                f"_chunked_nanmedian shape mismatch at index {idx}: expected {(h, w)}, got {arr.shape}."
+            )
+    if len(arrays) == 1:
+        return np.asarray(first, dtype=np.float32)
+
+    n = len(arrays)
+    out = np.empty((h, w), dtype=np.float32)
+    if h == 0 or w == 0:
+        return out
+
+    if chunk_rows is None:
+        step = max(1, min(h, int(max_elements_per_chunk) // max(1, n * w)))
+    else:
+        step = max(1, int(chunk_rows))
+
+    for y0 in range(0, h, step):
+        y1 = min(h, y0 + step)
+        strip = np.stack([a[y0:y1] for a in arrays], axis=0)
+        any_valid = np.any(np.isfinite(strip), axis=0)
+        if not np.any(any_valid):
+            out[y0:y1] = np.nan
+            continue
+        out_strip = np.full((y1 - y0, w), np.nan, dtype=np.float32)
+        out_strip[any_valid] = np.nanmedian(strip[:, any_valid], axis=0).astype(np.float32, copy=False)
+        out[y0:y1] = out_strip
+    return out
 
 
 def compute_spectral_indices(
@@ -494,6 +550,7 @@ def _warp_cog_to_grid(
     attempts = max(1, int(max_retries)) if is_remote else 1
     for attempt in range(attempts):
         ds = None
+        last_err: Optional[Exception] = None
         try:
             ds = gdal.Warp(
                 "",
@@ -511,12 +568,29 @@ def _warp_cog_to_grid(
                 arr = ds.GetRasterBand(1).ReadAsArray()
                 if arr is not None:
                     return arr
-        except Exception:
-            pass
+        except Exception as exc:
+            last_err = exc
         finally:
             ds = None
         if attempt < attempts - 1:
-            time.sleep(float(retry_delay_s) * (2 ** attempt) + random.uniform(0.05, 0.35))
+            delay = float(retry_delay_s) * (2 ** attempt) + random.uniform(0.05, 0.35)
+            if is_remote:
+                logger.warning(
+                    "GDAL remote read failed for band %s (attempt %d/%d): %s; retrying in %.1fs",
+                    band_name or "raster",
+                    attempt + 1,
+                    attempts,
+                    last_err or "empty raster",
+                    delay,
+                )
+            time.sleep(delay)
+    if is_remote:
+        logger.warning(
+            "GDAL remote read failed after %d attempt(s) for band %s (%s).",
+            attempts,
+            band_name or "raster",
+            href,
+        )
     return None
 
 
@@ -758,14 +832,29 @@ def run_nogee_stac_tile(
     out_poly_cache = os.path.join(out_dir, f"{label}_{year}_nogee_polys.geojson")
     out_stats_json = os.path.join(out_dir, f"{label}_{year}_nogee_stats.json")
 
+    t_tile0 = time.perf_counter()
     if storage_mode == "stream_cleanup":
         if os.path.exists(out_poly_cache) and os.path.exists(out_csv):
+            logger.info("[STAC %s %d] Using cached stream_cleanup output: %s", label, year, out_poly_cache)
             return out_poly_cache, out_csv
     elif os.path.exists(out_tif) and os.path.exists(out_csv):
+        logger.info("[STAC %s %d] Using cached %s raster: %s", label, year, storage_mode, out_tif)
         return out_tif, out_csv
 
     http = session or get_stac_http_session()
     grid = compute_snapped_utm_grid(bbox_wgs84, crs_epsg=crs_epsg, res_m=res_m)
+    logger.info(
+        "[STAC %s %d] Grid %dx%d px (%.1fm, %s) | Searching Sentinel-2 L2A (%s..%s, cloud < %.0f%%)...",
+        label,
+        year,
+        grid.width,
+        grid.height,
+        grid.res_m,
+        grid.epsg_str,
+        start_date,
+        end_date,
+        float(max_cloud_pct),
+    )
     search = _search_s2_stac(
         bbox_wgs84,
         start_date,
@@ -774,6 +863,19 @@ def run_nogee_stac_tile(
         max_dates=max_dates,
         session=http,
     )
+    n_selected_dates = len(search["selected_dates"])
+    n_selected_scenes = sum(len(v) for v in search["scenes_by_date"].values())
+    if n_selected_dates == 0:
+        logger.warning("[STAC %s %d] No Sentinel-2 L2A dates matched search criteria.", label, year)
+    else:
+        logger.info(
+            "[STAC %s %d] Selected %d date(s) (%d scene(s) total, max_dates=%d).",
+            label,
+            year,
+            n_selected_dates,
+            n_selected_scenes,
+            int(max_dates),
+        )
 
     corridor_mask = _rasterize_corridor_mask(
         guide_line_3857,
@@ -792,6 +894,15 @@ def run_nogee_stac_tile(
     for dt_str in search["selected_dates"]:
         dates_scanned += 1
         scenes = search["scenes_by_date"][dt_str]
+        logger.info(
+            "[STAC %s %d] Date %d/%d (%s): streaming %d Sentinel-2 scene(s)...",
+            label,
+            year,
+            dates_scanned,
+            n_selected_dates,
+            dt_str,
+            len(scenes),
+        )
         date_bands: Dict[str, List[np.ndarray]] = {b: [] for b in OPTICAL_BANDS}
         for feat in scenes:
             assets = feat.get("assets") or {}
@@ -807,6 +918,7 @@ def run_nogee_stac_tile(
             if scl is None:
                 continue
             clear = ~np.isin(scl, _SCL_INVALID_WITH_CIRRUS)
+            del scl
             if not np.any(clear):
                 continue
 
@@ -834,10 +946,25 @@ def run_nogee_stac_tile(
 
         for b in OPTICAL_BANDS:
             if date_bands[b]:
-                mosaic = date_bands[b][0] if len(date_bands[b]) == 1 else np.nanmedian(np.stack(date_bands[b], axis=0), axis=0)
+                mosaic = _chunked_nanmedian(date_bands[b])
+                date_bands[b].clear()
                 per_band[b].append(mosaic)
                 if b == "green":
                     covered_mask |= np.isfinite(mosaic)
+
+        cov_pct = (
+            100.0 * float(np.mean(covered_mask[corridor_mask]))
+            if has_corridor
+            else 100.0 * float(np.mean(covered_mask))
+        )
+        logger.info(
+            "[STAC %s %d] Date %s finished (valid scenes=%d, corridor coverage=%.1f%%).",
+            label,
+            year,
+            dt_str,
+            n_scenes,
+            cov_pct,
+        )
 
         min_early_scenes = max(1, int(min_scenes_early_stop))
         if (
@@ -845,25 +972,28 @@ def run_nogee_stac_tile(
             and 0.0 < float(early_stop_coverage_pct) <= 100.0
             and len(per_band["green"]) >= min_early_scenes
             and n_scenes >= min_early_scenes
+            and cov_pct >= float(early_stop_coverage_pct)
         ):
-            cov_pct = (
-                100.0 * float(np.mean(covered_mask[corridor_mask]))
-                if has_corridor
-                else 100.0 * float(np.mean(covered_mask))
+            logger.info(
+                "[STAC %s %d] Early-stop triggered at %.1f%% coverage (>= %.1f%%).",
+                label,
+                year,
+                cov_pct,
+                float(early_stop_coverage_pct),
             )
-            if cov_pct >= float(early_stop_coverage_pct):
-                break
+            break
 
     comp: Dict[str, np.ndarray] = {}
+    n_obs = np.zeros(shape_2d, dtype=np.int16)
     if per_band["green"]:
+        for arr in per_band["green"]:
+            n_obs += np.isfinite(arr)
         for b in OPTICAL_BANDS:
-            stack = np.stack(per_band[b], axis=0)
-            comp[b] = np.nanmedian(stack, axis=0).astype(np.float32)
-        n_obs = np.sum(np.isfinite(np.stack(per_band["green"], axis=0)), axis=0).astype(np.int16)
+            comp[b] = _chunked_nanmedian(per_band[b])
+            per_band[b].clear()
     else:
         for b in OPTICAL_BANDS:
             comp[b] = np.full(shape_2d, np.nan, dtype=np.float32)
-        n_obs = np.zeros(shape_2d, dtype=np.int16)
 
     # Planetary Computer Landsat infill if voids remain inside the active river corridor
     if has_corridor:
@@ -871,6 +1001,13 @@ def run_nogee_stac_tile(
     else:
         missing_pct = float(np.mean(n_obs == 0)) * 100.0
     if enable_landsat_infill and missing_pct >= float(min_corridor_missing_pct):
+        logger.info(
+            "[STAC %s %d] Corridor void fraction %.2f%% >= %.2f%%; querying Planetary Computer Landsat infill...",
+            label,
+            year,
+            missing_pct,
+            float(min_corridor_missing_pct),
+        )
         try:
             headers = {"Ocp-Apim-Subscription-Key": pc_subscription_key} if pc_subscription_key else {}
             r = http.post(
@@ -894,6 +1031,7 @@ def run_nogee_stac_tile(
                 sas = tok_r.json().get("token", "") if tok_r.status_code == 200 else ""
                 if feats and sas:
                     void_m = n_obs == 0
+                    ls_applied = 0
                     ls_map = (("blue", "blue"), ("green", "green"), ("red", "red"), ("nir", "nir08"), ("swir16", "swir16"))
                     for feat in feats:
                         assets = feat.get("assets") or {}
@@ -901,18 +1039,20 @@ def run_nogee_stac_tile(
                         if not qa_h:
                             continue
                         sep = "&" if "?" in qa_h else "?"
-                        qa_arr = _warp_cog_to_grid(f"{qa_h}{sep}{sas}", grid, gdal.GRA_NearestNeighbour, src_nodata=1.0)
+                        qa_arr = _warp_cog_to_grid(f"{qa_h}{sep}{sas}", grid, gdal.GRA_NearestNeighbour, src_nodata=1.0, band_name="qa_pixel")
                         if qa_arr is None:
                             continue
                         ok = mask_landsat_qa_pixel(qa_arr) & void_m
+                        del qa_arr
                         if not np.any(ok):
                             continue
+                        ls_applied += 1
                         for bk, pc_k in ls_map:
                             bh = (assets.get(pc_k) or {}).get("href")
                             if not bh:
                                 continue
                             s2 = "&" if "?" in bh else "?"
-                            dn = _warp_cog_to_grid(f"{bh}{s2}{sas}", grid, gdal.GRA_Bilinear, src_nodata=0.0)
+                            dn = _warp_cog_to_grid(f"{bh}{s2}{sas}", grid, gdal.GRA_Bilinear, src_nodata=0.0, band_name=bk)
                             if dn is None:
                                 continue
                             dn_f = dn.astype(np.float32)
@@ -923,16 +1063,23 @@ def run_nogee_stac_tile(
                             comp[bk][v] = ls_refl
                         n_obs[ok] = 1
                         void_m = n_obs == 0
-        except Exception:
-            pass
+                    logger.info("[STAC %s %d] Applied %d Landsat infill scene(s).", label, year, ls_applied)
+                else:
+                    logger.info("[STAC %s %d] Landsat infill unavailable (scenes=%d, token=%s).", label, year, len(feats), bool(sas))
+            else:
+                logger.warning("[STAC %s %d] Landsat infill search returned HTTP %s.", label, year, r.status_code)
+        except Exception as exc:
+            logger.warning("[STAC %s %d] Landsat infill failed: %s", label, year, exc)
 
     b2, b3, b4, b8, b11 = comp["blue"], comp["green"], comp["red"], comp["nir"], comp["swir16"]
     with np.errstate(divide="ignore", invalid="ignore"):
-        mndwi = (b3 - b11) / (b3 + b11)
-        ndvi = (b8 - b4) / (b8 + b4)
-        bsi = ((b11 + b4) - (b8 + b2)) / ((b11 + b4) + (b8 + b2))
-        ndwi = (b3 - b8) / np.maximum(b3 + b8, 1e-6)
-        awei_sh = b2 + 2.5 * b3 - 1.5 * (b8 + b11) - 0.25 * b11
+        mndwi = ((b3 - b11) / (b3 + b11)).astype(np.float32, copy=False)
+        ndvi = ((b8 - b4) / (b8 + b4)).astype(np.float32, copy=False)
+        bsi = (((b11 + b4) - (b8 + b2)) / ((b11 + b4) + (b8 + b2))).astype(np.float32, copy=False) if storage_mode == "full" else None
+        ndwi = ((b3 - b8) / np.maximum(b3 + b8, 1e-6)).astype(np.float32, copy=False)
+        awei_sh = (b2 + 2.5 * b3 - 1.5 * (b8 + b11) - 0.25 * b11).astype(np.float32, copy=False)
+    comp.clear()
+    del b2, b3, b4, b8
     water, t_raw, t_used = compute_water_seeded_otsu_mask(
         mndwi=mndwi,
         ndvi=ndvi,
@@ -949,8 +1096,19 @@ def run_nogee_stac_tile(
         water_index_method=water_index_method,
         guide_crs=guide_crs,
     )
+    del b11
 
     missing_pct = round(100.0 * float(np.mean(n_obs == 0)), 4)
+    logger.info(
+        "[STAC %s %d] Water mask ready (MNDWI Otsu raw=%.4f used=%.4f, missing=%.2f%%); writing %s output (%.1fs)...",
+        label,
+        year,
+        t_raw,
+        t_used,
+        missing_pct,
+        storage_mode,
+        time.perf_counter() - t_tile0,
+    )
     os.makedirs(os.path.dirname(os.path.abspath(out_csv)), exist_ok=True)
     with open(out_csv, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(

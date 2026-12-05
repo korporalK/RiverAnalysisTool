@@ -119,3 +119,77 @@ def test_toolbox_runtime_bootstrap_and_default_output_container(monkeypatch, tmp
     assert os.path.normpath(mod._resolve_default_output_container(None, "unit_fallback.gpkg")) == os.path.normpath(
         str(fake_gdb)
     )
+
+
+def test_chunked_nanmedian_matches_numpy_with_nans():
+    import warnings
+    from concurrent.futures import ThreadPoolExecutor
+    import numpy as np
+    from river_analysis._stac_ingest import _chunked_nanmedian
+
+    rng = np.random.default_rng(42)
+    arrays = [rng.uniform(0.0, 1.0, size=(37, 29)).astype(np.float32) for _ in range(7)]
+    for a in arrays:
+        mask = rng.random((37, 29)) < 0.3
+        a[mask] = np.nan
+    # Force an all-NaN strip [4:9] plus single all-NaN pixel
+    for a in arrays:
+        a[4:9, :] = np.nan
+        a[20, 11] = np.nan
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        expected = np.nanmedian(np.stack(arrays, axis=0), axis=0).astype(np.float32)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", RuntimeWarning)
+        actual_strip = _chunked_nanmedian(arrays, chunk_rows=5)
+        actual_budget = _chunked_nanmedian(arrays, max_elements_per_chunk=500)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            par_results = list(pool.map(lambda _: _chunked_nanmedian(arrays, chunk_rows=4), range(4)))
+    assert not caught, f"Unexpected RuntimeWarnings: {[str(w.message) for w in caught]}"
+
+    assert actual_strip.dtype == np.float32
+    assert actual_strip.shape == expected.shape
+    np.testing.assert_allclose(actual_strip, expected, rtol=1e-6, atol=1e-6, equal_nan=True)
+    np.testing.assert_allclose(actual_budget, expected, rtol=1e-6, atol=1e-6, equal_nan=True)
+    for res in par_results:
+        np.testing.assert_allclose(res, expected, rtol=1e-6, atol=1e-6, equal_nan=True)
+
+    single = _chunked_nanmedian([arrays[0]])
+    np.testing.assert_allclose(single, arrays[0], equal_nan=True)
+
+    with pytest.raises(ValueError, match="shape mismatch"):
+        _chunked_nanmedian([arrays[0], np.zeros((10, 10), dtype=np.float32)])
+
+
+def test_adhoc_corridor_tiling_from_coords():
+    from river_analysis._tiling import generate_corridor_tiles_from_coords
+
+    # ~240 km reach along Po valley (lon 9.0 -> 12.1 at ~45.05 N) should split into overlapping 50 km tiles
+    long_coords = [(9.0 + 0.31 * i, 45.05 + 0.01 * ((-1) ** i)) for i in range(11)]
+    tiles = generate_corridor_tiles_from_coords(
+        long_coords, tile_length_km=50.0, overlap_km=6.0, corridor_buffer_km=10.0
+    )
+    assert len(tiles) >= 4
+    assert all(t["bbox"][2] - t["bbox"][0] < 1.2 for t in tiles)
+
+    # Short ~5 km reach stays a single tight tile
+    short_coords = [(10.0, 45.05), (10.06, 45.05)]
+    short_tiles = generate_corridor_tiles_from_coords(
+        short_coords, tile_length_km=50.0, overlap_km=6.0, corridor_buffer_km=10.0
+    )
+    assert len(short_tiles) == 1
+
+
+def test_stac_and_extraction_progress_logging(caplog):
+    import logging
+    from river_analysis import _stac_ingest, extraction
+
+    with caplog.at_level(logging.INFO, logger="river_analysis"):
+        _stac_ingest.logger.info("[STAC test_tile 2022] Selected 2 date(s)")
+        extraction.logger.info("Tool 1.1 extract_banklines starting: river=test")
+
+    joined = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert "[STAC test_tile 2022] Selected 2 date(s)" in joined
+    assert "Tool 1.1 extract_banklines starting: river=test" in joined

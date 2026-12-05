@@ -77,7 +77,7 @@ from river_analysis.crs import (
     compute_polygon_utm_area_m2,
     resolve_corridor_metric_crs,
 )
-from river_analysis._tiling import generate_corridor_tiles
+from river_analysis._tiling import generate_corridor_tiles, generate_corridor_tiles_from_coords
 from river_analysis.io import read_vector, write_vector
 
 gdal.UseExceptions()
@@ -259,11 +259,15 @@ class USGSM2MClient:
                 "cloudCoverFilter": {"min": 0, "max": max_cloud},
             },
         }
+        logger.info("[USGS M2M] Searching %s (%s..%s, cloud <= %s%%)...", dataset_name, start_date, end_date, max_cloud)
         resp = self.session.post(f"{self.BASE_URL}/scene-search", json=payload, timeout=60)
         data = resp.json()
         if data.get("errorCode"):
+            logger.warning("[USGS M2M] Scene search error: %s", data.get("errorCode"))
             return []
-        return data.get("data", {}).get("results", [])
+        results = data.get("data", {}).get("results", [])
+        logger.info("[USGS M2M] Found %d candidate Landsat scene(s).", len(results))
+        return results
 
     def download_bands(self, entity_id: str, dest_dir: str, dataset_name: Optional[str] = None) -> List[str]:
         if not self.api_key and not self.login():
@@ -303,12 +307,17 @@ class USGSM2MClient:
                 if r["entityId"] in avail_map:
                     tasks.append((r.get("displayId") or f"{r['entityId']}.TIF", avail_map[r["entityId"]]))
         downloaded: List[str] = []
-        for fname, url in tasks:
+        logger.info("[USGS M2M] Downloading %d band file(s) for scene %s -> %s", len(tasks), entity_id, dest_dir)
+        for idx, (fname, url) in enumerate(tasks, start=1):
             out_p = os.path.join(dest_dir, fname)
             if os.path.exists(out_p) and os.path.getsize(out_p) > 1000:
+                logger.info("[USGS M2M] Cached band %d/%d: %s", idx, len(tasks), fname)
                 downloaded.append(out_p)
             elif download_file_with_backoff(self.session, url, out_p, max_attempts=4, initial_backoff=10.0):
+                logger.info("[USGS M2M] Downloaded band %d/%d: %s", idx, len(tasks), fname)
                 downloaded.append(out_p)
+            else:
+                logger.warning("[USGS M2M] Failed downloading band %d/%d: %s", idx, len(tasks), fname)
         return downloaded
 
 
@@ -353,6 +362,7 @@ class CopernicusCDSEClient:
         if not self.access_token and not self.login():
             return False
         if os.path.exists(out_tif_path) and os.path.getsize(out_tif_path) > 1000:
+            logger.info("[CDSE] Using cached Sentinel-2 Process API raster: %s", out_tif_path)
             return True
         os.makedirs(os.path.dirname(os.path.abspath(out_tif_path)), exist_ok=True)
         min_lon, min_lat, max_lon, max_lat = bbox
@@ -369,13 +379,23 @@ class CopernicusCDSEClient:
             "output": {"width": width, "height": height, "responses": [{"identifier": "default", "format": {"type": "image/tiff"}}]},
             "evalscript": "//VERSION=3\nfunction setup(){return{input:['B02','B03','B04','B08','B11','B12','SCL','dataMask'],output:{bands:8,sampleType:'FLOAT32'}};}\nfunction evaluatePixel(s){return [s.B02,s.B03,s.B04,s.B08,s.B11,s.B12,s.SCL,s.dataMask];}\n",
         }
+        logger.info(
+            "[CDSE] Requesting Sentinel-2 L2A (%dx%d px, %s..%s, cloud <= %s%%)...",
+            width,
+            height,
+            start_date,
+            end_date,
+            max_cloud,
+        )
         resp = self.session.post(self.PROCESS_URL, headers={"Authorization": f"Bearer {self.access_token}", "Content-Type": "application/json", "Accept": "image/tiff"}, json=payload, timeout=(20, 120))
         if resp.status_code == 200:
             tmp = out_tif_path + ".part"
             with open(tmp, "wb") as f:
                 f.write(resp.content)
             os.replace(tmp, out_tif_path)
+            logger.info("[CDSE] Downloaded Sentinel-2 raster -> %s", out_tif_path)
             return True
+        logger.warning("[CDSE] Process API returned HTTP %s.", resp.status_code)
         return False
 
 
@@ -1255,6 +1275,7 @@ def run_9step_corridor_pure_python(
     all_raw_polys: List[Polygon] = []
     cell_size_m = 10.0
     if tifs:
+        logger.info("[9-Step %d] Vectorizing %d raster tile(s) -> %s...", year, len(tifs), work_crs)
         tif_polys, cell_size_m = _vectorize_tiles_parallel(
             tifs,
             neg_controls=neg_controls,
@@ -1264,7 +1285,9 @@ def run_9step_corridor_pure_python(
             max_workers=max_workers,
         )
         all_raw_polys.extend(tif_polys)
+        logger.info("[9-Step %d] Vectorized %d water polygon(s) from %d raster(s).", year, len(tif_polys), len(tifs))
     if poly_caches:
+        logger.info("[9-Step %d] Loading %d cached stream_cleanup polygon file(s)...", year, len(poly_caches))
         cache_polys, cache_res = _load_persisted_tile_polygons(
             poly_caches,
             target_crs=metric_spec.crs,
@@ -1273,6 +1296,7 @@ def run_9step_corridor_pure_python(
         if not tifs:
             cell_size_m = cache_res
         all_raw_polys.extend(cache_polys)
+        logger.info("[9-Step %d] Loaded %d cached water polygon(s).", year, len(cache_polys))
 
     raw_dem = (
         dem_path
@@ -1306,6 +1330,14 @@ def run_9step_corridor_pure_python(
         corridor_chunk_km is not None
         and float(corridor_chunk_km) > 0.0
         and guide_work.length > float(corridor_chunk_km) * 1000.0
+    )
+    logger.info(
+        "[9-Step %d] Corridor %.1f km (%s) | mode=%s | raw water polygons=%d",
+        year,
+        total_work_km,
+        work_crs,
+        "station-chunked" if use_chunking else "whole-corridor",
+        len(all_raw_polys),
     )
 
     if use_chunking:
@@ -1437,12 +1469,22 @@ def run_9step_corridor_pure_python(
     align_l = pe.compute_water_edge_alignment(lb_final, s2_polys)
     align_r = pe.compute_water_edge_alignment(rb_final, s2_polys)
     area_utm_km2 = round(compute_polygon_utm_area_m2(clean_poly, from_crs=work_crs) / 1e6, 4)
+    elapsed_9step = round(time.perf_counter() - t0, 2)
+    logger.info(
+        "[9-Step %d] Finished in %.2fs | Area=%.2f km2 | Left=%.2f km | Right=%.2f km | MinClearance=%.1fm",
+        year,
+        elapsed_9step,
+        area_utm_km2,
+        qa_l["utm_len_km"],
+        qa_r["utm_len_km"],
+        float(lb_final.distance(rb_final)),
+    )
     return {
         "year": int(year),
         "source_tag": source_tag,
         "metric_crs": work_crs,
         "metric_crs_mode": metric_spec.mode,
-        "elapsed_seconds": round(time.perf_counter() - t0, 2),
+        "elapsed_seconds": elapsed_9step,
         "polygon": clean_poly,
         "left_bank": lb_final,
         "right_bank": rb_final,
@@ -1611,6 +1653,17 @@ def extract_banklines(
     metric_spec = resolve_corridor_metric_crs(guide_wgs, metric_crs_mode=metric_crs_mode)
     tf_wgs_to_work = pyproj.Transformer.from_crs("EPSG:4326", metric_spec.crs, always_xy=True).transform
     neg_controls, _ = _load_neg_controls(cfg, tf_wgs_to_work)
+    logger.info(
+        "Tool 1.1 extract_banklines starting: river=%s | mode=%s | years=%s | metric_crs=%s | storage=%s | buffer=%.1fkm | tile_len=%.1fkm -> %s",
+        cfg.river.id,
+        mode,
+        years,
+        metric_spec.crs_str,
+        storage_mode,
+        float(buffer_km),
+        float(tile_length_km),
+        target_out,
+    )
 
     poly_geoms: List[Polygon] = []
     poly_recs: List[Dict[str, Any]] = []
@@ -1626,17 +1679,34 @@ def extract_banklines(
         yr_tiles_dir = tiles_dir or os.path.join(os.path.dirname(target_out), f"{cfg.river.id}_{yr}_tiles")
         os.makedirs(yr_tiles_dir, exist_ok=True)
         w_start, w_end = compute_season_window(yr, cfg.year_defaults.season_start_mm_dd, cfg.year_defaults.season_end_mm_dd)
+        logger.info("[%d] Season window %s..%s | tile cache dir: %s", yr, w_start, w_end, yr_tiles_dir)
 
         if mode == "nogee_stac":
             if river_config is not None and cfg.datum.centerline_geojson and os.path.exists(cfg.resolve_path(cfg.datum.centerline_geojson)):
                 tiles = generate_corridor_tiles(cfg, tile_length_km=tile_length_km, overlap_km=overlap_km)
             else:
-                bbox = get_polyline_bbox_wgs84(guide_wgs, buffer_km=buffer_km)
-                _, epsg = DynamicUTMTransformer.get_zone_and_epsg(0.5 * (bbox[0] + bbox[2]), 0.5 * (bbox[1] + bbox[3]))
-                tiles = [{"label": "tile_01", "bbox": list(bbox), "crs": f"EPSG:{epsg}", "half_width_m": float(buffer_km) * 1000.0}]
+                coords_wgs = [(float(c[0]), float(c[1])) for c in guide_wgs.coords]
+                if len(coords_wgs) >= 2:
+                    try:
+                        tiles = generate_corridor_tiles_from_coords(
+                            coords_wgs,
+                            tile_length_km=tile_length_km,
+                            overlap_km=overlap_km,
+                            corridor_buffer_km=buffer_km,
+                            cfg=cfg,
+                        )
+                    except ValueError:
+                        bbox = get_polyline_bbox_wgs84(guide_wgs, buffer_km=buffer_km)
+                        _, epsg = DynamicUTMTransformer.get_zone_and_epsg(0.5 * (bbox[0] + bbox[2]), 0.5 * (bbox[1] + bbox[3]))
+                        tiles = [{"label": "tile_01", "bbox": list(bbox), "crs": f"EPSG:{epsg}", "half_width_m": float(buffer_km) * 1000.0}]
+                else:
+                    bbox = get_polyline_bbox_wgs84(guide_wgs, buffer_km=buffer_km)
+                    _, epsg = DynamicUTMTransformer.get_zone_and_epsg(0.5 * (bbox[0] + bbox[2]), 0.5 * (bbox[1] + bbox[3]))
+                    tiles = [{"label": "tile_01", "bbox": list(bbox), "crs": f"EPSG:{epsg}", "half_width_m": float(buffer_km) * 1000.0}]
 
             rails = (float(cfg.year_defaults.adaptive_otsu_rails[0]), float(cfg.year_defaults.adaptive_otsu_rails[1]))
             tile_workers = max(1, min(int(max_tile_workers), len(tiles)))
+            logger.info("[%d] STAC ingestion partitioned into %d corridor tile(s) (workers=%d).", yr, len(tiles), tile_workers)
 
             def _ingest_tile(tinfo: Dict[str, Any]) -> Tuple[str, str]:
                 return run_nogee_stac_tile(
@@ -1670,13 +1740,19 @@ def extract_banklines(
                 )
 
             if tile_workers == 1 or len(tiles) == 1:
-                for tinfo in tiles:
-                    _ingest_tile(tinfo)
+                for idx, tinfo in enumerate(tiles, start=1):
+                    t_tile = time.perf_counter()
+                    out_tile_p, _ = _ingest_tile(tinfo)
+                    logger.info("[%d] Tile %d/%d (%s) complete in %.1fs -> %s", yr, idx, len(tiles), tinfo["label"], time.perf_counter() - t_tile, os.path.basename(out_tile_p))
             else:
                 with ThreadPoolExecutor(max_workers=tile_workers) as pool:
-                    futures = [pool.submit(_ingest_tile, tinfo) for tinfo in tiles]
-                    for fut in as_completed(futures):
-                        fut.result()
+                    fut_map = {pool.submit(_ingest_tile, tinfo): (tinfo["label"], time.perf_counter()) for tinfo in tiles}
+                    done_cnt = 0
+                    for fut in as_completed(fut_map):
+                        tlabel, t_sub = fut_map[fut]
+                        out_tile_p, _ = fut.result()
+                        done_cnt += 1
+                        logger.info("[%d] Tile %d/%d (%s) complete in %.1fs -> %s", yr, done_cnt, len(tiles), tlabel, time.perf_counter() - t_sub, os.path.basename(out_tile_p))
         elif mode == "m2m_download":
             bbox = get_polyline_bbox_wgs84(guide_wgs, buffer_km=buffer_km)
             if creds.has_cdse() and yr >= 2016 and "landsat" not in sensor_type.lower():
@@ -1689,6 +1765,7 @@ def extract_banklines(
                 raw_tif = os.path.join(yr_tiles_dir, f"cdse_s2_{yr}_raw.tif")
                 if cdse.fetch_sentinel2_process_api(bbox, w_start, w_end, raw_tif):
                     mask_out = os.path.join(yr_tiles_dir, f"cdse_s2_{yr}_masks.tif")
+                    logger.info("[%d] Generating water mask from CDSE Sentinel-2 composite...", yr)
                     compute_water_mask_from_local_raster(
                         raw_tif,
                         mask_out,
@@ -1719,6 +1796,7 @@ def extract_banklines(
             if not os.path.isdir(yr_tiles_dir):
                 raise FileNotFoundError(f"local_tiles directory not found: {yr_tiles_dir}")
             raw_tifs = sorted(glob.glob(os.path.join(yr_tiles_dir, "*.tif")))
+            logger.info("[%d] Inspecting %d local GeoTIFF(s) in %s", yr, len(raw_tifs), yr_tiles_dir)
             for rt in raw_tifs:
                 low = rt.lower()
                 if not any(low.endswith(s) for s in ("_s2_masks.tif", "_ls_masks.tif", "_nogee_masks.tif", "_masks.tif")):
@@ -1726,8 +1804,10 @@ def extract_banklines(
                     mask_out = os.path.splitext(rt)[0] + "_masks.tif"
                     poly_out = os.path.join(yr_tiles_dir, f"{stem}_{yr}_nogee_polys.geojson")
                     if storage_mode == "stream_cleanup" and os.path.exists(poly_out):
+                        logger.info("[%d] Reusing stream_cleanup cache: %s", yr, os.path.basename(poly_out))
                         continue
                     if not os.path.exists(mask_out):
+                        logger.info("[%d] Computing water mask from local raster: %s", yr, os.path.basename(rt))
                         compute_water_mask_from_local_raster(
                             rt,
                             mask_out,
@@ -1798,6 +1878,7 @@ def extract_banklines(
         cl_recs.append({"Year": yr, "DSAS_date": dsas_date, "Length_km": utm_cl_len_km, "Source_Mode": mode})
 
     out_crs_final = qa_reports[years[-1]]["metric_crs"] if years and years[-1] in qa_reports else resolve_corridor_metric_crs(guide_wgs, metric_crs_mode=metric_crs_mode).crs_str
+    logger.info("Tool 1.1 writing annual outputs (%d year(s)) -> %s", len(years), target_out)
     write_vector(target_out, poly_geoms, poly_recs, crs=out_crs_final, layer=out_polygon)
     write_vector(target_out, lb_geoms, lb_recs, crs=out_crs_final, layer=out_left_bank)
     write_vector(target_out, rb_geoms, rb_recs, crs=out_crs_final, layer=out_right_bank)
