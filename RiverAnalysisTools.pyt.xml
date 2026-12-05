@@ -1,24 +1,24 @@
-<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="utf-8"?>
 <metadata xml:lang="en">
-  <Esri>
-    <CreaDate>20261127</CreaDate>
-    <CreaTime>18000000</CreaTime>
-    <ArcGISFormat>1.0</ArcGISFormat>
-    <SyncOnce>TRUE</SyncOnce>
-    <ArcGISProfile>ItemDescription</ArcGISProfile>
-    <ModDate>20261127</ModDate>
-    <ModTime>180000</ModTime>
-  </Esri>
-  <toolbox name="RiverAnalysisTools" alias="RiverAnalysisTools">
-    <arcToolboxHelpPath>c:\program files\arcgis\pro\Resources\Help\gp</arcToolboxHelpPath>
-    <toolsets />
-  </toolbox>
-  <dataIdInfo>
-    <idCitation>
-      <resTitle>RiverAnalysisTools: 3-Part River Extraction, Morphometric Analysis &amp; Migration Forecasting Toolbox</resTitle>
-    </idCitation>
-    <idPurp>Unified ArcGIS Pro 3.x+ toolbox, headless CLI, and zero-ArcPy `river_analysis` Python library organized into 3 Parts and 7 Tools: Part 1 extracts river polygons, banklines, and centerlines from Sentinel-2 &amp; Landsat using a user guide polyline; Part 2 quantifies historical bank change and 29-field morphometrics; Part 3 forecasts future channel migration and compiles publication summaries.</idPurp>
-    <idAbs>RiverAnalysisTools comprises 7 interconnected geoprocessing tools organized into 3 Parts:
+	<Esri>
+		<CreaDate>20261127</CreaDate>
+		<CreaTime>18000000</CreaTime>
+		<ArcGISFormat>1.0</ArcGISFormat>
+		<SyncOnce>TRUE</SyncOnce>
+		<ArcGISProfile>ItemDescription</ArcGISProfile>
+		<ModDate>20261204</ModDate>
+		<ModTime>224133</ModTime>
+	</Esri>
+	<toolbox name="RiverAnalysisTools" alias="RiverAnalysisTools">
+		<arcToolboxHelpPath>c:\program files\arcgis\pro\Resources\Help\gp</arcToolboxHelpPath>
+		<toolsets/>
+	</toolbox>
+	<dataIdInfo>
+		<idCitation>
+			<resTitle>RiverAnalysisTools</resTitle>
+		</idCitation>
+		<idPurp>Unified ArcGIS Pro 3.x+ toolbox, headless CLI, and zero-ArcPy `river_analysis` Python library organized into 3 Parts and 7 Tools: Part 1 extracts river polygons, banklines, and centerlines from Sentinel-2 &amp; Landsat using a user guide polyline; Part 2 quantifies historical bank change and 29-field morphometrics; Part 3 forecasts future channel migration and compiles publication summaries.</idPurp>
+		<idAbs>RiverAnalysisTools comprises 7 interconnected geoprocessing tools organized into 3 Parts:
 Part 1 - River Bankline &amp; Polygon Extraction:
    - 1.1 Automated River Bankline, Polygon &amp; Centerline Extractor (RiverBodyExtractor)
 Part 2 - Historical Change &amp; Morphometric Analysis:
@@ -31,17 +31,17 @@ Part 3 - Channel Migration Forecasting &amp; Reporting:
    - 3.2 Summary Statistics &amp; Visual Insights (RiverSummaryStatistics)
 
 Author: Raihan Ahmad Khan (raihanahmadkhan@gmail.com)</idAbs>
-    <searchKeys>
-      <keyword>River Migration</keyword>
-      <keyword>Geomorphology</keyword>
-      <keyword>Bankline Extraction</keyword>
-      <keyword>Zero-GEE STAC</keyword>
-      <keyword>Sentinel-2</keyword>
-      <keyword>Landsat</keyword>
-      <keyword>Machine Learning</keyword>
-      <keyword>ArcGIS Pro</keyword>
-      <keyword>Transects</keyword>
-      <keyword>Hickin-Nanson</keyword>
-    </searchKeys>
-  </dataIdInfo>
-</metadata>
+		<searchKeys>
+			<keyword>River Migration</keyword>
+			<keyword>Geomorphology</keyword>
+			<keyword>Bankline Extraction</keyword>
+			<keyword>Zero-GEE STAC</keyword>
+			<keyword>Sentinel-2</keyword>
+			<keyword>Landsat</keyword>
+			<keyword>Machine Learning</keyword>
+			<keyword>ArcGIS Pro</keyword>
+			<keyword>Transects</keyword>
+			<keyword>Hickin-Nanson</keyword>
+		</searchKeys>
+	</dataIdInfo>
+	<distInfo><distributor><distorFormat><formatName>ArcToolbox Toolbox</formatName></distorFormat></distributor></distInfo></metadata>
