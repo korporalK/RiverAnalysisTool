@@ -8,8 +8,11 @@ High-level `RiverPipeline` facade tying Part 1 (Tool 1.1) through Part 3 (Tool 3
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any, Dict, Optional, Sequence, Union
+
+logger = logging.getLogger(__name__)
 
 from river_analysis.change import (
     BankChangeResult,

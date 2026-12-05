@@ -11,6 +11,11 @@ river_analysis
 
 from __future__ import annotations
 
+from river_analysis._logging import (
+    collect_environment_diagnostics,
+    configure_logging,
+    run_preflight_checks,
+)
 from river_analysis.change import (
     BankChangeResult,
     analyze_bank_change,
@@ -32,6 +37,9 @@ __version__ = "1.1.0"
 
 __all__ = [
     "__version__",
+    "configure_logging",
+    "collect_environment_diagnostics",
+    "run_preflight_checks",
     "CredentialsConfig",
     "ExtractionResult",
     "BankChangeResult",

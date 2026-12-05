@@ -11,6 +11,7 @@ Shapefile `.shp`, OpenFileGDB `.gdb`, CSV, JSON; ZERO `arcpy`).
 from __future__ import annotations
 
 import datetime
+import logging
 import math
 import os
 import re
@@ -37,6 +38,8 @@ from shapely.ops import transform as shapely_transform
 
 gdal.UseExceptions()
 ogr.UseExceptions()
+
+logger = logging.getLogger(__name__)
 
 _LINEAR_UNIT_FACTORS: Dict[str, float] = {
     "m": 1.0,
@@ -122,6 +125,9 @@ def split_vector_target(
     if m_gpkg:
         container = os.path.normpath(m_gpkg.group(1))
         lyr_part = (m_gpkg.group(2) or "").strip("/") or layer
+        if lyr_part and lyr_part.lower().startswith("main.") and len(lyr_part) > 5:
+            # ArcGIS Pro GeoPackage catalog paths often use `main.<layer>` SQLite schema prefix
+            lyr_part = lyr_part[5:]
         return container, lyr_part, "GPKG"
 
     ext = os.path.splitext(norm)[1].lower()
@@ -198,14 +204,31 @@ def list_layers(path: str) -> List[str]:
         ds = None
 
 
+def _resolve_ogr_layer(ds: Any, lyr_name: Optional[str], container: str, driver_name: str):
+    """Finds an OGR layer, handling ArcGIS `main.` GeoPackage prefixes and clear errors."""
+    if not lyr_name:
+        if ds.GetLayerCount() == 0:
+            raise RuntimeError(f"Datasource contains no layers: {container}")
+        return ds.GetLayerByIndex(0)
+
+    lyr = ds.GetLayerByName(lyr_name)
+    if lyr is None and driver_name == "GPKG" and lyr_name.lower().startswith("main.") and len(lyr_name) > 5:
+        stripped = lyr_name[5:]
+        lyr = ds.GetLayerByName(stripped)
+    if lyr is None:
+        avail = [ds.GetLayerByIndex(i).GetName() for i in range(ds.GetLayerCount())]
+        raise RuntimeError(
+            f"Layer {lyr_name!r} not found in {container}. Available layers: {avail}"
+        )
+    return lyr
+
+
 def get_crs(path: str, layer: Optional[str] = None) -> pyproj.CRS:
     """Returns the `pyproj.CRS` of a vector dataset/layer."""
     container, lyr_name, driver_name = split_vector_target(path, layer=layer)
     ds = _open_ogr_ds(container, driver_name, update=False)
     try:
-        lyr = ds.GetLayerByName(lyr_name) if lyr_name else ds.GetLayerByIndex(0)
-        if lyr is None:
-            raise RuntimeError(f"Layer {lyr_name!r} not found in {container}")
+        lyr = _resolve_ogr_layer(ds, lyr_name, container, driver_name)
         srs = lyr.GetSpatialRef()
         if srs is None:
             return pyproj.CRS("EPSG:4326")
@@ -238,11 +261,10 @@ def read_vector(
     Reads a vector layer from `.gpkg`, `.gdb`, `.shp`, or `.geojson` into a `VectorLayer`.
     """
     container, lyr_name, driver_name = split_vector_target(path, layer=layer)
+    logger.debug("Reading vector layer=%r from %s (%s)", lyr_name, container, driver_name)
     ds = _open_ogr_ds(container, driver_name, update=False)
     try:
-        lyr = ds.GetLayerByName(lyr_name) if lyr_name else ds.GetLayerByIndex(0)
-        if lyr is None:
-            raise RuntimeError(f"Layer {lyr_name!r} not found in {container}")
+        lyr = _resolve_ogr_layer(ds, lyr_name, container, driver_name)
         if where:
             lyr.SetAttributeFilter(where)
         srs = lyr.GetSpatialRef()
@@ -494,6 +516,7 @@ def write_vector(
             lyr.CreateFeature(feat)
             feat = None
         lyr.SyncToDisk()
+        logger.debug("Wrote %d features to %s (layer=%r)", len(geom_list), container, lyr_name)
     finally:
         ds = None
 

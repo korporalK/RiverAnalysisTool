@@ -34,20 +34,77 @@ import tempfile
 import time
 import uuid
 from collections import defaultdict
+from contextlib import contextmanager
+import logging
+import traceback
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
 # ---------------------------------------------------------------------------
-# Path Setup: Expose `src/` (river_analysis) and `scripts/` cleanly
+# Path Setup: Expose `src/` (river_analysis), `scripts/`, & matching-ABI `.venv`
 # ---------------------------------------------------------------------------
 _TOOLBOX_DIR = os.path.dirname(os.path.abspath(__file__))
 _SRC_DIR = os.path.join(_TOOLBOX_DIR, "src")
 _SCRIPTS_DIR = os.path.join(_TOOLBOX_DIR, "scripts")
+_LAST_IMPORT_ERROR: Optional[str] = None
 
-for _p in (_SRC_DIR, _SCRIPTS_DIR, _TOOLBOX_DIR):
-    if os.path.isdir(_p) and _p not in sys.path:
-        sys.path.insert(0, _p)
+
+def _read_pyvenv_major_minor(venv_root: str) -> Optional[Tuple[int, int]]:
+    cfg_path = os.path.join(venv_root, "pyvenv.cfg")
+    if not os.path.isfile(cfg_path):
+        return None
+    try:
+        with open(cfg_path, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                low = line.strip().lower()
+                if low.startswith("version_info") or low.startswith("version"):
+                    val = line.split("=", 1)[-1].strip()
+                    parts = val.split(".")
+                    if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+                        return int(parts[0]), int(parts[1])
+    except Exception:
+        return None
+    return None
+
+
+def _ensure_runtime_paths() -> None:
+    """
+    Ensures `src/`, `scripts/`, and (when present for ArcGIS Pro's base
+    Python) a matching-ABI `.venv` site-packages directory are on `sys.path`.
+    `.venv` site-packages are strictly appended so ArcGIS Pro native `arcpy`,
+    `osgeo`, and `numpy` retain priority even if ArcGIS Pro resets `sys.path`
+    between tool invocations.
+    """
+    for p in (_SRC_DIR, _SCRIPTS_DIR, _TOOLBOX_DIR):
+        if os.path.isdir(p) and p not in sys.path:
+            sys.path.insert(0, p)
+
+    candidates: List[str] = []
+    extra = os.environ.get("RIVER_ANALYSIS_EXTRA_SITE_PACKAGES", "").strip()
+    if extra:
+        candidates.append(extra)
+
+    venv_root = os.path.join(_TOOLBOX_DIR, ".venv")
+    if os.path.isdir(venv_root):
+        venv_mm = _read_pyvenv_major_minor(venv_root)
+        if venv_mm is None or venv_mm == sys.version_info[:2]:
+            candidates.append(os.path.join(venv_root, "Lib", "site-packages"))
+            candidates.append(
+                os.path.join(
+                    venv_root,
+                    "lib",
+                    f"python{sys.version_info.major}.{sys.version_info.minor}",
+                    "site-packages",
+                )
+            )
+
+    for sp in candidates:
+        if sp and os.path.isdir(sp) and sp not in sys.path:
+            sys.path.append(sp)
+
+
+_ensure_runtime_paths()
 
 # ---------------------------------------------------------------------------
 # ArcPy Import with Headless Fallback Shim
@@ -442,11 +499,152 @@ def _parse_horizons(text: str) -> List[int]:
 
 def _try_import_river_analysis():
     """Returns the open-source `river_analysis` package if available on sys.path."""
+    global _LAST_IMPORT_ERROR
+    _ensure_runtime_paths()
     try:
         import river_analysis  # type: ignore
+
+        _LAST_IMPORT_ERROR = None
         return river_analysis
-    except ImportError:
+    except ImportError as exc:
+        _LAST_IMPORT_ERROR = f"{type(exc).__name__}: {exc}"
         return None
+
+
+def _resolve_log_path(tool_name: str) -> str:
+    """Returns a writable per-run debug log path under `<repo>/GpMessages/` or temp."""
+    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    fname = f"{tool_name}_{stamp}_{os.getpid()}.log"
+    for base in (os.path.join(_TOOLBOX_DIR, "GpMessages"), tempfile.gettempdir()):
+        try:
+            os.makedirs(base, exist_ok=True)
+            probe = os.path.join(base, f".probe_{os.getpid()}")
+            with open(probe, "w", encoding="utf-8") as fh:
+                fh.write("ok")
+            os.remove(probe)
+            return os.path.join(base, fname)
+        except Exception:
+            continue
+    return os.path.join(tempfile.gettempdir(), fname)
+
+
+def _resolve_default_output_container(
+    explicit_out: Optional[str],
+    fallback_filename: str,
+) -> str:
+    """Resolves output GDB/GPKG path safely without falling back to read-only CWD."""
+    if explicit_out and str(explicit_out).strip():
+        return str(explicit_out).strip()
+
+    ws = getattr(arcpy.env, "workspace", None)
+    if ws:
+        ws_str = str(ws).strip()
+        ws_low = ws_str.lower()
+        if ws_low.endswith((".gdb", ".gpkg")) and os.path.exists(ws_str):
+            return ws_str
+        if os.path.isdir(ws_str):
+            return os.path.join(ws_str, fallback_filename)
+
+    scratch_gdb = getattr(arcpy.env, "scratchGDB", None)
+    if scratch_gdb and str(scratch_gdb).strip():
+        sg_str = str(scratch_gdb).strip()
+        if os.path.exists(os.path.dirname(os.path.abspath(sg_str))):
+            return sg_str
+
+    for base in (os.path.join(_TOOLBOX_DIR, "outputs"), tempfile.gettempdir()):
+        try:
+            os.makedirs(base, exist_ok=True)
+            return os.path.join(base, fallback_filename)
+        except Exception:
+            continue
+    return os.path.join(tempfile.gettempdir(), fallback_filename)
+
+
+@contextmanager
+def _tool_log_context(tool_name: str, summary_inputs: Optional[Dict[str, Any]] = None):
+    """
+    Sets up structured logging to both ArcGIS Pro Messages and a per-run
+    debug log file inside `GpMessages/`, logging timing and tracebacks on failure.
+    """
+    _ensure_runtime_paths()
+    log_path = _resolve_log_path(tool_name)
+    t0 = time.perf_counter()
+    ra = _try_import_river_analysis()
+    logger: Optional[logging.Logger] = None
+    fallback_fh: Optional[logging.FileHandler] = None
+
+    if ra is not None:
+        try:
+            from river_analysis._logging import configure_logging  # type: ignore
+
+            logger, log_path_res = configure_logging(
+                level="INFO",
+                log_file=log_path,
+                arcpy_module=arcpy,
+                logger_name="river_analysis",
+            )
+            if log_path_res:
+                log_path = log_path_res
+        except Exception:
+            logger = None
+
+    if logger is None:
+        logger = logging.getLogger("river_analysis.toolbox")
+        logger.setLevel(logging.INFO)
+        try:
+            fallback_fh = logging.FileHandler(log_path, mode="a", encoding="utf-8")
+            fallback_fh.setFormatter(logging.Formatter("%(asctime)s | %(levelname)-7s | %(message)s"))
+            logger.addHandler(fallback_fh)
+        except Exception:
+            fallback_fh = None
+
+    arcpy.AddMessage(f"[{tool_name}] Python: {sys.executable} | Log file: {log_path}")
+    logger.info(
+        "Starting %s | Python=%s | river_analysis=%s | ARCPY_NATIVE=%s",
+        tool_name,
+        sys.executable,
+        getattr(ra, "__version__", "unavailable") if ra is not None else f"unavailable ({_LAST_IMPORT_ERROR})",
+        ARCPY_NATIVE,
+    )
+    if ra is None and _LAST_IMPORT_ERROR:
+        msg = (
+            f"river_analysis package could not be imported ({_LAST_IMPORT_ERROR}); "
+            "using scripts/ fallback. Run `river-analysis doctor` or `scripts/setup_environment.py` "
+            "if missing dependencies occur."
+        )
+        arcpy.AddWarning(msg)
+        logger.warning(msg)
+    if summary_inputs:
+        logger.info("Resolved inputs: %s", summary_inputs)
+
+    try:
+        yield log_path
+    except Exception as exc:
+        elapsed = time.perf_counter() - t0
+        tb = traceback.format_exc()
+        logger.error("%s FAILED after %.2fs: %s\n%s", tool_name, elapsed, exc, tb)
+        arcpy.AddError(f"[{tool_name}] Failed after {elapsed:.2f}s: {exc}. Full trace saved to: {log_path}")
+        raise
+    else:
+        elapsed = time.perf_counter() - t0
+        logger.info("%s completed cleanly in %.2fs", tool_name, elapsed)
+        arcpy.AddMessage(f"[{tool_name}] Completed cleanly in {elapsed:.2f}s (log: {log_path})")
+    finally:
+        if fallback_fh is not None and logger is not None:
+            try:
+                logger.removeHandler(fallback_fh)
+                fallback_fh.close()
+            except Exception:
+                pass
+        else:
+            root_ra = logging.getLogger("river_analysis")
+            for h in list(root_ra.handlers):
+                if getattr(h, "_ra_managed", False):
+                    try:
+                        root_ra.removeHandler(h)
+                        h.close()
+                    except Exception:
+                        pass
 
 
 def _populate_date_field_choices(layer_param: Any, date_param: Any) -> None:
@@ -2246,7 +2444,8 @@ class RiverBodyExtractor(object):
         use_dem_barrier = bool(pm["use_dem_barrier"].value) if pm["use_dem_barrier"].value is not None else False
         barrier_relief_m = float(pm["barrier_relief_m"].value) if pm["barrier_relief_m"].value is not None else 30.0
         relief_mode = _param_text(pm.get("relief_mode")) or "hand"
-        out_gdb = _param_text(pm["out_gdb"]) or None
+        raw_out_gdb = _resolve_arcgis_output_path(_param_text(pm["out_gdb"]))
+        out_gdb = _resolve_default_output_container(raw_out_gdb, "river_banklines.gpkg")
         out_lb = _param_text(pm["out_left_bank"]) or "Annual_Left_Banks"
         out_rb = _param_text(pm["out_right_bank"]) or "Annual_Right_Banks"
         out_poly = _param_text(pm.get("out_polygon")) or "Annual_River_Polygons"
@@ -2273,44 +2472,100 @@ class RiverBodyExtractor(object):
             usgs_app_token=_param_text(pm["usgs_app_token"]),
             pc_subscription_key=_param_text(pm["pc_subscription_key"]),
         )
-        ra = _try_import_river_analysis()
-        if ra is not None:
-            from river_analysis.credentials import CredentialsConfig  # type: ignore
-            from river_analysis.extraction import extract_banklines  # type: ignore
+        with _tool_log_context(
+            "RiverBodyExtractor",
+            {
+                "guide_fc": guide_fc,
+                "yaml_path": yaml_path,
+                "mode": extraction_mode,
+                "years": f"{start_year}-{end_year}",
+                "out_gdb": out_gdb,
+            },
+        ):
+            ra = _try_import_river_analysis()
+            if ra is not None:
+                from river_analysis.credentials import CredentialsConfig  # type: ignore
+                from river_analysis.extraction import extract_banklines  # type: ignore
 
-            creds_cfg = CredentialsConfig.resolve(
-                cdse_client_id=_param_text(pm["cdse_client_id"]) or None,
-                cdse_client_secret=_param_text(pm["cdse_client_secret"]) or None,
-                cdse_username=_param_text(pm["cdse_username"]) or None,
-                cdse_password=_param_text(pm["cdse_password"]) or None,
-                usgs_username=_param_text(pm["usgs_username"]) or None,
-                usgs_token=_param_text(pm["usgs_app_token"]) or None,
-                pc_subscription_key=_param_text(pm["pc_subscription_key"]) or None,
-                credentials_file=_param_text(pm["credentials_json_file"]) or None,
-            )
-            arcpy.AddMessage(
-                f"Extraction mode: {extraction_mode} | Credentials summary: {creds_cfg.redacted_dict()}"
-            )
-            source_mode = EXTRACTION_MODE_TO_SOURCE_MODE.get(extraction_mode, "nogee_stac")
-            ext_opt_kwargs = _filter_supported_kwargs(
-                extract_banklines,
-                {
-                    "kernel_radius": kernel_radius,
-                    "metric_crs_mode": metric_crs_mode,
-                    "hls_harmonize": hls_harmonize,
-                    "min_corridor_missing_pct": min_corridor_missing_pct,
-                    "voronoi_step_m": voronoi_step_m,
-                    "relief_mode": relief_mode,
-                    "snap_search_dist_m": snap_search_dist_m,
-                    "raster_storage_mode": raster_storage_mode,
-                    "corridor_chunk_km": corridor_chunk_km,
-                    "early_stop_coverage_pct": early_stop_coverage_pct,
-                },
-            )
-            result = extract_banklines(
-                guide_polyline=guide_fc,
-                river_config=yaml_path,
-                source_mode=source_mode,
+                creds_cfg = CredentialsConfig.resolve(
+                    cdse_client_id=_param_text(pm["cdse_client_id"]) or None,
+                    cdse_client_secret=_param_text(pm["cdse_client_secret"]) or None,
+                    cdse_username=_param_text(pm["cdse_username"]) or None,
+                    cdse_password=_param_text(pm["cdse_password"]) or None,
+                    usgs_username=_param_text(pm["usgs_username"]) or None,
+                    usgs_token=_param_text(pm["usgs_app_token"]) or None,
+                    pc_subscription_key=_param_text(pm["pc_subscription_key"]) or None,
+                    credentials_file=_param_text(pm["credentials_json_file"]) or None,
+                )
+                arcpy.AddMessage(
+                    f"Extraction mode: {extraction_mode} | Output container: {out_gdb} | Credentials summary: {creds_cfg.redacted_dict()}"
+                )
+                source_mode = EXTRACTION_MODE_TO_SOURCE_MODE.get(extraction_mode, "nogee_stac")
+                ext_opt_kwargs = _filter_supported_kwargs(
+                    extract_banklines,
+                    {
+                        "kernel_radius": kernel_radius,
+                        "metric_crs_mode": metric_crs_mode,
+                        "hls_harmonize": hls_harmonize,
+                        "min_corridor_missing_pct": min_corridor_missing_pct,
+                        "voronoi_step_m": voronoi_step_m,
+                        "relief_mode": relief_mode,
+                        "snap_search_dist_m": snap_search_dist_m,
+                        "raster_storage_mode": raster_storage_mode,
+                        "corridor_chunk_km": corridor_chunk_km,
+                        "early_stop_coverage_pct": early_stop_coverage_pct,
+                    },
+                )
+                result = extract_banklines(
+                    guide_polyline=guide_fc,
+                    river_config=yaml_path,
+                    source_mode=source_mode,
+                    start_year=start_year,
+                    end_year=end_year,
+                    sensor_type=sensor_type,
+                    buffer_km=buffer_km,
+                    trim_km=trim_km,
+                    water_offset=water_offset,
+                    min_area_ha=min_area_ha,
+                    out_path=out_gdb,
+                    out_left_bank=out_lb,
+                    out_right_bank=out_rb,
+                    out_centerline=out_cl,
+                    out_polygon=out_poly,
+                    tiles_dir=imagery_source or None,
+                    dem_path=dem_path,
+                    use_dem_barrier=use_dem_barrier,
+                    barrier_relief_m=barrier_relief_m,
+                    enable_landsat_infill=enable_infill,
+                    water_index_method=water_index_method,
+                    credentials=creds_cfg,
+                    max_workers=parallel_cores if parallel_cores > 0 else 8,
+                    write_intermediate_layers=save_monthly,
+                    **ext_opt_kwargs,
+                )
+                arcpy.AddMessage(
+                    f"Extracted {getattr(result, 'left_count', '?')} Left & {getattr(result, 'right_count', '?')} "
+                    f"Right banklines across years {getattr(result, 'years_extracted', getattr(result, 'years', []))}"
+                    f" -> {getattr(result, 'out_path', out_gdb)}"
+                )
+                return result
+
+            arcpy.AddMessage(f"Extraction mode: {extraction_mode} | Credentials summary: {redact_credentials(creds)}")
+
+            if extraction_mode == EXTRACTION_MODES[0] and yaml_path:
+                from scripts.run_nogee_corridor import main as nogee_main
+                from scripts.utils_config import load_river_config
+
+                cfg = load_river_config(yaml_path)
+                for yr in range(start_year, end_year + 1):
+                    nogee_main(["--river", cfg.river.id, "--year", str(yr)])
+                return {"status": "completed", "mode": extraction_mode, "river": cfg.river.id}
+
+            from RiverBodyExtractor import run_river_body_extractor
+
+            return run_river_body_extractor(
+                guide_fc=guide_fc,
+                imagery_source=imagery_source,
                 start_year=start_year,
                 end_year=end_year,
                 sensor_type=sensor_type,
@@ -2318,62 +2573,17 @@ class RiverBodyExtractor(object):
                 trim_km=trim_km,
                 water_offset=water_offset,
                 min_area_ha=min_area_ha,
-                out_path=out_gdb,
+                out_gdb=out_gdb,
                 out_left_bank=out_lb,
                 out_right_bank=out_rb,
-                out_centerline=out_cl,
-                out_polygon=out_poly,
-                tiles_dir=imagery_source or None,
+                save_monthly=save_monthly,
+                n_jobs=parallel_cores,
                 dem_path=dem_path,
                 use_dem_barrier=use_dem_barrier,
                 barrier_relief_m=barrier_relief_m,
                 enable_landsat_infill=enable_infill,
                 water_index_method=water_index_method,
-                credentials=creds_cfg,
-                max_workers=parallel_cores if parallel_cores > 0 else 8,
-                write_intermediate_layers=save_monthly,
-                **ext_opt_kwargs,
             )
-            arcpy.AddMessage(
-                f"Extracted {getattr(result, 'left_count', '?')} Left & {getattr(result, 'right_count', '?')} "
-                f"Right banklines across years {getattr(result, 'years_extracted', getattr(result, 'years', []))}."
-            )
-            return result
-
-        arcpy.AddMessage(f"Extraction mode: {extraction_mode} | Credentials summary: {redact_credentials(creds)}")
-
-        if extraction_mode == EXTRACTION_MODES[0] and yaml_path:
-            from scripts.run_nogee_corridor import main as nogee_main
-            from scripts.utils_config import load_river_config
-
-            cfg = load_river_config(yaml_path)
-            for yr in range(start_year, end_year + 1):
-                nogee_main(["--river", cfg.river.id, "--year", str(yr)])
-            return {"status": "completed", "mode": extraction_mode, "river": cfg.river.id}
-
-        from RiverBodyExtractor import run_river_body_extractor
-
-        return run_river_body_extractor(
-            guide_fc=guide_fc,
-            imagery_source=imagery_source,
-            start_year=start_year,
-            end_year=end_year,
-            sensor_type=sensor_type,
-            buffer_km=buffer_km,
-            trim_km=trim_km,
-            water_offset=water_offset,
-            min_area_ha=min_area_ha,
-            out_gdb=out_gdb,
-            out_left_bank=out_lb,
-            out_right_bank=out_rb,
-            save_monthly=save_monthly,
-            n_jobs=parallel_cores,
-            dem_path=dem_path,
-            use_dem_barrier=use_dem_barrier,
-            barrier_relief_m=barrier_relief_m,
-            enable_landsat_infill=enable_infill,
-            water_index_method=water_index_method,
-        )
 
 
 # =============================================================================
@@ -2602,50 +2812,62 @@ class RiverBankChangeAnalysis(object):
         date_field = _param_text(parameters[2])
         spacing_val = _param_text(parameters[3]) or "100 Meters"
         out_baseline = _resolve_arcgis_output_path(_param_text(parameters[4]))
-        out_transects = _resolve_arcgis_output_path(_param_text(parameters[5])) or "river_change_statistics.gpkg"
+        out_transects = _resolve_arcgis_output_path(_param_text(parameters[5]))
+        if not out_transects:
+            out_transects = _resolve_default_output_container(None, "river_change_statistics.gpkg")
         out_intersects = _resolve_arcgis_output_path(_param_text(parameters[6]))
 
-        ra = _try_import_river_analysis()
-        if ra is not None:
-            from river_analysis.change import analyze_bank_change  # type: ignore
+        with _tool_log_context(
+            "RiverBankChangeAnalysis",
+            {
+                "left_fc": left_fc,
+                "right_fc": right_fc,
+                "date_field": date_field,
+                "spacing": spacing_val,
+                "out_transects": out_transects,
+            },
+        ):
+            ra = _try_import_river_analysis()
+            if ra is not None:
+                from river_analysis.change import analyze_bank_change  # type: ignore
 
-            ts_arg: Any = "auto" if spacing_val.strip().lower() == "auto" else parse_linear_unit(spacing_val, 100.0)
-            opt_kwargs = _filter_supported_kwargs(
-                analyze_bank_change,
-                {
-                    "offset_w_mult": float(pm["offset_w_mult"].value) if pm["offset_w_mult"].value is not None else 1.35,
-                    "baseline_smooth_w_mult": float(pm["baseline_smooth_w_mult"].value) if pm["baseline_smooth_w_mult"].value is not None else 4.0,
-                    "length_w_p95_mult": float(pm["length_w_p95_mult"].value) if pm["length_w_p95_mult"].value is not None else 1.45,
-                    "transect_smooth_w_mult": float(pm["transect_smooth_w_mult"].value) if pm["transect_smooth_w_mult"].value is not None else 15.0,
-                    "default_uncy_m": float(pm["default_uncy_m"].value) if pm["default_uncy_m"].value is not None else 10.0,
-                    "auto_orient_banks": bool(pm["auto_orient_banks"].value) if pm["auto_orient_banks"].value is not None else True,
-                    "multi_hit_policy": _param_text(pm.get("multi_hit_policy")) or "continuity",
-                },
-            )
-            res = analyze_bank_change(
-                left_bank=left_fc,
-                right_bank=right_fc,
+                ts_arg: Any = "auto" if spacing_val.strip().lower() == "auto" else parse_linear_unit(spacing_val, 100.0)
+                opt_kwargs = _filter_supported_kwargs(
+                    analyze_bank_change,
+                    {
+                        "offset_w_mult": float(pm["offset_w_mult"].value) if pm["offset_w_mult"].value is not None else 1.35,
+                        "baseline_smooth_w_mult": float(pm["baseline_smooth_w_mult"].value) if pm["baseline_smooth_w_mult"].value is not None else 4.0,
+                        "length_w_p95_mult": float(pm["length_w_p95_mult"].value) if pm["length_w_p95_mult"].value is not None else 1.45,
+                        "transect_smooth_w_mult": float(pm["transect_smooth_w_mult"].value) if pm["transect_smooth_w_mult"].value is not None else 15.0,
+                        "default_uncy_m": float(pm["default_uncy_m"].value) if pm["default_uncy_m"].value is not None else 10.0,
+                        "auto_orient_banks": bool(pm["auto_orient_banks"].value) if pm["auto_orient_banks"].value is not None else True,
+                        "multi_hit_policy": _param_text(pm.get("multi_hit_policy")) or "continuity",
+                    },
+                )
+                res = analyze_bank_change(
+                    left_bank=left_fc,
+                    right_bank=right_fc,
+                    date_field=date_field,
+                    transect_spacing=ts_arg,
+                    out_transects=out_transects,
+                    out_baseline=out_baseline,
+                    out_intersects=out_intersects,
+                    **opt_kwargs,
+                )
+                _notify_output_parameter(4, getattr(res, "baseline_path", out_baseline))
+                _notify_output_parameter(5, getattr(res, "transects_path", out_transects))
+                _notify_output_parameter(6, getattr(res, "intersects_path", out_intersects))
+                return res
+
+            return run_river_analysis(
+                left_fc=left_fc,
+                right_fc=right_fc,
                 date_field=date_field,
-                transect_spacing=ts_arg,
-                out_transects=out_transects,
-                out_baseline=out_baseline,
-                out_intersects=out_intersects,
-                **opt_kwargs,
+                spacing=spacing_val,
+                output_baseline_fc=out_baseline,
+                output_fc=out_transects,
+                output_intersections_fc=out_intersects,
             )
-            _notify_output_parameter(4, getattr(res, "baseline_path", out_baseline))
-            _notify_output_parameter(5, getattr(res, "transects_path", out_transects))
-            _notify_output_parameter(6, getattr(res, "intersects_path", out_intersects))
-            return res
-
-        return run_river_analysis(
-            left_fc=left_fc,
-            right_fc=right_fc,
-            date_field=date_field,
-            spacing=spacing_val,
-            output_baseline_fc=out_baseline,
-            output_fc=out_transects,
-            output_intersections_fc=out_intersects,
-        )
 
 
 # =============================================================================
@@ -2947,11 +3169,15 @@ class CustomPeriodChangeCalculator(object):
             if pm["default_uncy_m"].value is not None and float(pm["default_uncy_m"].value) < 0:
                 pm["default_uncy_m"].setErrorMessage("Default Positional Uncertainty cannot be negative.")
 
+        mode_str = _param_text(parameters[4]) or "Custom Selection (Specify in Table Below)"
         p_periods = parameters[5]
         raw_val = p_periods.value if p_periods.value is not None else p_periods.values
         pairs = _parse_period_combinations_helper(raw_val, p_periods.valueAsText)
         if not pairs:
-            p_periods.setErrorMessage("At least one period combination (Start Date and End Date) must be specified.")
+            if "custom" in mode_str.lower():
+                p_periods.setErrorMessage("At least one period combination (Start Date and End Date) must be specified.")
+            else:
+                p_periods.clearMessage()
             return
 
         for idx, (s_date, e_date) in enumerate(pairs):
@@ -2972,13 +3198,10 @@ class CustomPeriodChangeCalculator(object):
         p_transects = _resolve_arcgis_dataset_path(_param_text(parameters[0]))
         p_points = _resolve_arcgis_dataset_path(_param_text(parameters[1]))
         p_baseline = _resolve_arcgis_dataset_path(_param_text(parameters[2]))
-        date_field = _param_text(parameters[3])
-        period_mode = _param_text(parameters[4])
+        date_field = _param_text(parameters[3]) or "DSAS_date"
+        period_mode = _param_text(parameters[4]) or "Custom Selection (Specify in Table Below)"
         raw_val = parameters[5].value if parameters[5].value is not None else parameters[5].values
         period_combos = _parse_period_combinations_helper(raw_val, parameters[5].valueAsText)
-
-        if not period_combos:
-            raise ValueError("No period combinations were specified. Please select or enter at least one period.")
 
         unique_pairs = []
         seen = set()
@@ -2987,33 +3210,50 @@ class CustomPeriodChangeCalculator(object):
                 seen.add((s_d, e_d))
                 unique_pairs.append((s_d, e_d))
 
-        if not unique_pairs:
+        if not unique_pairs and "custom" in period_mode.lower():
             raise ValueError("No valid period combinations with Start Date < End Date were found.")
 
-        ra = _try_import_river_analysis()
-        if ra is not None:
-            from river_analysis.change import calculate_custom_period_change  # type: ignore
+        with _tool_log_context(
+            "CustomPeriodChangeCalculator",
+            {
+                "transects": p_transects,
+                "intersects": p_points,
+                "baseline": p_baseline,
+                "period_mode": period_mode,
+                "n_periods": len(unique_pairs),
+            },
+        ):
+            ra = _try_import_river_analysis()
+            if ra is not None:
+                from river_analysis.change import calculate_custom_period_change  # type: ignore
 
-            formatted_pairs = [(_format_date_helper(s_d), _format_date_helper(e_d)) for s_d, e_d in unique_pairs]
-            opt_kwargs = _filter_supported_kwargs(
-                calculate_custom_period_change,
-                {
-                    "multi_hit_policy": _param_text(pm.get("multi_hit_policy")) or "continuity",
-                    "default_uncy_m": float(pm["default_uncy_m"].value) if "default_uncy_m" in pm and pm["default_uncy_m"].value is not None else 10.0,
-                },
-            )
-            return calculate_custom_period_change(
-                transects=p_transects,
-                intersects=p_points,
-                baseline=p_baseline,
-                date_field=date_field,
-                period_mode=period_mode,
-                period_combinations=formatted_pairs,
-                out_transects=p_transects,
-                **opt_kwargs,
-            )
+                formatted_pairs = (
+                    [(_format_date_helper(s_d), _format_date_helper(e_d)) for s_d, e_d in unique_pairs]
+                    if unique_pairs
+                    else None
+                )
+                opt_kwargs = _filter_supported_kwargs(
+                    calculate_custom_period_change,
+                    {
+                        "multi_hit_policy": _param_text(pm.get("multi_hit_policy")) or "continuity",
+                        "default_uncy_m": float(pm["default_uncy_m"].value) if "default_uncy_m" in pm and pm["default_uncy_m"].value is not None else 10.0,
+                    },
+                )
+                return calculate_custom_period_change(
+                    transects=p_transects,
+                    intersects=p_points,
+                    baseline=p_baseline,
+                    date_field=date_field,
+                    period_mode=period_mode,
+                    period_combinations=formatted_pairs,
+                    out_transects=p_transects,
+                    **opt_kwargs,
+                )
 
-        all_needed_dates = {s_d for s_d, _ in unique_pairs} | {e_d for _, e_d in unique_pairs}
+            if not unique_pairs:
+                raise ValueError("No period combinations were found for legacy ArcPy fallback.")
+
+            all_needed_dates = {s_d for s_d, _ in unique_pairs} | {e_d for _, e_d in unique_pairs}
         arcpy.AddMessage(
             f"Calculating {len(unique_pairs)} period combination(s) across {len(all_needed_dates)} survey date(s)..."
         )
@@ -3280,41 +3520,50 @@ class BanklineMorphometricsCalculator(object):
         date_field = _param_text(parameters[3]) or "DSAS_date"
         out_transects = _resolve_arcgis_output_path(_param_text(parameters[4]))
 
-        ra = _try_import_river_analysis()
-        if ra is not None:
-            from river_analysis.morphometrics import compute_morphometrics  # type: ignore
+        with _tool_log_context(
+            "BanklineMorphometricsCalculator",
+            {
+                "in_transects": in_transects,
+                "in_intersects": in_intersects,
+                "in_baseline": in_baseline,
+                "out_transects": out_transects or in_transects,
+            },
+        ):
+            ra = _try_import_river_analysis()
+            if ra is not None:
+                from river_analysis.morphometrics import compute_morphometrics  # type: ignore
 
-            opt_kwargs = _filter_supported_kwargs(
-                compute_morphometrics,
-                {
-                    "curvature_smooth_window_w": float(pm["curvature_smooth_window_w"].value) if pm["curvature_smooth_window_w"].value is not None else 1.0,
-                    "sinuosity_window_w": float(pm["sinuosity_window_w"].value) if pm["sinuosity_window_w"].value is not None else 10.0,
-                    "spatial_var_window_w": float(pm["spatial_var_window_w"].value) if pm["spatial_var_window_w"].value is not None else 5.0,
-                    "neck_min_arc_w": float(pm["neck_min_arc_w"].value) if pm["neck_min_arc_w"].value is not None else 4.0,
-                    "multi_hit_policy": _param_text(pm.get("multi_hit_policy")) or "continuity",
-                    "default_uncy_m": float(pm["default_uncy_m"].value) if pm["default_uncy_m"].value is not None else 10.0,
-                },
-            )
-            res = compute_morphometrics(
-                transects=in_transects,
-                intersects=in_intersects,
-                baseline=in_baseline,
+                opt_kwargs = _filter_supported_kwargs(
+                    compute_morphometrics,
+                    {
+                        "curvature_smooth_window_w": float(pm["curvature_smooth_window_w"].value) if pm["curvature_smooth_window_w"].value is not None else 1.0,
+                        "sinuosity_window_w": float(pm["sinuosity_window_w"].value) if pm["sinuosity_window_w"].value is not None else 10.0,
+                        "spatial_var_window_w": float(pm["spatial_var_window_w"].value) if pm["spatial_var_window_w"].value is not None else 5.0,
+                        "neck_min_arc_w": float(pm["neck_min_arc_w"].value) if pm["neck_min_arc_w"].value is not None else 4.0,
+                        "multi_hit_policy": _param_text(pm.get("multi_hit_policy")) or "continuity",
+                        "default_uncy_m": float(pm["default_uncy_m"].value) if pm["default_uncy_m"].value is not None else 10.0,
+                    },
+                )
+                res = compute_morphometrics(
+                    transects=in_transects,
+                    intersects=in_intersects,
+                    baseline=in_baseline,
+                    date_field=date_field,
+                    out_transects=out_transects or in_transects,
+                    **opt_kwargs,
+                )
+                _notify_output_parameter(4, res.get("out_transects") if isinstance(res, dict) else (out_transects or in_transects))
+                return res
+
+            from BanklineMorphometrics import calculate_bankline_morphometrics
+
+            return calculate_bankline_morphometrics(
+                transects_fc=in_transects,
+                intersects_fc=in_intersects,
+                baseline_fc=in_baseline,
+                out_transects_fc=out_transects,
                 date_field=date_field,
-                out_transects=out_transects or in_transects,
-                **opt_kwargs,
             )
-            _notify_output_parameter(4, res.get("out_transects") if isinstance(res, dict) else (out_transects or in_transects))
-            return res
-
-        from BanklineMorphometrics import calculate_bankline_morphometrics
-
-        return calculate_bankline_morphometrics(
-            transects_fc=in_transects,
-            intersects_fc=in_intersects,
-            baseline_fc=in_baseline,
-            out_transects_fc=out_transects,
-            date_field=date_field,
-        )
 
 
 # =============================================================================
@@ -3498,42 +3747,46 @@ class ChannelDynamicsCalculator(object):
         period_combinations_text = parameters[2].valueAsText
         comb = period_combinations if period_combinations is not None else period_combinations_text
 
-        ra = _try_import_river_analysis()
-        if ra is not None:
-            from river_analysis.dynamics import classify_channel_dynamics  # type: ignore
+        with _tool_log_context(
+            "ChannelDynamicsCalculator",
+            {"input_fc": input_fc, "period_mode": period_mode},
+        ):
+            ra = _try_import_river_analysis()
+            if ra is not None:
+                from river_analysis.dynamics import classify_channel_dynamics  # type: ignore
 
-            parsed_comb = None
-            if comb:
-                pairs = _parse_period_combinations_helper(period_combinations, period_combinations_text)
-                if pairs:
-                    parsed_comb = [(_format_date_helper(s), _format_date_helper(e)) for s, e in pairs]
-            intersects_path = _resolve_arcgis_dataset_path(_param_text(pm.get("in_intersects"))) if "in_intersects" in pm else None
-            date_field = _param_text(pm.get("date_field")) or "DSAS_date"
-            dyn_cfg_txt = _param_text(pm.get("dynamics_config"))
-            dyn_cfg = json.loads(dyn_cfg_txt) if dyn_cfg_txt else None
-            opt_kwargs = _filter_supported_kwargs(
-                classify_channel_dynamics,
-                {
-                    "intersects": intersects_path or None,
-                    "date_field": date_field,
-                    "dynamics_config": dyn_cfg,
-                },
+                parsed_comb = None
+                if comb:
+                    pairs = _parse_period_combinations_helper(period_combinations, period_combinations_text)
+                    if pairs:
+                        parsed_comb = [(_format_date_helper(s), _format_date_helper(e)) for s, e in pairs]
+                intersects_path = _resolve_arcgis_dataset_path(_param_text(pm.get("in_intersects"))) if "in_intersects" in pm else None
+                date_field = _param_text(pm.get("date_field")) or "DSAS_date"
+                dyn_cfg_txt = _param_text(pm.get("dynamics_config"))
+                dyn_cfg = json.loads(dyn_cfg_txt) if dyn_cfg_txt else None
+                opt_kwargs = _filter_supported_kwargs(
+                    classify_channel_dynamics,
+                    {
+                        "intersects": intersects_path or None,
+                        "date_field": date_field,
+                        "dynamics_config": dyn_cfg,
+                    },
+                )
+                return classify_channel_dynamics(
+                    transects=input_fc,
+                    period_mode=period_mode,
+                    period_combinations=parsed_comb,
+                    out_transects=input_fc,
+                    **opt_kwargs,
+                )
+
+            from ChannelDynamicsCalculator import calculate_channel_dynamics
+
+            return calculate_channel_dynamics(
+                input_fc=input_fc,
+                param_mode=period_mode,
+                param_combinations=comb,
             )
-            return classify_channel_dynamics(
-                transects=input_fc,
-                period_mode=period_mode,
-                period_combinations=parsed_comb,
-                out_transects=input_fc,
-                **opt_kwargs,
-            )
-
-        from ChannelDynamicsCalculator import calculate_channel_dynamics
-
-        return calculate_channel_dynamics(
-            input_fc=input_fc,
-            param_mode=period_mode,
-            param_combinations=comb,
-        )
 
 
 # =============================================================================
@@ -3878,67 +4131,77 @@ class RiverMigrationForecaster(object):
         sample_weight_mode = _param_text(pm.get("sample_weight_mode")) or "inverse_dt_overlap"
         use_log_width = bool(pm["use_log_width"].value) if "use_log_width" in pm and pm["use_log_width"].value is not None else True
 
-        ra = _try_import_river_analysis()
-        if ra is not None:
-            from river_analysis.forecasting import forecast_migration  # type: ignore
-
-            fm_kwargs: Dict[str, Any] = {
-                "transects": in_transects,
-                "intersects": in_intersects,
-                "baseline": in_baseline,
-                "date_field": date_field,
-                "forecast_horizons": forecast_horizons,
+        with _tool_log_context(
+            "RiverMigrationForecaster",
+            {
+                "in_transects": in_transects,
+                "in_intersects": in_intersects,
+                "horizons": forecast_horizons,
                 "model_family": model_family,
-                "out_forecast_banklines": out_banklines,
-                "out_forecast_centerlines": out_centerlines,
-                "out_forecast_polygons": out_polygons,
-                "out_hazard_corridor": out_corridor,
-                "out_metrics_table": out_metrics,
-                "out_figures_dir": out_figures,
-            }
-            optional_map: Dict[str, Any] = {
-                "strict_causal_features": strict_causal,
-                "min_width_ratio": min_width_ratio,
-                "uncertainty_method": uncertainty_method,
-                "spatial_cv_folds": spatial_cv_folds,
-                "spatial_buffer_transects": spatial_buffer_transects,
-                "include_extended_models": include_extended_models,
-                "sample_weight_mode": sample_weight_mode,
-                "use_log_width": use_log_width,
-            }
-            fm_sig = inspect.signature(forecast_migration)
-            has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in fm_sig.parameters.values())
-            mw_param = fm_sig.parameters.get("min_width_m")
-            if min_width_m is not None:
-                optional_map["min_width_m"] = min_width_m
-            elif has_var_kw or (mw_param is not None and mw_param.default is None):
-                optional_map["min_width_m"] = None
-            fm_kwargs.update(_filter_supported_kwargs(forecast_migration, optional_map))
+                "out_banklines": out_banklines,
+            },
+        ):
+            ra = _try_import_river_analysis()
+            if ra is not None:
+                from river_analysis.forecasting import forecast_migration  # type: ignore
 
-            res = forecast_migration(**fm_kwargs)
-            _notify_output_parameter(6, getattr(res, "banklines_path", getattr(res, "out_forecast_banklines", out_banklines)))
-            _notify_output_parameter(7, getattr(res, "centerlines_path", getattr(res, "out_forecast_centerlines", out_centerlines)))
-            _notify_output_parameter(8, getattr(res, "polygons_path", getattr(res, "out_forecast_polygons", out_polygons)))
-            _notify_output_parameter(9, getattr(res, "hazard_corridor_path", getattr(res, "out_hazard_corridor", out_corridor)))
-            _notify_output_parameter(10, getattr(res, "metrics_table_path", getattr(res, "out_metrics_table", out_metrics)))
-            return res
+                fm_kwargs: Dict[str, Any] = {
+                    "transects": in_transects,
+                    "intersects": in_intersects,
+                    "baseline": in_baseline,
+                    "date_field": date_field,
+                    "forecast_horizons": forecast_horizons,
+                    "model_family": model_family,
+                    "out_forecast_banklines": out_banklines,
+                    "out_forecast_centerlines": out_centerlines,
+                    "out_forecast_polygons": out_polygons,
+                    "out_hazard_corridor": out_corridor,
+                    "out_metrics_table": out_metrics,
+                    "out_figures_dir": out_figures,
+                }
+                optional_map: Dict[str, Any] = {
+                    "strict_causal_features": strict_causal,
+                    "min_width_ratio": min_width_ratio,
+                    "uncertainty_method": uncertainty_method,
+                    "spatial_cv_folds": spatial_cv_folds,
+                    "spatial_buffer_transects": spatial_buffer_transects,
+                    "include_extended_models": include_extended_models,
+                    "sample_weight_mode": sample_weight_mode,
+                    "use_log_width": use_log_width,
+                }
+                fm_sig = inspect.signature(forecast_migration)
+                has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in fm_sig.parameters.values())
+                mw_param = fm_sig.parameters.get("min_width_m")
+                if min_width_m is not None:
+                    optional_map["min_width_m"] = min_width_m
+                elif has_var_kw or (mw_param is not None and mw_param.default is None):
+                    optional_map["min_width_m"] = None
+                fm_kwargs.update(_filter_supported_kwargs(forecast_migration, optional_map))
 
-        from RiverMigrationForecaster import run_river_migration_forecaster
+                res = forecast_migration(**fm_kwargs)
+                _notify_output_parameter(6, getattr(res, "banklines_path", getattr(res, "out_forecast_banklines", out_banklines)))
+                _notify_output_parameter(7, getattr(res, "centerlines_path", getattr(res, "out_forecast_centerlines", out_centerlines)))
+                _notify_output_parameter(8, getattr(res, "polygons_path", getattr(res, "out_forecast_polygons", out_polygons)))
+                _notify_output_parameter(9, getattr(res, "hazard_corridor_path", getattr(res, "out_hazard_corridor", out_corridor)))
+                _notify_output_parameter(10, getattr(res, "metrics_table_path", getattr(res, "out_metrics_table", out_metrics)))
+                return res
 
-        return run_river_migration_forecaster(
-            in_transects=in_transects,
-            in_intersects=in_intersects,
-            in_baseline=in_baseline,
-            date_field=date_field,
-            forecast_horizons=forecast_horizons,
-            model_family=model_family,
-            out_forecast_banklines=out_banklines,
-            out_forecast_centerlines=out_centerlines,
-            out_forecast_polygons=out_polygons,
-            out_hazard_corridor=out_corridor,
-            out_metrics_csv=out_metrics,
-            out_figures_dir=out_figures,
-        )
+            from RiverMigrationForecaster import run_river_migration_forecaster
+
+            return run_river_migration_forecaster(
+                in_transects=in_transects,
+                in_intersects=in_intersects,
+                in_baseline=in_baseline,
+                date_field=date_field,
+                forecast_horizons=forecast_horizons,
+                model_family=model_family,
+                out_forecast_banklines=out_banklines,
+                out_forecast_centerlines=out_centerlines,
+                out_forecast_polygons=out_polygons,
+                out_hazard_corridor=out_corridor,
+                out_metrics_csv=out_metrics,
+                out_figures_dir=out_figures,
+            )
 
 
 # =============================================================================
@@ -4020,7 +4283,13 @@ class RiverSummaryStatistics(object):
                 out_gdb = in_transects
             else:
                 parent = os.path.dirname(in_transects)
-                out_gdb = parent if parent.lower().endswith((".gdb", ".gpkg")) else getattr(arcpy.env, "workspace", None)
+                if parent.lower().endswith((".gdb", ".gpkg")):
+                    out_gdb = parent
+                else:
+                    ws = getattr(arcpy.env, "workspace", None)
+                    out_gdb = str(ws) if ws and str(ws).lower().endswith((".gdb", ".gpkg")) else None
+        if not out_gdb and not out_csv:
+            out_gdb = _resolve_default_output_container(None, "summary_statistics.gpkg")
 
         exp_json = next(
             (
@@ -4034,41 +4303,49 @@ class RiverSummaryStatistics(object):
             None,
         )
 
-        ra = _try_import_river_analysis()
-        if ra is not None:
-            from river_analysis.reporting import generate_insight_plots, generate_summary_statistics  # type: ignore
+        with _tool_log_context(
+            "RiverSummaryStatistics",
+            {"in_transects": in_transects, "out_gdb": out_gdb, "out_csv": out_csv, "out_figures": out_figures},
+        ):
+            ra = _try_import_river_analysis()
+            if ra is not None:
+                from river_analysis.reporting import generate_insight_plots, generate_summary_statistics  # type: ignore
 
-            tables = generate_summary_statistics(
-                transects=in_transects,
-                out_tables_path=out_gdb,
-                out_csv_dir=out_csv,
-            )
-            if out_figures:
-                transects_df = None
-                try:
-                    from river_analysis.io import read_vector  # type: ignore
-
-                    transects_df = read_vector(in_transects).to_dataframe(include_geometry=False)
-                except Exception:
+                tables = generate_summary_statistics(
+                    transects=in_transects,
+                    out_tables_path=out_gdb,
+                    out_csv_dir=out_csv,
+                )
+                if out_figures:
                     transects_df = None
-                plot_kwargs = _filter_supported_kwargs(
-                    generate_insight_plots,
-                    {
-                        "exp_json_path": exp_json,
-                        "transects_df": transects_df,
-                    },
-                )
-                generate_insight_plots(
-                    out_figures_dir=out_figures,
-                    **plot_kwargs,
-                )
-            return tables
+                    try:
+                        from river_analysis.io import read_vector  # type: ignore
 
-        from RiverSummaryStatistics import run_summary_statistics_pipeline
+                        transects_df = read_vector(in_transects).to_dataframe(include_geometry=False)
+                    except Exception:
+                        transects_df = None
+                    plot_kwargs = _filter_supported_kwargs(
+                        generate_insight_plots,
+                        {
+                            "exp_json_path": exp_json,
+                            "transects_df": transects_df,
+                        },
+                    )
+                    generate_insight_plots(
+                        out_figures_dir=out_figures,
+                        **plot_kwargs,
+                    )
+                if out_csv:
+                    _notify_output_parameter(2, out_csv)
+                if out_figures:
+                    _notify_output_parameter(3, out_figures)
+                return tables
 
-        res = run_summary_statistics_pipeline(in_transects, out_gdb, out_csv)
-        if out_figures:
-            from ModelInsightPlotter import generate_all_model_insights
+            from RiverSummaryStatistics import run_summary_statistics_pipeline
 
-            generate_all_model_insights(out_figures, exp_json)
-        return res
+            res = run_summary_statistics_pipeline(in_transects, out_gdb, out_csv)
+            if out_figures:
+                from ModelInsightPlotter import generate_all_model_insights
+
+                generate_all_model_insights(out_figures, exp_json)
+            return res

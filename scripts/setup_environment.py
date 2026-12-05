@@ -34,7 +34,22 @@ def main():
     print("="*60)
 
     target_env = "river_analysis"
-    required_packages = ["numpy", "scipy", "scikit-learn", "shapely", "matplotlib", "seaborn", "python-docx"]
+    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    required_packages = [
+        "numpy",
+        "scipy",
+        "scikit-learn",
+        "shapely",
+        "pyproj",
+        "pandas",
+        "pyyaml",
+        "requests",
+        "matplotlib",
+        "seaborn",
+        "joblib",
+        "networkx",
+        "click",
+    ]
 
     # 1. Check if conda is available
     info = get_conda_info()
@@ -61,6 +76,23 @@ def main():
     if not run_command(f"conda install --name {target_env} --channel conda-forge {packages_str} --yes", "Installing packages"):
         print("Failed to install packages.")
         sys.exit(1)
+
+    print(f"\nInstalling river_analysis editable package into '{target_env}'...")
+    target_py = None
+    for env_path in get_conda_info().get("envs", []):
+        if os.path.basename(env_path) == target_env or env_path.endswith(target_env):
+            cand = os.path.join(env_path, "python.exe") if os.name == "nt" else os.path.join(env_path, "bin", "python")
+            if os.path.exists(cand):
+                target_py = cand
+                break
+
+    if target_py:
+        if not run_command(
+            f'"{target_py}" -m pip install -e "{repo_root}" --no-deps --no-build-isolation',
+            "Installing river_analysis editable package",
+        ):
+            print("Warning: Editable pip install failed; RiverAnalysisTools.pyt will still resolve src/ via sys.path.")
+        run_command(f'"{target_py}" -m river_analysis doctor', "Running pre-flight doctor check")
 
     print("\n" + "="*60)
     print("SETUP COMPLETE!")

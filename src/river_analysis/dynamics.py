@@ -12,6 +12,7 @@ Detection (`LoD = hypot(uncy_1, uncy_2)`), in 100% parity with
 from __future__ import annotations
 
 import datetime
+import logging
 import math
 import shlex
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -20,6 +21,8 @@ import numpy as np
 
 from river_analysis.change import reproject_layers_if_web_mercator
 from river_analysis.io import parse_date_value, read_vector, write_vector
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_DYNAMICS_CONFIG: Dict[str, Any] = {
     "default_uncy_m": 10.0,
@@ -527,6 +530,7 @@ def classify_channel_dynamics(
     from erosion-hazard points, and exposes all thresholds via `dynamics_config`.
     """
     cfg = resolve_dynamics_config(dynamics_config)
+    logger.info("Tool 2.4 classify_channel_dynamics starting: transects=%s mode=%r", transects, period_mode)
     t_vl = read_vector(transects, layer=transects_layer)
     if not t_vl.is_projected:
         raise ValueError("Input transects must be in a Projected Coordinate System (PCS).")
@@ -728,6 +732,12 @@ def classify_channel_dynamics(
     target = out_transects or transects
     out_lyr = transects_layer or t_vl.layer_name
     written = write_vector(target, t_vl, layer=out_lyr)
+    logger.info(
+        "Tool 2.4 classify_channel_dynamics complete: %d transects, %d periods -> %s",
+        len(t_vl),
+        len(resolved_periods),
+        written,
+    )
 
     return {
         "output_path": written,

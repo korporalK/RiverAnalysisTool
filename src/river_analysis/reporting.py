@@ -13,6 +13,7 @@ without any synthetic/mocked fallbacks.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -27,6 +28,8 @@ from scipy import stats
 from shapely.geometry import LineString, Point
 
 from river_analysis.io import list_layers, read_vector, write_table
+
+logger = logging.getLogger(__name__)
 
 plt.rcParams["font.family"] = "sans-serif"
 plt.rcParams["font.size"] = 10
@@ -266,6 +269,7 @@ def generate_summary_statistics(
     Tool 6a: Dynamically computes all 5 structured summary statistics tables
     across any river and any epoch span, writing CSV and/or GPKG/GDB tables.
     """
+    logger.info("Tool 3.2 generate_summary_statistics starting: transects=%s", transects)
     vl = read_vector(transects, layer=transects_layer)
     df = vl.to_dataframe(include_geometry=False)
     cols = list(df.columns)
@@ -535,6 +539,7 @@ def generate_summary_statistics(
 
     t5 = pd.DataFrame(master_rows)
     _save_summary_table(t5, "Master_Executive_Summary_Statistics", out_tables_path, out_csv_dir)
+    logger.info("Tool 3.2 generate_summary_statistics complete: wrote 5 summary tables")
 
     return {
         "rates_widths": t1,
@@ -821,5 +826,6 @@ def generate_insight_plots(
     fig.savefig(f8, dpi=300, bbox_inches="tight")
     plt.close(fig)
     out_paths["fig8"] = f8
+    logger.info("Tool 3.2 generate_insight_plots complete: %d figures saved to %s", len(out_paths), out_figures_dir)
 
     return out_paths

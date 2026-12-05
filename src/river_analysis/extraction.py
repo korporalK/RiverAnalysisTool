@@ -135,11 +135,11 @@ class ExtractionResult:
 
     @property
     def left_count(self) -> int:
-        return sum(int(v.get("left_features", 0)) for v in self.qa_reports.values())
+        return sum(int(v.get("left_features", 1 if v.get("qa_left") else 0)) for v in self.qa_reports.values())
 
     @property
     def right_count(self) -> int:
-        return sum(int(v.get("right_features", 0)) for v in self.qa_reports.values())
+        return sum(int(v.get("right_features", 1 if v.get("qa_right") else 0)) for v in self.qa_reports.values())
 
 
 def create_resilient_session(max_retries: int = 5, backoff_factor: float = 30.0) -> requests.Session:
@@ -1246,9 +1246,9 @@ def run_9step_corridor_pure_python(
         p for p in glob.glob(os.path.join(tiles_dir, "*.tif"))
         if any(p.lower().endswith(s) for s in ("_s2_masks.tif", "_ls_masks.tif", "_nogee_masks.tif", "_masks.tif"))
     )
-    if not tifs:
-        tifs = sorted(glob.glob(os.path.join(tiles_dir, "*.tif")))
     poly_caches = sorted(glob.glob(os.path.join(tiles_dir, "*_nogee_polys.geojson")))
+    if not tifs and not poly_caches:
+        tifs = sorted(glob.glob(os.path.join(tiles_dir, "*.tif")))
     if not tifs and not poly_caches:
         raise FileNotFoundError(f"No GeoTIFF tiles or persisted polygon caches found in {tiles_dir}")
 

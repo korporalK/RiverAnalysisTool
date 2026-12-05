@@ -61,8 +61,15 @@ Requires Python **3.9–3.13** with GDAL (`osgeo.gdal` / `osgeo.ogr`) and scient
 
 ```bash
 pip install -e ".[ml,dev]"
+river-analysis doctor                # Pre-flight check (packages, GDAL drivers, write access)
+river-analysis doctor --check-network  # Also verify public STAC endpoints
 river-analysis --help
 river-analysis check-credentials
+```
+
+For step-by-step debugging in the CLI or Python:
+```bash
+river-analysis --log-level DEBUG --log-file gp_debug.log doctor
 ```
 
 Run Part 2–3 end-to-end (`Tools 2.1–3.2`) on `sample_data/` into a GeoPackage (`.gpkg`) or FileGDB (`.gdb`):
@@ -84,9 +91,10 @@ Full API and CLI documentation: [docs/api/PYTHON_LIBRARY_GUIDE.md](docs/api/PYTH
 
 ### Option B: ArcGIS Pro Toolbox (`RiverAnalysisTools.pyt`) & Headless Toolbox CLI
 
-1. In ArcGIS Pro **Catalog**, right-click **Toolboxes** → **Add Toolbox** → select [`RiverAnalysisTools.pyt`](RiverAnalysisTools.pyt).
-2. Tools are grouped cleanly into **Part 1 - River Bankline & Polygon Extraction** (`1.1`), **Part 2 - Historical Change & Morphometric Analysis** (`2.1`–`2.4`), and **Part 3 - Channel Migration Forecasting & Reporting** (`3.1`–`3.2`).
-3. Or execute any of the 7 `.pyt` tools from the terminal:
+1. **Environment:** Leave ArcGIS Pro on `arcgispro-py3` (with a matching-ABI local `.venv` at the repo root, auto-detected at runtime by [`RiverAnalysisTools.pyt`](RiverAnalysisTools.pyt)), **or** run `propy.bat scripts/setup_environment.py` once to clone a dedicated `river_analysis` conda environment.
+2. In ArcGIS Pro **Catalog**, right-click **Toolboxes** → **Add Toolbox** → select [`RiverAnalysisTools.pyt`](RiverAnalysisTools.pyt).
+3. Tools are grouped cleanly into **Part 1 - River Bankline & Polygon Extraction** (`1.1`), **Part 2 - Historical Change & Morphometric Analysis** (`2.1`–`2.4`), and **Part 3 - Channel Migration Forecasting & Reporting** (`3.1`–`3.2`). Every run writes a full trace log to `GpMessages/<ToolName>_*.log`.
+4. Or execute any of the 7 `.pyt` tools from the terminal:
 
 ```powershell
 python scripts/run_toolbox_cli.py --list-tools

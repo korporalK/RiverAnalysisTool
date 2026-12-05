@@ -23,6 +23,7 @@ Implements:
 from __future__ import annotations
 
 import inspect
+import logging
 import math
 import os
 import time
@@ -37,6 +38,8 @@ from shapely.ops import unary_union
 
 from river_analysis.io import read_vector, split_vector_target, write_table, write_vector
 from river_analysis.morphometrics import _compute_menger_curvature, compute_morphometrics
+
+logger = logging.getLogger(__name__)
 
 MORPH_FIELDS: List[str] = [
     "Curv_Center_1_m", "Radius_Rc_m", "Hickin_Rc_W", "Curv_LB_1_m", "Curv_RB_1_m",
@@ -1401,6 +1404,13 @@ def forecast_migration(
     u_method = str(uncertainty_method or "cqr").strip().lower()
     if u_method not in ("cqr", "ekf_hybrid", "empirical"):
         raise ValueError(f"uncertainty_method must be 'cqr', 'ekf_hybrid', or 'empirical', got {uncertainty_method!r}")
+    logger.info(
+        "Tool 3.1 forecast_migration starting: model=%r horizons=%r uncertainty=%s strict_causal=%s",
+        model_family,
+        forecast_horizons,
+        u_method,
+        strict_causal_features,
+    )
 
     def _target_for(path: Optional[Union[str, os.PathLike]], default_layer: str) -> Optional[str]:
         if not path:
@@ -1758,4 +1768,10 @@ def forecast_migration(
             val_scores=result.val_scores or None,
         )
 
+    logger.info(
+        "Tool 3.1 forecast_migration complete: best_rmse_c=%.3f m, horizons=%s -> %s",
+        base_rmse,
+        horizons,
+        bank_written,
+    )
     return result

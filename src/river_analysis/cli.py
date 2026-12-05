@@ -10,10 +10,12 @@ Part 3 (Tool 3.2) plus credential diagnostics, with zero ArcPy dependency.
 from __future__ import annotations
 
 import json
-from typing import Optional, Tuple
+import sys
+from typing import Optional, Tuple, Union
 
 import click
 
+from river_analysis._logging import configure_logging, run_preflight_checks
 from river_analysis.change import analyze_bank_change, calculate_custom_period_change
 from river_analysis.credentials import CredentialsConfig
 from river_analysis.dynamics import classify_channel_dynamics
@@ -31,7 +33,7 @@ class GroupedCommandGroup(click.Group):
         ("Part 1 (Extraction)", ("extract",)),
         ("Part 2 (Change & Morphometrics)", ("change", "custom-period", "morphometrics", "dynamics")),
         ("Part 3 (Forecasting & Reporting)", ("forecast", "summarize")),
-        ("Diagnostics", ("check-credentials",)),
+        ("Diagnostics", ("doctor", "check-credentials")),
     )
 
     def format_commands(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
@@ -63,9 +65,18 @@ class GroupedCommandGroup(click.Group):
 
 
 @click.group(cls=GroupedCommandGroup, help="River Analysis Open-Source CLI (ZERO ArcPy): Part 1 (1.1) -> Part 3 (3.2).")
-@click.version_option(version="1.0.0", prog_name="river-analysis")
-def main() -> None:
+@click.option(
+    "--log-level",
+    default="INFO",
+    show_default=True,
+    type=click.Choice(["DEBUG", "INFO", "WARNING", "ERROR"], case_sensitive=False),
+    help="Console/file logging verbosity.",
+)
+@click.option("--log-file", default=None, help="Optional path to write a detailed debug log file.")
+@click.version_option(version="1.1.0", prog_name="river-analysis")
+def main(log_level: str = "INFO", log_file: Optional[str] = None) -> None:
     """Top-level `river-analysis` command group."""
+    configure_logging(level=log_level, log_file=log_file)
 
 
 @main.command("extract", help="Tool 1.1: Extract annual river polygons, banklines, and centerlines via 9-Step Engine.")
@@ -118,6 +129,19 @@ def main() -> None:
     show_default=True,
     help="Stop scanning extra STAC dates once corridor valid coverage reaches this % after >=2 clear scenes.",
 )
+@click.option(
+    "--resolution-m",
+    default="10.0",
+    show_default=True,
+    help="Target raster resolution in meters (e.g. 10.0, 20.0, 30.0) or 'adaptive'.",
+)
+@click.option(
+    "--min-scenes-early-stop",
+    default=2,
+    type=int,
+    show_default=True,
+    help="Minimum scenes fetched before STAC early-stop coverage check triggers.",
+)
 @click.option("--credentials-file", default=None, help="Path to api_credentials.json.")
 def cmd_extract(
     guide: Optional[str],
@@ -140,10 +164,15 @@ def cmd_extract(
     raster_storage_mode: str,
     corridor_chunk_km: float,
     early_stop_coverage_pct: float,
+    resolution_m: str,
+    min_scenes_early_stop: int,
     credentials_file: Optional[str],
 ) -> None:
     creds = CredentialsConfig.resolve(credentials_file=credentials_file)
     eff_chunk_km = None if corridor_chunk_km is None or float(corridor_chunk_km) <= 0.0 else float(corridor_chunk_km)
+    res_arg: Union[float, str] = (
+        "adaptive" if str(resolution_m).strip().lower() == "adaptive" else float(resolution_m)
+    )
     res = extract_banklines(
         guide_polyline=guide,
         river_config=river_config,
@@ -165,6 +194,8 @@ def cmd_extract(
         raster_storage_mode=raster_storage_mode,
         corridor_chunk_km=eff_chunk_km,
         early_stop_coverage_pct=early_stop_coverage_pct,
+        target_resolution_m=res_arg,
+        min_scenes_early_stop=int(min_scenes_early_stop),
         credentials=creds,
     )
     click.echo(json.dumps({
@@ -421,6 +452,41 @@ def cmd_summarize(
         "tables_generated": {k: len(v) for k, v in tables.items()},
         "figures_generated": figs,
     }, indent=2))
+
+
+@main.command("doctor", help="Run runtime pre-flight diagnostics (dependencies, GDAL/OGR drivers, scratch write access, STAC).")
+@click.option("--check-network", is_flag=True, default=False, help="Also test HTTP reachability of public Earth Search & Planetary Computer STAC APIs.")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Output diagnostics report as JSON.")
+def cmd_doctor(check_network: bool, as_json: bool) -> None:
+    report = run_preflight_checks(check_network=check_network)
+    if as_json:
+        click.echo(json.dumps(report, indent=2))
+    else:
+        env = report["environment"]
+        click.echo(f"Python:         {env['python_executable']} ({env['python_version']})")
+        click.echo(f"river_analysis: {env['river_analysis']['version']} ({env['river_analysis']['path']})")
+        click.echo(f"ArcPy native:   {env['arcpy_real']} (version={env['arcpy_version']})")
+        click.echo("\nRequired packages:")
+        for mod in env["required_modules"]:
+            tag = "OK  " if mod["ok"] else "MISS"
+            detail = mod["version"] if mod["ok"] else mod["error"]
+            click.echo(f"  [{tag}] {mod['name']:<12} {detail}")
+        click.echo("\nOptional packages:")
+        for mod in env["optional_modules"]:
+            tag = "OK  " if mod["ok"] else "--  "
+            detail = mod["version"] if mod["ok"] else "not installed"
+            click.echo(f"  [{tag}] {mod['name']:<12} {detail}")
+        click.echo("\nOGR drivers:")
+        for drv, ok in report["ogr_drivers"].items():
+            click.echo(f"  [{'OK  ' if ok else 'MISS'}] {drv}")
+        click.echo(f"\nTemp dir writable: {report['temp_dir']['writable']} ({report['temp_dir']['path']})")
+        if report["network_checks"]:
+            click.echo("\nNetwork STAC endpoints:")
+            for nc in report["network_checks"]:
+                tag = "OK  " if nc["ok"] else "FAIL"
+                click.echo(f"  [{tag}] {nc['name']} -> status={nc['status']} err={nc['error']}")
+        click.echo(f"\nOverall status: {'PASS' if report['ok'] else 'FAIL'}")
+    sys.exit(0 if report["ok"] else 1)
 
 
 @main.command("check-credentials", help="Inspect redacted credential status across Sentinel-2 and Landsat providers.")
