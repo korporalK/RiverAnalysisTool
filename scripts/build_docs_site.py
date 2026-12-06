@@ -38,6 +38,18 @@ GITHUB_ISSUES_URL = f"{GITHUB_REPO_URL}/issues/new"
 DOCS_LIVE_URL = "https://korporalk.github.io/RiverAnalysisTool/"
 _ICONS_CACHE: Optional[Dict[str, str]] = None
 
+
+def _read_package_version(repo_root: Path = REPO_ROOT) -> str:
+    """Reads `[project].version` dynamically from `pyproject.toml` using stdlib only."""
+    text = (repo_root / "pyproject.toml").read_text(encoding="utf-8")
+    try:
+        import tomllib
+
+        return str(tomllib.loads(text)["project"]["version"])
+    except Exception:
+        m = re.search(r'^version\s*=\s*"([^"]+)"', text, flags=re.MULTILINE)
+        return m.group(1) if m else "0.1.0"
+
 CURATED_IMAGES: Dict[str, Path] = {
     "doc_00_3part_2article_architecture.png": REPO_ROOT / "docs/figures/doc_00_3part_2article_architecture.png",
     "v1_before_after_part1_extraction.png": REPO_ROOT / "docs/figures/audit/v1_before_after_part1_extraction.png",
@@ -365,11 +377,15 @@ def render_markdown_to_html(md_text: str) -> Tuple[str, List[Tuple[str, str, int
 # =============================================================================
 
 def render_sidebar(active_url: str, tools: Sequence[Dict[str, Any]], site_root: str) -> str:
+    ver = _read_package_version()
+
     def link(url: str, label: str, badge: str = "", icon_name: str = "") -> str:
-        cls = "nav-link active" if url == active_url else "nav-link"
+        is_active = url == active_url
+        cls = "nav-link active" if is_active else "nav-link"
+        aria_curr = ' aria-current="page"' if is_active else ""
         bhtml = f'<span class="tool-num-badge">{html.escape(badge)}</span>' if badge else ""
         ihtml = _icon(icon_name, size=15) if icon_name else ""
-        return f'<li><a class="{cls}" href="{site_root}{url}">{ihtml}{bhtml}<span>{html.escape(label)}</span></a></li>'
+        return f'<li><a class="{cls}" href="{site_root}{url}"{aria_curr}>{ihtml}{bhtml}<span>{html.escape(label)}</span></a></li>'
 
     part_groups = [
         ("Part 1: Extraction", [t for t in tools if t["number"].startswith("1.")]),
@@ -390,7 +406,8 @@ def render_sidebar(active_url: str, tools: Sequence[Dict[str, Any]], site_root: 
         )
 
     return f"""
-    <aside id="docs-sidebar" class="docs-sidebar" aria-label="Documentation Navigation">
+    <aside id="docs-sidebar" class="docs-sidebar" aria-label="Sidebar">
+      <nav class="sidebar-nav" aria-label="Documentation Navigation">
       <div class="nav-section">
         <div class="nav-section-title">Start Here</div>
         <ul class="nav-list">
@@ -419,11 +436,12 @@ def render_sidebar(active_url: str, tools: Sequence[Dict[str, Any]], site_root: 
         <ul class="nav-list">
           {link("examples-and-benchmarks.html", "Benchmarks, Atlas & Limits", icon_name="graph-time-series")}
           {link("roadmap.html", "Roadmap & River Corpus", icon_name="data-check")}
-          {link("changelog.html", "Changelog (v1.0.0)", icon_name="file-text")}
+          {link("changelog.html", f"Changelog (v{ver})", icon_name="file-text")}
           {link("attribution-and-license.html", "Attribution & Licensing", icon_name="license")}
           {link("support-and-issues.html", "Report an Issue & Support", icon_name="debug")}
         </ul>
       </div>
+      </nav>
     </aside>
     """
 
@@ -466,18 +484,23 @@ def render_page(
             f'</details>'
         )
 
+    ver = _read_package_version()
     sidebar_html = render_sidebar(active_url, tools, site_root)
     return f"""<!DOCTYPE html>
 <html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#006d9c" />
   <title>{html.escape(title)} | RiverAnalysisTool Docs</title>
   <meta name="description" content="{html.escape(description)}" />
+  <link rel="icon" type="image/svg+xml" href="{site_root}favicon.svg" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@esri/calcite-design-tokens@4.2/dist/css/index.css" />
   <link rel="stylesheet" href="{site_root}assets/css/calcite-docs.css" />
 </head>
 <body data-site-root="{site_root}">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <div id="sr-live-region" class="sr-only" aria-live="polite" aria-atomic="true"></div>
   <header class="calcite-header">
     <div class="header-left">
       <button id="mobile-menu-btn" class="mobile-menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false">{_icon("hamburger", size=18)}</button>
@@ -486,14 +509,14 @@ def render_page(
         <span>RiverAnalysisTool</span>
       </a>
       <span class="brand-subtitle">ArcGIS Pro Toolbox &amp; Zero-ArcPy Python Docs</span>
-      <span class="version-pill">v1.0.0</span>
+      <span class="version-pill">v{html.escape(ver)}</span>
     </div>
     <div class="header-right">
       <div class="search-container">
         <span class="search-icon" aria-hidden="true">{_icon("search", size=14)}</span>
-        <input id="site-search-input" class="search-input" type="search" placeholder="Search docs &amp; 119 parameters..." autocomplete="off" aria-label="Search documentation" />
+        <input id="site-search-input" class="search-input" type="search" placeholder="Search docs &amp; 119 parameters..." autocomplete="off" aria-label="Search documentation" aria-expanded="false" aria-controls="site-search-results" aria-autocomplete="list" />
         <span class="search-kbd">/</span>
-        <div id="site-search-results" class="search-results" role="listbox"></div>
+        <div id="site-search-results" class="search-results" role="listbox" aria-label="Search results"></div>
       </div>
       <button id="mobile-search-btn" class="mobile-search-btn" type="button" aria-label="Open search">{_icon("search", size=15)}</button>
       <a class="header-btn header-issue-btn" href="{site_root}support-and-issues.html" title="Report an issue or request a feature">{_icon("debug", size=15)}<span>Report Issue</span></a>
@@ -507,7 +530,7 @@ def render_page(
 
   <div class="docs-shell">
     {sidebar_html}
-    <main class="docs-main">
+    <main id="main-content" class="docs-main" tabindex="-1">
       <article class="docs-content">
         <nav class="breadcrumbs" aria-label="Breadcrumb">
           {"".join(bc_parts)}
@@ -515,7 +538,7 @@ def render_page(
         {mobile_toc_html}
         {body_html}
         <footer class="docs-footer">
-          <span><strong>RiverAnalysisTool v1.0.0</strong> &middot; Code: <a href="{site_root}attribution-and-license.html">AGPL-3.0</a> &middot; Data &amp; Docs: <a href="{site_root}attribution-and-license.html#data-license">CC BY-SA 4.0</a> &middot; <a href="{site_root}attribution-and-license.html#how-to-cite">Cite</a></span>
+          <span><strong>RiverAnalysisTool v{html.escape(ver)}</strong> &middot; Code: <a href="{site_root}attribution-and-license.html">AGPL-3.0</a> &middot; Data &amp; Docs: <a href="{site_root}attribution-and-license.html#data-license">CC BY-SA 4.0</a> &middot; <a href="{site_root}attribution-and-license.html#how-to-cite">Cite</a></span>
           <span><a href="{site_root}support-and-issues.html">Report Issue</a> &middot; <a href="{site_root}workflow.html">Workflow</a> &middot; <a href="{site_root}changelog.html">Changelog</a> &middot; <a href="{site_root}roadmap.html">Roadmap</a> &middot; <a href="{GITHUB_REPO_URL}/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a> &middot; <a href="{GITHUB_REPO_URL}/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a></span>
         </footer>
       </article>
@@ -606,11 +629,11 @@ flowchart LR
         <button type="button" class="pathway-btn" data-pathway="have-banks" role="tab" aria-selected="false">I Already Have Banklines</button>
         <button type="button" class="pathway-btn" data-pathway="agent" role="tab" aria-selected="false">I Use an AI Agent</button>
       </div>
-      <div class="pathway-panel active" data-pathway="arcgis">
+      <div role="tabpanel" class="pathway-panel active" data-pathway="arcgis">
         <p><strong>Recommended path:</strong> Download the latest <code>RiverAnalysisTool-ArcGISPro-v*.zip</code> from <a href="https://github.com/korporalK/RiverAnalysisTool/releases" target="_blank" rel="noopener">GitHub Releases</a> (or clone the repo), add <code>RiverAnalysisTools.pyt</code> in ArcGIS Pro Catalog, trace a single upstream-to-downstream guide line in a projected CRS (e.g., UTM), and run <strong>Tool 1.1</strong> with default Cloud STAC (no API login needed). Then chain Tools <strong>2.1 &rarr; 2.3 &rarr; 2.4 &rarr; 3.1 &rarr; 3.2</strong>.</p>
         <p><a href="getting-started.html">Follow the ArcGIS Pro Setup Guide &rarr;</a> &middot; <a href="tools/1-1-river-body-extractor.html">Open Tool 1.1 Reference &rarr;</a></p>
       </div>
-      <div class="pathway-panel" data-pathway="python">
+      <div role="tabpanel" class="pathway-panel" data-pathway="python">
         <p><strong>Recommended path:</strong> Install <code>river-analysis</code> in Python 3.9–3.13 with GDAL, run <code>river-analysis doctor --check-network</code>, and execute any stage via the Click CLI or <code>RiverPipeline</code> outputting GeoPackage (<code>.gpkg</code>), OpenFileGDB (<code>.gdb</code>), FlatGeobuf (<code>.fgb</code>), GeoJSON, or Shapefile.</p>
         <pre><code>git clone https://github.com/korporalK/RiverAnalysisTool.git
 cd RiverAnalysisTool
@@ -618,13 +641,13 @@ pip install -e ".[ml,dev]"
 river-analysis doctor --check-network
 river-analysis extract --guide rivers/yamuna/guide_utm.shp --start-year 2022 --end-year 2023 --out outputs/yamuna.gpkg</code></pre>
       </div>
-      <div class="pathway-panel" data-pathway="have-banks">
+      <div role="tabpanel" class="pathway-panel" data-pathway="have-banks">
         <p><strong>Skip Part 1 completely:</strong> If you already have multi-year Left and Right banklines (Shapefile, GeoPackage, GeoJSON, KML, FlatGeobuf, or zipped <code>.shp.zip</code>—even in WGS84 or EPSG:3857), jump straight to <strong>Tool 2.1</strong> or <code>RiverPipeline.run_post_extraction_suite</code>:</p>
         <pre><code>python -c "from river_analysis import RiverPipeline; \
 pipe = RiverPipeline('./outputs/sample_run', output_format='gpkg'); \
 pipe.run_post_extraction_suite('sample_data/left_bank.shp', 'sample_data/right_bank.shp', transect_spacing=200.0, forecast_horizons='2026;2030;2035')"</code></pre>
       </div>
-      <div class="pathway-panel" data-pathway="agent">
+      <div role="tabpanel" class="pathway-panel" data-pathway="agent">
         <p><strong>Let an AI agent set up and run it for you:</strong> Paste this prompt into <strong>Antigravity</strong>, <strong>Claude Code</strong>, <strong>OpenAI Codex</strong>, or <strong>Cursor</strong> even in an empty folder:</p>
         <pre><code>Clone https://github.com/korporalK/RiverAnalysisTool.git into ./RiverAnalysisTool, inspect AGENTS.md and .agents/skills/river-analysis/SKILL.md, install dependencies with Python + GDAL (`pip install -e "./RiverAnalysisTool[ml]"`), run `river-analysis doctor --check-network`, and run the Part 2-3 sample workflow on `sample_data/` to confirm everything works.</code></pre>
         <p><a href="ai-agents.html">Full AI Agent Setup, CLI Skill Install &amp; Prompt Templates &rarr;</a></p>
@@ -725,7 +748,7 @@ flowchart TD
         <button type="button" class="code-tab-btn active" data-tab-target="setup-arcgis" role="tab" aria-selected="true">ArcGIS Pro Toolbox (.pyt)</button>
         <button type="button" class="code-tab-btn" data-tab-target="setup-python" role="tab" aria-selected="false">Open-Source Python &amp; CLI (Zero ArcPy)</button>
       </div>
-      <div class="code-tab-panel active" data-tab-id="setup-arcgis">
+      <div role="tabpanel" class="code-tab-panel active" data-tab-id="setup-arcgis">
         <ol>
           <li><strong>Python Dependencies:</strong> Keep ArcGIS Pro on its default <code>arcgispro-py3</code> environment with a matching-ABI local <code>.venv</code> at the repository root (auto-detected by <code>RiverAnalysisTools.pyt</code>), <strong>or</strong> run <code>propy.bat scripts/setup_environment.py</code> once to clone a dedicated <code>river_analysis</code> conda environment.</li>
           <li><strong>Add the Toolbox:</strong> In ArcGIS Pro <strong>Catalog</strong>, right-click <strong>Toolboxes</strong> &rarr; <strong>Add Toolbox</strong> &rarr; select <code>RiverAnalysisTools.pyt</code>.</li>
@@ -733,7 +756,7 @@ flowchart TD
           <li><strong>Inspect Logs:</strong> Every execution automatically writes a trace log to <code>GpMessages/&lt;ToolName&gt;_&lt;timestamp&gt;.log</code>.</li>
         </ol>
       </div>
-      <div class="code-tab-panel" data-tab-id="setup-python">
+      <div role="tabpanel" class="code-tab-panel" data-tab-id="setup-python">
         <p>Requires Python <strong>3.9–3.13</strong> with GDAL (<code>osgeo.gdal</code> / <code>osgeo.ogr</code>) and scientific Python packages (<code>numpy</code>, <code>scipy</code>, <code>pandas</code>, <code>shapely</code>, <code>pyproj</code>, <code>scikit-learn</code>, <code>matplotlib</code>, <code>click</code>).</p>
         <pre><code>git clone https://github.com/korporalk/RiverAnalysisTool.git
 cd RiverAnalysisTool
@@ -947,10 +970,10 @@ flowchart LR
         <button type="button" class="code-tab-btn" data-tab-target="rc-cli" role="tab" aria-selected="false">CLI (river-analysis)</button>
         <button type="button" class="code-tab-btn" data-tab-target="rc-py" role="tab" aria-selected="false">Python API</button>
       </div>
-      <div class="code-tab-panel active" data-tab-id="rc-gui">
+      <div role="tabpanel" class="code-tab-panel active" data-tab-id="rc-gui">
         <p>In Tool <code>1.1 Automated River Bankline, Polygon &amp; Centerline Extractor</code>, expand <strong>River Configuration (Optional)</strong> and fill in only the overrides you need. Leave any box blank to inherit from an optional YAML config or built-in defaults.</p>
       </div>
-      <div class="code-tab-panel" data-tab-id="rc-cli">
+      <div role="tabpanel" class="code-tab-panel" data-tab-id="rc-cli">
         <pre><code>river-analysis extract \\
   --guide my_river_utm.shp --start-year 2022 --end-year 2022 \\
   --season-start 11-01 --season-end 12-15 --max-cloud-cover-pct 45 \\
@@ -959,7 +982,7 @@ flowchart LR
   --export-config-yaml my_river_config.yaml \\
   --out outputs/my_river.gpkg</code></pre>
       </div>
-      <div class="code-tab-panel" data-tab-id="rc-py">
+      <div role="tabpanel" class="code-tab-panel" data-tab-id="rc-py">
         <pre><code>from river_analysis import extract_banklines
 
 res = extract_banklines(
@@ -1205,9 +1228,9 @@ def build_tool_page(
         <button type="button" class="code-tab-btn" data-tab-target="syn-py" role="tab" aria-selected="false">Python (Zero ArcPy)</button>
         <button type="button" class="code-tab-btn" data-tab-target="syn-arcpy" role="tab" aria-selected="false">ArcGIS Pro (arcpy)</button>
       </div>
-      <div class="code-tab-panel active" data-tab-id="syn-cli"><pre><code>{html.escape(meta['syntax_cli'])}</code></pre></div>
-      <div class="code-tab-panel" data-tab-id="syn-py"><pre><code>{html.escape(meta['syntax_python'])}</code></pre></div>
-      <div class="code-tab-panel" data-tab-id="syn-arcpy"><pre><code>{html.escape(meta['syntax_arcpy'])}</code></pre></div>
+      <div role="tabpanel" class="code-tab-panel active" data-tab-id="syn-cli"><pre><code>{html.escape(meta['syntax_cli'])}</code></pre></div>
+      <div role="tabpanel" class="code-tab-panel" data-tab-id="syn-py"><pre><code>{html.escape(meta['syntax_python'])}</code></pre></div>
+      <div role="tabpanel" class="code-tab-panel" data-tab-id="syn-arcpy"><pre><code>{html.escape(meta['syntax_arcpy'])}</code></pre></div>
     </div>
 
     <h2 id="code-samples">Code Samples</h2>
@@ -1266,7 +1289,7 @@ def build_cli_and_python_page() -> Tuple[str, List[Tuple[str, str, int]]]:
         <button type="button" class="code-tab-btn active" data-tab-target="py-suite" role="tab" aria-selected="true">One-Call Suite (Parts 2–3)</button>
         <button type="button" class="code-tab-btn" data-tab-target="py-step" role="tab" aria-selected="false">Step-by-Step (Parts 1–3)</button>
       </div>
-      <div class="code-tab-panel active" data-tab-id="py-suite">
+      <div role="tabpanel" class="code-tab-panel active" data-tab-id="py-suite">
         <pre><code>from river_analysis import RiverPipeline
 
 pipe = RiverPipeline(workspace_dir="./outputs/yamuna_run", output_format="gpkg")
@@ -1281,7 +1304,7 @@ results = pipe.run_post_extraction_suite(
     uncertainty_method="cqr",
 )</code></pre>
       </div>
-      <div class="code-tab-panel" data-tab-id="py-step">
+      <div role="tabpanel" class="code-tab-panel" data-tab-id="py-step">
         <pre><code>from river_analysis import RiverPipeline
 
 pipe = RiverPipeline(workspace_dir="./outputs/full_run", output_format="gpkg")
@@ -1341,7 +1364,7 @@ def build_ai_agents_page() -> Tuple[str, List[Tuple[str, str, int]]]:
         <button type="button" class="code-tab-btn active" data-tab-target="agent-cli-win" role="tab" aria-selected="true">Windows (PowerShell)</button>
         <button type="button" class="code-tab-btn" data-tab-target="agent-cli-unix" role="tab" aria-selected="false">Linux / macOS (Bash)</button>
       </div>
-      <div class="code-tab-panel active" data-tab-id="agent-cli-win">
+      <div role="tabpanel" class="code-tab-panel active" data-tab-id="agent-cli-win">
         <pre><code>git clone https://github.com/korporalK/RiverAnalysisTool.git
 cd RiverAnalysisTool
 pip install -e ".[ml,excel]"
@@ -1353,7 +1376,7 @@ Copy-Item -Recurse -Force ".agents\\skills\\river-analysis" "$HOME\\.gemini\\ant
 New-Item -ItemType Directory -Force "$HOME\\.claude\\skills" | Out-Null
 Copy-Item -Recurse -Force ".agents\\skills\\river-analysis" "$HOME\\.claude\\skills\\river-analysis"</code></pre>
       </div>
-      <div class="code-tab-panel" data-tab-id="agent-cli-unix">
+      <div role="tabpanel" class="code-tab-panel" data-tab-id="agent-cli-unix">
         <pre><code>git clone https://github.com/korporalK/RiverAnalysisTool.git
 cd RiverAnalysisTool
 pip install -e ".[ml,excel]"
@@ -1375,16 +1398,16 @@ cp -r .agents/skills/river-analysis ~/.claude/skills/</code></pre>
         <button type="button" class="code-tab-btn" data-tab-target="prompt-forecast" role="tab" aria-selected="false">Analyze &amp; Forecast (Parts 2–3)</button>
         <button type="button" class="code-tab-btn" data-tab-target="prompt-debug" role="tab" aria-selected="false">Troubleshoot Logs</button>
       </div>
-      <div class="code-tab-panel active" data-tab-id="prompt-setup">
+      <div role="tabpanel" class="code-tab-panel active" data-tab-id="prompt-setup">
         <pre><code>Read .agents/skills/river-analysis/SKILL.md and references/troubleshooting.md. Run `river-analysis doctor --check-network` and `river-analysis check-credentials`, and tell me whether Cloud STAC and all OGR vector drivers (GPKG, OpenFileGDB, FlatGeobuf, Shapefile, GeoJSON) are ready.</code></pre>
       </div>
-      <div class="code-tab-panel" data-tab-id="prompt-extract">
+      <div role="tabpanel" class="code-tab-panel" data-tab-id="prompt-extract">
         <pre><code>Read .agents/skills/river-analysis/references/extraction.md. Run Tool 1.1 (`river-analysis extract`) using my guide line at &lt;path/to/guide.geojson&gt; for years 2019 to 2024 with a dry-season window of 10-15 to 12-15, cloud cap 50%, export the resolved config YAML, and save outputs to outputs/my_river.gpkg. Report QA intersections and year coverage.</code></pre>
       </div>
-      <div class="code-tab-panel" data-tab-id="prompt-forecast">
+      <div role="tabpanel" class="code-tab-panel" data-tab-id="prompt-forecast">
         <pre><code>Read .agents/skills/river-analysis/references/analysis.md and references/forecasting.md. Run Tools 2.1 through 3.2 on sample_data/left_bank.shp and sample_data/right_bank.shp into outputs/yamuna_run.gpkg with 200 m transects, causal features enabled, CQR corridors for horizons 2026;2030;2035, and summarize the top erosion hazard reaches and model benchmark metrics.</code></pre>
       </div>
-      <div class="code-tab-panel" data-tab-id="prompt-debug">
+      <div role="tabpanel" class="code-tab-panel" data-tab-id="prompt-debug">
         <pre><code>Read .agents/skills/river-analysis/references/troubleshooting.md. Inspect the newest log file in GpMessages/, check `river-analysis doctor --json`, identify the root cause of the failure, and propose the exact fix without guessing parameters.</code></pre>
       </div>
     </div>
@@ -1613,7 +1636,7 @@ def build_examples_and_benchmarks_page(bm: Dict[str, Any]) -> Tuple[str, List[Tu
 
     <h2 id="limitations">Honest Known Limitations &amp; Physical Scope</h2>
     <div class="calcite-notice warning">
-      <div class="calcite-notice-title">{_icon("exclamation-mark-triangle", size=16)} Documented Physical Scope (Version 1.0.0)</div>
+      <div class="calcite-notice-title">{_icon("exclamation-mark-triangle", size=16)} Documented Physical Scope (Version {html.escape(_read_package_version())})</div>
       RiverAnalysisTool is transparent about where optical remote sensing and 1D transect-based forecasting reach their physical boundaries:
     </div>
     <ul>
@@ -1649,7 +1672,7 @@ flowchart LR
 
     body = f"""
     <h1 class="page-title">Roadmap &amp; Shared Global River Corpus Server</h1>
-    <p class="page-lead">Building on the unified v1.0.0 release, our flagship next release eliminates redundant satellite re-processing worldwide through a community-backed <strong>Shared Global River Corpus Server</strong>.</p>
+    <p class="page-lead">Building on the unified v{html.escape(_read_package_version())} alpha release, our flagship next milestones focus on production hardening and eliminating redundant satellite re-processing worldwide through a community-backed <strong>Shared Global River Corpus Server</strong>.</p>
 
     <h2 id="river-corpus">Next Major Release: Shared Global River Corpus Server</h2>
     <div class="calcite-notice">
@@ -1765,13 +1788,13 @@ def build_attribution_and_license_page() -> Tuple[str, List[Tuple[str, str, int]
     <p>GitHub also exposes these details directly via the repository's <a href="{GITHUB_REPO_URL}/blob/main/CITATION.cff" target="_blank" rel="noopener"><code>CITATION.cff</code></a> ("Cite this repository").</p>
 
     <h3>APA / Plain Text Citation <button type="button" class="copy-text-btn" data-copy-target="cite-apa-text">Copy APA</button></h3>
-    <pre><code id="cite-apa-text">Khan, R. A. (2026). RiverAnalysisTool: Unified Fluvial Kinematics, Bankline Extraction &amp; Machine Learning Migration Forecasting Platform (Version 1.0.0) [Software and Benchmark Datasets]. GitHub. https://github.com/korporalK/RiverAnalysisTool</code></pre>
+    <pre><code id="cite-apa-text">Khan, R. A. (2026). RiverAnalysisTool: Unified Fluvial Kinematics, Bankline Extraction &amp; Machine Learning Migration Forecasting Platform (Version {html.escape(_read_package_version())}) [Software and Benchmark Datasets]. GitHub. https://github.com/korporalK/RiverAnalysisTool</code></pre>
 
     <h3>BibTeX</h3>
     <pre><code>@software{{khan2026riveranalysistool,
   author       = {{Khan, Raihan Ahmad}},
   title        = {{RiverAnalysisTool: Unified Fluvial Kinematics, Bankline Extraction &amp; Machine Learning Migration Forecasting Platform}},
-  version      = {{1.0.0}},
+  version      = {{{html.escape(_read_package_version())}}},
   year         = {{2026}},
   url          = {{https://github.com/korporalK/RiverAnalysisTool}},
   license      = {{AGPL-3.0-only}}
@@ -1934,6 +1957,11 @@ def build_site(out_dir: Path, repo_root: Path = REPO_ROOT) -> Dict[str, Any]:
 
     shutil.copy2(DOCS_SITE_DIR / "assets/css/calcite-docs.css", out_dir / "assets/css/calcite-docs.css")
     shutil.copy2(DOCS_SITE_DIR / "assets/js/calcite-docs.js", out_dir / "assets/js/calcite-docs.js")
+    favicon_src = DOCS_SITE_DIR / "assets/img/favicon.svg"
+    if not favicon_src.exists():
+        raise FileNotFoundError(f"Favicon SVG missing: {favicon_src}")
+    shutil.copy2(favicon_src, out_dir / "favicon.svg")
+    shutil.copy2(favicon_src, out_dir / "assets/img/favicon.svg")
 
     copied_images: List[str] = []
     for dest_name, src_path in CURATED_IMAGES.items():

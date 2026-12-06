@@ -15,6 +15,7 @@ Verifies the pure-Python Esri Calcite / ArcGIS Pro documentation site build
 from __future__ import annotations
 
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
@@ -158,11 +159,19 @@ def test_all_7_tools_and_119_parameters_rendered(built_site: Tuple[Path, Dict]) 
 
 def test_changelog_roadmap_and_benchmarks_content(built_site: Tuple[Path, Dict]) -> None:
     out_dir, _ = built_site
+    ver = docs_builder._read_package_version()
 
     changelog_html = (out_dir / "changelog.html").read_text(encoding="utf-8")
     assert "[Unreleased]" in changelog_html
-    assert "[1.0.0]" in changelog_html
-    assert "Shared Global River Corpus Server" in changelog_html
+    assert f"[{ver}]" in changelog_html
+    assert "Zero-ArcPy Open-Source Python Library" in changelog_html
+
+    index_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    assert f"v{ver}" in index_html
+    init_text = (REPO_ROOT / "src" / "river_analysis" / "__init__.py").read_text(encoding="utf-8")
+    assert f'__version__ = "{ver}"' in init_text
+    cff_text = (REPO_ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    assert f'version: "{ver}"' in cff_text
 
     roadmap_html = (out_dir / "roadmap.html").read_text(encoding="utf-8")
     assert "Shared Global River Corpus Server" in roadmap_html
@@ -326,4 +335,43 @@ def test_compatibility_packaging_and_agent_onboarding_pages(built_site: Tuple[Pa
     assert 'id="task-prompts"' in agents_html
     assert "git clone https://github.com/korporalK/RiverAnalysisTool.git" in agents_html
     assert ".agents/skills/river-analysis/SKILL.md" in agents_html
+
+
+class _A11yParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.h1_count = 0
+        self.img_alts: List[str] = []
+
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, str | None]]) -> None:
+        if tag == "h1":
+            self.h1_count += 1
+        elif tag == "img":
+            attr_map = dict(attrs)
+            self.img_alts.append((attr_map.get("alt") or "").strip())
+
+
+def test_icons_favicon_and_accessibility_contracts(built_site: Tuple[Path, Dict]) -> None:
+    out_dir, _ = built_site
+    icons_json = (REPO_ROOT / "docs_site" / "content" / "icons.json").read_text(encoding="utf-8")
+    assert "M0 0h16v16H0z" not in icons_json
+    assert (out_dir / "favicon.svg").is_file()
+
+    html_files = sorted(out_dir.rglob("*.html"))
+    assert len(html_files) >= len(EXPECTED_PAGES)
+    for html_path in html_files:
+        text = html_path.read_text(encoding="utf-8")
+        rel = html_path.relative_to(out_dir).as_posix()
+        assert "M0 0h16v16H0z" not in text, f"Opaque icon bounding-box path found in {rel}"
+        assert "favicon.svg" in text, f"Missing favicon link in {rel}"
+        assert 'class="skip-link"' in text, f"Missing skip-link in {rel}"
+        assert 'id="main-content"' in text, f"Missing #main-content in {rel}"
+        assert 'aria-current="page"' in text, f"Missing aria-current='page' in {rel}"
+        assert 'id="sr-live-region"' in text, f"Missing #sr-live-region in {rel}"
+
+        parser = _A11yParser()
+        parser.feed(text)
+        assert parser.h1_count == 1, f"Expected exactly 1 <h1> in {rel}, found {parser.h1_count}"
+        assert all(alt for alt in parser.img_alts), f"Found <img> with missing/empty alt in {rel}"
+
 

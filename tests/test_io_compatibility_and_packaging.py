@@ -134,8 +134,9 @@ def test_geographic_4326_geojson_auto_utm_in_part2(tmp_path: Path) -> None:
 def test_package_release_bundle_contents(tmp_path: Path) -> None:
     import package_release
 
+    ver = package_release.read_package_version()
     out_dir = tmp_path / "release_out"
-    zip_path = package_release.create_release_package(version="1.0.0", out_dir=out_dir)
+    zip_path = package_release.create_release_package(version=ver, out_dir=out_dir)
     assert zip_path is not None and zip_path.is_file()
     sums_path = out_dir / "SHA256SUMS.txt"
     assert sums_path.is_file()
@@ -143,7 +144,7 @@ def test_package_release_bundle_contents(tmp_path: Path) -> None:
 
     with zipfile.ZipFile(zip_path, "r") as zf:
         names = set(zf.namelist())
-        prefix = "RiverAnalysisTool-v1.0.0/"
+        prefix = f"RiverAnalysisTool-v{ver}/"
         for expected in (
             f"{prefix}README.md",
             f"{prefix}RiverAnalysisTools.pyt",

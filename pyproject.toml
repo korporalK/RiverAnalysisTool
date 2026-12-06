@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "river-analysis"
-version = "1.0.0"
-description = "Version 1 open-source, zero-ArcPy Python library and CLI for multi-temporal river bankline extraction, transect migration analysis, morphodynamics, fluvial regime classification, causal ML forecasting, conformal uncertainty corridors, and reporting."
+version = "0.1.0"
+description = "Open-source, zero-ArcPy Python library and CLI (v0.1.0 alpha) for multi-temporal river bankline extraction, transect migration analysis, morphodynamics, fluvial regime classification, causal ML forecasting, conformal uncertainty corridors, and reporting."
 readme = "README.md"
 license = { text = "AGPL-3.0-only" }
 requires-python = ">=3.9"
@@ -24,7 +24,7 @@ keywords = [
     "hydrology",
 ]
 classifiers = [
-    "Development Status :: 5 - Production/Stable",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: GNU Affero General Public License v3 (AGPLv3)",
     "Operating System :: OS Independent",
@@ -69,6 +69,7 @@ all = [
 dev = [
     "pytest>=7.4.0",
     "pytest-cov>=4.1.0",
+    "pytest-xdist>=3.5.0",
     "scikit-learn>=1.2.0",
     "build>=1.0.0",
 ]
@@ -92,4 +93,17 @@ include = ["river_analysis*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra -q"
+pythonpath = ["src", "."]
+addopts = "-ra -q --strict-markers"
+markers = [
+    "fast: Quick unit, config, CRS, I/O, docs, and validation tests (target dev feedback loop)",
+    "docs: Documentation site generation, SVG icon, favicon, and accessibility contract tests",
+    "toolbox: ArcGIS Pro .pyt parameter, validation, XML parity, and headless CLI tests",
+    "io: Expanded vector/table format, 2D normalization, date parsing, and packaging tests",
+    "extraction: Part 1 raster mask, corridor tiling, STAC, and 9-step polygon extraction tests",
+    "analysis: Part 2 bank change, custom periods, morphometrics, and fluvial regime tests",
+    "forecast: Part 3 causal ML forecasting, Kalman filter, and conformal corridor tests",
+    "parity: Dual-track Open-Source vs. ArcGIS Pro and legacy script parity tests",
+    "slow: Multi-epoch end-to-end benchmarks and large corridor integration tests",
+    "local_data: Tests requiring gitignored local DEM VRT caches absent from fresh clones",
+]

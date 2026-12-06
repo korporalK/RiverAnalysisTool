@@ -91,9 +91,8 @@ def assert_safe_gdb(gdb_path: str) -> str:
 
 def ensure_gdb(gdb_path: str) -> str:
     """Create the target File Geodatabase if missing, after enforcing `assert_safe_gdb`."""
-    import arcpy
-
     safe_gdb = assert_safe_gdb(gdb_path)
+    import arcpy
     parent_dir = os.path.dirname(safe_gdb)
     if parent_dir:
         os.makedirs(parent_dir, exist_ok=True)
@@ -661,9 +660,10 @@ def aggregate_nogee_banklines_to_gdb(
     classes in `EPSG:3857` from all per-reach `NoGEE_<year>_<reach>_LB` and `_RB` layers
     present in `out_gdb`.
     """
+    safe_gdb = assert_safe_gdb(out_gdb)
     import arcpy
 
-    safe_gdb = ensure_gdb(out_gdb)
+    safe_gdb = ensure_gdb(safe_gdb)
     sr_3857 = arcpy.SpatialReference(3857)
     arcpy.env.overwriteOutput = True
 
@@ -727,9 +727,10 @@ def extract_reach_banklines_to_gdb(
     inside `out_gdb` (never `Ganga.gdb` or `Ganga_Current_Banklines.gdb`), and return
     UTM geometries + QA diagnostics.
     """
+    safe_gdb = assert_safe_gdb(out_gdb)
     import arcpy
 
-    safe_gdb = ensure_gdb(out_gdb)
+    safe_gdb = ensure_gdb(safe_gdb)
     arcpy.env.overwriteOutput = True
     sr_3857 = arcpy.SpatialReference(3857)
 

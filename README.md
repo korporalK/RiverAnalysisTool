@@ -3,14 +3,14 @@
 [![Platform: ArcGIS Pro 3.x+](https://img.shields.io/badge/Platform-ArcGIS%20Pro%203.x%2B-007AC2.svg)](https://www.esri.com/en-us/arcgis/products/arcgis-pro/overview)
 [![Docs: GitHub Pages](https://img.shields.io/badge/Docs-GitHub%20Pages%20(Calcite)-007AC2.svg)](https://korporalk.github.io/RiverAnalysisTool/)
 [![Python: 3.9–3.13](https://img.shields.io/badge/Python-3.9%20%E2%80%93%203.13-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
-[![Open-Source Library: Zero ArcPy](https://img.shields.io/badge/river__analysis-Zero%20ArcPy%20v1.0.0-2E8B57.svg)](src/river_analysis/)
+[![Open-Source Library: Zero ArcPy](https://img.shields.io/badge/river__analysis-Zero%20ArcPy%20v0.1.0%20Alpha-2E8B57.svg)](src/river_analysis/)
 [![Toolbox: Pure .pyt](https://img.shields.io/badge/Toolbox-100%25%20Pure%20.pyt-green.svg)](RiverAnalysisTools.pyt)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![Data & Docs: CC BY-SA 4.0](https://img.shields.io/badge/Data%20%26%20Docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DATA)
 
 > **Documentation Website:** Browse the full Esri Calcite / ArcGIS Pro-styled reference (all 7 tools, 119 searchable parameters, Cloud STAC & River Config guides, verified benchmarks, and the Shared Global River Corpus roadmap) at **[https://korporalk.github.io/RiverAnalysisTool/](https://korporalk.github.io/RiverAnalysisTool/)** — see **[CHANGELOG.md](CHANGELOG.md)** for release notes.
 
-**RiverAnalysisTool (Version 1 Beta)** is a unified **3-Part / 7-Tool** fluvial geomorphology platform providing **100% mathematical and schema parity** between:
+**RiverAnalysisTool (`v0.1.0` Alpha)** is a unified **3-Part / 7-Tool** fluvial geomorphology platform providing **100% mathematical and schema parity** between:
 1. **Open-Source Python Library & CLI (`river_analysis` / `river-analysis`)** — completely **zero-ArcPy**, backed by GDAL (`osgeo.ogr`/`osr`), `shapely`, `pyproj`, `scipy`, `pandas`, `scikit-learn`, `matplotlib`, and `click`, outputting GeoPackage (`.gpkg`), OpenFileGDB (`.gdb`), Shapefile, GeoJSON, and CSV.
 2. **ArcGIS Pro Python Toolbox (`RiverAnalysisTools.pyt`) & Headless CLI (`scripts/run_toolbox_cli.py`)** — 7 geoprocessing tools organized into 3 Parts (`1.1`, `2.1`–`2.4`, `3.1`–`3.2`) with expanded-by-default core parameters, synchronized `.pyt.xml` help metadata, `GPStringHidden` credential masking, and seamless delegation to `river_analysis`.
 
@@ -33,7 +33,8 @@
 
 ```text
 RiverAnalysisTool/
-├── pyproject.toml                        # Open-source `river-analysis` v1.0.0 & CLI entry point
+├── pyproject.toml                        # Open-source `river-analysis` v0.1.0 (Alpha) & CLI entry point
+├── CONTEXT.md / CODING_STANDARDS.md      # Domain glossary & engineering standards for contributors & AI agents
 ├── src/river_analysis/                   # Zero-ArcPy Python library (extraction, _tiling, change, morphometrics, dynamics, forecasting, reporting, cli, config, credentials, pipeline)
 ├── RiverAnalysisTools.pyt                # Master ArcGIS Pro Python Toolbox (3 Parts / 7 Tools: 1.1, 2.1-2.4, 3.1-3.2)
 ├── RiverAnalysisTools*.pyt.xml           # 8 synchronized toolbox & per-tool XML metadata files
@@ -236,12 +237,17 @@ The canonical skill uses progressive disclosure with four focused references und
 
 ## Running Automated Tests
 
-```bash
-# Core open-source library, native config UX, ArcGIS toolbox metadata/validation, and parity tests
-pytest -v tests/test_pylib_zero_arcpy.py tests/test_native_config_and_ux.py tests/test_toolbox_metadata_and_validation.py tests/test_pylib_vs_toolbox_parity.py
+Use the categorized parallel test runner so local development stays fast (full non-local suite runs automatically in PR CI — see [`docs/VERSIONING.md`](docs/VERSIONING.md) & [`CODING_STANDARDS.md`](CODING_STANDARDS.md)):
 
-# Unit/config/CRS/STAC/logging suites
-pytest -v tests/test_utils_config.py tests/test_utils_crs.py tests/test_nogee_pipeline.py tests/test_runtime_and_logging.py
+```bash
+# Run only test groups matching files you changed locally
+python scripts/run_tests.py --affected
+
+# Run the fast unit, docs, I/O, and toolbox checks
+python scripts/run_tests.py --group fast
+
+# Run full PR CI matrix in parallel (excludes local-DEM cache tests)
+python scripts/run_tests.py --group ci
 ```
 
 To build the documentation site locally, build release archives, or tidy untracked root clutter safely:
@@ -283,7 +289,7 @@ See [`CITATION.cff`](CITATION.cff) (also supported directly by GitHub's *Cite th
 @software{khan2026riveranalysistool,
   author       = {Khan, Raihan Ahmad},
   title        = {RiverAnalysisTool: Unified Fluvial Kinematics, Bankline Extraction & Machine Learning Migration Forecasting Platform},
-  version      = {1.0.0},
+  version      = {0.1.0},
   year         = {2026},
   url          = {https://github.com/korporalK/RiverAnalysisTool},
   license      = {AGPL-3.0-only}

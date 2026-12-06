@@ -2,21 +2,21 @@
 
 All notable changes to **RiverAnalysisTool** (`RiverAnalysisTools.pyt`, `river_analysis`, and `river-analysis` CLI) are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) under the pre-1.0 alpha policy defined in [`docs/VERSIONING.md`](docs/VERSIONING.md).
 
 ## [Unreleased]
 
-### Planned
-- **Shared Global River Corpus Server (Next Major Release):** Central community-backed spatial corpus storing extracted annual river polygons, left/right banklines, and centerlines indexed by river and year so users never need to re-extract already-processed river-years and Part 2 / Part 3 historical analyses run instantaneously on the growing global archive.
-- Automated SAR (Sentinel-1) fusion option for persistently cloud-covered monsoon windows.
-- Multi-river foundation forecasting models trained across the Shared Global River Corpus.
-- Interactive web map previews and STAC/Parquet bulk export connectors.
+### Added
+- **Matt Pocock Engineering Scaffolding:** Root `CONTEXT.md` domain glossary, `CODING_STANDARDS.md`, `CLAUDE.md`/`AGENTS.md` `## Agent skills` configuration, and `docs/agents/` GitHub issue-tracking guides.
+- **Alpha Versioning Policy (`docs/VERSIONING.md`):** Synchronized all manifests, metadata, and generated documentation dynamically to `0.1.0` alpha prior to `1.0.0` production graduation.
+- **Calcite Docs Icons, Favicon & Accessibility:** Removed bounding-box paths from `docs_site/content/icons.json` so all 28 SVG icons render crisp outlines, added river-meander `favicon.svg`, skip-to-content link, `aria-current="page"`, keyboard arrow tab navigation, `#sr-live-region`, WCAG 2.1 AA contrast ratios, and `prefers-reduced-motion`.
+- **Categorized & Parallelized Test Architecture:** Registered pytest markers (`fast`, `docs`, `toolbox`, `io`, `extraction`, `analysis`, `forecast`, `parity`, `slow`, `local_data`), added `scripts/run_tests.py` (`--group`, `--affected`, `--workers`), and enabled parallel full-suite PR checks in CI.
 
 ---
 
-## [1.0.0] - 2026-12-06
+## [0.1.0] - 2026-12-06 (Alpha)
 
-Initial unified release delivering **100% mathematical and schema parity** across the ArcGIS Pro Python Toolbox (`RiverAnalysisTools.pyt`), zero-ArcPy open-source Python library (`river_analysis`), headless CLI (`river-analysis`), and cross-agent AI Skills package.
+Initial unified alpha release delivering **100% mathematical and schema parity** across the ArcGIS Pro Python Toolbox (`RiverAnalysisTools.pyt`), zero-ArcPy open-source Python library (`river_analysis`), headless CLI (`river-analysis`), and cross-agent AI Skills package.
 
 ### Added
 - **3-Part / 7-Tool Unified Fluvial Geomorphology Platform:**
