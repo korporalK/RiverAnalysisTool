@@ -1,10 +1,13 @@
 # RiverAnalysisTools & `river_analysis`
 
 [![Platform: ArcGIS Pro 3.x+](https://img.shields.io/badge/Platform-ArcGIS%20Pro%203.x%2B-007AC2.svg)](https://www.esri.com/en-us/arcgis/products/arcgis-pro/overview)
+[![Docs: GitHub Pages](https://img.shields.io/badge/Docs-GitHub%20Pages%20(Calcite)-007AC2.svg)](https://korporalk.github.io/RiverAnalysisTool/)
 [![Python: 3.9–3.13](https://img.shields.io/badge/Python-3.9%20%E2%80%93%203.13-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
-[![Open-Source Library: Zero ArcPy](https://img.shields.io/badge/river__analysis-Zero%20ArcPy%20v1.0.0%20Beta-2E8B57.svg)](src/river_analysis/)
+[![Open-Source Library: Zero ArcPy](https://img.shields.io/badge/river__analysis-Zero%20ArcPy%20v1.0.0-2E8B57.svg)](src/river_analysis/)
 [![Toolbox: Pure .pyt](https://img.shields.io/badge/Toolbox-100%25%20Pure%20.pyt-green.svg)](RiverAnalysisTools.pyt)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+
+> **Documentation Website:** Browse the full Esri Calcite / ArcGIS Pro-styled reference (all 7 tools, 119 searchable parameters, Cloud STAC & River Config guides, verified benchmarks, and the Shared Global River Corpus roadmap) at **[https://korporalk.github.io/RiverAnalysisTool/](https://korporalk.github.io/RiverAnalysisTool/)** — see **[CHANGELOG.md](CHANGELOG.md)** for release notes.
 
 **RiverAnalysisTool (Version 1 Beta)** is a unified **3-Part / 7-Tool** fluvial geomorphology platform providing **100% mathematical and schema parity** between:
 1. **Open-Source Python Library & CLI (`river_analysis` / `river-analysis`)** — completely **zero-ArcPy**, backed by GDAL (`osgeo.ogr`/`osr`), `shapely`, `pyproj`, `scipy`, `pandas`, `scikit-learn`, `matplotlib`, and `click`, outputting GeoPackage (`.gpkg`), OpenFileGDB (`.gdb`), Shapefile, GeoJSON, and CSV.

@@ -1,0 +1,192 @@
+# -*- coding: utf-8 -*-
+"""
+tests/test_docs_site_build.py
+=============================
+Verifies the pure-Python Esri Calcite / ArcGIS Pro documentation site build
+(`scripts/build_docs_site.py`), ensuring:
+  - All 16 expected HTML pages and static assets build cleanly into `tmp_path`
+  - Zero broken internal links, images, stylesheets, scripts, or fragment anchors
+  - All 7 tools and all 119 parameters from `RiverAnalysisTools*.pyt.xml` are rendered
+  - Changelog and Shared Global River Corpus Server roadmap content are present
+  - Live benchmark numbers from `docs/benchmarks/v1_after_results.json` are rendered
+  - `assets/search-index.json` is valid JSON indexing all pages & all 119 parameters
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Dict, List, Set, Tuple
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+import build_docs_site as docs_builder  # noqa: E402
+
+EXPECTED_PAGES = [
+    "index.html",
+    "getting-started.html",
+    "river-config.html",
+    "tools/index.html",
+    "tools/1-1-river-body-extractor.html",
+    "tools/2-1-river-bank-change-analysis.html",
+    "tools/2-2-custom-period-change-calculator.html",
+    "tools/2-3-bankline-morphometrics-calculator.html",
+    "tools/2-4-channel-dynamics-calculator.html",
+    "tools/3-1-river-migration-forecaster.html",
+    "tools/3-2-river-summary-statistics.html",
+    "cli-and-python.html",
+    "ai-agents.html",
+    "examples-and-benchmarks.html",
+    "roadmap.html",
+    "changelog.html",
+]
+
+
+class _LinkAndIdExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.hrefs: List[str] = []
+        self.srcs: List[str] = []
+        self.ids: Set[str] = set()
+
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, str | None]]) -> None:
+        attr_map = dict(attrs)
+        if attr_map.get("id"):
+            self.ids.add(str(attr_map["id"]))
+        if tag in ("a", "link") and attr_map.get("href"):
+            self.hrefs.append(str(attr_map["href"]))
+        if tag in ("img", "script") and attr_map.get("src"):
+            self.srcs.append(str(attr_map["src"]))
+
+
+@pytest.fixture(scope="module")
+def built_site(tmp_path_factory: pytest.TempPathFactory) -> Tuple[Path, Dict]:
+    out_dir = tmp_path_factory.mktemp("calcite_docs_site")
+    summary = docs_builder.build_site(out_dir, repo_root=REPO_ROOT)
+    return out_dir, summary
+
+
+def test_all_expected_pages_and_assets_exist(built_site: Tuple[Path, Dict]) -> None:
+    out_dir, summary = built_site
+    assert summary["tools_count"] == 7
+    assert summary["params_count"] == 119
+    assert summary["images_copied"] >= 10
+
+    for rel in EXPECTED_PAGES:
+        p = out_dir / rel
+        assert p.is_file(), f"Missing expected HTML page: {rel}"
+        assert p.stat().st_size > 1000, f"Unexpectedly small HTML page: {rel}"
+
+    assert (out_dir / ".nojekyll").is_file()
+    assert (out_dir / "assets/css/calcite-docs.css").is_file()
+    assert (out_dir / "assets/js/calcite-docs.js").is_file()
+    assert (out_dir / "assets/search-index.json").is_file()
+
+
+def test_zero_broken_internal_links_images_and_anchors(built_site: Tuple[Path, Dict]) -> None:
+    out_dir, _ = built_site
+    page_ids: Dict[Path, Set[str]] = {}
+    page_parsers: Dict[Path, _LinkAndIdExtractor] = {}
+
+    for html_file in out_dir.rglob("*.html"):
+        parser = _LinkAndIdExtractor()
+        parser.feed(html_file.read_text(encoding="utf-8"))
+        page_ids[html_file.resolve()] = parser.ids
+        page_parsers[html_file.resolve()] = parser
+
+    broken: List[str] = []
+    for html_file, parser in page_parsers.items():
+        for src in parser.srcs:
+            if src.startswith(("http://", "https://", "data:")):
+                continue
+            target = (html_file.parent / src).resolve()
+            if not target.is_file():
+                broken.append(f"{html_file.relative_to(out_dir)} -> missing src: {src}")
+
+        for href in parser.hrefs:
+            if href.startswith(("http://", "https://", "mailto:", "javascript:")):
+                continue
+            path_part, _, frag = href.partition("#")
+            target = html_file if not path_part else (html_file.parent / path_part).resolve()
+            if not target.is_file():
+                broken.append(f"{html_file.relative_to(out_dir)} -> missing href: {href}")
+                continue
+            if frag and target in page_ids and frag not in page_ids[target]:
+                broken.append(f"{html_file.relative_to(out_dir)} -> missing anchor #{frag} in {target.name}")
+
+    assert not broken, "Broken internal references found:\n" + "\n".join(broken)
+
+
+def test_all_7_tools_and_119_parameters_rendered(built_site: Tuple[Path, Dict]) -> None:
+    out_dir, _ = built_site
+    tool_xml_files = sorted(REPO_ROOT.glob("RiverAnalysisTools.*.pyt.xml"))
+    assert len(tool_xml_files) == 7
+
+    rendered_param_count = 0
+    for xml_path in tool_xml_files:
+        root = ET.parse(xml_path).getroot()
+        tool_el = root.find("tool")
+        assert tool_el is not None
+        class_name = tool_el.attrib["name"]
+        params = [p.attrib["name"] for p in tool_el.findall("./parameters/param")]
+        rendered_param_count += len(params)
+
+        # Find matching tool page
+        matches = [p for p in (out_dir / "tools").glob("*.html") if class_name in p.read_text(encoding="utf-8")]
+        assert len(matches) == 1, f"Expected 1 tool page for {class_name}, found {len(matches)}"
+        content = matches[0].read_text(encoding="utf-8")
+
+        # Verify authentic ArcGIS Pro GP tool layout sections
+        for section_id in ('id="summary"', 'id="usage"', 'id="parameters"', 'id="environments"', 'id="syntax"', 'id="code-samples"'):
+            assert section_id in content, f"{matches[0].name} missing section {section_id}"
+
+        # Verify every single parameter anchor is rendered
+        for pname in params:
+            assert f'id="param-{pname}"' in content, f"{matches[0].name} missing parameter {pname}"
+
+    assert rendered_param_count == 119
+
+
+def test_changelog_roadmap_and_benchmarks_content(built_site: Tuple[Path, Dict]) -> None:
+    out_dir, _ = built_site
+
+    changelog_html = (out_dir / "changelog.html").read_text(encoding="utf-8")
+    assert "[Unreleased]" in changelog_html
+    assert "[1.0.0]" in changelog_html
+    assert "Shared Global River Corpus Server" in changelog_html
+
+    roadmap_html = (out_dir / "roadmap.html").read_text(encoding="utf-8")
+    assert "Shared Global River Corpus Server" in roadmap_html
+    assert "Never Re-Process the Same River-Year" in roadmap_html
+
+    benchmarks_html = (out_dir / "examples-and-benchmarks.html").read_text(encoding="utf-8")
+    after_data = json.loads((REPO_ROOT / "docs/benchmarks/v1_after_results.json").read_text(encoding="utf-8"))
+    gh_cov = str(after_data["part3"]["ghaghra_ayodhya"]["cqr_empirical_cov95_pct"])
+    gh_rmse = f"{after_data['part3']['ghaghra_ayodhya']['histgbr_centerline_rmse_m']:.2f}"
+    assert gh_cov in benchmarks_html
+    assert gh_rmse in benchmarks_html
+    assert "Honest Known Limitations" in benchmarks_html
+
+
+def test_search_index_valid_and_complete(built_site: Tuple[Path, Dict]) -> None:
+    out_dir, _ = built_site
+    raw = (out_dir / "assets/search-index.json").read_text(encoding="utf-8")
+    entries = json.loads(raw)
+    assert isinstance(entries, list)
+
+    page_entries = [e for e in entries if e["kind"] == "page"]
+    param_entries = [e for e in entries if e["kind"] == "parameter"]
+
+    assert len(page_entries) == len(EXPECTED_PAGES)
+    assert len(param_entries) == 119
+
+    for e in entries:
+        assert e.get("title") and e.get("url")
+        url_path = e["url"].split("#", 1)[0]
+        assert (out_dir / url_path).is_file(), f"Search index URL missing: {e['url']}"

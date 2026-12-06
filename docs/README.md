@@ -1,5 +1,7 @@
 # RiverAnalysisTool Documentation Hub
 
+> **Live Documentation Website:** **[https://korporalk.github.io/RiverAnalysisTool/](https://korporalk.github.io/RiverAnalysisTool/)** (Esri Calcite / ArcGIS Pro-styled reference auto-built from `RiverAnalysisTools.pyt` + all 8 `.pyt.xml` files via `python scripts/build_docs_site.py --out _site`) · **Release History:** [`CHANGELOG.md`](../CHANGELOG.md)
+
 **Purpose:** Entry point and reading guide for the RiverAnalysisTool codebase, validation records, architectural history, and user interfaces.  
 **Audience:** Researchers preparing Article 1 and Article 2, engineers maintaining the extraction and forecasting engines, and practitioners running the tools in Python or ArcGIS Pro.
 
