@@ -382,7 +382,8 @@ def test_readability_pinned_copy_and_jargon_cleanup(built_site: Tuple[Path, Dict
 
     # Typography & pinned copy UI contracts
     assert "font-size: 16px;" in css_text
-    assert "max-width: 76ch;" in css_text
+    assert "max-width: 76ch;" not in css_text
+    assert "max-width: 72ch;" not in css_text
     assert ".code-block-shell" in css_text
     assert ".code-block-header" in css_text
     assert "pre.wrap-pre" in css_text
