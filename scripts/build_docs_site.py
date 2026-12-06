@@ -26,6 +26,8 @@ import json
 import os
 import re
 import shutil
+import sys
+import types
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -65,14 +67,28 @@ def _slugify(text: str) -> str:
 
 
 def _load_pyt_toolbox(repo_root: Path) -> Tuple[Any, Dict[str, Dict[str, Any]]]:
-    """Loads RiverAnalysisTools.pyt using stdlib only (zero ArcPy / GDAL required)."""
+    """Loads RiverAnalysisTools.pyt using stdlib only (zero ArcPy / NumPy / GDAL required)."""
     pyt_path = repo_root / "RiverAnalysisTools.pyt"
     loader = importlib.machinery.SourceFileLoader("river_analysis_tools_pyt_docs", str(pyt_path))
     spec = importlib.util.spec_from_loader("river_analysis_tools_pyt_docs", loader)
     if spec is None:
         raise RuntimeError(f"Failed to load spec for {pyt_path}")
     mod = importlib.util.module_from_spec(spec)
-    loader.exec_module(mod)
+    stubbed_numpy = False
+    if "numpy" not in sys.modules and importlib.util.find_spec("numpy") is None:
+        np_stub = types.ModuleType("numpy")
+        np_stub.ndarray = object  # type: ignore[attr-defined]
+        np_stub.nan = float("nan")  # type: ignore[attr-defined]
+        np_stub.inf = float("inf")  # type: ignore[attr-defined]
+        np_stub.float32 = float  # type: ignore[attr-defined]
+        np_stub.float64 = float  # type: ignore[attr-defined]
+        sys.modules["numpy"] = np_stub
+        stubbed_numpy = True
+    try:
+        loader.exec_module(mod)
+    finally:
+        if stubbed_numpy:
+            sys.modules.pop("numpy", None)
     tb = mod.Toolbox()
     pyt_info: Dict[str, Dict[str, Any]] = {}
     for cls in tb.tools:
