@@ -55,7 +55,7 @@ def _install_mock_arcpy(monkeypatch: pytest.MonkeyPatch, *, crs_type: str = "Pro
             catalogPath=str(path),
         )
 
-    field_names = fields or ["OBJECTID", "Shape", "Year", "DSAS_date", "NBM_2000_2024_L_m", "NBM_2000_2024_R_m"]
+    field_names = fields or ["OBJECTID", "Shape", "Year", "Date", "NBM_2000_2024_L_m", "NBM_2000_2024_R_m"]
 
     def _list_fields(path: Any) -> List[Any]:
         out = []
@@ -392,7 +392,7 @@ def test_tools_2_1_to_3_2_validation_and_updates(monkeypatch: pytest.MonkeyPatch
     p1[1].value = "right_bank.shp"
     t1.updateParameters(p1)
     assert "Year" in p1[2].filter.list
-    assert p1[2].value == "DSAS_date"
+    assert p1[2].value == "Date"
     assert pm1["show_advanced_options"].value is False
     assert pm1["offset_w_mult"].enabled is False
     assert pm1["multi_hit_policy"].enabled is False
@@ -401,7 +401,15 @@ def test_tools_2_1_to_3_2_validation_and_updates(monkeypatch: pytest.MonkeyPatch
     assert pm1["offset_w_mult"].enabled is True
     assert pm1["multi_hit_policy"].enabled is True
 
-    # Also verify fallback to 'Year' when DSAS_date is absent
+    # Also verify fallback to legacy 'DSAS_date' and 'Year' when Date is absent
+    _install_mock_arcpy(monkeypatch, fields=["OBJECTID", "Shape", "DSAS_date"])
+    pyt_legacy = _load_pyt()
+    t1_leg = pyt_legacy.RiverBankChangeAnalysis()
+    p1_leg = t1_leg.getParameterInfo()
+    p1_leg[1].value = "right_bank.shp"
+    t1_leg.updateParameters(p1_leg)
+    assert p1_leg[2].value == "DSAS_date"
+
     _install_mock_arcpy(monkeypatch, fields=["OBJECTID", "Shape", "Year"])
     pyt_yr = _load_pyt()
     t1_yr = pyt_yr.RiverBankChangeAnalysis()
@@ -742,7 +750,7 @@ def test_tool3_1_inspect_signature_forwarding_pre_and_post_v12(monkeypatch: pyte
         transects,
         intersects,
         baseline=None,
-        date_field="DSAS_date",
+        date_field="Date",
         forecast_horizons="2026;2030",
         model_family="Gradient Boosting (HistGBR)",
         out_forecast_banklines=None,
@@ -761,7 +769,7 @@ def test_tool3_1_inspect_signature_forwarding_pre_and_post_v12(monkeypatch: pyte
         transects,
         intersects,
         baseline=None,
-        date_field="DSAS_date",
+        date_field="Date",
         forecast_horizons="2026;2030",
         model_family="Gradient Boosting (HistGBR)",
         out_forecast_banklines=None,

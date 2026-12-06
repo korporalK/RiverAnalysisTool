@@ -35,7 +35,7 @@ RiverAnalysisTool/
 │       ├── _terrain.py                     # Optional Copernicus GLO-30 DEM fetch, valley confinement & HAND relief
 │       ├── _polygon_engine.py              # Pure-Python 9-step polygon-first vector topology engine
 │       ├── extraction.py                   # Tool 1.1: Polygons, Left/Right banks & centerlines (nogee_stac/m2m/local)
-│       ├── change.py                       # Tools 2.1 & 2.2: PAEK smoothing, non-crossing transects, DSAS & custom periods
+│       ├── change.py                       # Tools 2.1 & 2.2: PAEK smoothing, non-crossing transects, migration rates & custom periods
 │       ├── morphometrics.py                # Tool 2.3: 29 morphodynamic & kinematic fields
 │       ├── dynamics.py                     # Tool 2.4: Fluvial regime, stability hazard & mechanism classifier
 │       ├── forecasting.py                  # Tool 3.1: 6-model hindcast, coupled C+/-W/2 horizons & `strict_causal_features`

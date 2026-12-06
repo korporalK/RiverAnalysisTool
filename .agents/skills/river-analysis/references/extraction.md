@@ -80,5 +80,5 @@ river-analysis extract \
 
 ## Outputs (`ExtractionResult`)
 
-- Container layers: `Annual_River_Polygons`, `Annual_Left_Banks`, `Annual_Right_Banks`, `Annual_Centerlines` (all carrying `DSAS_date` for Part 2).
+- Container layers: `Annual_River_Polygons`, `Annual_Left_Banks`, `Annual_Right_Banks`, `Annual_Centerlines` (all carrying `Date` for Part 2).
 - `ExtractionResult` properties: `.polygon_path`, `.left_bank_path`, `.right_bank_path`, `.centerline_path`, `.years`, `.qa_reports`.

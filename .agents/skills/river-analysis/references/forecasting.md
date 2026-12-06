@@ -23,7 +23,7 @@ Benchmarks 6 hindcast models via spatio-temporal blocked cross-validation (conti
 | `--transects` *(req)* | `transects` | — | Enriched transects layer (Part 2) |
 | `--intersects` *(req)* | `intersects` | — | Intersection points layer (Tool 2.1) |
 | `--baseline` | `baseline` | `None` | Baseline layer |
-| `--date-field` | `date_field` | `DSAS_date` | Date field in `intersects` |
+| `--date-field` | `date_field` | `Date` | Date field in `intersects` |
 | `--horizons` | `forecast_horizons` | `2026;2030;2035;2040;2050` | Semicolon-separated target years (or list of ints in Python) |
 | `--model` | `model_family` | `Gradient Boosting (HistGBR)` | Model used to generate future projections |
 | `--out-banklines` | `out_forecast_banklines` | `None` | Output forecast banklines vector path |

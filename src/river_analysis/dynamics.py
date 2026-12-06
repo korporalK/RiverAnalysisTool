@@ -19,7 +19,11 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from river_analysis.change import reproject_layers_if_web_mercator
+from river_analysis.change import (
+    reproject_layers_if_web_mercator,
+    resolve_date_field,
+    resolve_uncy_field,
+)
 from river_analysis.io import parse_date_value, read_vector, write_vector
 
 logger = logging.getLogger(__name__)
@@ -493,7 +497,10 @@ def _resolve_period_lod(
     if intersects_uncy_by_tag and s_tag in intersects_uncy_by_tag and e_tag in intersects_uncy_by_tag:
         return math.hypot(intersects_uncy_by_tag[s_tag], intersects_uncy_by_tag[e_tag]) * float(cfg["lod_multiplier"])
 
-    mean_uncy_col = next((f for f in field_names if f.lower() in ("mean_uncy_m", "dsas_uncy")), None)
+    mean_uncy_col = next(
+        (f for f in field_names if f.lower() in ("mean_uncy_m", "uncy_m", "uncertainty", "uncy", "dsas_uncy")),
+        None,
+    )
     if mean_uncy_col:
         vals = [
             float(rec[mean_uncy_col])
@@ -517,7 +524,7 @@ def classify_channel_dynamics(
     transects_layer: Optional[str] = None,
     intersects: Optional[str] = None,
     intersects_layer: Optional[str] = None,
-    date_field: str = "DSAS_date",
+    date_field: str = "Date",
     dynamics_config: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
@@ -546,9 +553,9 @@ def classify_channel_dynamics(
         try:
             i_vl = read_vector(intersects, layer=intersects_layer)
             i_cols = list(i_vl.records[0].keys()) if i_vl.records else []
-            d_col = next((c for c in i_cols if c.lower() == date_field.lower()), None)
-            u_col = next((c for c in i_cols if c.lower() in ("dsas_uncy", "uncertainty", "uncy")), None)
-            if d_col and u_col:
+            d_col = resolve_date_field(i_cols, date_field)
+            u_col = resolve_uncy_field(i_cols)
+            if d_col in i_cols and u_col:
                 by_tag: Dict[str, List[float]] = {}
                 for rec in i_vl.records:
                     d_obj = parse_date_value(rec.get(d_col))

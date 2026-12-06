@@ -2,7 +2,7 @@
 
 ## Canonical Skill
 
-For running or troubleshooting the 3-part River Analysis suite (`river-analysis` CLI, `river_analysis` Python library, or `RiverAnalysisTools.pyt` ArcGIS Pro toolbox — bankline extraction, DSAS bank change, morphometrics, fluvial dynamics, migration forecasting, summary reporting, or diagnostics), read [`.agents/skills/river-analysis/SKILL.md`](.agents/skills/river-analysis/SKILL.md) first and load its `references/` on demand.
+For running or troubleshooting the 3-part River Analysis suite (`river-analysis` CLI, `river_analysis` Python library, or `RiverAnalysisTools.pyt` ArcGIS Pro toolbox — bankline extraction, bankline change analysis, morphometrics, fluvial dynamics, migration forecasting, summary reporting, or diagnostics), read [`.agents/skills/river-analysis/SKILL.md`](.agents/skills/river-analysis/SKILL.md) first and load its `references/` on demand.
 
 ## Repository Map
 

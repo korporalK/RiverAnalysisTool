@@ -360,7 +360,7 @@ def _vectorize_tile_mask_to_3857(
                 if g_src.intersects(tile_box_src):
                     excl_geoms.append(g_src)
             if excl_geoms:
-                mem_ogr = ogr.GetDriverByName("MEM").CreateDataSource("excl")
+                mem_ogr = (ogr.GetDriverByName("Memory") or ogr.GetDriverByName("MEM")).CreateDataSource("excl")
                 lyr_e = mem_ogr.CreateLayer("excl", srs=srs, geom_type=ogr.wkbPolygon)
                 for g_e in excl_geoms:
                     feat = ogr.Feature(lyr_e.GetLayerDefn())
@@ -388,7 +388,7 @@ def _vectorize_tile_mask_to_3857(
         mem_ras.SetProjection(proj_wkt)
         mem_ras.GetRasterBand(1).WriteArray(opened)
 
-        vec_ds = ogr.GetDriverByName("MEM").CreateDataSource("poly")
+        vec_ds = (ogr.GetDriverByName("Memory") or ogr.GetDriverByName("MEM")).CreateDataSource("poly")
         vec_lyr = vec_ds.CreateLayer("poly", srs=srs, geom_type=ogr.wkbPolygon)
         vec_lyr.CreateField(ogr.FieldDefn("val", ogr.OFTInteger))
         gdal.Polygonize(mem_ras.GetRasterBand(1), mem_ras.GetRasterBand(1), vec_lyr, 0, [], callback=None)

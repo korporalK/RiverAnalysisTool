@@ -768,7 +768,7 @@ def _rasterize_polys_mask(
     mask = np.zeros((rows, cols), dtype=bool)
     if not geoms:
         return mask
-    mem_ogr = ogr.GetDriverByName("MEM").CreateDataSource("")
+    mem_ogr = (ogr.GetDriverByName("Memory") or ogr.GetDriverByName("MEM")).CreateDataSource("")
     srs = osr.SpatialReference()
     if proj_wkt:
         srs.ImportFromWkt(proj_wkt)

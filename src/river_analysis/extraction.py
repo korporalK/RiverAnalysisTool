@@ -629,7 +629,7 @@ def _vectorize_tile_mask_to_crs(
             excl_geoms = [shp_transform(tf_wgs_to_src, nc["geom_wgs84"]) for nc in neg_controls]
             excl_geoms = [g for g in excl_geoms if g.intersects(tile_box_src)]
             if excl_geoms:
-                mem_ogr = ogr.GetDriverByName("MEM").CreateDataSource("excl")
+                mem_ogr = (ogr.GetDriverByName("Memory") or ogr.GetDriverByName("MEM")).CreateDataSource("excl")
                 lyr_e = mem_ogr.CreateLayer("excl", srs=srs, geom_type=ogr.wkbPolygon)
                 for g_e in excl_geoms:
                     feat = ogr.Feature(lyr_e.GetLayerDefn())
@@ -657,7 +657,7 @@ def _vectorize_tile_mask_to_crs(
         mem_ras.SetGeoTransform(gt)
         mem_ras.SetProjection(proj_wkt)
         mem_ras.GetRasterBand(1).WriteArray(opened)
-        vec_ds = ogr.GetDriverByName("MEM").CreateDataSource("poly")
+        vec_ds = (ogr.GetDriverByName("Memory") or ogr.GetDriverByName("MEM")).CreateDataSource("poly")
         vec_lyr = vec_ds.CreateLayer("poly", srs=srs, geom_type=ogr.wkbPolygon)
         vec_lyr.CreateField(ogr.FieldDefn("val", ogr.OFTInteger))
         gdal.Polygonize(mem_ras.GetRasterBand(1), mem_ras.GetRasterBand(1), vec_lyr, 0, [], callback=None)
@@ -1970,25 +1970,25 @@ def extract_banklines(
         out_crs = rep["metric_crs"]
         utm_cl_len_km = round(DynamicUTMTransformer(out_crs).compute_polyline_utm_length_m(list(rep["centerline"].coords)) / 1000.0, 3)
 
-        dsas_date = f"15/10/{yr}"
+        survey_date_str = f"15/10/{yr}"
         poly_geom = rep["polygon"]
         poly_geoms.append(poly_geom)
         poly_recs.append({
-            "Year": yr, "DSAS_date": dsas_date, "River_ID": cfg.river.id,
+            "Year": yr, "Date": survey_date_str, "River_ID": cfg.river.id,
             "Source_Mode": mode, "Area_km2": rep["area_utm_km2"],
         })
         lb_geoms.append(rep["left_bank"])
         lb_recs.append({
-            "Year": yr, "Bank_Side": "Left", "DSAS_date": dsas_date, "DSAS_uncy": 3.0 if yr >= 2016 else 10.0,
+            "Year": yr, "Bank_Side": "Left", "Date": survey_date_str, "Uncy_m": 3.0 if yr >= 2016 else 10.0,
             "Length_UTM_km": rep["qa_left"]["utm_len_km"], "Source_Mode": mode,
         })
         rb_geoms.append(rep["right_bank"])
         rb_recs.append({
-            "Year": yr, "Bank_Side": "Right", "DSAS_date": dsas_date, "DSAS_uncy": 3.0 if yr >= 2016 else 10.0,
+            "Year": yr, "Bank_Side": "Right", "Date": survey_date_str, "Uncy_m": 3.0 if yr >= 2016 else 10.0,
             "Length_UTM_km": rep["qa_right"]["utm_len_km"], "Source_Mode": mode,
         })
         cl_geoms.append(rep["centerline"])
-        cl_recs.append({"Year": yr, "DSAS_date": dsas_date, "Length_km": utm_cl_len_km, "Source_Mode": mode})
+        cl_recs.append({"Year": yr, "Date": survey_date_str, "Length_km": utm_cl_len_km, "Source_Mode": mode})
 
     out_crs_final = qa_reports[years[-1]]["metric_crs"] if years and years[-1] in qa_reports else resolve_corridor_metric_crs(guide_wgs, metric_crs_mode=metric_crs_mode).crs_str
     logger.info("Tool 1.1 writing annual outputs (%d year(s)) -> %s", len(years), target_out)

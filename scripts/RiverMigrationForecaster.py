@@ -196,7 +196,7 @@ def run_river_migration_forecaster(
     in_transects: str,
     in_intersects: str,
     in_baseline: str,
-    date_field: str = "DSAS_date",
+    date_field: str = "Date",
     forecast_horizons: Union[str, Sequence[int]] = "2026;2030;2035;2040;2050",
     model_family: str = "Gradient Boosting (HistGBR)",
     out_forecast_banklines: Optional[str] = None,

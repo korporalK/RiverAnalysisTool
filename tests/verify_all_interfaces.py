@@ -148,7 +148,7 @@ def _verify_library(fix: dict, work_dir: Path) -> None:
     chg_res = analyze_bank_change(
         left_bank=fix["left_bank"],
         right_bank=fix["right_bank"],
-        date_field="DSAS_date",
+        date_field="Date",
         transect_spacing=500.0,
         out_transects=f"{chg_gpkg}\\transects",
         out_baseline=f"{chg_gpkg}\\baseline",
@@ -160,7 +160,7 @@ def _verify_library(fix: dict, work_dir: Path) -> None:
         transects=chg_res.transects_path,
         intersects=chg_res.intersects_path,
         baseline=chg_res.baseline_path,
-        date_field="DSAS_date",
+        date_field="Date",
         period_mode="Consecutive Epochs Only",
     )
     assert cp_res["n_transects"] >= 4
@@ -169,7 +169,7 @@ def _verify_library(fix: dict, work_dir: Path) -> None:
         transects=chg_res.transects_path,
         intersects=chg_res.intersects_path,
         baseline=chg_res.baseline_path,
-        date_field="DSAS_date",
+        date_field="Date",
     )
     assert mp_res["n_transects"] >= 4
 
@@ -180,7 +180,7 @@ def _verify_library(fix: dict, work_dir: Path) -> None:
         transects=chg_res.transects_path,
         intersects=chg_res.intersects_path,
         baseline=chg_res.baseline_path,
-        date_field="DSAS_date",
+        date_field="Date",
         forecast_horizons="2030",
         out_forecast_banklines=f"{chg_gpkg}\\fc_banks",
         out_forecast_centerlines=f"{chg_gpkg}\\fc_cl",
@@ -205,7 +205,7 @@ def _verify_library(fix: dict, work_dir: Path) -> None:
     pipe_chg = pipe.analyze_change(
         left_bank=fix["left_bank"],
         right_bank=fix["right_bank"],
-        date_field="DSAS_date",
+        date_field="Date",
         transect_spacing=500.0,
     )
     assert pipe_chg.n_transects >= 4
@@ -246,7 +246,7 @@ def _verify_cli(fix: dict, work_dir: Path) -> None:
         "change",
         "--left-bank", fix["left_bank"],
         "--right-bank", fix["right_bank"],
-        "--date-field", "DSAS_date",
+        "--date-field", "Date",
         "--spacing", "500.0",
         "--out-transects", f"{chg_gpkg}\\transects",
         "--out-baseline", f"{chg_gpkg}\\baseline",
@@ -257,7 +257,7 @@ def _verify_cli(fix: dict, work_dir: Path) -> None:
         "--transects", f"{chg_gpkg}\\transects",
         "--intersects", f"{chg_gpkg}\\intersects",
         "--baseline", f"{chg_gpkg}\\baseline",
-        "--date-field", "DSAS_date",
+        "--date-field", "Date",
         "--period-mode", "Consecutive Epochs Only",
     ])
     _run([
@@ -265,7 +265,7 @@ def _verify_cli(fix: dict, work_dir: Path) -> None:
         "--transects", f"{chg_gpkg}\\transects",
         "--intersects", f"{chg_gpkg}\\intersects",
         "--baseline", f"{chg_gpkg}\\baseline",
-        "--date-field", "DSAS_date",
+        "--date-field", "Date",
     ])
     _run(["dynamics", "--transects", f"{chg_gpkg}\\transects"])
     _run([
@@ -273,7 +273,7 @@ def _verify_cli(fix: dict, work_dir: Path) -> None:
         "--transects", f"{chg_gpkg}\\transects",
         "--intersects", f"{chg_gpkg}\\intersects",
         "--baseline", f"{chg_gpkg}\\baseline",
-        "--date-field", "DSAS_date",
+        "--date-field", "Date",
         "--horizons", "2030",
         "--out-banklines", f"{chg_gpkg}\\fc_banks",
         "--out-centerlines", f"{chg_gpkg}\\fc_cl",
@@ -346,7 +346,7 @@ print("OK Tool 1.1 blank out_gdb fallback")
 arcpy.RiverAnalysisTools.RiverBankChangeAnalysis(
     in_left_bank=r"{fix['left_bank']}",
     in_right_bank=r"{fix['right_bank']}",
-    date_field="DSAS_date",
+    date_field="Date",
     transect_spacing="500 Meters",
     out_baseline=chg_gpkg + "\\\\baseline",
     out_transects=chg_gpkg + "\\\\transects",
@@ -359,7 +359,7 @@ arcpy.RiverAnalysisTools.CustomPeriodChangeCalculator(
     in_transects=chg_gpkg + "\\\\transects",
     in_intersects=chg_gpkg + "\\\\intersects",
     in_baseline=chg_gpkg + "\\\\baseline",
-    date_field="DSAS_date",
+    date_field="Date",
     period_mode="All Consecutive Periods (Step-by-Step)",
 )
 print("OK Tool 2.2")
@@ -369,7 +369,7 @@ arcpy.RiverAnalysisTools.BanklineMorphometricsCalculator(
     in_transects=chg_gpkg + "\\\\transects",
     in_intersects=chg_gpkg + "\\\\intersects",
     in_baseline=chg_gpkg + "\\\\baseline",
-    date_field="DSAS_date",
+    date_field="Date",
 )
 print("OK Tool 2.3")
 
@@ -385,7 +385,7 @@ arcpy.RiverAnalysisTools.RiverMigrationForecaster(
     in_transects=chg_gpkg + "\\\\transects",
     in_intersects=chg_gpkg + "\\\\intersects",
     in_baseline=chg_gpkg + "\\\\baseline",
-    date_field="DSAS_date",
+    date_field="Date",
     forecast_horizons="2030",
     model_family="Gradient Boosting (HistGBR)",
     out_forecast_banklines=chg_gpkg + "\\\\fc_banks",

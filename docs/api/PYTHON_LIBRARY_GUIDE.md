@@ -57,7 +57,7 @@ pipe = RiverPipeline(
 results = pipe.run_post_extraction_suite(
     left_bank="sample_data/left_bank.shp",
     right_bank="sample_data/right_bank.shp",
-    date_field="DSAS_date",
+    date_field="Date",
     transect_spacing=200.0,
     forecast_horizons="2026;2030;2035",
 )
@@ -90,11 +90,11 @@ from river_analysis import (
 #     use_dem_barrier=False,  # Off by default; enable for steep mountain gorges
 # )
 
-# Tool 2.1: Bank Change & DSAS Rates (NBM, EPR, LRR, WLR, Width_*)
+# Tool 2.1: Bank Change & Migration Rates (NBM, EPR, LRR, WLR, Width_*)
 change_res = analyze_bank_change(
     left_bank="sample_data/left_bank.shp",
     right_bank="sample_data/right_bank.shp",
-    date_field="DSAS_date",
+    date_field="Date",
     transect_spacing=200.0,
     out_transects="outputs/river_stats.gpkg",
     out_baseline="outputs/river_stats.gpkg",
@@ -109,7 +109,7 @@ calculate_custom_period_change(
     transects="outputs/river_stats.gpkg",
     intersects="outputs/river_stats.gpkg",
     baseline="outputs/river_stats.gpkg",
-    date_field="DSAS_date",
+    date_field="Date",
     transects_layer="Transects",
     intersects_layer="Intersects",
     baseline_layer="Baseline",
@@ -120,7 +120,7 @@ compute_morphometrics(
     transects="outputs/river_stats.gpkg",
     intersects="outputs/river_stats.gpkg",
     baseline="outputs/river_stats.gpkg",
-    date_field="DSAS_date",
+    date_field="Date",
     transects_layer="Transects",
     intersects_layer="Intersects",
     baseline_layer="Baseline",
@@ -137,7 +137,7 @@ fc_res = forecast_migration(
     transects="outputs/river_stats.gpkg",
     intersects="outputs/river_stats.gpkg",
     baseline="outputs/river_stats.gpkg",
-    date_field="DSAS_date",
+    date_field="Date",
     forecast_horizons="2026;2030;2035",
     strict_causal_features=True,   # Default: leakage-free causal predictors (<= t1)
     min_width_m=None,              # None auto-scales to min_width_ratio * P05(W)
@@ -187,7 +187,7 @@ river-analysis --help
 | Subcommand | Part / Tool | Description |
 | :--- | :---: | :--- |
 | `river-analysis extract` | **Part 1 — Tool `1.1`** | Extract annual River Polygons, Left/Right Banks & Centerlines from user polyline + Sentinel-2/Landsat (`nogee_stac`, `m2m_download`, `local_tiles`; opt-in `--use-dem-barrier`) |
-| `river-analysis change` | **Part 2 — Tool `2.1`** | Compute PAEK smoothing, baseline, non-crossing transects, and DSAS rates |
+| `river-analysis change` | **Part 2 — Tool `2.1`** | Compute PAEK smoothing, baseline, non-crossing transects, and migration rates |
 | `river-analysis custom-period` | **Part 2 — Tool `2.2`** | Compute pairwise custom-period `NBM_*` and `EPR_*` rates |
 | `river-analysis morphometrics` | **Part 2 — Tool `2.3`** | Populate all 29 morphodynamic & kinematic fields across 7 families |
 | `river-analysis dynamics` | **Part 2 — Tool `2.4`** | Classify `Fluvial_Regime_*`, `Stability_Hazard_*`, and `Planform_Mech_*` |
@@ -199,9 +199,9 @@ Example CLI workflow:
 
 ```bash
 river-analysis check-credentials
-river-analysis change --left-bank sample_data/left_bank.shp --right-bank sample_data/right_bank.shp --date-field DSAS_date --spacing 200 --out-transects outputs/river.gpkg/Transects --out-baseline outputs/river.gpkg/Baseline --out-intersects outputs/river.gpkg/Intersects
-river-analysis custom-period --transects outputs/river.gpkg/Transects --intersects outputs/river.gpkg/Intersects --baseline outputs/river.gpkg/Baseline --date-field DSAS_date
-river-analysis morphometrics --transects outputs/river.gpkg/Transects --intersects outputs/river.gpkg/Intersects --baseline outputs/river.gpkg/Baseline --date-field DSAS_date
+river-analysis change --left-bank sample_data/left_bank.shp --right-bank sample_data/right_bank.shp --date-field Date --spacing 200 --out-transects outputs/river.gpkg/Transects --out-baseline outputs/river.gpkg/Baseline --out-intersects outputs/river.gpkg/Intersects
+river-analysis custom-period --transects outputs/river.gpkg/Transects --intersects outputs/river.gpkg/Intersects --baseline outputs/river.gpkg/Baseline --date-field Date
+river-analysis morphometrics --transects outputs/river.gpkg/Transects --intersects outputs/river.gpkg/Intersects --baseline outputs/river.gpkg/Baseline --date-field Date
 river-analysis dynamics --transects outputs/river.gpkg/Transects
 river-analysis forecast --transects outputs/river.gpkg/Transects --intersects outputs/river.gpkg/Intersects --baseline outputs/river.gpkg/Baseline --horizons "2026;2030;2035" --uncertainty-method cqr --spatial-cv-folds 5 --out-banklines outputs/forecast.gpkg --out-centerlines outputs/forecast.gpkg --out-polygons outputs/forecast.gpkg --out-corridor outputs/forecast.gpkg --out-metrics outputs/benchmark.csv
 river-analysis summarize --transects outputs/river.gpkg/Transects --out-tables-db outputs/river.gpkg --out-csv-dir outputs/tables --out-figures-dir outputs/figures
@@ -249,6 +249,6 @@ creds.validate_for_provider("cdse")  # Raises clear ValueError if required field
 | **2.2** | `CustomPeriodChangeCalculator` | `change.calculate_custom_period_change` | Dynamic pairwise `NBM_<y1>_<y2>_{L,R}_m`, `EPR_*`, and `LoD_<period>_{L,R}_m` with `multi_hit_policy="continuity"` and complementary L/R epoch pairing. |
 | **2.3** | `BanklineMorphometricsCalculator` | `morphometrics.compute_morphometrics` | All 29 canonical fields plus `Normal_Width_m`; arc-length/spline curvature (`curvature_smooth_window_w=1.0`), $\bar{W}$-scaled `Curv_Lag` (`0.5..5.0 W`) & `Neck_Dist_m` (`neck_min_arc_w=4.0`), lateral-shift `Asymmetry_Ratio`, velocity `Disp_Volatility`, `<3` epoch suppression for `Accel_C_m_yr2` & `Historical_LRR_R2`, and `Scale_Correction_k=1.0` after UTM auto-reprojection. |
 | **2.4** | `ChannelDynamicsCalculator` | `dynamics.classify_channel_dynamics` | Physical `LoD = hypot(uncy_1, uncy_2)`, $\bar{W}$/$\Delta t$-normalized 14-regime & 5-tier hazard scoring (`dynamics_config`), narrowing excluded from erosion hazard points, `"Symmetrical Channel Narrowing / Constriction"`. |
-| **3.1** | `RiverMigrationForecaster` | `forecasting.forecast_migration` | `strict_causal_features=True` default, `Has_Prior_Vel` (32 features), `sample_weight_mode="inverse_dt_overlap"`, `use_log_width=True`, scale-relative `min_width_m=None` (`min_width_ratio=0.10`), 6-model bilateral L+R + `Polygon_IoU` benchmark (`KF` `k=2` + `DSAS_uncy^2`, `MLP` target scaling), `Conformal Quantile (CQR)` growing anisotropic corridors (`uncertainty_method="cqr"`), and 5-fold buffered `run_spatiotemporal_cv`. |
+| **3.1** | `RiverMigrationForecaster` | `forecasting.forecast_migration` | `strict_causal_features=True` default, `Has_Prior_Vel` (32 features), `sample_weight_mode="inverse_dt_overlap"`, `use_log_width=True`, scale-relative `min_width_m=None` (`min_width_ratio=0.10`), 6-model bilateral L+R + `Polygon_IoU` benchmark (`KF` `k=2` + `Uncy_m^2`, `MLP` target scaling), `Conformal Quantile (CQR)` growing anisotropic corridors (`uncertainty_method="cqr"`), and 5-fold buffered `run_spatiotemporal_cv`. |
 | **3.2** | `RiverSummaryStatistics` | `reporting.generate_summary_statistics` & `generate_insight_plots` | Dynamic epoch discovery; 5 schema-clean tables (`Uncapped_Share_Pct`, Table 4 layer reconstruction) and 8 zero-mock 300-DPI charts (`"Data Unavailable"` panels when omitted, safe sklearn loss sign). |
 | **I/O** | `arcpy` cursor / FGDB | `io.read_vector`, `write_vector`, `read_table`, `write_table` | Open-source GDAL `OGR`/`OSR` supporting `.gpkg`, `.gdb` (`OpenFileGDB`), `.shp`, `.geojson`, `.csv`, `.json` |

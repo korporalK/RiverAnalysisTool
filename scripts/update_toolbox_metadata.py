@@ -284,14 +284,14 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "Output layer name for the extracted annual Left Bank polylines (left side of the river when looking downstream along the guide line).",
             "Valid feature class / layer name (letters, numbers, underscores; no spaces).",
             "Annual_Left_Banks",
-            "Names the Left Bank output layer (with Year and DSAS_date attributes) passed as Input Left Bank in Tool 2.1.",
+            "Names the Left Bank output layer (with Year and Date attributes) passed as Input Left Bank in Tool 2.1.",
             "out_left_bank='Annual_Left_Banks'",
         ),
         "out_right_bank": _make_doc(
             "Output layer name for the extracted annual Right Bank polylines (right side of the river when looking downstream along the guide line).",
             "Valid feature class / layer name (letters, numbers, underscores; no spaces).",
             "Annual_Right_Banks",
-            "Names the Right Bank output layer (with Year and DSAS_date attributes) passed as Input Right Bank in Tool 2.1.",
+            "Names the Right Bank output layer (with Year and Date attributes) passed as Input Right Bank in Tool 2.1.",
             "out_right_bank='Annual_Right_Banks'",
         ),
         "out_polygon": _make_doc(
@@ -672,7 +672,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
         "date_field": _make_doc(
             "Attribute field containing the survey year (e.g., 2020) or date string (e.g., 2020-11-15 or 11/15/2020).",
             "Field name from the input bank layers (auto-populated dropdown).",
-            "Auto-detected (prefers DSAS_date, then Date or Year)",
+            "Auto-detected (prefers Date or Year)",
             "Orders banklines chronologically and sets the time intervals (in years) used to calculate annual erosion and accretion rates (m/yr).",
             "date_field='Year'",
         ),
@@ -796,7 +796,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
         "date_field": _make_doc(
             "Date or year attribute field in the intersection points layer.",
             "Field name (auto-populated dropdown from Input Intersection Points).",
-            "Auto-detected from intersects (prefers DSAS_date, Date, or Year)",
+            "Auto-detected from intersects (prefers Date or Year)",
             "Determines which historical dates populate the Period Combinations table below.",
             "date_field='Year'",
         ),
@@ -889,7 +889,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
         "date_field": _make_doc(
             "Date or year attribute field in the intersection points layer.",
             "Field name (auto-populated dropdown).",
-            "DSAS_date",
+            "Date",
             "Orders historical epochs chronologically to compute migration velocity, acceleration, and temporal volatility.",
             "date_field='Year'",
         ),
@@ -1021,7 +1021,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
         "date_field": _make_doc(
             "Date or year attribute field in the optional intersection points layer.",
             "Field name (auto-populated when Input Intersection Points is provided). Enabled when Show Advanced Options is checked.",
-            "DSAS_date",
+            "Date",
             "Matches intersection timestamps to NBM period columns for LoD uncertainty propagation.",
             "date_field='Year'",
         ),
@@ -1058,7 +1058,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
         "date_field": _make_doc(
             "Date or year attribute field in the intersection points layer.",
             "Field name (auto-populated dropdown).",
-            "DSAS_date",
+            "Date",
             "Orders historical epochs chronologically and identifies the latest epoch for hindcast accuracy benchmarking.",
             "date_field='Year'",
         ),

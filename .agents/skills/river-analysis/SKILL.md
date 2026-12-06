@@ -1,6 +1,6 @@
 ---
 name: river-analysis
-description: Run or troubleshoot the 3-part River Analysis suite via the `river-analysis` CLI, `river_analysis` Python library, or `RiverAnalysisTools.pyt` ArcGIS Pro toolbox. Use for satellite river bankline/centerline/polygon extraction (Cloud STAC Sentinel-2/Landsat, M2M, local tiles), DSAS bank change, custom periods, 29-field morphometrics, fluvial regime dynamics, ML/KF migration forecasting, summary tables/insight plots, or environment/credential diagnostics.
+description: Run or troubleshoot the 3-part River Analysis suite via the `river-analysis` CLI, `river_analysis` Python library, or `RiverAnalysisTools.pyt` ArcGIS Pro toolbox. Use for satellite river bankline/centerline/polygon extraction (Cloud STAC Sentinel-2/Landsat, M2M, local tiles), bankline change analysis, custom periods, 29-field morphometrics, fluvial regime dynamics, ML/KF migration forecasting, summary tables/insight plots, or environment/credential diagnostics.
 ---
 
 # River Analysis Skill
@@ -24,17 +24,17 @@ Execute parts in order; each part produces the layers consumed by the next.
 
 1. **Part 1 — Extract (`river-analysis extract` / `extract_banklines` / Tool 1.1)**
    - Input: guide polyline (`--guide`) or declarative river config (`--config`), plus year range (`--start-year`, `--end-year`).
-   - Output container (`.gpkg` or `.gdb`) with 4 layers: `Annual_River_Polygons`, `Annual_Left_Banks`, `Annual_Right_Banks`, `Annual_Centerlines` (with `DSAS_date` attribute).
+   - Output container (`.gpkg` or `.gdb`) with 4 layers: `Annual_River_Polygons`, `Annual_Left_Banks`, `Annual_Right_Banks`, `Annual_Centerlines` (with `Date` attribute).
    - Done when: all target years appear in the JSON summary (`years`) and all 4 output layers exist with non-empty geometry.
    - Read [`references/extraction.md`](references/extraction.md) for Cloud STAC sources, native River Config options vs YAML, raster storage modes, DEM barrier, and mega-corridor chunking.
 
 2. **Part 2 — Historical Change, Morphometrics & Dynamics (Tools 2.1–2.4)**
    - Run in sequence:
-     1. `river-analysis change` (`analyze_bank_change`) -> creates `transects`, `baseline`, `intersects` with DSAS rates (`NBM`, `EPR`, `LRR`, `WLR`) and widths.
+     1. `river-analysis change` (`analyze_bank_change`) -> creates `transects`, `baseline`, `intersects` with migration rates (`NBM`, `EPR`, `LRR`, `WLR`) and widths.
      2. `river-analysis custom-period` (`calculate_custom_period_change`) -> appends pairwise or explicit period `NBM`/`EPR` fields (and `LoD`).
      3. `river-analysis morphometrics` (`compute_morphometrics`) -> appends all 29 canonical morphodynamic/kinematic fields + `Normal_Width_m`.
      4. `river-analysis dynamics` (`classify_channel_dynamics`) -> appends fluvial regime, stability hazard, and planform mechanism classifications.
-   - Done when: enriched `transects` layer contains DSAS rates, `NBM_*` period fields, 29 morphometric fields, and `Fluvial_Regime_*` / `Stability_Hazard_*` / `Planform_Mech_*` columns.
+   - Done when: enriched `transects` layer contains bank migration rates, `NBM_*` period fields, 29 morphometric fields, and `Fluvial_Regime_*` / `Stability_Hazard_*` / `Planform_Mech_*` columns.
    - Read [`references/analysis.md`](references/analysis.md) for flags, period modes, width-normalized parameterization, and the 29-field schema.
 
 3. **Part 3 — Forecasting & Reporting (Tools 3.1–3.2)**

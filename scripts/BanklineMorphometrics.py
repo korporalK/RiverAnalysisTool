@@ -57,6 +57,15 @@ def _auto_utm_sr_from_fc(fc):
     return arcpy.SpatialReference(epsg), epsg
 
 
+def _resolve_arcpy_date_field(fc, requested="Date"):
+    fields = [f.name for f in arcpy.ListFields(fc)]
+    lower_map = {f.lower(): f for f in fields}
+    for cand in (requested, "Date", "Year", "survey_date", "DATE", "DSAS_date"):
+        if cand and cand.lower() in lower_map:
+            return lower_map[cand.lower()]
+    return requested
+
+
 def _parse_date_val(val):
     if isinstance(val, datetime.datetime):
         return val.date()
@@ -322,7 +331,7 @@ def calculate_bankline_morphometrics(
     intersects_fc,
     baseline_fc,
     out_transects_fc=None,
-    date_field="DSAS_date",
+    date_field="Date",
     *,
     curvature_smooth_window_w=1.0,
     lag_w_multiples=(0.5, 1.0, 2.0, 3.0, 5.0),
@@ -392,7 +401,8 @@ def calculate_bankline_morphometrics(
         raise ValueError("No valid transect geometries found.")
 
     int_fields = [f.name for f in arcpy.ListFields(calc_i_fc)]
-    uncy_f = next((f for f in int_fields if f.lower() in ("dsas_uncy", "uncertainty", "uncy")), None)
+    date_field = _resolve_arcpy_date_field(calc_i_fc, date_field)
+    uncy_f = next((f for f in int_fields if f.lower() in ("uncy_m", "uncertainty", "uncy", "dsas_uncy")), None)
     search_cols = ["TransectID", "Bank_Side", date_field, "SHAPE@"]
     if uncy_f:
         search_cols.append(uncy_f)

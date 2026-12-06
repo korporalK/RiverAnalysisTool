@@ -823,7 +823,7 @@ def _populate_date_field_choices(layer_param: Any, date_param: Any) -> None:
         if fields:
             date_param.filter.list = sorted(fields)
             if not date_param.value or str(date_param.value) not in fields:
-                for cand in ("DSAS_date", "Date", "Year", "survey_date", "DATE"):
+                for cand in ("Date", "Year", "survey_date", "DATE", "DSAS_date"):
                     if cand in fields:
                         date_param.value = cand
                         break
@@ -1434,7 +1434,7 @@ def calculate_and_write_statistics(output_fc, left_intersects_fc, right_intersec
             if not d_field:
                 raise RuntimeError(f"Cannot find field '{date_field}' in {intersects_fc}")
 
-            u_field = next((f for f in all_fields if f.lower() in ["dsas_uncy", "uncertainty", "uncy"]), None)
+            u_field = next((f for f in all_fields if f.lower() in ["uncy_m", "uncertainty", "uncy", "dsas_uncy"]), None)
             search_cols = [t_id_field, d_field, "SHAPE@"]
             if u_field:
                 search_cols.append(u_field)
@@ -3527,7 +3527,7 @@ class CustomPeriodChangeCalculator(object):
         p_transects = _resolve_arcgis_dataset_path(_param_text(parameters[0]))
         p_points = _resolve_arcgis_dataset_path(_param_text(parameters[1]))
         p_baseline = _resolve_arcgis_dataset_path(_param_text(parameters[2]))
-        date_field = _param_text(parameters[3]) or "DSAS_date"
+        date_field = _param_text(parameters[3]) or "Date"
         period_mode = _param_text(parameters[4]) or "Custom Selection (Specify in Table Below)"
         raw_val = parameters[5].value if parameters[5].value is not None else parameters[5].values
         period_combos = _parse_period_combinations_helper(raw_val, parameters[5].valueAsText)
@@ -3719,7 +3719,7 @@ class BanklineMorphometricsCalculator(object):
         )
         p_date_field.filter.type = "ValueList"
         p_date_field.filter.list = []
-        p_date_field.value = "DSAS_date"
+        p_date_field.value = "Date"
 
         p_out_transects = arcpy.Parameter(
             displayName="Output Enriched Transects Feature Class (Optional)",
@@ -3849,7 +3849,7 @@ class BanklineMorphometricsCalculator(object):
         in_transects = _resolve_arcgis_dataset_path(_param_text(parameters[0]))
         in_intersects = _resolve_arcgis_dataset_path(_param_text(parameters[1]))
         in_baseline = _resolve_arcgis_dataset_path(_param_text(parameters[2]))
-        date_field = _param_text(parameters[3]) or "DSAS_date"
+        date_field = _param_text(parameters[3]) or "Date"
         out_transects = _resolve_arcgis_output_path(_param_text(parameters[4]))
         if out_transects and out_transects != in_transects:
             _check_overwrite_output([out_transects])
@@ -3993,7 +3993,7 @@ class ChannelDynamicsCalculator(object):
         )
         p_date_field.filter.type = "ValueList"
         p_date_field.filter.list = []
-        p_date_field.value = "DSAS_date"
+        p_date_field.value = "Date"
         p_date_field.enabled = False
 
         p_dyn_cfg = arcpy.Parameter(
@@ -4100,7 +4100,7 @@ class ChannelDynamicsCalculator(object):
                     if pairs:
                         parsed_comb = [(_format_date_helper(s), _format_date_helper(e)) for s, e in pairs]
                 intersects_path = _resolve_arcgis_dataset_path(_param_text(pm.get("in_intersects"))) if "in_intersects" in pm else None
-                date_field = _param_text(pm.get("date_field")) or "DSAS_date"
+                date_field = _param_text(pm.get("date_field")) or "Date"
                 dyn_cfg_txt = _param_text(pm.get("dynamics_config"))
                 dyn_cfg = json.loads(dyn_cfg_txt) if dyn_cfg_txt else None
                 opt_kwargs = _filter_supported_kwargs(
@@ -4182,7 +4182,7 @@ class RiverMigrationForecaster(object):
         )
         p_date_field.filter.type = "ValueList"
         p_date_field.filter.list = []
-        p_date_field.value = "DSAS_date"
+        p_date_field.value = "Date"
 
         p_horizons = arcpy.Parameter(
             displayName="Forecast Horizon Years (Semicolon-Separated)",
@@ -4443,7 +4443,7 @@ class RiverMigrationForecaster(object):
         in_transects = _resolve_arcgis_dataset_path(_param_text(parameters[0]))
         in_intersects = _resolve_arcgis_dataset_path(_param_text(parameters[1]))
         in_baseline = _resolve_arcgis_dataset_path(_param_text(parameters[2]))
-        date_field = _param_text(parameters[3]) or "DSAS_date"
+        date_field = _param_text(parameters[3]) or "Date"
         forecast_horizons = _param_text(parameters[4]) or "2026;2030;2035;2040;2050"
         model_family = _param_text(parameters[5]) or "Gradient Boosting (HistGBR)"
         out_banklines = _resolve_arcgis_output_path(_param_text(parameters[6]))
