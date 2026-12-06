@@ -33,9 +33,9 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from scripts.utils_corridor import generate_corridor_tiles
-from scripts.utils_config import RiverConfig, load_river_config
-from scripts.utils_crs import DynamicUTMTransformer
+from scripts.arcpy_engines.utils_corridor import generate_corridor_tiles
+from scripts.arcpy_engines.utils_config import RiverConfig, load_river_config
+from scripts.arcpy_engines.utils_crs import DynamicUTMTransformer
 
 # Attempt Earth Engine import with graceful headless diagnostics
 try:

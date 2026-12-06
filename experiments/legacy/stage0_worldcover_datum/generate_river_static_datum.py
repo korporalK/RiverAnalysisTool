@@ -41,14 +41,14 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from scripts.DEMManager import (
+from scripts.arcpy_engines.DEMManager import (
     download_copernicus_tile,
     get_copernicus_tile_id,
     get_tiles_along_polyline,
 )
-from scripts.utils_corridor import generate_corridor_tiles
-from scripts.utils_config import load_river_config
-from scripts.utils_crs import DynamicUTMTransformer, enforce_upstream_to_downstream
+from scripts.arcpy_engines.utils_corridor import generate_corridor_tiles
+from scripts.arcpy_engines.utils_config import load_river_config
+from scripts.arcpy_engines.utils_crs import DynamicUTMTransformer, enforce_upstream_to_downstream
 
 
 def _configure_gdal_vsicurl() -> None:

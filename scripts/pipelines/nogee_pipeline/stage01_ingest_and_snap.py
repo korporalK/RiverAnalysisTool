@@ -20,7 +20,7 @@ from osgeo import gdal, osr
 import pyproj
 import requests
 
-from scripts.nogee_pipeline import GridSpec
+from scripts.pipelines.nogee_pipeline import GridSpec
 
 
 STAC_SEARCH_URL = "https://earth-search.aws.element84.com/v1/search"
@@ -30,7 +30,7 @@ S2_BANDS = ("blue", "green", "red", "nir", "swir16", "scl")
 OPTICAL_BANDS = ("blue", "green", "red", "nir", "swir16")
 
 _REPO_ROOT = os.path.normpath(
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
 )
 DEFAULT_DEM_CACHE_DIR = os.path.join(_REPO_ROOT, "DEM_Cache")
 

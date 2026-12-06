@@ -464,7 +464,7 @@ def load_river_config(
     resolved_root = (
         os.path.abspath(repo_root)
         if repo_root is not None
-        else os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        else os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     )
 
     is_path = (

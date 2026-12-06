@@ -26,8 +26,9 @@ import sys
 import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PYT_PATH = os.path.join(REPO_ROOT, "RiverAnalysisTools.pyt")
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+TOOLBOX_DIR = os.path.join(REPO_ROOT, "toolbox")
+PYT_PATH = os.path.join(TOOLBOX_DIR, "RiverAnalysisTools.pyt")
 DOCS_BASE_URL = "https://korporalk.github.io/RiverAnalysisTool"
 GITHUB_ISSUES_BASE = "https://github.com/korporalK/RiverAnalysisTool/issues/new"
 SUPPORT_DOCS_URL = f"{DOCS_BASE_URL}/support-and-issues.html"
@@ -1333,7 +1334,7 @@ def build_master_toolbox_xml(tool_count: int = 7) -> str:
         ET.SubElement(search_keys, "keyword").text = tag
 
     _indent_xml(root)
-    xml_path = os.path.join(REPO_ROOT, "RiverAnalysisTools.pyt.xml")
+    xml_path = os.path.join(TOOLBOX_DIR, "RiverAnalysisTools.pyt.xml")
     with open(xml_path, "w", encoding="utf-8") as f:
         f.write(ET.tostring(root, encoding="utf-8", xml_declaration=True).decode("utf-8"))
     print(f"Updated: {xml_path}")
@@ -1426,7 +1427,7 @@ def build_tool_xml_from_instance(tool_cls: Any) -> str:
         )
 
     _indent_xml(root)
-    xml_path = os.path.join(REPO_ROOT, f"RiverAnalysisTools.{tool_name}.pyt.xml")
+    xml_path = os.path.join(TOOLBOX_DIR, f"RiverAnalysisTools.{tool_name}.pyt.xml")
     with open(xml_path, "w", encoding="utf-8") as f:
         f.write(ET.tostring(root, encoding="utf-8", xml_declaration=True).decode("utf-8"))
     print(f"Updated: {xml_path} ({len(params)} parameters)")

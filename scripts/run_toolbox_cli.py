@@ -24,11 +24,13 @@ import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PYT_PATH = os.path.join(REPO_ROOT, "RiverAnalysisTools.pyt")
+TOOLBOX_DIR = os.path.join(REPO_ROOT, "toolbox")
+PYT_PATH = os.path.join(TOOLBOX_DIR, "RiverAnalysisTools.pyt")
 SRC_DIR = os.path.join(REPO_ROOT, "src")
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
+ENGINES_DIR = os.path.join(SCRIPTS_DIR, "arcpy_engines")
 
-for _p in (SRC_DIR, SCRIPTS_DIR, REPO_ROOT):
+for _p in (SRC_DIR, ENGINES_DIR, SCRIPTS_DIR, REPO_ROOT):
     if os.path.isdir(_p) and _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -78,7 +80,7 @@ def load_toolbox_module(use_headless: bool = False) -> Any:
     """Loads `RiverAnalysisTools.pyt` cleanly, optionally forcing headless shim mode."""
     if use_headless and "arcpy" not in sys.modules:
         try:
-            from scripts import utils_arcpy_shim as shim  # type: ignore
+            from scripts.arcpy_engines import utils_arcpy_shim as shim  # type: ignore
 
             sys.modules["arcpy"] = shim  # type: ignore
         except ImportError:

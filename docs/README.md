@@ -1,6 +1,6 @@
 # RiverAnalysisTool Documentation Hub
 
-> **Live Documentation Website:** **[https://korporalk.github.io/RiverAnalysisTool/](https://korporalk.github.io/RiverAnalysisTool/)** (Esri Calcite / ArcGIS Pro-styled reference auto-built from `RiverAnalysisTools.pyt` + all 8 `.pyt.xml` files via `python scripts/build_docs_site.py --out _site`) · **Release History:** [`CHANGELOG.md`](../CHANGELOG.md)
+> **Live Documentation Website:** **[https://korporalk.github.io/RiverAnalysisTool/](https://korporalk.github.io/RiverAnalysisTool/)** (Esri Calcite / ArcGIS Pro-styled reference auto-built from `toolbox/RiverAnalysisTools.pyt` + all 8 `.pyt.xml` files via `python scripts/dev/build_docs_site.py --out _site`) · **Release History:** [`CHANGELOG.md`](../CHANGELOG.md)
 
 **Purpose:** Entry point and reading guide for the RiverAnalysisTool codebase, validation records, architectural history, and user interfaces.  
 **Audience:** Researchers preparing Article 1 and Article 2, engineers maintaining the extraction and forecasting engines, and practitioners running the tools in Python or ArcGIS Pro.
@@ -9,7 +9,7 @@
 
 ## How the Project Fits Together (3 Parts, 7 Tools, 2 Articles)
 
-RiverAnalysisTool unifies three sequential capabilities across one **zero-ArcPy open-source Python library (`src/river_analysis/`, `river-analysis` CLI)** and one **ArcGIS Pro Python Toolbox ([`RiverAnalysisTools.pyt`](../RiverAnalysisTools.pyt))**:
+RiverAnalysisTool unifies three sequential capabilities across one **zero-ArcPy open-source Python library (`src/river_analysis/`, `river-analysis` CLI)** and one **ArcGIS Pro Python Toolbox ([`toolbox/RiverAnalysisTools.pyt`](../toolbox/RiverAnalysisTools.pyt))**:
 
 1. **Part 1 — Automated River Bankline, Polygon & Centerline Extraction (Tool `1.1`) → *Article 1*:**  
    Starting from a user-supplied river guide polyline, target year(s), **Sentinel-2 (10 m)** and/or **Landsat (30 m)** imagery (via Cloud STAC, Direct CDSE/USGS M2M Download, or Local folder, with Copernicus GLO-30 DEM flow-conditioned **HAND** valley-wall barrier off by default), and tunable hyperparameters, the metric-projected (`dynamic_utm`) 9-Step Polygon-First Engine outputs clean annual **River Polygons (preserving large islands), Left Banks, Right Banks, and Centerlines** (`is_simple == True`, `0` cross-bank intersections).
@@ -50,14 +50,14 @@ flowchart LR
 
 | Order | Document | What You Will Learn | Primary Grounding |
 | :-: | :--- | :--- | :--- |
-| 1 | [`REPO_STRUCTURE_AND_DATA_LAYOUT.md`](./REPO_STRUCTURE_AND_DATA_LAYOUT.md) | Source modules (`src/river_analysis/`), 7-tool `.pyt` + 8 `.pyt.xml` files, archived `experiments/legacy/`, and gitignored data | Repository tree & `.gitignore` |
-| 2 | [`PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md`](./PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md) | Complete algorithms, equations, active vs. dormant parameters, and empirical benchmarks across Parts 1–3 | `src/river_analysis/`, `scripts/`, `RiverAnalysisTools.pyt` |
+| 1 | [`REPO_STRUCTURE_AND_DATA_LAYOUT.md`](./REPO_STRUCTURE_AND_DATA_LAYOUT.md) | Source modules (`src/river_analysis/`), `toolbox/` 7-tool `.pyt` + 8 `.pyt.xml` files, organized `scripts/`, archived `experiments/legacy/`, and gitignored data | Repository tree & `.gitignore` |
+| 2 | [`PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md`](./PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md) | Complete algorithms, equations, active vs. dormant parameters, and empirical benchmarks across Parts 1–3 | `src/river_analysis/`, `scripts/`, `toolbox/RiverAnalysisTools.pyt` |
 | 3 | [`article/PAPER_1_BANKLINE_EXTRACTION.md`](./article/PAPER_1_BANKLINE_EXTRACTION.md) | **Article 1 Blueprint:** Step-by-step Part 1 algorithm justification, alternatives compared, hyperparameters & multi-continent rivers | Part 1 code & 4-river QA reports |
 | 4 | [`article/PAPER_2_CHANGE_AND_FORECASTING.md`](./article/PAPER_2_CHANGE_AND_FORECASTING.md) | **Article 2 Blueprint:** Long-span single-river Part 2 analysis, historical event validation, causal ML benchmarks & Part 3 forecasting | Part 2–3 code & Ghaghra benchmarks |
 | 5 | [`rivers/RIVER_BENCHMARK_COMPENDIUM.md`](./rivers/RIVER_BENCHMARK_COMPENDIUM.md) | Multi-continent benchmark rivers (`5,390.12 km` total configured reaches), `sample_data/`, and Ghaghra `Banklines.gdb` | `rivers/*/config.yaml`, `outputs/**/tables/*` |
 | 6 | [`experiments/EXPERIMENT_LEDGER.md`](./experiments/EXPERIMENT_LEDGER.md) | All recorded experiments: strict-causal ML benchmarks, Version 1 Before/After proofs, water-mask recipes, topology ablations, and continental runs | `docs/benchmarks/*.csv`, `outputs/**/*.csv` |
 | 7 | [`retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md`](./retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md) | Chronological ADRs (`ADR-001`–`ADR-016`), including WorldCover retirement, GEE separation & Version 1 (Beta) unified hardening | `git` history & session logs |
-| 8 | [`api/PYTHON_LIBRARY_GUIDE.md`](./api/PYTHON_LIBRARY_GUIDE.md) & [`user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md`](./user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md) | Installation, credentials setup (`CDSE`/`USGS`), Python API, `river-analysis` CLI & ArcGIS Pro GUI parameter reference (119 toolbox params) | `src/river_analysis/`, `RiverAnalysisTools.pyt` |
+| 8 | [`api/PYTHON_LIBRARY_GUIDE.md`](./api/PYTHON_LIBRARY_GUIDE.md) & [`user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md`](./user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md) | Installation, credentials setup (`CDSE`/`USGS`), Python API, `river-analysis` CLI & ArcGIS Pro GUI parameter reference (119 toolbox params) | `src/river_analysis/`, `toolbox/RiverAnalysisTools.pyt` |
 | 9 | [`audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md`](./audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md) | Independent Peer-Reviewer #2 synthesis, 92-DOI verification scorecard, and Version 1 (Beta) verified resolution & Before/After proof matrix | `src/`, `scripts/`, `docs/audit/` |
 
 ---

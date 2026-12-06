@@ -2,7 +2,7 @@
 
 [![Docs](https://img.shields.io/badge/Docs-GitHub%20Pages-006d9c.svg)](https://korporalk.github.io/RiverAnalysisTool/)
 [![Version](https://img.shields.io/badge/Version-0.1.0%20Alpha-0f766e.svg)](CHANGELOG.md)
-[![ArcGIS Pro 3.x+](https://img.shields.io/badge/ArcGIS%20Pro-3.x%2B-007AC2.svg)](RiverAnalysisTools.pyt)
+[![ArcGIS Pro 3.x+](https://img.shields.io/badge/ArcGIS%20Pro-3.x%2B-007AC2.svg)](toolbox/RiverAnalysisTools.pyt)
 [![Python 3.9–3.13](https://img.shields.io/badge/Python-3.9%E2%80%933.13-3776AB.svg)](src/river_analysis/)
 [![License: AGPL-3.0](https://img.shields.io/badge/Code-AGPL--3.0-blue.svg)](LICENSE)
 [![Data & Docs: CC BY-SA 4.0](https://img.shields.io/badge/Data%20%26%20Docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DATA)
@@ -10,7 +10,7 @@
 **RiverAnalysisTool** extracts annual river banklines from satellite imagery, measures historical bank erosion and channel shape changes, and forecasts future river migration.
 
 It runs with the same math and outputs in two ways:
-- **ArcGIS Pro Toolbox (`RiverAnalysisTools.pyt`)** — 7 geoprocessing tools with built-in help and dialogs.
+- **ArcGIS Pro Toolbox (`toolbox/RiverAnalysisTools.pyt`)** — 7 geoprocessing tools with built-in help and dialogs.
 - **Standalone Python Library & CLI (`river_analysis` / `river-analysis`)** — zero ArcPy required, powered by GDAL, Shapely, scikit-learn, and Matplotlib.
 
 **[Read the Full Documentation →](https://korporalk.github.io/RiverAnalysisTool/)** · **[How the Workflow Works →](https://korporalk.github.io/RiverAnalysisTool/workflow.html)** · **[Report an Issue →](https://github.com/korporalK/RiverAnalysisTool/issues/new/choose)**
@@ -35,7 +35,7 @@ RiverAnalysisTool is organized into **3 Parts (7 Tools)**. You can run the full 
 
 1. Download `RiverAnalysisTool-ArcGISPro-v*.zip` from [GitHub Releases](https://github.com/korporalK/RiverAnalysisTool/releases) (or clone this repo).
 2. Unzip and run `scripts/setup_env.bat` (or `propy.bat scripts/setup_environment.py`) once to install Python packages.
-3. In ArcGIS Pro **Catalog**, right-click **Toolboxes → Add Toolbox → `RiverAnalysisTools.pyt`**.
+3. In ArcGIS Pro **Catalog**, right-click **Toolboxes → Add Toolbox → `toolbox/RiverAnalysisTools.pyt`**.
 4. Open **Tool 1.1** to extract banklines from free Sentinel-2 & Landsat imagery (no login needed), or open **Tool 2.1** if you already have banklines.
 
 ### Option 2: Python & CLI (No ArcGIS Pro Required)
@@ -120,9 +120,9 @@ Full agent setup and task prompts: [AI Coding Agents Guide](https://korporalk.gi
 ### Running Tests (Contributors)
 
 ```bash
-python scripts/run_tests.py --affected   # Only test groups matching changed files
-python scripts/run_tests.py --group fast # Quick docs, toolbox, I/O, and unit tests
-python scripts/run_tests.py --group ci   # Full parallel non-local suite (runs in PR CI)
+python scripts/dev/run_tests.py --affected   # Only test groups matching changed files
+python scripts/dev/run_tests.py --group fast # Quick docs, toolbox, I/O, and unit tests
+python scripts/dev/run_tests.py --group ci   # Full parallel non-local suite (runs in PR CI)
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [CODING_STANDARDS.md](CODING_STANDARDS.md), and [SECURITY.md](SECURITY.md) for contributor guidelines and private security reporting.
@@ -133,7 +133,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), [CODING_STANDARDS.md](CODING_STANDARDS.m
 
 **Commercial and academic use are both permitted**, under a dual license:
 
-- **Code (`src/`, `scripts/`, `RiverAnalysisTools.pyt`, `tests/`):** [GNU AGPL-3.0](LICENSE)
+- **Code (`src/`, `toolbox/`, `scripts/`, `tests/`):** [GNU AGPL-3.0](LICENSE)
 - **Datasets, Docs & Figures (`sample_data/`, `rivers/`, `docs/`, `docs_site/`, `outputs/`):** [CC BY-SA 4.0](LICENSE-DATA)
 
 **Requirements when using or modifying RiverAnalysisTool:**

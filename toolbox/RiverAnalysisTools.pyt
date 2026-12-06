@@ -45,8 +45,15 @@ import numpy as np
 # Path Setup: Expose `src/` (river_analysis), `scripts/`, & matching-ABI `.venv`
 # ---------------------------------------------------------------------------
 _TOOLBOX_DIR = os.path.dirname(os.path.abspath(__file__))
-_SRC_DIR = os.path.join(_TOOLBOX_DIR, "src")
-_SCRIPTS_DIR = os.path.join(_TOOLBOX_DIR, "scripts")
+_REPO_ROOT = (
+    _TOOLBOX_DIR
+    if os.path.isdir(os.path.join(_TOOLBOX_DIR, "src"))
+    else os.path.dirname(_TOOLBOX_DIR)
+)
+_SRC_DIR = os.path.join(_REPO_ROOT, "src")
+_SCRIPTS_DIR = os.path.join(_REPO_ROOT, "scripts")
+_ENGINES_DIR = os.path.join(_SCRIPTS_DIR, "arcpy_engines")
+_PIPELINES_DIR = os.path.join(_SCRIPTS_DIR, "pipelines")
 _GITHUB_ISSUES_URL = "https://github.com/korporalK/RiverAnalysisTool/issues/new"
 _SUPPORT_DOCS_URL = "https://korporalk.github.io/RiverAnalysisTool/support-and-issues.html"
 _LAST_IMPORT_ERROR: Optional[str] = None
@@ -78,7 +85,7 @@ def _ensure_runtime_paths() -> None:
     `osgeo`, and `numpy` retain priority even if ArcGIS Pro resets `sys.path`
     between tool invocations.
     """
-    for p in (_SRC_DIR, _SCRIPTS_DIR, _TOOLBOX_DIR):
+    for p in (_SRC_DIR, _ENGINES_DIR, _PIPELINES_DIR, _SCRIPTS_DIR, _REPO_ROOT, _TOOLBOX_DIR):
         if os.path.isdir(p) and p not in sys.path:
             sys.path.insert(0, p)
 
@@ -87,7 +94,7 @@ def _ensure_runtime_paths() -> None:
     if extra:
         candidates.append(extra)
 
-    venv_root = os.path.join(_TOOLBOX_DIR, ".venv")
+    venv_root = os.path.join(_REPO_ROOT, ".venv")
     if os.path.isdir(venv_root):
         venv_mm = _read_pyvenv_major_minor(venv_root)
         if venv_mm is None or venv_mm == sys.version_info[:2]:
@@ -180,7 +187,7 @@ try:
 except (ImportError, RuntimeError):
     ARCPY_NATIVE = False
     try:
-        from scripts import utils_arcpy_shim as arcpy  # type: ignore
+        from scripts.arcpy_engines import utils_arcpy_shim as arcpy  # type: ignore
     except ImportError:
         import types
 
@@ -667,7 +674,7 @@ def _resolve_log_path(tool_name: str) -> str:
     """Returns a writable per-run debug log path under `<repo>/GpMessages/` or temp."""
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     fname = f"{tool_name}_{stamp}_{os.getpid()}.log"
-    for base in (os.path.join(_TOOLBOX_DIR, "GpMessages"), tempfile.gettempdir()):
+    for base in (os.path.join(_REPO_ROOT, "GpMessages"), tempfile.gettempdir()):
         try:
             os.makedirs(base, exist_ok=True)
             probe = os.path.join(base, f".probe_{os.getpid()}")
@@ -703,7 +710,7 @@ def _resolve_default_output_container(
         if os.path.exists(os.path.dirname(os.path.abspath(sg_str))):
             return sg_str
 
-    for base in (os.path.join(_TOOLBOX_DIR, "outputs"), tempfile.gettempdir()):
+    for base in (os.path.join(_REPO_ROOT, "outputs"), tempfile.gettempdir()):
         try:
             os.makedirs(base, exist_ok=True)
             return os.path.join(base, fallback_filename)
@@ -2877,8 +2884,8 @@ class RiverBodyExtractor(object):
             arcpy.AddMessage(f"Extraction mode: {extraction_mode} | Credentials summary: {redact_credentials(creds)}")
 
             if source_mode == "nogee_stac" and yaml_path:
-                from scripts.run_nogee_corridor import main as nogee_main
-                from scripts.utils_config import load_river_config
+                from scripts.pipelines.run_nogee_corridor import main as nogee_main
+                from scripts.arcpy_engines.utils_config import load_river_config
 
                 cfg = load_river_config(yaml_path)
                 for yr in range(start_year, end_year + 1):
@@ -4635,8 +4642,8 @@ class RiverSummaryStatistics(object):
             (
                 p
                 for p in (
-                    os.path.join(_TOOLBOX_DIR, "tests", "toolbox_legacy", "advanced_experiment_results.json"),
-                    os.path.join(_TOOLBOX_DIR, "test", "advanced_experiment_results.json"),
+                    os.path.join(_REPO_ROOT, "tests", "toolbox_legacy", "advanced_experiment_results.json"),
+                    os.path.join(_REPO_ROOT, "test", "advanced_experiment_results.json"),
                 )
                 if os.path.exists(p)
             ),

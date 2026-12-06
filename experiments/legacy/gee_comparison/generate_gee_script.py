@@ -23,8 +23,8 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from scripts.utils_config import RiverConfig, load_river_config
-from scripts.utils_crs import DynamicUTMTransformer
+from scripts.arcpy_engines.utils_config import RiverConfig, load_river_config
+from scripts.arcpy_engines.utils_crs import DynamicUTMTransformer
 
 
 def load_centerline_coords_wgs84(centerline_path: str) -> List[Tuple[float, float]]:

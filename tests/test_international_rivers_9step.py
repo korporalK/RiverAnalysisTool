@@ -20,10 +20,10 @@ from osgeo import ogr
 from shapely.geometry import LineString, Point, Polygon, box, shape
 from shapely.ops import transform as shp_transform
 
-import scripts.RiverBodyExtractor as rbe
-import scripts.join_full_corridor_banklines as join_mod
+import scripts.arcpy_engines.RiverBodyExtractor as rbe
+import scripts.pipelines.join_full_corridor_banklines as join_mod
 from experiments.legacy.stage0_worldcover_datum.generate_river_static_datum import RIVER_SPECS, validate_centerline_qa
-from scripts.utils_config import load_river_config
+from scripts.arcpy_engines.utils_config import load_river_config
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 TF_4326_TO_3857 = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform

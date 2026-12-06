@@ -37,7 +37,7 @@ jobs:
         run: pytest tests/test_docs_site_build.py -v
 
       - name: Build Esri Calcite / ArcGIS Pro documentation site
-        run: python scripts/build_docs_site.py --out _site
+        run: python scripts/dev/build_docs_site.py --out _site
 
       - name: Verify generated site entrypoint and assets
         run: |

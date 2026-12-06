@@ -25,7 +25,8 @@ from typing import Any, Dict, List
 import pytest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PYT_PATH = os.path.join(REPO_ROOT, "RiverAnalysisTools.pyt")
+TOOLBOX_DIR = os.path.join(REPO_ROOT, "toolbox")
+PYT_PATH = os.path.join(TOOLBOX_DIR, "RiverAnalysisTools.pyt")
 
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
@@ -102,7 +103,7 @@ def test_toolbox_categories_and_backward_compatible_class_names(monkeypatch: pyt
 
     assert tb.alias == "RiverAnalysisTools"
     assert len(tb.tools) == 7
-    assert not os.path.exists(os.path.join(REPO_ROOT, "RiverAnalysisTools.RiverStaticDatumBuilder.pyt.xml"))
+    assert not os.path.exists(os.path.join(TOOLBOX_DIR, "RiverAnalysisTools.RiverStaticDatumBuilder.pyt.xml"))
 
     expected = [
         ("RiverBodyExtractor", "1.1 Automated River Bankline, Polygon & Centerline Extractor", "Part 1 - River Bankline & Polygon Extraction"),
@@ -122,7 +123,7 @@ def test_all_xml_metadata_100_percent_parameter_correspondence(monkeypatch: pyte
     pyt = _load_pyt()
     tb = pyt.Toolbox()
 
-    master_xml = os.path.join(REPO_ROOT, "RiverAnalysisTools.pyt.xml")
+    master_xml = os.path.join(TOOLBOX_DIR, "RiverAnalysisTools.pyt.xml")
     assert os.path.isfile(master_xml)
     master_tree = ET.parse(master_xml)
     assert master_tree.getroot().find(".//toolbox").attrib["alias"] == "RiverAnalysisTools"
@@ -132,7 +133,7 @@ def test_all_xml_metadata_100_percent_parameter_correspondence(monkeypatch: pyte
         tool = tool_cls()
         params = tool.getParameterInfo()
 
-        xml_path = os.path.join(REPO_ROOT, f"RiverAnalysisTools.{tool_name}.pyt.xml")
+        xml_path = os.path.join(TOOLBOX_DIR, f"RiverAnalysisTools.{tool_name}.pyt.xml")
         assert os.path.isfile(xml_path), f"Missing metadata XML: {xml_path}"
         root = ET.parse(xml_path).getroot()
         tool_elem = root.find("tool")
@@ -970,15 +971,15 @@ def test_zero_article_jargon_and_cloud_stac_documented_in_xml_and_descriptions(
         assert "Article " not in tool.description, f"{tool_cls.__name__}.description contains 'Article '"
         assert "Environments:" in tool.description, f"{tool_cls.__name__}.description should document Environments"
 
-    xml_files = [os.path.join(REPO_ROOT, "RiverAnalysisTools.pyt.xml")] + [
-        os.path.join(REPO_ROOT, f"RiverAnalysisTools.{cls.__name__}.pyt.xml") for cls in tb.tools
+    xml_files = [os.path.join(TOOLBOX_DIR, "RiverAnalysisTools.pyt.xml")] + [
+        os.path.join(TOOLBOX_DIR, f"RiverAnalysisTools.{cls.__name__}.pyt.xml") for cls in tb.tools
     ]
     for xml_path in xml_files:
         content = open(xml_path, "r", encoding="utf-8").read()
         assert "Article " not in content, f"{os.path.basename(xml_path)} still contains 'Article ' reference"
 
     # Tool 1.1 XML must clearly explain Cloud STAC free sources & Environments
-    rbe_xml = os.path.join(REPO_ROOT, "RiverAnalysisTools.RiverBodyExtractor.pyt.xml")
+    rbe_xml = os.path.join(TOOLBOX_DIR, "RiverAnalysisTools.RiverBodyExtractor.pyt.xml")
     rbe_root = ET.parse(rbe_xml).getroot()
     summary_text = rbe_root.findtext(".//tool/summary") or ""
     assert "Element 84 Earth Search" in summary_text
@@ -994,7 +995,7 @@ def test_zero_article_jargon_and_cloud_stac_documented_in_xml_and_descriptions(
 
     # Every tool XML summary must document ArcGIS Pro Environments
     for tool_cls in tb.tools:
-        xml_path = os.path.join(REPO_ROOT, f"RiverAnalysisTools.{tool_cls.__name__}.pyt.xml")
+        xml_path = os.path.join(TOOLBOX_DIR, f"RiverAnalysisTools.{tool_cls.__name__}.pyt.xml")
         root = ET.parse(xml_path).getroot()
         summary = root.findtext(".//tool/summary") or ""
         assert "ArcGIS Pro Environments" in summary, f"{tool_cls.__name__} XML missing Environments documentation"
@@ -1156,7 +1157,7 @@ def test_every_valuelist_option_and_local_imagery_formats_documented_in_xml(
     checked_valuelist_params = []
     for tool_cls in tb.tools:
         tool_name = tool_cls.__name__
-        xml_path = os.path.join(REPO_ROOT, f"RiverAnalysisTools.{tool_name}.pyt.xml")
+        xml_path = os.path.join(TOOLBOX_DIR, f"RiverAnalysisTools.{tool_name}.pyt.xml")
         root = ET.parse(xml_path).getroot()
 
         for p in tool_cls().getParameterInfo():
@@ -1182,7 +1183,7 @@ def test_every_valuelist_option_and_local_imagery_formats_documented_in_xml(
 
     # Verify Local Imagery Folder and imagery_source clearly document all modes and supported local .tif formats
     rbe_root = ET.parse(
-        os.path.join(REPO_ROOT, "RiverAnalysisTools.RiverBodyExtractor.pyt.xml")
+        os.path.join(TOOLBOX_DIR, "RiverAnalysisTools.RiverBodyExtractor.pyt.xml")
     ).getroot()
     ext_mode_dref = _html.unescape(
         rbe_root.findtext(".//parameters/param[@name='extraction_mode']/dialogReference") or ""

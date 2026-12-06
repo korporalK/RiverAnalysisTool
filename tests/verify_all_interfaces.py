@@ -305,7 +305,7 @@ def _verify_arcgis_toolbox(fix: dict, work_dir: Path) -> None:
 import os
 import arcpy
 
-tbx = r"{REPO_ROOT / 'RiverAnalysisTools.pyt'}"
+tbx = r"{REPO_ROOT / 'toolbox' / 'RiverAnalysisTools.pyt'}"
 arcpy.ImportToolbox(tbx)
 out_dir = r"{out_dir}"
 ext_gpkg = os.path.join(out_dir, "arc_ext.gpkg")

@@ -143,7 +143,7 @@ class TestRiverMigrationForecasting(unittest.TestCase):
 
     def test_kalman_filter_state_update(self):
         """Verify 1D Kinematic Kalman Filter converges and tracks position."""
-        from scripts.RiverMigrationForecaster import KinematicKalmanFilter
+        from scripts.arcpy_engines.RiverMigrationForecaster import KinematicKalmanFilter
         kf = KinematicKalmanFilter(q_var=2.0, r_var=400.0)
         times = [2000, 2004, 2008, 2012, 2016, 2020]
         true_pos = [1000.0 + 10.0 * (t - 2000) for t in times]

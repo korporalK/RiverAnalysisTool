@@ -18,7 +18,7 @@ from shapely.geometry import LineString, Point
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = REPO_ROOT / "src"
-SCRIPTS_DIR = REPO_ROOT / "scripts"
+SCRIPTS_DIR = REPO_ROOT / "scripts" / "dev"
 for p in (SRC_DIR, SCRIPTS_DIR):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
@@ -147,12 +147,13 @@ def test_package_release_bundle_contents(tmp_path: Path) -> None:
         prefix = f"RiverAnalysisTool-v{ver}/"
         for expected in (
             f"{prefix}README.md",
-            f"{prefix}RiverAnalysisTools.pyt",
-            f"{prefix}RiverAnalysisTools.pyt.xml",
-            f"{prefix}RiverAnalysisTools.RiverBodyExtractor.pyt.xml",
+            f"{prefix}toolbox/RiverAnalysisTools.pyt",
+            f"{prefix}toolbox/RiverAnalysisTools.pyt.xml",
+            f"{prefix}toolbox/RiverAnalysisTools.RiverBodyExtractor.pyt.xml",
             f"{prefix}src/river_analysis/__init__.py",
             f"{prefix}src/river_analysis/io.py",
             f"{prefix}scripts/setup_environment.py",
+            f"{prefix}scripts/arcpy_engines/utils_arcpy_shim.py",
             f"{prefix}sample_data/left_bank.shp",
             f"{prefix}LICENSE",
             f"{prefix}LICENSE-DATA",

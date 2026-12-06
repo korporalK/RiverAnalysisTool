@@ -780,8 +780,8 @@ def test_v1_part3_causal_cqr_scale_invariance_and_spatial_cv(tmp_path: Path) -> 
     # 2. Zero synthetic mocks / Ghaghra literals in reporting & scripts
     for rel_path in (
         "src/river_analysis/reporting.py",
-        "scripts/ModelInsightPlotter.py",
-        "scripts/RiverSummaryStatistics.py",
+        "scripts/arcpy_engines/ModelInsightPlotter.py",
+        "scripts/arcpy_engines/RiverSummaryStatistics.py",
     ):
         txt = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
         assert "np.random" not in txt, f"Found np.random in {rel_path}"

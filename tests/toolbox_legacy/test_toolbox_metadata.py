@@ -27,7 +27,7 @@ class TestToolboxMetadata(unittest.TestCase):
             "RiverAnalysisTools.RiverBodyExtractor.pyt.xml",
         ]
         for xf in xml_files:
-            xp = os.path.join(WORKSPACE_DIR, xf)
+            xp = os.path.join(WORKSPACE_DIR, "toolbox", xf)
             self.assertTrue(os.path.exists(xp), f"Missing XML metadata file: {xf}")
             tree = ET.parse(xp)
             root = tree.getroot()
@@ -43,7 +43,7 @@ class TestToolboxMetadata(unittest.TestCase):
                     self.assertGreater(len(dref.text or ""), 10)
 
     def test_pyt_toolbox_structure_and_classes(self):
-        pyt_path = os.path.join(WORKSPACE_DIR, "RiverAnalysisTools.pyt")
+        pyt_path = os.path.join(WORKSPACE_DIR, "toolbox", "RiverAnalysisTools.pyt")
         self.assertTrue(os.path.exists(pyt_path), f"Missing {pyt_path}")
         with open(pyt_path, "r", encoding="utf-8") as f:
             code = f.read()

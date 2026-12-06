@@ -26,7 +26,7 @@ repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if repo_root not in sys.path:
     sys.path.insert(0, repo_root)
 
-from scripts.RiverBodyExtractor import compute_binary_water_mask_raster, mosaic_binary_water_masks
+from scripts.arcpy_engines.RiverBodyExtractor import compute_binary_water_mask_raster, mosaic_binary_water_masks
 
 
 def process_single_tile(args: Tuple[str, str]) -> Tuple[str, bool, str]:

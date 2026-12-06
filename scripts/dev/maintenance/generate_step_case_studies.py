@@ -36,7 +36,7 @@ from shapely.geometry import LineString, Polygon, box
 
 from river_analysis.pipeline import RiverPipeline
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 OUT_FIG_DIR = REPO_ROOT / "docs" / "figures" / "audit"
 
 # Keep OGR warning noise quiet while preserving ring topology

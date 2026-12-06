@@ -24,7 +24,7 @@ if str(SRC_DIR) not in sys.path:
 
 
 def _load_pyt_module(name: str = "RiverAnalysisTools_runtime_test"):
-    pyt_path = str(REPO_ROOT / "RiverAnalysisTools.pyt")
+    pyt_path = str(REPO_ROOT / "toolbox" / "RiverAnalysisTools.pyt")
     loader = importlib.machinery.SourceFileLoader(name, pyt_path)
     spec = importlib.util.spec_from_loader(name, loader)
     mod = importlib.util.module_from_spec(spec)

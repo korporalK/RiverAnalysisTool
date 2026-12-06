@@ -35,9 +35,9 @@ jobs:
 
       - name: Verify release bundle manifest and build Python sdist/wheel
         run: |
-          python scripts/package_release.py --check
+          python scripts/dev/package_release.py --check
           python -m build --outdir dist
-          python scripts/package_release.py --out-dir dist
+          python scripts/dev/package_release.py --out-dir dist
           ls -lh dist/
 
   full-suite:
@@ -66,4 +66,4 @@ jobs:
           conda run -n rat-ci pip install --no-deps -e .
 
       - name: Run full non-local test suite in parallel
-        run: conda run -n rat-ci python scripts/run_tests.py --group ci --workers auto
+        run: conda run -n rat-ci python scripts/dev/run_tests.py --group ci --workers auto

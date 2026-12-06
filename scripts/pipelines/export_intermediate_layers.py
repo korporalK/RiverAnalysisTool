@@ -55,10 +55,12 @@ from shapely.strtree import STRtree
 from shapely import wkt
 import shapely
 
-# Add scripts directory to path
+# Add scripts/arcpy_engines directory to path
 script_dir = os.path.dirname(os.path.abspath(__file__))
-if script_dir not in sys.path:
-    sys.path.insert(0, script_dir)
+_engines_dir = os.path.join(os.path.dirname(script_dir), "arcpy_engines")
+for _p in (_engines_dir, script_dir):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from RiverBodyExtractor import (
     tier1_bottleneck_pruning,
@@ -287,7 +289,7 @@ def run_intermediate_export(
     sync_target: str = "intermediate1"
 ):
     """Generates and exports all intermediate and difference layers to Ganga_Intermediates.gdb."""
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     if guide_fc is None:
         guide_fc = os.path.join(repo_root, "Ganga.gdb", "Ganga_Centerline_Simplified")
     if tiles_dir is None:

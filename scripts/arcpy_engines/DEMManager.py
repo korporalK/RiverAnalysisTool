@@ -175,8 +175,9 @@ def fetch_or_load_dem(
         return None
 
     if cache_dir is None:
-        script_dir = os.path.dirname(os.path.abspath(__file__))
-        cache_dir = os.path.join(os.path.dirname(script_dir), "DEM_Cache")
+        _engines_dir = os.path.dirname(os.path.abspath(__file__))
+        _repo_root = os.path.dirname(os.path.dirname(_engines_dir))
+        cache_dir = os.path.join(_repo_root, "DEM_Cache")
     os.makedirs(cache_dir, exist_ok=True)
 
     gdal.UseExceptions()

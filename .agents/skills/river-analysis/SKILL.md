@@ -1,11 +1,11 @@
 ---
 name: river-analysis
-description: Run or troubleshoot the 3-part River Analysis suite via the `river-analysis` CLI, `river_analysis` Python library, or `RiverAnalysisTools.pyt` ArcGIS Pro toolbox. Use for satellite river bankline/centerline/polygon extraction (Cloud STAC Sentinel-2/Landsat, M2M, local tiles), bankline change analysis, custom periods, 29-field morphometrics, fluvial regime dynamics, ML/KF migration forecasting, summary tables/insight plots, or environment/credential diagnostics.
+description: Run or troubleshoot the 3-part River Analysis suite via the `river-analysis` CLI, `river_analysis` Python library, or `toolbox/RiverAnalysisTools.pyt` ArcGIS Pro toolbox. Use for satellite river bankline/centerline/polygon extraction (Cloud STAC Sentinel-2/Landsat, M2M, local tiles), bankline change analysis, custom periods, 29-field morphometrics, fluvial regime dynamics, ML/KF migration forecasting, summary tables/insight plots, or environment/credential diagnostics.
 ---
 
 # River Analysis Skill
 
-Canonical workflow for the zero-ArcPy `river_analysis` library, `river-analysis` CLI, and `RiverAnalysisTools.pyt` ArcGIS Pro toolbox (Tools 1.1 through 3.2).
+Canonical workflow for the zero-ArcPy `river_analysis` library, `river-analysis` CLI, and `toolbox/RiverAnalysisTools.pyt` ArcGIS Pro toolbox (Tools 1.1 through 3.2).
 
 ## Pre-Flight
 

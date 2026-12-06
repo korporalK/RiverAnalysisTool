@@ -37,28 +37,28 @@ If you fix a bug, tune a river configuration, add a regional benchmark, or modif
    ```
 
 3. **Keep Code, Toolbox & Docs in Sync**
-   - Maintain **100% mathematical and schema parity** between `src/river_analysis/` and `RiverAnalysisTools.pyt`.
-   - If you change any tool parameter, default, ValueList, or docstring in `RiverAnalysisTools.pyt`, regenerate all 8 synchronized `.pyt.xml` metadata files:
+   - Maintain **100% mathematical and schema parity** between `src/river_analysis/` and `toolbox/RiverAnalysisTools.pyt`.
+   - If you change any tool parameter, default, ValueList, or docstring in `toolbox/RiverAnalysisTools.pyt`, regenerate all 8 synchronized `.pyt.xml` metadata files:
      ```bash
-     python scripts/update_toolbox_metadata.py
+     python scripts/dev/update_toolbox_metadata.py
      ```
    - Never commit secrets (`scripts/api_credentials.json`, API keys, tokens) or large local GIS artifacts (`.gdb/`, `*.aprx`, `data/`, `DEM_Cache/`).
 
 4. **Run Automated Tests & Verify Documentation Build**
    - Review [`CODING_STANDARDS.md`](CODING_STANDARDS.md), [`CONTEXT.md`](CONTEXT.md), and [`docs/VERSIONING.md`](docs/VERSIONING.md).
-   - During development, run only the affected or fast tests locally (`python scripts/run_tests.py --affected` or `python scripts/run_tests.py --group fast`). Pull requests run the full parallel non-`local_data` test matrix automatically in GitHub Actions.
+   - During development, run only the affected or fast tests locally (`python scripts/dev/run_tests.py --affected` or `python scripts/dev/run_tests.py --group fast`). Pull requests run the full parallel non-`local_data` test matrix automatically in GitHub Actions.
    ```bash
    # Fast affected tests while developing
-   python scripts/run_tests.py --affected
+   python scripts/dev/run_tests.py --affected
 
    # Fast core checks explicitly
-   python scripts/run_tests.py --group fast
+   python scripts/dev/run_tests.py --group fast
 
    # Full CI non-local suite in parallel (requires GDAL)
-   python scripts/run_tests.py --group ci
+   python scripts/dev/run_tests.py --group ci
 
    # Documentation site build check
-   python scripts/build_docs_site.py --out _site
+   python scripts/dev/build_docs_site.py --out _site
    ```
 
 5. **Open a Pull Request**

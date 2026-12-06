@@ -22,8 +22,8 @@ import arcpy
 import numpy as np
 import pandas as pd
 
-_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
-_REPO_ROOT = os.path.dirname(_SCRIPTS_DIR)
+_ENGINES_DIR = os.path.dirname(os.path.abspath(__file__))
+_REPO_ROOT = os.path.dirname(os.path.dirname(_ENGINES_DIR))
 _SRC_DIR = os.path.join(_REPO_ROOT, "src")
 for _p in (_SCRIPTS_DIR, _SRC_DIR):
     if _p not in sys.path and os.path.isdir(_p):

@@ -43,32 +43,34 @@ from shapely.ops import transform as shp_transform
 
 gdal.UseExceptions()
 
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
-if SCRIPTS_DIR not in sys.path:
-    sys.path.insert(0, SCRIPTS_DIR)
+ENGINES_DIR = os.path.join(SCRIPTS_DIR, "arcpy_engines")
+for _p in (ENGINES_DIR, SCRIPTS_DIR):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
 
-import scripts.join_full_corridor_banklines as join_mod
-from scripts.extract_corridor_full_9step import (
+import scripts.pipelines.join_full_corridor_banklines as join_mod
+from scripts.pipelines.extract_corridor_full_9step import (
     load_centerline_3857,
     load_negative_control_polygons,
     run_full_9step_corridor,
 )
-from scripts.utils_corridor import compute_season_window, generate_corridor_tiles
-from scripts.nogee_pipeline import GridSpec
-from scripts.nogee_pipeline.stage01_ingest_and_snap import (
+from scripts.arcpy_engines.utils_corridor import compute_season_window, generate_corridor_tiles
+from scripts.pipelines.nogee_pipeline import GridSpec
+from scripts.pipelines.nogee_pipeline.stage01_ingest_and_snap import (
     compute_snapped_utm_grid,
     configure_gdal_vsicurl,
     ingest_and_snap_reach,
 )
-from scripts.nogee_pipeline.stage02_mask_and_composite import (
+from scripts.pipelines.nogee_pipeline.stage02_mask_and_composite import (
     mask_and_composite,
     mask_landsat_qa_pixel,
 )
-from scripts.nogee_pipeline.stage03_adaptive_otsu_and_terrain import export_stage3_products
-from scripts.utils_config import RiverConfig, load_river_config
+from scripts.pipelines.nogee_pipeline.stage03_adaptive_otsu_and_terrain import export_stage3_products
+from scripts.arcpy_engines.utils_config import RiverConfig, load_river_config
 
 
 PC_STAC_SEARCH_URL = "https://planetarycomputer.microsoft.com/api/stac/v1/search"

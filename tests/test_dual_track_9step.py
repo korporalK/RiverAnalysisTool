@@ -21,7 +21,7 @@ from osgeo import ogr
 from shapely.geometry import shape
 from shapely.ops import transform as shp_transform
 
-import scripts.join_full_corridor_banklines as join_mod
+import scripts.pipelines.join_full_corridor_banklines as join_mod
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 TF_4326_TO_3857 = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform

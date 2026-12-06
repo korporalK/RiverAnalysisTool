@@ -20,7 +20,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from scripts.RiverBodyExtractor import REACH_TABLE
+from scripts.arcpy_engines.RiverBodyExtractor import REACH_TABLE
 from experiments.legacy.gee_comparison.generate_gee_script import generate_gee_script, render_gee_javascript
 from experiments.legacy.gee_comparison.gee_river_exporter import (
     CANONICAL_MASK_BANDS,
@@ -28,8 +28,8 @@ from experiments.legacy.gee_comparison.gee_river_exporter import (
     merge_geotiff_chunks,
     plan_utm_subtile_chunks,
 )
-from scripts.utils_corridor import generate_corridor_tiles
-from scripts.utils_config import (
+from scripts.arcpy_engines.utils_corridor import generate_corridor_tiles
+from scripts.arcpy_engines.utils_config import (
     RiverConfig,
     load_river_config,
     validate_river_config_dict,

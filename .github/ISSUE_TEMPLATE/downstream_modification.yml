@@ -28,7 +28,7 @@ body:
       label: Modified Components
       options:
         - label: Core Python library (`src/river_analysis/`) or CLI
-        - label: ArcGIS Pro Toolbox (`RiverAnalysisTools.pyt` / `scripts/`)
+        - label: ArcGIS Pro Toolbox (`toolbox/RiverAnalysisTools.pyt` / `scripts/`)
         - label: River configs / sample or reference datasets (`rivers/`, `sample_data/`)
         - label: Documentation / benchmarks (`docs/`, `docs_site/`)
   - type: textarea

@@ -25,7 +25,7 @@ from typing import Dict, List, Set, Tuple
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "scripts"))
+sys.path.insert(0, str(REPO_ROOT / "scripts" / "dev"))
 
 import build_docs_site as docs_builder  # noqa: E402
 
@@ -129,7 +129,7 @@ def test_zero_broken_internal_links_images_and_anchors(built_site: Tuple[Path, D
 
 def test_all_7_tools_and_119_parameters_rendered(built_site: Tuple[Path, Dict]) -> None:
     out_dir, _ = built_site
-    tool_xml_files = sorted(REPO_ROOT.glob("RiverAnalysisTools.*.pyt.xml"))
+    tool_xml_files = sorted((REPO_ROOT / "toolbox").glob("RiverAnalysisTools.*.pyt.xml"))
     assert len(tool_xml_files) == 7
 
     rendered_param_count = 0
@@ -226,7 +226,7 @@ def test_xml_files_contain_anchored_online_doc_links() -> None:
         "RiverSummaryStatistics": "3-2-river-summary-statistics",
     }
     total_checked = 0
-    for xml_path in sorted(REPO_ROOT.glob("RiverAnalysisTools.*.pyt.xml")):
+    for xml_path in sorted((REPO_ROOT / "toolbox").glob("RiverAnalysisTools.*.pyt.xml")):
         root = ET.parse(xml_path).getroot()
         tool_el = root.find("tool")
         assert tool_el is not None
@@ -288,7 +288,7 @@ def test_calcite_icons_and_issue_reporting_everywhere(built_site: Tuple[Path, Di
     assert "GpMessages/" in sup_html
     assert "river-analysis doctor" in sup_html
 
-    for xml_path in sorted(REPO_ROOT.glob("RiverAnalysisTools.*.pyt.xml")):
+    for xml_path in sorted((REPO_ROOT / "toolbox").glob("RiverAnalysisTools.*.pyt.xml")):
         root = ET.parse(xml_path).getroot()
         tool_el = root.find("tool")
         assert tool_el is not None
@@ -311,7 +311,7 @@ def test_zero_dsas_references_in_docs_and_toolbox_xml(built_site: Tuple[Path, Di
     search_text = (out_dir / "assets/search-index.json").read_text(encoding="utf-8").lower()
     assert "dsas" not in search_text, "Unexpected 'DSAS' reference in search-index.json"
 
-    for xml_path in sorted(REPO_ROOT.glob("RiverAnalysisTools*.pyt.xml")):
+    for xml_path in sorted((REPO_ROOT / "toolbox").glob("RiverAnalysisTools*.pyt.xml")):
         xml_text = xml_path.read_text(encoding="utf-8").lower()
         assert "dsas" not in xml_text, f"Unexpected 'DSAS' reference in {xml_path.name}"
 

@@ -31,7 +31,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
+TOOLBOX_DIR = REPO_ROOT / "toolbox"
 DOCS_SITE_DIR = REPO_ROOT / "docs_site"
 GITHUB_REPO_URL = "https://github.com/korporalk/RiverAnalysisTool"
 GITHUB_ISSUES_URL = f"{GITHUB_REPO_URL}/issues/new"
@@ -158,8 +159,8 @@ def _mermaid_card(
 
 
 def _load_pyt_toolbox(repo_root: Path) -> Tuple[Any, Dict[str, Dict[str, Any]]]:
-    """Loads RiverAnalysisTools.pyt using stdlib only (zero ArcPy / NumPy / GDAL required)."""
-    pyt_path = repo_root / "RiverAnalysisTools.pyt"
+    """Loads toolbox/RiverAnalysisTools.pyt using stdlib only (zero ArcPy / NumPy / GDAL required)."""
+    pyt_path = repo_root / "toolbox" / "RiverAnalysisTools.pyt"
     loader = importlib.machinery.SourceFileLoader("river_analysis_tools_pyt_docs", str(pyt_path))
     spec = importlib.util.spec_from_loader("river_analysis_tools_pyt_docs", loader)
     if spec is None:
@@ -218,7 +219,7 @@ def parse_toolbox_metadata(repo_root: Path) -> Dict[str, Any]:
     _, pyt_info = _load_pyt_toolbox(repo_root)
     tool_meta = json.loads((DOCS_SITE_DIR / "content/tool_meta.json").read_text(encoding="utf-8"))
 
-    root_xml = ET.parse(repo_root / "RiverAnalysisTools.pyt.xml").getroot()
+    root_xml = ET.parse(repo_root / "toolbox" / "RiverAnalysisTools.pyt.xml").getroot()
     toolbox_title = root_xml.findtext(".//dataIdInfo/idCitation/resTitle") or "RiverAnalysisTools"
     toolbox_purpose = root_xml.findtext(".//dataIdInfo/idPurp") or ""
     toolbox_abstract = root_xml.findtext(".//dataIdInfo/idAbs") or ""
@@ -228,7 +229,7 @@ def parse_toolbox_metadata(repo_root: Path) -> Dict[str, Any]:
     total_params = 0
 
     for class_name, pdata in pyt_info.items():
-        xml_path = repo_root / f"RiverAnalysisTools.{class_name}.pyt.xml"
+        xml_path = repo_root / "toolbox" / f"RiverAnalysisTools.{class_name}.pyt.xml"
         if not xml_path.exists():
             raise FileNotFoundError(f"Missing synchronized tool XML: {xml_path}")
         troot = ET.parse(xml_path).getroot()
@@ -680,7 +681,7 @@ flowchart TB
         <button type="button" class="pathway-btn" data-pathway="agent" role="tab" aria-selected="false">I Use an AI Agent</button>
       </div>
       <div role="tabpanel" class="pathway-panel active" data-pathway="arcgis">
-        <p>Download <code>RiverAnalysisTool-ArcGISPro-v*.zip</code> from <a href="https://github.com/korporalK/RiverAnalysisTool/releases" target="_blank" rel="noopener">GitHub Releases</a>, add <code>RiverAnalysisTools.pyt</code> in ArcGIS Pro Catalog, draw a single upstream-to-downstream guide line in a projected CRS (such as UTM), and run <strong>Tool 1.1</strong> with default Cloud STAC (no API login needed). Then run Tools <strong>2.1 &rarr; 2.3 &rarr; 2.4 &rarr; 3.1 &rarr; 3.2</strong>.</p>
+        <p>Download <code>RiverAnalysisTool-ArcGISPro-v*.zip</code> from <a href="https://github.com/korporalK/RiverAnalysisTool/releases" target="_blank" rel="noopener">GitHub Releases</a>, add <code>toolbox/RiverAnalysisTools.pyt</code> in ArcGIS Pro Catalog, draw a single upstream-to-downstream guide line in a projected CRS (such as UTM), and run <strong>Tool 1.1</strong> with default Cloud STAC (no API login needed). Then run Tools <strong>2.1 &rarr; 2.3 &rarr; 2.4 &rarr; 3.1 &rarr; 3.2</strong>.</p>
         <p><a href="getting-started.html">ArcGIS Pro Setup Guide &rarr;</a> &middot; <a href="tools/1-1-river-body-extractor.html">Tool 1.1 Reference &rarr;</a></p>
       </div>
       <div role="tabpanel" class="pathway-panel" data-pathway="python">
@@ -799,14 +800,14 @@ flowchart TD
       <table>
         <thead><tr><th>Target Environment</th><th>Artifact / Method</th><th>Install / Setup</th></tr></thead>
         <tbody>
-          <tr><td><strong>ArcGIS Pro Desktop</strong></td><td>Self-contained bundle <code>RiverAnalysisTool-ArcGISPro-v*.zip</code> from <a href="https://github.com/korporalK/RiverAnalysisTool/releases" target="_blank" rel="noopener">GitHub Releases</a></td><td>Unzip, run <code>scripts/setup_env.bat</code> (or <code>propy.bat scripts/setup_environment.py</code>), then add <code>RiverAnalysisTools.pyt</code> in Catalog.</td></tr>
+          <tr><td><strong>ArcGIS Pro Desktop</strong></td><td>Self-contained bundle <code>RiverAnalysisTool-ArcGISPro-v*.zip</code> from <a href="https://github.com/korporalK/RiverAnalysisTool/releases" target="_blank" rel="noopener">GitHub Releases</a></td><td>Unzip, run <code>scripts/setup_env.bat</code> (or <code>propy.bat scripts/setup_environment.py</code>), then add <code>toolbox/RiverAnalysisTools.pyt</code> in Catalog.</td></tr>
           <tr><td><strong>Python Library &amp; CLI</strong></td><td>Wheel / source tarball on GitHub Releases or direct GitHub install</td><td><code>pip install "river-analysis[ml] @ git+https://github.com/korporalK/RiverAnalysisTool.git"</code> (or <code>pip install -e ".[ml,excel,dev]"</code> from clone).</td></tr>
           <tr><td><strong>Conda Environment</strong></td><td>Repository <code>environment.yml</code> (installs Python + GDAL + ML stack)</td><td><code>conda env create -f environment.yml &amp;&amp; conda activate river_analysis</code></td></tr>
           <tr><td><strong>AI Coding Agents</strong></td><td>Bundled <code>.agents/skills/river-analysis/</code> + <code>AGENTS.md</code></td><td>Follow the <a href="ai-agents.html">AI Agent Onboarding &amp; Bootstrap Prompts</a> guide.</td></tr>
         </tbody>
       </table>
     </div>
-    <p><strong>Maintainers building a release locally:</strong> Run <code>python scripts/package_release.py --with-python-dist</code> to generate the ArcGIS Pro <code>.zip</code>, Python <code>.whl</code> / <code>.tar.gz</code>, and <code>SHA256SUMS.txt</code> under <code>dist/</code> (automated on version tags via <code>.github/workflows/release.yml</code>).</p>
+    <p><strong>Maintainers building a release locally:</strong> Run <code>python scripts/dev/package_release.py --with-python-dist</code> to generate the ArcGIS Pro <code>.zip</code>, Python <code>.whl</code> / <code>.tar.gz</code>, and <code>SHA256SUMS.txt</code> under <code>dist/</code> (automated on version tags via <code>.github/workflows/release.yml</code>).</p>
 
     <h2 id="choose-setup">2. Set Up Your Environment</h2>
     <div class="code-tabs-box">
@@ -817,7 +818,7 @@ flowchart TD
       <div role="tabpanel" class="code-tab-panel active" data-tab-id="setup-arcgis">
         <ol>
           <li><strong>Python Dependencies:</strong> Keep ArcGIS Pro on its default <code>arcgispro-py3</code> environment with a matching-ABI local <code>.venv</code> at the repository root (auto-detected by <code>RiverAnalysisTools.pyt</code>), <strong>or</strong> run <code>propy.bat scripts/setup_environment.py</code> once to clone a dedicated <code>river_analysis</code> conda environment.</li>
-          <li><strong>Add the Toolbox:</strong> In ArcGIS Pro <strong>Catalog</strong>, right-click <strong>Toolboxes</strong> &rarr; <strong>Add Toolbox</strong> &rarr; select <code>RiverAnalysisTools.pyt</code>.</li>
+          <li><strong>Add the Toolbox:</strong> In ArcGIS Pro <strong>Catalog</strong>, right-click <strong>Toolboxes</strong> &rarr; <strong>Add Toolbox</strong> &rarr; select <code>toolbox/RiverAnalysisTools.pyt</code>.</li>
           <li><strong>Run Without Hunting:</strong> All core inputs, years, and outputs appear immediately at the top level of every tool dialog; optional controls stay collapsed until needed.</li>
           <li><strong>Inspect Logs:</strong> Every execution automatically writes a trace log to <code>GpMessages/&lt;ToolName&gt;_&lt;timestamp&gt;.log</code>.</li>
         </ol>
@@ -1196,7 +1197,7 @@ def build_tools_index_page(tb: Dict[str, Any]) -> Tuple[str, List[Tuple[str, str
 
     body = f"""
     <h1 class="page-title">ArcGIS Pro Geoprocessing Tool Reference</h1>
-    <p class="page-lead">Auto-generated directly from <code>RiverAnalysisTools.pyt</code> and all 8 synchronized <code>RiverAnalysisTools*.pyt.xml</code> files ({len(tb['tools'])} tools, {tb['total_params']} total parameters).</p>
+    <p class="page-lead">Auto-generated directly from <code>toolbox/RiverAnalysisTools.pyt</code> and all 8 synchronized <code>toolbox/RiverAnalysisTools*.pyt.xml</code> files ({len(tb['tools'])} tools, {tb['total_params']} total parameters).</p>
 
     <h2 id="toolset-overview">ArcGIS Pro Toolset Organization</h2>
     <div class="card-grid">
@@ -1917,7 +1918,7 @@ def build_attribution_and_license_page() -> Tuple[str, List[Tuple[str, str, int]
         <thead><tr><th>Component</th><th>Official Identifier</th><th>Notes</th></tr></thead>
         <tbody>
           <tr><td><strong>Platform &amp; Brand</strong></td><td><strong>RiverAnalysisTool</strong></td><td>Use the full name in prose, papers, and UI references (avoid informal acronyms).</td></tr>
-          <tr><td><strong>ArcGIS Pro Toolbox</strong></td><td><code>RiverAnalysisTools.pyt</code></td><td>Toolbox alias <code>RiverAnalysisTools</code> across Parts 1–3 (7 tools).</td></tr>
+          <tr><td><strong>ArcGIS Pro Toolbox</strong></td><td><code>toolbox/RiverAnalysisTools.pyt</code></td><td>Toolbox alias <code>RiverAnalysisTools</code> across Parts 1–3 (7 tools).</td></tr>
           <tr><td><strong>Python Library &amp; CLI</strong></td><td><code>river_analysis</code> / <code>river-analysis</code></td><td>PyPI / PEP 621 package name <code>river-analysis</code> (zero ArcPy).</td></tr>
           <tr><td><strong>Author</strong></td><td>Raihan Ahmad Khan</td><td>Contact: <code>raihanahmadkhan@gmail.com</code></td></tr>
         </tbody>
@@ -1930,7 +1931,7 @@ def build_attribution_and_license_page() -> Tuple[str, List[Tuple[str, str, int]
         <thead><tr><th>Scope</th><th>License</th><th>Commercial Use?</th><th>Key Requirements</th></tr></thead>
         <tbody>
           <tr>
-            <td><strong>Source Code, Toolbox &amp; Scripts</strong><br/>(<code>src/</code>, <code>scripts/</code>, <code>RiverAnalysisTools.pyt</code>, <code>tests/</code>)</td>
+            <td><strong>Source Code, Toolbox &amp; Scripts</strong><br/>(<code>src/</code>, <code>scripts/</code>, <code>toolbox/</code>, <code>tests/</code>)</td>
             <td><a href="{GITHUB_REPO_URL}/blob/main/LICENSE" target="_blank" rel="noopener"><strong>GNU AGPL-3.0</strong></a></td>
             <td><strong>Allowed</strong></td>
             <td>Preserve copyright &amp; attribution, clearly state modifications, and share derivative source code (including network/SaaS deployments) under AGPL-3.0.</td>
