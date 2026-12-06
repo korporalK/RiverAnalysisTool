@@ -6,13 +6,13 @@ All Part 2 tools require a Projected Coordinate System (PCS); `EPSG:3857` (Web M
 
 CLI: `river-analysis change` | Python: `river_analysis.analyze_bank_change(...)` | ArcGIS Pro: `2.1 River Bank Change Analysis`
 
-Generates a width-scaled smoothed baseline, orthogonal transects, bankline intersection points, and DSAS rate statistics (`NBM`, `EPR`, `LRR`, `LRR_R2`, `WLR`, `WLR_R2`, `WLR_SE`, `Width_<epoch>_m`, `Mean_Width_m`, `Station_m`, `Mean_Uncy_m`).
+Generates a width-scaled smoothed baseline, orthogonal transects, bankline intersection points, and transect change statistics (`NBM`, `EPR`, `LRR`, `LRR_R2`, `WLR`, `WLR_R2`, `WLR_SE`, `Width_<epoch>_m`, `Mean_Width_m`, `Station_m`, `Mean_Uncy_m`).
 
 | CLI Flag | Python kwarg | Default | Notes |
 | :--- | :--- | :--- | :--- |
 | `--left-bank` *(req)* | `left_bank` | — | Multi-year Left Bank vector path (e.g. `river.gpkg/Annual_Left_Banks`) |
 | `--right-bank` *(req)* | `right_bank` | — | Multi-year Right Bank vector path |
-| `--date-field` | `date_field` | `DSAS_date` | Date or year attribute field |
+| `--date-field` | `date_field` | `Date` | Date or year attribute field |
 | `--spacing` | `transect_spacing` | `100.0` | Numeric meters or linear unit string (e.g. `"100 Meters"`) |
 | `--out-transects` *(req)* | `out_transects` | — | Output transects path (`.gpkg/layer`, `.gdb/layer`, `.shp`) |
 | `--out-baseline` | `out_baseline` | `None` | Output smoothed baseline path |
@@ -41,7 +41,7 @@ Appends `NBM_<y1>_<y2>_{L,R}_m`, `EPR_<y1>_<y2>_{L,R}_m_yr`, `LoD_<y1>_<y2>_m`, 
 | `--transects` *(req)* | `transects` | — | Transects layer from Tool 2.1 |
 | `--intersects` *(req)* | `intersects` | — | Intersects layer from Tool 2.1 |
 | `--baseline` *(req)* | `baseline` | — | Baseline layer from Tool 2.1 |
-| `--date-field` | `date_field` | `DSAS_date` | Date field in `intersects` |
+| `--date-field` | `date_field` | `Date` | Date field in `intersects` |
 | `--period-mode` | `period_mode` | `All Possible Pairwise Combinations` | Accepts `consecutive`, `to_recent`, `all_pairwise`, or full ArcGIS label |
 | `--period` | `period_combinations` | `None` | Repeatable explicit `start:end` pair (e.g. `--period 2020:2024 --period 2022:2024`) |
 | `--out-transects` | `out_transects` | `None` | Optional output path; omits to update `--transects` in place |
@@ -61,7 +61,7 @@ Appends all **29 canonical morphodynamic & kinematic fields** (`MORPHOMETRIC_FIE
 
 > `Accel_C_m_yr2` and `Historical_LRR_R2` are `None`/`NaN` when fewer than 3 survey epochs exist.
 
-CLI flags: `--transects` *(req)*, `--intersects` *(req)*, `--baseline`, `--date-field` (`DSAS_date`), `--out-transects`.
+CLI flags: `--transects` *(req)*, `--intersects` *(req)*, `--baseline`, `--date-field` (`Date`), `--out-transects`.
 
 ## Tool 2.4 — Fluvial Regime & Channel Dynamics (`dynamics`)
 
@@ -75,4 +75,4 @@ Classifies fluvial regimes, stability hazards, and planform mechanisms per perio
 | `--period-mode` | `period_mode` | `All Available NBM Periods (from layer)` | Period selection mode |
 | `--out-transects` | `out_transects` | `None` | Optional output path; omits to update in place |
 
-Python-only kwargs: `intersects`, `date_field="DSAS_date"`, `period_combinations`, `dynamics_config` (overrides keys in `DEFAULT_DYNAMICS_CONFIG`, e.g. `default_uncy_m`, `lod_m`, `hickin_lower`, `hickin_upper`, `neck_critical`).
+Python-only kwargs: `intersects`, `date_field="Date"`, `period_combinations`, `dynamics_config` (overrides keys in `DEFAULT_DYNAMICS_CONFIG`, e.g. `default_uncy_m`, `lod_m`, `hickin_lower`, `hickin_upper`, `neck_critical`).

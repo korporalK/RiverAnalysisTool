@@ -495,7 +495,7 @@ def _resolve_period_lod(lbl, existing_field_names, raw_data, needed_fields, cfg)
         if vals:
             return float(np.median(vals)) * float(cfg["lod_multiplier"])
 
-    mean_u_col = next((f for f in existing_field_names if f.lower() in ("mean_uncy_m", "dsas_uncy")), None)
+    mean_u_col = next((f for f in existing_field_names if f.lower() in ("mean_uncy_m", "uncy_m", "dsas_uncy")), None)
     if mean_u_col and mean_u_col in needed_fields:
         idx_u = needed_fields.index(mean_u_col)
         vals = [
@@ -608,7 +608,7 @@ def calculate_channel_dynamics(
             (f for cand in ("normal_width_m", "w_curr_m", "mean_width_m") for f in existing_field_names if f.lower() == cand),
             None,
         )
-        mean_u_col = next((f for f in existing_field_names if f.lower() in ("mean_uncy_m", "dsas_uncy")), None)
+        mean_u_col = next((f for f in existing_field_names if f.lower() in ("mean_uncy_m", "uncy_m", "dsas_uncy")), None)
 
         needed_fields = ["TransectID"]
         for _, _, lbl, lf, rf in resolved_periods:

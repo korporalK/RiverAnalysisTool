@@ -30,7 +30,7 @@ flowchart LR
     end
 
     subgraph P2["Part 2: Change &amp; Morphometrics  [Article 2A]"]
-        T21["Tools 2.1-2.2: Non-Crossing Transects\n&amp; DSAS (NBM, EPR, LRR, WLR)"]
+        T21["Tools 2.1-2.2: Non-Crossing Transects\n&amp; Migration Rates (NBM, EPR, LRR, WLR)"]
         T23["Tool 2.3: 29 Morphometrics (Rc/W, Lags)"]
         T24["Tool 2.4: 14 Regimes &amp; Hazards"]
         OUT1 --> T21 --> T23 --> T24
@@ -68,7 +68,7 @@ flowchart LR
 | :--- | :--- |
 | [`audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md`](./audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md) | Master synthesis, Reviewer #2 Q&A, test-contract guardrails, and Version 1 (Beta) verified resolution & Before/After matrix |
 | [`audit/AUDIT_PART1_EXTRACTION_SCIENTIFIC_DEFENSIBILITY.md`](./audit/AUDIT_PART1_EXTRACTION_SCIENTIFIC_DEFENSIBILITY.md) | Part 1 (`Tool 1.1`) STAC radiometry, Otsu seeding, HAND terrain, metric CRS, and 9-step polygon topology audit (Verified Fixed in V1) |
-| [`audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md`](./audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md) | Part 2 (`Tools 2.1`–`2.4`) DSAS statistics, 29 morphometric fields, scale-invariance, and physical LoD regime audit (Verified Fixed in V1) |
+| [`audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md`](./audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md) | Part 2 (`Tools 2.1`–`2.4`) bankline change statistics, 29 morphometric fields, scale-invariance, and physical LoD regime audit (Verified Fixed in V1) |
 | [`audit/AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md`](./audit/AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md) | Part 3 (`Tools 3.1`–`3.2`) causal ML features, Kalman filter, CQR uncertainty, spatial CV & reporting audit (Verified Fixed in V1) |
 | [`audit/EMPIRICAL_STEP_BY_STEP_CASE_STUDIES.md`](./audit/EMPIRICAL_STEP_BY_STEP_CASE_STUDIES.md) | Cross-continental empirical atlas across Brahmaputra, Yangtze, Ucayali, and Yamuna `sample_data/` |
 

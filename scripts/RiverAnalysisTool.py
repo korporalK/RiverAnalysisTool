@@ -5,7 +5,7 @@
 #   An ArcGIS Pro tool for analyzing riverbank migration over time. It
 #   automatically detects channel scale from contemporary bank pairs, constructs
 #   a right-flank baseline, casts non-crossing orthogonal transects, and computes
-#   DSAS statistics (NBM, EPR, LRR, WLR, WLR_SE, Mean_Width_m, Mean_Uncy_m)
+#   transect change statistics (NBM, EPR, LRR, WLR, WLR_SE, Mean_Width_m, Mean_Uncy_m)
 #   in 100% parity with `river_analysis.change`.
 #
 # Author: Raihan Ahmad Khan (Enhanced with Scale-Invariant Auto-Morphometry Engine)
@@ -221,6 +221,15 @@ def parallel_offset(gdf, distance, n_jobs=-1, quad_segs=8, join_style="round", m
     return gpd.GeoDataFrame(gdf.drop(columns="geometry"), geometry=offsets, crs=gdf.crs)
 
 
+def _resolve_arcpy_date_field(fc, requested="Date"):
+    fields = [f.name for f in arcpy.ListFields(fc)]
+    lower_map = {f.lower(): f for f in fields}
+    for cand in (requested, "Date", "Year", "survey_date", "DATE", "DSAS_date"):
+        if cand and cand.lower() in lower_map:
+            return lower_map[cand.lower()]
+    return requested
+
+
 def parse_date_field(date_val):
     if isinstance(date_val, datetime.datetime):
         return date_val.date()
@@ -242,11 +251,12 @@ def parse_date_field(date_val):
 
 def get_most_recent_bank(bank_fc, date_field):
     arcpy.AddMessage(f"Identifying most recent bankline from '{os.path.basename(str(bank_fc))}'...")
+    eff_df = _resolve_arcpy_date_field(bank_fc, date_field)
     latest_date, latest_oids = None, []
     desc = arcpy.Describe(bank_fc)
     oid_field_name = desc.OIDFieldName
 
-    with arcpy.da.SearchCursor(bank_fc, ["OID@", date_field]) as cursor:
+    with arcpy.da.SearchCursor(bank_fc, ["OID@", eff_df]) as cursor:
         for oid, date_val in cursor:
             current_date = parse_date_field(date_val)
             if not current_date:
@@ -403,13 +413,15 @@ def auto_detect_optimal_morphometry(
         r_by_date = defaultdict(list)
         l_by_date = defaultdict(list)
         if right_fc:
-            with arcpy.da.SearchCursor(right_fc, [date_field, "SHAPE@"]) as cur:
+            r_df = _resolve_arcpy_date_field(right_fc, date_field)
+            with arcpy.da.SearchCursor(right_fc, [r_df, "SHAPE@"]) as cur:
                 for dv, g in cur:
                     d_obj = parse_date_field(dv)
                     if d_obj and g and g.length > 0:
                         r_by_date[d_obj].append(g)
         if left_fc:
-            with arcpy.da.SearchCursor(left_fc, [date_field, "SHAPE@"]) as cur:
+            l_df = _resolve_arcpy_date_field(left_fc, date_field)
+            with arcpy.da.SearchCursor(left_fc, [l_df, "SHAPE@"]) as cur:
                 for dv, g in cur:
                     d_obj = parse_date_field(dv)
                     if d_obj and g and g.length > 0:
@@ -802,7 +814,8 @@ def pre_intersection_checks(transects_fc, left_fc, right_fc, date_field):
             sr = arcpy.Describe(fc).spatialReference
             if transects_sr.factoryCode != sr.factoryCode:
                 raise ValueError(f"Spatial reference mismatch: Transects and {name} do not have the same WKID.")
-            if date_field not in [f.name for f in arcpy.ListFields(fc)]:
+            eff_df = _resolve_arcpy_date_field(fc, date_field)
+            if eff_df not in [f.name for f in arcpy.ListFields(fc)]:
                 raise ValueError(f"Date field '{date_field}' not found in {name}.")
     arcpy.AddMessage("  - Pre-flight checks passed.")
 
@@ -898,10 +911,11 @@ def calculate_and_write_statistics(
             t_id_field = next((f for f in all_fields if f.lower() == "transectid"), None) or next(
                 (f for f in all_fields if "transectid" in f.lower()), None
             )
-            d_field = next((f for f in all_fields if f.lower() == date_field.lower()), None) or next(
-                (f for f in all_fields if date_field.lower() in f.lower()), None
+            eff_df = _resolve_arcpy_date_field(intersects_fc, date_field)
+            d_field = next((f for f in all_fields if f.lower() == eff_df.lower()), None) or next(
+                (f for f in all_fields if eff_df.lower() in f.lower()), None
             )
-            u_field = next((f for f in all_fields if f.lower() in ("dsas_uncy", "uncertainty", "uncy")), None)
+            u_field = next((f for f in all_fields if f.lower() in ("uncy_m", "uncertainty", "uncy", "dsas_uncy")), None)
             if not t_id_field or not d_field:
                 raise RuntimeError(f"Missing TransectID or {date_field} in {intersects_fc}")
 
@@ -1281,8 +1295,9 @@ def main(
         def get_distinct_dates(fc, df):
             if not fc:
                 return set()
+            eff_df = _resolve_arcpy_date_field(fc, df)
             dts = set()
-            with arcpy.da.SearchCursor(fc, [df]) as c:
+            with arcpy.da.SearchCursor(fc, [eff_df]) as c:
                 for r in c:
                     d = parse_date_field(r[0])
                     if d:
@@ -1294,13 +1309,15 @@ def main(
 
         transect_hits = defaultdict(lambda: {"L": set(), "R": set()})
         if left_intersects_fc:
-            with arcpy.da.SearchCursor(left_intersects_fc, ["TransectID", date_field]) as cur:
+            li_df = _resolve_arcpy_date_field(left_intersects_fc, date_field)
+            with arcpy.da.SearchCursor(left_intersects_fc, ["TransectID", li_df]) as cur:
                 for tid, d_val in cur:
                     d = parse_date_field(d_val)
                     if d:
                         transect_hits[tid]["L"].add(d)
         if right_intersects_fc:
-            with arcpy.da.SearchCursor(right_intersects_fc, ["TransectID", date_field]) as cur:
+            ri_df = _resolve_arcpy_date_field(right_intersects_fc, date_field)
+            with arcpy.da.SearchCursor(right_intersects_fc, ["TransectID", ri_df]) as cur:
                 for tid, d_val in cur:
                     d = parse_date_field(d_val)
                     if d:
@@ -1368,10 +1385,10 @@ def main(
             if temp_intersects_to_merge:
                 field_mappings = arcpy.FieldMappings()
                 output_fields = {"TransectID": "LONG", date_field: "DATE", "Bank_Side": "TEXT"}
-                # Preserve DSAS_uncy if present on any intersects layer
+                # Preserve uncertainty field if present on any intersects layer
                 for temp_fc in temp_intersects_to_merge:
                     for f in arcpy.ListFields(temp_fc):
-                        if f.name.lower() in ("dsas_uncy", "uncertainty", "uncy"):
+                        if f.name.lower() in ("uncy_m", "uncertainty", "uncy", "dsas_uncy"):
                             output_fields[f.name] = "DOUBLE"
                             break
 

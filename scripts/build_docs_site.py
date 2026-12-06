@@ -563,7 +563,7 @@ def build_index_page(tb: Dict[str, Any]) -> Tuple[str, List[Tuple[str, str, int]
 flowchart LR
     IN["Guide Polyline (UTM)<br/>+ Target Years"] --> T1["Part 1: Tool 1.1<br/>RiverBodyExtractor"]
     T1 --> OUT1["Annual Polygons, Left/Right<br/>Banks &amp; Centerlines"]
-    OUT1 --> T21["Part 2: Tool 2.1<br/>Non-Crossing Transects &amp; DSAS"]
+    OUT1 --> T21["Part 2: Tool 2.1<br/>Non-Crossing Transects &amp; Rates"]
     T21 --> T22["Tool 2.2: Custom Periods"]
     T21 --> T23["Tool 2.3: 29 Morphometrics"]
     T23 --> T24["Tool 2.4: 14 Regimes &amp; Hazards"]
@@ -628,7 +628,7 @@ pipe.run_post_extraction_suite('sample_data/left_bank.shp', 'sample_data/right_b
     {pipeline_mermaid}
     <figure class="doc-figure">
       <img src="assets/img/doc_00_3part_2article_architecture.png" alt="RiverAnalysisTool 3-Part / 7-Tool Architecture Diagram" />
-      <figcaption><strong>Figure 1.</strong> RiverAnalysisTool 3-Part / 7-Tool platform architecture uniting Part 1 satellite bankline extraction, Part 2 historical DSAS change &amp; 29-field morphometrics, and Part 3 strictly causal coupled ML/Kalman forecasting.</figcaption>
+      <figcaption><strong>Figure 1.</strong> RiverAnalysisTool 3-Part / 7-Tool platform architecture uniting Part 1 satellite bankline extraction, Part 2 historical bankline change &amp; 29-field morphometrics, and Part 3 strictly causal coupled ML/Kalman forecasting.</figcaption>
     </figure>
 
     <h2 id="three-parts">What Each Part Does</h2>
@@ -640,7 +640,7 @@ pipe.run_post_extraction_suite('sample_data/left_bank.shp', 'sample_data/right_b
       </div>
       <div class="calcite-card teal">
         <h3>{_icon("layers", size=17)} Part 2 — Change &amp; Morphometrics (Tools 2.1–2.4)</h3>
-        <p>Builds a width-scaled baseline and strictly non-crossing orthogonal transects, computes DSAS rates (<code>NBM</code>, <code>EPR</code>, <code>LRR</code>, <code>WLR</code>), custom flood/dam intervals, 29 morphodynamic fields (<code>Normal_Width_m</code>, <code>Rc/W</code>), and 14 physical-<code>LoD</code> regimes.</p>
+        <p>Builds a width-scaled baseline and strictly non-crossing orthogonal transects, computes transect change rates (<code>NBM</code>, <code>EPR</code>, <code>LRR</code>, <code>WLR</code>), custom flood/dam intervals, 29 morphodynamic fields (<code>Normal_Width_m</code>, <code>Rc/W</code>), and 14 physical-<code>LoD</code> regimes.</p>
         <a href="tools/2-1-river-bank-change-analysis.html">Tool 2.1 Reference &rarr;</a>
       </div>
       <div class="calcite-card">
@@ -798,8 +798,8 @@ flowchart TD
       <table>
         <thead><tr><th>Part 1 Output Layer</th><th>Geometry</th><th>Key Attributes</th><th>Consumed By</th></tr></thead>
         <tbody>
-          <tr><td><code>Annual_Left_Banks</code></td><td>Polyline</td><td><code>Year</code>, <code>DSAS_date</code></td><td>Tool 2.1 (<code>in_left_bank</code>)</td></tr>
-          <tr><td><code>Annual_Right_Banks</code></td><td>Polyline</td><td><code>Year</code>, <code>DSAS_date</code></td><td>Tool 2.1 (<code>in_right_bank</code>)</td></tr>
+          <tr><td><code>Annual_Left_Banks</code></td><td>Polyline</td><td><code>Year</code>, <code>Date</code></td><td>Tool 2.1 (<code>in_left_bank</code>)</td></tr>
+          <tr><td><code>Annual_Right_Banks</code></td><td>Polyline</td><td><code>Year</code>, <code>Date</code></td><td>Tool 2.1 (<code>in_right_bank</code>)</td></tr>
           <tr><td><code>Annual_River_Polygons</code></td><td>Polygon (with island holes)</td><td><code>Year</code>, <code>Area_km2</code></td><td>Mapping, area budgets &amp; IoU validation</td></tr>
           <tr><td><code>Annual_Centerlines</code></td><td>Polyline (<code>is_simple=True</code>)</td><td><code>Year</code>, <code>Length_km</code></td><td>QA verification &amp; longitudinal plotting</td></tr>
         </tbody>
@@ -1207,7 +1207,7 @@ def build_cli_and_python_page() -> Tuple[str, List[Tuple[str, str, int]]]:
         <thead><tr><th>Group</th><th>Command</th><th>Tool Parity</th><th>Description</th></tr></thead>
         <tbody>
           <tr><td>Part 1</td><td><code>river-analysis extract</code></td><td>Tool 1.1</td><td>9-Step Polygon-First river extraction via Cloud STAC, Direct Download, or Local Tiles</td></tr>
-          <tr><td>Part 2</td><td><code>river-analysis change</code></td><td>Tool 2.1</td><td>Scale-invariant baseline, non-crossing transects &amp; DSAS rates</td></tr>
+          <tr><td>Part 2</td><td><code>river-analysis change</code></td><td>Tool 2.1</td><td>Scale-invariant baseline, non-crossing transects &amp; migration rates</td></tr>
           <tr><td>Part 2</td><td><code>river-analysis custom-period</code></td><td>Tool 2.2</td><td>Pairwise &amp; event-driven sub-period NBM/EPR/LoD change</td></tr>
           <tr><td>Part 2</td><td><code>river-analysis morphometrics</code></td><td>Tool 2.3</td><td>29 planform morphodynamic &amp; kinematic fields (Rc/W, Normal_Width_m)</td></tr>
           <tr><td>Part 2</td><td><code>river-analysis dynamics</code></td><td>Tool 2.4</td><td>Physical-LoD 14-regime classification &amp; 5-tier stability hazards</td></tr>
@@ -1233,7 +1233,7 @@ pipe = RiverPipeline(workspace_dir="./outputs/yamuna_run", output_format="gpkg")
 results = pipe.run_post_extraction_suite(
     left_bank="sample_data/left_bank.shp",
     right_bank="sample_data/right_bank.shp",
-    date_field="DSAS_date",
+    date_field="Date",
     transect_spacing=200.0,
     forecast_horizons="2026;2030;2035",
     model_family="Gradient Boosting (HistGBR)",
@@ -1265,7 +1265,7 @@ pipe.summarize(ch.transects_path, forecast_result=fc)</code></pre>
 python scripts/run_toolbox_cli.py bank-change --use-headless \\
   --in-left-bank sample_data/left_bank.shp \\
   --in-right-bank sample_data/right_bank.shp \\
-  --date-field DSAS_date --transect-spacing "200 Meters" \\
+  --date-field Date --transect-spacing "200 Meters" \\
   --out-baseline outputs/sample.gdb/Baseline \\
   --out-transects outputs/sample.gdb/Transects \\
   --out-intersects outputs/sample.gdb/Intersects</code></pre>
@@ -1300,7 +1300,7 @@ def build_ai_agents_page() -> Tuple[str, List[Tuple[str, str, int]]]:
     <p>Focused workflow guides live under <code>.agents/skills/river-analysis/references/</code>:</p>
     <div class="card-grid">
       <div class="calcite-card"><h3><code>extraction.md</code></h3><p>Part 1 Cloud STAC, Direct Download, Local Tiles, native River Config vs. YAML, and corridor tiling.</p></div>
-      <div class="calcite-card teal"><h3><code>analysis.md</code></h3><p>Part 2 DSAS bank change, custom periods, 29-field morphometrics, physical LoD, and 14 fluvial regimes.</p></div>
+      <div class="calcite-card teal"><h3><code>analysis.md</code></h3><p>Part 2 bankline change, custom periods, 29-field morphometrics, physical LoD, and 14 fluvial regimes.</p></div>
       <div class="calcite-card"><h3><code>forecasting.md</code></h3><p>Part 3 strictly causal coupled ML/Kalman forecasting, CQR corridors, summary tables, and 300-DPI figures.</p></div>
       <div class="calcite-card teal"><h3><code>troubleshooting.md</code></h3><p><code>river-analysis doctor</code>, credential precedence, GeoPackage layer naming, and <code>GpMessages/</code> logs.</p></div>
     </div>

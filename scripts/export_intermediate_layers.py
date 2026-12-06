@@ -1426,7 +1426,7 @@ def run_intermediate_export(
                         cnt = int(arcpy.management.GetCount(dst)[0])
                         log_msg(f"  Synchronized -> {os.path.basename(dst)} ({cnt} features)")
 
-                        # Populate standardized DSAS and quality attributes for banklines
+                        # Populate standardized date, uncertainty, and quality attributes for banklines
                         if "Bank" in os.path.basename(dst):
                             # Union of bridge connectors to detect synthetic bankline segments
                             connectors_union = None
@@ -1450,8 +1450,7 @@ def run_intermediate_export(
                             std_field_defs = [
                                 ("Year", "SHORT"),
                                 ("Date", "TEXT"),
-                                ("DSAS_date", "TEXT"),
-                                ("DSAS_uncy", "DOUBLE"),
+                                ("Uncy_m", "DOUBLE"),
                                 ("Sensor", "TEXT"),
                                 ("Sensor_Mix", "TEXT"),
                                 ("Status", "TEXT"),
@@ -1465,7 +1464,7 @@ def run_intermediate_export(
                                 if fname not in existing_fields:
                                     arcpy.management.AddField(dst, fname, ftype)
                             
-                            fnames = ["SHAPE@", "Year", "Date", "DSAS_date", "DSAS_uncy", "Sensor", "Sensor_Mix", "Status", "Is_Estimated", "Is_Synthetic", "N_Valid", "Quality_Flag"]
+                            fnames = ["SHAPE@", "Year", "Date", "Uncy_m", "Sensor", "Sensor_Mix", "Status", "Is_Estimated", "Is_Synthetic", "N_Valid", "Quality_Flag"]
                             with arcpy.da.UpdateCursor(dst, fnames) as u_cur:
                                 for row in u_cur:
                                     geom = row[0]
@@ -1485,15 +1484,14 @@ def run_intermediate_export(
 
                                     row[1] = 2022
                                     row[2] = "2022-10-15"
-                                    row[3] = "10/15/2022"
-                                    row[4] = 10.0  # Primary Sentinel-2 baseline uncertainty
-                                    row[5] = "Sentinel-2"
-                                    row[6] = "Sentinel-2 (10m) + Landsat Infill"
-                                    row[7] = status_str
+                                    row[3] = 10.0  # Primary Sentinel-2 baseline uncertainty
+                                    row[4] = "Sentinel-2"
+                                    row[5] = "Sentinel-2 (10m) + Landsat Infill"
+                                    row[6] = status_str
+                                    row[7] = is_synth
                                     row[8] = is_synth
-                                    row[9] = is_synth
-                                    row[10] = 1  # Measured observation count: 1 post-monsoon Sentinel-2 mosaic pass
-                                    row[11] = q_flag
+                                    row[9] = 1  # Measured observation count: 1 post-monsoon Sentinel-2 mosaic pass
+                                    row[10] = q_flag
                                     u_cur.updateRow(row)
                     except Exception as sync_err:
                         log_msg(f"  Warning: Could not sync {os.path.basename(dst)}: {sync_err}", level="WARNING")

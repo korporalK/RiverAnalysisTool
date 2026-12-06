@@ -17,7 +17,7 @@ abstract: >-
   delivering mathematical and schema parity between a zero-ArcPy open-source
   Python library and CLI (river_analysis / river-analysis) and an ArcGIS Pro
   Python Toolbox (RiverAnalysisTools.pyt). It automates multi-temporal
-  Sentinel-2 and Landsat bankline extraction, DSAS-style orthogonal migration
+  Sentinel-2 and Landsat bankline extraction, orthogonal transect migration
   analysis, 29-field planform morphometrics, physical-LoD channel regime
   classification, and strictly causal coupled Centerline + Log-Width ML/Kalman
   migration forecasting with Conformalized Quantile Regression (CQR) uncertainty
@@ -26,7 +26,7 @@ keywords:
   - fluvial-geomorphology
   - river-migration
   - bankline-extraction
-  - dsas
+  - bankline-migration
   - remote-sensing
   - sentinel-2
   - landsat

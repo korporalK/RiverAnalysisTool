@@ -950,7 +950,7 @@ def generate_non_crossing_transects(
         bank_lines: List[LineString] = []
         bank_dates: List[datetime.date] = []
         bank_uncy: List[float] = []
-        uncy_key = next((k for k in vl.records[0].keys() if k.lower() in ("dsas_uncy", "uncertainty", "uncy")), None) if vl.records else None
+        uncy_key = resolve_uncy_field(list(vl.records[0].keys())) if vl.records else None
 
         for g, rec in zip(vl.geometries, vl.records):
             if g is None or g.is_empty:
@@ -982,7 +982,7 @@ def generate_non_crossing_transects(
                             "Bank_Side": side_label,
                             date_field: bank_dates[bi].strftime("%Y-%m-%d"),
                             "_date_obj": bank_dates[bi],
-                            "DSAS_uncy": bank_uncy[bi],
+                            "Uncy_m": bank_uncy[bi],
                             "geometry": pt,
                         })
         return dates_set, hits
@@ -1122,7 +1122,7 @@ def _compute_bank_rates(
 def analyze_bank_change(
     left_bank: str,
     right_bank: str,
-    date_field: str = "DSAS_date",
+    date_field: str = "Date",
     transect_spacing: Union[float, str, None] = 100.0,
     out_transects: str = "river_change_statistics.gpkg",
     out_baseline: Optional[str] = None,
@@ -1155,7 +1155,7 @@ def analyze_bank_change(
     baseline/transect geometry purely in dimensionless multiples of contemporary
     channel width `W_mean` (honoring explicit caller overrides), preserves full
     `datetime.date` fractional years, resolves omega-bend multi-hits deterministically,
-    and computes DSAS rate statistics (`NBM`, `EPR`, `LRR`, `LRR_R2`, `WLR`, `WLR_R2`,
+    and computes transect change rate statistics (`NBM`, `EPR`, `LRR`, `LRR_R2`, `WLR`, `WLR_R2`,
     `WLR_SE`, `Width_<epoch>_m`, `Mean_Width_m`, `Station_m`, `Mean_Uncy_m`).
     """
     left_vl = read_vector(left_bank, layer=left_layer) if left_bank else None
@@ -1194,6 +1194,16 @@ def analyze_bank_change(
 
     if right_vl is None:
         raise ValueError("Right Bank is required for automatic baseline generation.")
+
+    r_cols = list(right_vl.records[0].keys()) if right_vl.records else []
+    l_cols = list(left_vl.records[0].keys()) if (left_vl is not None and left_vl.records) else []
+    resolved_r_date = resolve_date_field(r_cols, date_field)
+    resolved_l_date = resolve_date_field(l_cols, date_field) if l_cols else resolved_r_date
+    if left_vl is not None and resolved_l_date != resolved_r_date and l_cols:
+        for rec in left_vl.records:
+            if resolved_r_date not in rec and resolved_l_date in rec:
+                rec[resolved_r_date] = rec[resolved_l_date]
+    date_field = resolved_r_date
 
     orientation_info: Dict[str, Any] = {"right_reversed": False, "left_reversed": False, "median_cross": None}
     if auto_orient_banks:
@@ -1264,7 +1274,7 @@ def analyze_bank_change(
             "side": side_char,
             "dist": float(ray_dist),
             "point": pt,
-            "uncy": float(h["DSAS_uncy"]),
+            "uncy": float(h["Uncy_m"]),
         })
 
     date_map, _, paired_groups = pair_complementary_bank_dates(
@@ -1368,6 +1378,31 @@ def analyze_bank_change(
     )
 
 
+def resolve_date_field(columns: Sequence[str], requested: str = "Date") -> str:
+    """Resolves `requested` case-insensitively, falling back to standard date/year fields."""
+    if not columns:
+        return requested
+    col_map = {str(c).lower(): str(c) for c in columns}
+    req = str(requested or "Date").strip()
+    if req.lower() in col_map:
+        return col_map[req.lower()]
+    for cand in ("Date", "Year", "survey_date", "DATE", "DSAS_date"):
+        if cand.lower() in col_map:
+            return col_map[cand.lower()]
+    return req
+
+
+def resolve_uncy_field(columns: Sequence[str]) -> Optional[str]:
+    """Resolves bank positional uncertainty column case-insensitively."""
+    if not columns:
+        return None
+    col_map = {str(c).lower(): str(c) for c in columns}
+    for cand in ("uncy_m", "uncertainty", "uncy", "mean_uncy_m", "dsas_uncy"):
+        if cand in col_map:
+            return col_map[cand]
+    return None
+
+
 def _find_field_ci(columns: Sequence[str], candidates: Sequence[str], fallback_substrings: Sequence[str]) -> str:
     col_map = {c.lower(): c for c in columns}
     for cand in candidates:
@@ -1395,7 +1430,7 @@ def calculate_custom_period_change(
     transects: str,
     intersects: str,
     baseline: str,
-    date_field: str = "DSAS_date",
+    date_field: str = "Date",
     period_mode: str = "All Possible Pairwise Combinations",
     period_combinations: Optional[Sequence[Tuple[Any, Any]]] = None,
     *,
@@ -1428,8 +1463,8 @@ def calculate_custom_period_change(
     i_cols = list(i_vl.records[0].keys()) if i_vl.records else []
     bank_field = _find_field_ci(i_cols, ["Bank_Side", "Bank Side", "Bank", "Side"], ["bank", "side"])
     i_tid_field = _find_field_ci(i_cols, ["TransectID", "Transect_ID", "TransectId"], ["transect"])
-    actual_date_field = _find_field_ci(i_cols, [date_field], [date_field.lower()])
-    uncy_field = next((c for c in i_cols if c.lower() in ("dsas_uncy", "uncertainty", "uncy")), None)
+    actual_date_field = resolve_date_field(i_cols, date_field)
+    uncy_field = resolve_uncy_field(i_cols)
 
     t_cols = list(t_vl.records[0].keys()) if t_vl.records else []
     t_tid_field = _find_field_ci(t_cols, ["TransectID", "Transect_ID", "TransectId"], ["transect"])

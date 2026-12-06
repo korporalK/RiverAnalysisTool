@@ -303,10 +303,10 @@ def cmd_extract(
     click.echo(json.dumps(payload, indent=2))
 
 
-@main.command("change", help="Tool 2.1: Build a river baseline, cast orthogonal transects, and compute DSAS bank change rates (NBM, EPR, LRR, WLR).")
+@main.command("change", help="Tool 2.1: Build a river baseline, cast orthogonal transects, and compute bankline migration rates (NBM, EPR, LRR, WLR).")
 @click.option("--left-bank", required=True, help="Multi-year Left Bank polyline layer (.gpkg/layer, .gdb/layer, or .shp).")
 @click.option("--right-bank", required=True, help="Multi-year Right Bank polyline layer (.gpkg/layer, .gdb/layer, or .shp).")
-@click.option("--date-field", default="DSAS_date", show_default=True, help="Attribute field storing survey date (DD/MM/YYYY) or 4-digit year.")
+@click.option("--date-field", default="Date", show_default=True, help="Attribute field storing survey date (DD/MM/YYYY) or 4-digit year.")
 @click.option("--spacing", default="100.0", show_default=True, help="Along-channel transect spacing in meters (e.g. 100.0 or '100 Meters').")
 @click.option("--out-transects", required=True, help="Output transects layer path (.gpkg/layer, .gdb/layer, or .shp).")
 @click.option("--out-baseline", default=None, help="Optional output baseline layer path.")
@@ -343,7 +343,7 @@ def cmd_change(
 @click.option("--transects", required=True, help="Input transects layer from Tool 2.1.")
 @click.option("--intersects", required=True, help="Input bank-transect intersection points layer from Tool 2.1.")
 @click.option("--baseline", required=True, help="Input river baseline layer from Tool 2.1.")
-@click.option("--date-field", default="DSAS_date", show_default=True, help="Date or year attribute field in the intersects layer.")
+@click.option("--date-field", default="Date", show_default=True, help="Date or year attribute field in the intersects layer.")
 @click.option(
     "--period-mode",
     default="All Possible Pairwise Combinations",
@@ -395,7 +395,7 @@ def cmd_custom_period(
 @click.option("--transects", required=True, help="Input transects layer from Tool 2.1 or 2.2.")
 @click.option("--intersects", required=True, help="Input intersection points layer from Tool 2.1.")
 @click.option("--baseline", default=None, help="Optional input river baseline layer.")
-@click.option("--date-field", default="DSAS_date", show_default=True, help="Date or year attribute field in the intersects layer.")
+@click.option("--date-field", default="Date", show_default=True, help="Date or year attribute field in the intersects layer.")
 @click.option("--out-transects", default=None, help="Optional output layer path (defaults to updating the input transects layer in place).")
 def cmd_morphometrics(
     transects: str,
@@ -435,7 +435,7 @@ def cmd_dynamics(transects: str, period_mode: str, out_transects: Optional[str])
 @click.option("--transects", required=True, help="Input enriched transects layer from Part 2.")
 @click.option("--intersects", required=True, help="Input multi-year intersection points layer from Tool 2.1.")
 @click.option("--baseline", default=None, help="Optional input river baseline layer.")
-@click.option("--date-field", default="DSAS_date", show_default=True, help="Date or year attribute field in the intersects layer.")
+@click.option("--date-field", default="Date", show_default=True, help="Date or year attribute field in the intersects layer.")
 @click.option("--horizons", default="2026;2030;2035;2040;2050", show_default=True, help="Semicolon-separated target forecast years (e.g. '2026;2030;2040').")
 @click.option("--model", "model_family", default="Gradient Boosting (HistGBR)", show_default=True, help="Forecasting model family (e.g. 'Gradient Boosting (HistGBR)', 'Random Forest', 'Extended Kalman Filter (EKF)').")
 @click.option("--out-banklines", default=None, help="Output forecast banklines vector path.")

@@ -291,3 +291,17 @@ def test_calcite_icons_and_issue_reporting_everywhere(built_site: Tuple[Path, Di
         assert len(matches) == 1
         tool_html = matches[0].read_text(encoding="utf-8")
         assert f"template=bug_report.yml&amp;title=[Bug]%20{cname}" in tool_html, f"Missing pre-filled bug link on {matches[0].name}"
+
+
+def test_zero_dsas_references_in_docs_and_toolbox_xml(built_site: Tuple[Path, Dict]) -> None:
+    out_dir, _ = built_site
+    for html_file in out_dir.rglob("*.html"):
+        text = html_file.read_text(encoding="utf-8").lower()
+        assert "dsas" not in text, f"Unexpected 'DSAS' reference in {html_file.name}"
+
+    search_text = (out_dir / "assets/search-index.json").read_text(encoding="utf-8").lower()
+    assert "dsas" not in search_text, "Unexpected 'DSAS' reference in search-index.json"
+
+    for xml_path in sorted(REPO_ROOT.glob("RiverAnalysisTools*.pyt.xml")):
+        xml_text = xml_path.read_text(encoding="utf-8").lower()
+        assert "dsas" not in xml_text, f"Unexpected 'DSAS' reference in {xml_path.name}"

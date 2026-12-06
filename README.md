@@ -89,7 +89,7 @@ pipe = RiverPipeline(workspace_dir="./outputs/sample_run", output_format="gpkg")
 results = pipe.run_post_extraction_suite(
     left_bank="sample_data/left_bank.shp",
     right_bank="sample_data/right_bank.shp",
-    date_field="DSAS_date",
+    date_field="Date",
     transect_spacing=200.0,
     forecast_horizons="2026;2030;2035",
 )
@@ -110,7 +110,7 @@ python scripts/run_toolbox_cli.py --list-tools
 python scripts/run_toolbox_cli.py bank-change --use-headless `
   --in-left-bank sample_data/left_bank.shp `
   --in-right-bank sample_data/right_bank.shp `
-  --date-field DSAS_date --transect-spacing "200 Meters" `
+  --date-field Date --transect-spacing "200 Meters" `
   --out-baseline outputs/sample.gdb/Baseline `
   --out-transects outputs/sample.gdb/Transects `
   --out-intersects outputs/sample.gdb/Intersects
@@ -201,7 +201,7 @@ The canonical skill uses progressive disclosure with four focused references und
 | :--- | :--- |
 | [docs/audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md](docs/audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md) | Peer-review synthesis, 92-DOI verification scorecard, and Version 1 (Beta) verified resolution & Before/After proof matrix |
 | [docs/audit/AUDIT_PART1_EXTRACTION_SCIENTIFIC_DEFENSIBILITY.md](docs/audit/AUDIT_PART1_EXTRACTION_SCIENTIFIC_DEFENSIBILITY.md) | Part 1 (Tool `1.1`) algorithmic, radiometric, HAND terrain, geomorphic & computational-geometry audit (Verified Fixed in V1) |
-| [docs/audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md](docs/audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md) | Part 2 (Tools `2.1`–`2.4`) DSAS statistics, 29 morphometrics, scale-invariance & physical LoD regime audit (Verified Fixed in V1) |
+| [docs/audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md](docs/audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md) | Part 2 (Tools `2.1`–`2.4`) bankline change statistics, 29 morphometrics, scale-invariance & physical LoD regime audit (Verified Fixed in V1) |
 | [docs/audit/AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md](docs/audit/AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md) | Part 3 (Tools `3.1`–`3.2`) causal ML, Kalman filter, CQR conformal uncertainty, spatial CV & reporting audit (Verified Fixed in V1) |
 | [docs/audit/EMPIRICAL_STEP_BY_STEP_CASE_STUDIES.md](docs/audit/EMPIRICAL_STEP_BY_STEP_CASE_STUDIES.md) | Step-by-step good, challenging & edge-case atlas across Brahmaputra, Yangtze, Ucayali & `sample_data` |
 

@@ -53,6 +53,15 @@ def _auto_utm_sr_from_fc(fc):
     return arcpy.SpatialReference(epsg), epsg
 
 
+def _resolve_arcpy_date_field(fc, requested="Date"):
+    fields = [f.name for f in arcpy.ListFields(fc)]
+    lower_map = {f.lower(): f for f in fields}
+    for cand in (requested, "Date", "Year", "survey_date", "DATE", "DSAS_date"):
+        if cand and cand.lower() in lower_map:
+            return lower_map[cand.lower()]
+    return requested
+
+
 def _pair_complementary_bank_dates(hits, tolerance_days=30):
     dates_sorted = sorted({h["date"] for h in hits if h.get("date") is not None})
     if not dates_sorted:
@@ -183,7 +192,7 @@ class ToolValidator:
                 if fields:
                     p_date.filter.list = sorted(fields)
                     if not p_date.value or str(p_date.value) not in fields:
-                        for cand in ["DSAS_date", "Date", "Year", "survey_date", "DATE"]:
+                        for cand in ["Date", "Year", "survey_date", "DATE", "DSAS_date"]:
                             if cand in fields:
                                 p_date.value = cand
                                 break
@@ -375,9 +384,10 @@ def run_custom_period_calculation(
         calc_t_fc, calc_i_fc, calc_b_fc = temp_reproj
 
     bank_field = _get_bank_field_name(calc_i_fc)
+    date_field = _resolve_arcpy_date_field(calc_i_fc, date_field)
     tid_field = _get_transect_id_field_name(calc_i_fc)
     t_tid_field = _get_transect_id_field_name(transects_fc)
-    uncy_field = next((f.name for f in arcpy.ListFields(calc_i_fc) if f.name.lower() in ("dsas_uncy", "uncertainty", "uncy")), None)
+    uncy_field = next((f.name for f in arcpy.ListFields(calc_i_fc) if f.name.lower() in ("uncy_m", "uncertainty", "uncy", "dsas_uncy")), None)
 
     baseline_geom = [row[0] for row in arcpy.da.SearchCursor(calc_b_fc, ["SHAPE@"])][0]
 

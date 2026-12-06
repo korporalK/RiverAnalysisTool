@@ -218,11 +218,11 @@ def test_end_to_end_tools_1_to_6(tmp_path: Path, ext: str) -> None:
     fig_dir = tmp_path / f"figs_{ext.lstrip('.')}"
     metrics_csv = tmp_path / f"benchmark_{ext.lstrip('.')}.csv"
 
-    # Tool 1: Bank Change & DSAS Rates (500 m spacing keeps sample test crisp & fast)
+    # Tool 1: Bank Change & Migration Rates (500 m spacing keeps sample test crisp & fast)
     change_res = analyze_bank_change(
         left_bank=SAMPLE_LEFT,
         right_bank=SAMPLE_RIGHT,
-        date_field="DSAS_date",
+        date_field="Date",
         transect_spacing=500.0,
         out_transects=store_path,
         out_baseline=store_path,
@@ -257,7 +257,7 @@ def test_end_to_end_tools_1_to_6(tmp_path: Path, ext: str) -> None:
         transects=store_path,
         intersects=store_path,
         baseline=store_path,
-        date_field="DSAS_date",
+        date_field="Date",
         transects_layer="Transects",
         intersects_layer="Intersects",
         baseline_layer="Baseline",
@@ -272,7 +272,7 @@ def test_end_to_end_tools_1_to_6(tmp_path: Path, ext: str) -> None:
         transects=store_path,
         intersects=store_path,
         baseline=store_path,
-        date_field="DSAS_date",
+        date_field="Date",
         transects_layer="Transects",
         intersects_layer="Intersects",
         baseline_layer="Baseline",
@@ -298,7 +298,7 @@ def test_end_to_end_tools_1_to_6(tmp_path: Path, ext: str) -> None:
         transects=store_path,
         intersects=store_path,
         baseline=store_path,
-        date_field="DSAS_date",
+        date_field="Date",
         forecast_horizons="2026;2030",
         model_family="Gradient Boosting (HistGBR)",
         out_forecast_banklines=fc_store,
@@ -382,7 +382,7 @@ def test_river_pipeline_facade_and_strict_causal(tmp_path: Path) -> None:
     out = pipe.run_post_extraction_suite(
         left_bank=SAMPLE_LEFT,
         right_bank=SAMPLE_RIGHT,
-        date_field="DSAS_date",
+        date_field="Date",
         transect_spacing=600.0,
         forecast_horizons="2026;2030",
         strict_causal_features=True,
@@ -441,7 +441,7 @@ def test_cli_help_and_commands(tmp_path: Path) -> None:
             "--right-bank",
             str(SAMPLE_RIGHT),
             "--date-field",
-            "DSAS_date",
+            "Date",
             "--spacing",
             "600",
             "--out-transects",
@@ -466,7 +466,7 @@ def test_cli_help_and_commands(tmp_path: Path) -> None:
             "--baseline",
             f"{gpkg}/Baseline",
             "--date-field",
-            "DSAS_date",
+            "Date",
         ],
     )
     assert c2.exit_code == 0, c2.output
@@ -614,13 +614,13 @@ def test_v12_morphometrics_asymmetry_2epoch_accel_and_mercator_warning(tmp_path:
             coords = [(2018, "Left", 120.0), (2018, "Right", 20.0), (2022, "Left", 140.0), (2022, "Right", 40.0)]
         for yr, side, x in coords:
             i_geoms.append(Point(x, y))
-            i_recs.append({"TransectID": tid, "Bank_Side": side, "DSAS_date": f"{yr}-10-15", "DSAS_uncy": 3.0})
+            i_recs.append({"TransectID": tid, "Bank_Side": side, "Date": f"{yr}-10-15", "Uncy_m": 3.0})
     write_vector(t_gpkg, i_geoms, i_recs, crs="EPSG:32644", layer="Intersects")
 
     res = compute_morphometrics(
         transects=t_gpkg,
         intersects=t_gpkg,
-        date_field="DSAS_date",
+        date_field="Date",
         transects_layer="Transects",
         intersects_layer="Intersects",
     )
@@ -641,14 +641,14 @@ def test_v12_morphometrics_asymmetry_2epoch_accel_and_mercator_warning(tmp_path:
         y = 3000000.0 + tid * 100.0
         for yr, side, dx in ((2018, "Left", 120.0), (2018, "Right", 20.0), (2022, "Left", 140.0), (2022, "Right", 40.0)):
             i_geoms_wm.append(Point(8500000.0 + dx, y))
-            i_recs_wm.append({"TransectID": tid, "Bank_Side": side, "DSAS_date": f"{yr}-10-15", "DSAS_uncy": 3.0})
+            i_recs_wm.append({"TransectID": tid, "Bank_Side": side, "Date": f"{yr}-10-15", "Uncy_m": 3.0})
     write_vector(t_3857, i_geoms_wm, i_recs_wm, crs="EPSG:3857", layer="Intersects")
 
     with pytest.warns(UserWarning, match="3857"):
         res_wm = compute_morphometrics(
             transects=t_3857,
             intersects=t_3857,
-            date_field="DSAS_date",
+            date_field="Date",
             transects_layer="Transects",
             intersects_layer="Intersects",
         )
@@ -684,11 +684,11 @@ def test_v12_kalman_min_width_and_forecast_insight_plots(tmp_path: Path) -> None
     lb_geoms, lb_recs, rb_geoms, rb_recs = [], [], [], []
     ys = np.linspace(0.0, 1000.0, 11)
     for yr, shift in ((2016, 0.0), (2019, 6.0), (2022, 12.0)):
-        dsas = f"15/10/{yr}"
+        dt_str = f"15/10/{yr}"
         rb_geoms.append(LineString([(500.0 + shift, float(y)) for y in ys]))
-        rb_recs.append({"DSAS_date": dsas, "DSAS_uncy": 3.0})
+        rb_recs.append({"Date": dt_str, "Uncy_m": 3.0})
         lb_geoms.append(LineString([(525.0 + shift, float(y)) for y in ys]))
-        lb_recs.append({"DSAS_date": dsas, "DSAS_uncy": 3.0})
+        lb_recs.append({"Date": dt_str, "Uncy_m": 3.0})
 
     lb_path = tmp_path / "narrow_lb.gpkg"
     rb_path = tmp_path / "narrow_rb.gpkg"
@@ -716,7 +716,7 @@ def test_v12_kalman_min_width_and_forecast_insight_plots(tmp_path: Path) -> None
         transects=str(store),
         intersects=str(store),
         baseline=str(store),
-        date_field="DSAS_date",
+        date_field="Date",
         forecast_horizons="2026;2040",
         model_family="Gradient Boosting (HistGBR)",
         out_forecast_banklines=str(fc_store),
@@ -791,12 +791,12 @@ def test_v1_part3_causal_cqr_scale_invariance_and_spatial_cv(tmp_path: Path) -> 
     lb_geoms, lb_recs, rb_geoms, rb_recs = [], [], [], []
     ys = np.linspace(0.0, 1500.0, 31)
     for yr, shift in ((2014, 0.0), (2017, 4.0), (2020, 9.0), (2023, 15.0)):
-        dsas = f"15/10/{yr}"
+        dt_str = f"15/10/{yr}"
         wiggle = 5.0 * np.sin(ys / 200.0)
         rb_geoms.append(LineString([(500.0 + shift + wiggle[k], float(ys[k])) for k in range(len(ys))]))
-        rb_recs.append({"DSAS_date": dsas, "DSAS_uncy": 3.0})
+        rb_recs.append({"Date": dt_str, "Uncy_m": 3.0})
         lb_geoms.append(LineString([(530.0 + shift + wiggle[k], float(ys[k])) for k in range(len(ys))]))
-        lb_recs.append({"DSAS_date": dsas, "DSAS_uncy": 3.0})
+        lb_recs.append({"Date": dt_str, "Uncy_m": 3.0})
 
     lb_path = tmp_path / "n30_lb.gpkg"
     rb_path = tmp_path / "n30_rb.gpkg"
@@ -823,7 +823,7 @@ def test_v1_part3_causal_cqr_scale_invariance_and_spatial_cv(tmp_path: Path) -> 
         transects=str(store),
         intersects=str(store),
         baseline=str(store),
-        date_field="DSAS_date",
+        date_field="Date",
         forecast_horizons="2030;2040;2050",
         model_family="Gradient Boosting (HistGBR)",
         out_forecast_banklines=str(fc_store),
@@ -870,7 +870,7 @@ def test_v1_part3_causal_cqr_scale_invariance_and_spatial_cv(tmp_path: Path) -> 
         transects=str(store),
         intersects=str(store),
         baseline=str(store),
-        date_field="DSAS_date",
+        date_field="Date",
         transects_layer="Transects",
         intersects_layer="Intersects",
         baseline_layer="Baseline",
@@ -897,7 +897,7 @@ def test_v1_part3_causal_cqr_scale_invariance_and_spatial_cv(tmp_path: Path) -> 
         transects=str(store),
         intersects=str(store),
         baseline=str(store),
-        date_field="DSAS_date",
+        date_field="Date",
         forecast_horizons="2030;2040;2050",
         uncertainty_method="ekf_hybrid",
         transects_layer="Transects",
@@ -935,9 +935,9 @@ def test_v1_complementary_bank_epoch_pairing_and_subannual_preservation(tmp_path
     ys = [i * 100.0 for i in range(18)]
     for _, l_dt, r_dt, shift in epochs:
         lb_geoms.append(LineString([(200.0 + shift + 8.0 * math.sin(y / 300.0), y) for y in ys]))
-        lb_recs.append({"DSAS_date": l_dt, "DSAS_uncy": 3.0})
+        lb_recs.append({"Date": l_dt, "Uncy_m": 3.0})
         rb_geoms.append(LineString([(100.0 + shift + 8.0 * math.sin(y / 300.0), y) for y in ys]))
-        rb_recs.append({"DSAS_date": r_dt, "DSAS_uncy": 3.0})
+        rb_recs.append({"Date": r_dt, "Uncy_m": 3.0})
 
     store_a = tmp_path / "pair_1day.gpkg"
     write_vector(store_a, lb_geoms, lb_recs, crs="EPSG:32644", layer="LB")
@@ -948,7 +948,7 @@ def test_v1_complementary_bank_epoch_pairing_and_subannual_preservation(tmp_path
         right_bank=str(store_a),
         left_layer="LB",
         right_layer="RB",
-        date_field="DSAS_date",
+        date_field="Date",
         transect_spacing=100.0,
         out_transects=str(store_a),
         out_baseline=str(store_a),
@@ -965,7 +965,7 @@ def test_v1_complementary_bank_epoch_pairing_and_subannual_preservation(tmp_path
         transects=str(store_a),
         intersects=str(store_a),
         baseline=str(store_a),
-        date_field="DSAS_date",
+        date_field="Date",
         transects_layer="Transects",
         intersects_layer="Intersects",
         baseline_layer="Baseline",
@@ -978,7 +978,7 @@ def test_v1_complementary_bank_epoch_pairing_and_subannual_preservation(tmp_path
         transects=str(store_a),
         intersects=str(store_a),
         baseline=str(store_a),
-        date_field="DSAS_date",
+        date_field="Date",
         forecast_horizons="2028;2032",
         transects_layer="Transects",
         intersects_layer="Intersects",
@@ -999,15 +999,15 @@ def test_v1_complementary_bank_epoch_pairing_and_subannual_preservation(tmp_path
         for tid in range(1, 6):
             y = tid * 100.0
             i_geoms.append(Point(220.0 + shift, y))
-            i_recs.append({"TransectID": tid, "Bank_Side": "Left", "DSAS_date": dt_str, "DSAS_uncy": 3.0})
+            i_recs.append({"TransectID": tid, "Bank_Side": "Left", "Date": dt_str, "Uncy_m": 3.0})
             i_geoms.append(Point(100.0 + shift, y))
-            i_recs.append({"TransectID": tid, "Bank_Side": "Right", "DSAS_date": dt_str, "DSAS_uncy": 3.0})
+            i_recs.append({"TransectID": tid, "Bank_Side": "Right", "Date": dt_str, "Uncy_m": 3.0})
     write_vector(store_b, i_geoms, i_recs, crs="EPSG:32644", layer="Intersects")
 
     morph_b = compute_morphometrics(
         transects=str(store_b),
         intersects=str(store_b),
-        date_field="DSAS_date",
+        date_field="Date",
         transects_layer="Transects",
         intersects_layer="Intersects",
     )
@@ -1164,6 +1164,75 @@ def test_mega_corridor_chunk_stitching_and_parallel_vectorization(tmp_path: Path
     assert rep["qa_left"]["is_simple"] is True
     assert rep["qa_right"]["is_simple"] is True
     assert rep["centerline"].is_simple is True
+
+
+def test_legacy_dsas_date_and_uncy_backward_compat(tmp_path: Path) -> None:
+    """Verify legacy shapefiles with DSAS_date/DSAS_uncy work seamlessly with default date_field='Date'."""
+    from shapely.geometry import LineString
+    from river_analysis.change import analyze_bank_change, calculate_custom_period_change
+    from river_analysis.io import read_vector, write_vector
+    from river_analysis.morphometrics import compute_morphometrics
+    from river_analysis.dynamics import classify_channel_dynamics
+
+    ys = [i * 100.0 for i in range(11)]
+    lb_geoms, lb_recs, rb_geoms, rb_recs = [], [], [], []
+    for yr, shift in ((2016, 0.0), (2020, 12.0), (2024, 24.0)):
+        rb_geoms.append(LineString([(500.0 + shift, y) for y in ys]))
+        rb_recs.append({"DSAS_date": f"15/10/{yr}", "DSAS_uncy": 4.0})
+        lb_geoms.append(LineString([(620.0 + shift, y) for y in ys]))
+        lb_recs.append({"DSAS_date": f"15/10/{yr}", "DSAS_uncy": 4.0})
+
+    store = tmp_path / "legacy.gpkg"
+    write_vector(store, lb_geoms, lb_recs, crs="EPSG:32644", layer="LB")
+    write_vector(store, rb_geoms, rb_recs, crs="EPSG:32644", layer="RB")
+
+    res = analyze_bank_change(
+        left_bank=str(store),
+        right_bank=str(store),
+        left_layer="LB",
+        right_layer="RB",
+        transect_spacing=200.0,
+        out_transects=str(store),
+        out_baseline=str(store),
+        out_intersects=str(store),
+        transects_layer="Transects",
+        baseline_layer="Baseline",
+        intersects_layer="Intersects",
+    )
+    assert res.years == [2016, 2020, 2024]
+    assert res.n_transects >= 3
+
+    cp = calculate_custom_period_change(
+        transects=str(store),
+        intersects=str(store),
+        baseline=str(store),
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+        baseline_layer="Baseline",
+    )
+    assert cp["n_transects"] == res.n_transects
+
+    mp = compute_morphometrics(
+        transects=str(store),
+        intersects=str(store),
+        baseline=str(store),
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+        baseline_layer="Baseline",
+    )
+    assert len(mp["fields_populated"]) == 29
+
+    dyn = classify_channel_dynamics(
+        transects=str(store),
+        intersects=str(store),
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+    )
+    assert dyn["n_transects"] == res.n_transects
+    i_df = read_vector(store, layer="Intersects").to_dataframe(include_geometry=False)
+    assert "Uncy_m" in i_df.columns
+    assert (i_df["Uncy_m"] == 4.0).all()
+
 
 
 

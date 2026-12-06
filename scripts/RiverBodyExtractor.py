@@ -4983,7 +4983,7 @@ def export_bankline_feature(
 ):
     """
     Inserts a bankline polyline feature into the output feature class with measured quality,
-    provenance, dynamic blended DSAS uncertainty, and synthetic gap attribution.
+    provenance, dynamic blended positional uncertainty, and synthetic gap attribution.
     """
     coords = list(line_geom.coords)
     pt_array = arcpy.Array([arcpy.Point(x, y) for x, y in coords])
@@ -5010,8 +5010,9 @@ def export_bankline_feature(
         parts = date_str.split("-")
         dsas_formatted = f"{parts[1]}/{parts[2]}/{parts[0]}" if len(parts) == 3 else date_str
         vals.append(dsas_formatted)
-    if "dsas_uncy" in fields_in_fc:
-        fields.append("DSAS_uncy")
+    if "uncy_m" in fields_in_fc or "dsas_uncy" in fields_in_fc:
+        u_col = "Uncy_m" if "uncy_m" in fields_in_fc else "DSAS_uncy"
+        fields.append(u_col)
         s_low = sensor.lower()
         sm_low = (sensor_mix or "").lower()
         is_s2 = "sentinel" in s_low or "sentinel" in sm_low
@@ -5162,8 +5163,7 @@ def run_river_body_extractor(
         ("Sensor_Mix", "TEXT"),
         ("Fill_Frac", "DOUBLE"),
         ("Length_km", "DOUBLE"),
-        ("DSAS_date", "TEXT"),
-        ("DSAS_uncy", "DOUBLE"),
+        ("Uncy_m", "DOUBLE"),
         ("Is_Synthetic", "SHORT"),
         ("Is_Estimated", "SHORT"),
         ("Status", "TEXT"),

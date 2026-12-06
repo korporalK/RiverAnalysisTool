@@ -36,6 +36,8 @@ from river_analysis.change import (
     disambiguate_bank_hits,
     pair_complementary_bank_dates,
     reproject_layers_if_web_mercator,
+    resolve_date_field,
+    resolve_uncy_field,
 )
 from river_analysis.io import parse_date_value, read_vector, write_vector
 
@@ -256,7 +258,7 @@ def compute_morphometrics(
     transects: str,
     intersects: str,
     baseline: Optional[str] = None,
-    date_field: str = "DSAS_date",
+    date_field: str = "Date",
     out_transects: Optional[str] = None,
     *,
     transects_layer: Optional[str] = None,
@@ -323,8 +325,8 @@ def compute_morphometrics(
     i_cols = list(i_vl.records[0].keys()) if i_vl.records else []
     i_tid_col = _find_col(i_cols, ["TransectID", "Transect_ID", "TransectId"], "transect")
     i_bank_col = _find_col(i_cols, ["Bank_Side", "Bank Side", "Bank", "Side"], "bank")
-    i_date_col = _find_col(i_cols, [date_field], date_field.lower())
-    uncy_col = next((c for c in i_cols if c.lower() in ("dsas_uncy", "uncertainty", "uncy")), None)
+    i_date_col = resolve_date_field(i_cols, date_field)
+    uncy_col = resolve_uncy_field(i_cols)
 
     raw_hit_items: List[Dict[str, Any]] = []
     for geom, rec in zip(i_vl.geometries, i_vl.records):
