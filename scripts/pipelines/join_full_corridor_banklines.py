@@ -32,16 +32,18 @@ from shapely.geometry import LineString, Point, box
 from shapely.ops import substring
 from shapely.strtree import STRtree
 
-REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MAIN_REPO_DIR = r"c:\Attic\Projects\Spatial\RiverAnalysisTool"
 if REPO_DIR not in sys.path:
     sys.path.insert(0, REPO_DIR)
 SCRIPTS_DIR = os.path.join(REPO_DIR, "scripts")
-if SCRIPTS_DIR not in sys.path:
-    sys.path.insert(0, SCRIPTS_DIR)
+ENGINES_DIR = os.path.join(SCRIPTS_DIR, "arcpy_engines")
+for _p in (ENGINES_DIR, SCRIPTS_DIR):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
 
 try:
-    from scripts.utils_crs import DynamicUTMTransformer
+    from scripts.arcpy_engines.utils_crs import DynamicUTMTransformer
 except ImportError:
     try:
         from utils_crs import DynamicUTMTransformer
@@ -49,7 +51,7 @@ except ImportError:
         DynamicUTMTransformer = None  # type: ignore
 
 try:
-    from scripts.utils_config import load_river_config
+    from scripts.arcpy_engines.utils_config import load_river_config
 except ImportError:
     try:
         from utils_config import load_river_config

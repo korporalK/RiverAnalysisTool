@@ -8,7 +8,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from scripts.ChannelDynamicsCalculator import (
+from scripts.arcpy_engines.ChannelDynamicsCalculator import (
     parse_available_nbm_periods,
     _parse_period_combinations,
     get_degree,
@@ -93,7 +93,7 @@ class TestChannelDynamicsMulti(unittest.TestCase):
         self.assertIn('Lateral Migration to the Right', res['Process'])
 
     def test_advanced_fluvial_regime_and_hazard(self):
-        from scripts.ChannelDynamicsCalculator import (
+        from scripts.arcpy_engines.ChannelDynamicsCalculator import (
             classify_fluvial_regime,
             classify_stability_hazard,
             classify_migration_mechanism

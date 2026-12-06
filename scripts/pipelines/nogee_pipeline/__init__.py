@@ -12,7 +12,7 @@ from typing import Any, Dict, Tuple
 
 
 _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
-_REPO_ROOT = os.path.normpath(os.path.join(_PACKAGE_DIR, "..", ".."))
+_REPO_ROOT = os.path.normpath(os.path.join(_PACKAGE_DIR, "..", "..", ".."))
 _RIVER_INPUTS_DIR = os.path.join(_REPO_ROOT, "river_inputs-20261109T053205Z-1-001", "river_inputs")
 
 

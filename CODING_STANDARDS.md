@@ -5,8 +5,8 @@ Concise standards checked during development and `/code-review`.
 ## 1. Zero-ArcPy Separation & Dual-Track Parity
 
 - Keep `src/river_analysis/` 100% free of `arcpy` imports (`test_pylib_zero_arcpy.py` enforces this via AST checks).
-- Place ArcGIS Pro GUI parameter wiring and `.pyt` adapters exclusively in `RiverAnalysisTools.pyt` and thin wrapper scripts under `scripts/`.
-- Any parameter addition or rename in `RiverAnalysisTools.pyt` must keep all 7 tools (`119` parameters) synchronized with the 8 `RiverAnalysisTools*.pyt.xml` files by re-running `scripts/update_toolbox_metadata.py`.
+- Place ArcGIS Pro GUI parameter wiring and `.pyt` adapters exclusively in `toolbox/RiverAnalysisTools.pyt` and engine/pipeline scripts under `scripts/arcpy_engines/` and `scripts/pipelines/`.
+- Any parameter addition or rename in `toolbox/RiverAnalysisTools.pyt` must keep all 7 tools (`119` parameters) synchronized with the 8 `toolbox/RiverAnalysisTools*.pyt.xml` files by re-running `scripts/dev/update_toolbox_metadata.py`.
 
 ## 2. Geodetic & Domain Conventions
 
@@ -17,15 +17,15 @@ Concise standards checked during development and `/code-review`.
 ## 3. Single Source of Truth for Versioning & Releases
 
 - `pyproject.toml` `[project].version` is the single authoritative version string (`0.x.y` alpha until `1.0.0` production release; see `docs/VERSIONING.md`).
-- Packaging (`scripts/package_release.py`) and static docs (`scripts/build_docs_site.py`) must read version dynamically from `pyproject.toml` rather than hardcoding stale versions.
+- Packaging (`scripts/dev/package_release.py`) and static docs (`scripts/dev/build_docs_site.py`) must read version dynamically from `pyproject.toml` rather than hardcoding stale versions.
 
 ## 4. Documentation & Accessibility
 
-- Never use emojis inside `docs_site/` HTML/CSS/JS, `RiverAnalysisTools*.pyt.xml`, or user manuals; use bundled Esri Calcite UI SVGs (`docs_site/content/icons.json`).
+- Never use emojis inside `docs_site/` HTML/CSS/JS, `toolbox/RiverAnalysisTools*.pyt.xml`, or user manuals; use bundled Esri Calcite UI SVGs (`docs_site/content/icons.json`).
 - Keep `docs_site/` compliant with WCAG 2.1 AA (skip-link, landmarks, `aria-current`, keyboard-navigable tabs, verified contrast ratios, `prefers-reduced-motion`).
 
 ## 5. Testing Discipline
 
 - Always keep tests categorized with `pyproject.toml` markers (`fast`, `docs`, `toolbox`, `io`, `extraction`, `analysis`, `forecast`, `parity`, `slow`, `local_data`).
-- During iteration, run the smallest affected subset using `python scripts/run_tests.py --affected` or `--group fast`.
+- During iteration, run the smallest affected subset using `python scripts/dev/run_tests.py --affected` or `--group fast`.
 - Run the full non-local CI suite (`pytest -n auto -m "not local_data"`) automatically on pull requests in GitHub Actions.

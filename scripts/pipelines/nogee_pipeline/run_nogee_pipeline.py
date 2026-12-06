@@ -18,11 +18,11 @@ import sys
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
-from scripts.nogee_pipeline import BENCHMARK_REACHES
-from scripts.nogee_pipeline.stage01_ingest_and_snap import ingest_and_snap_reach
-from scripts.nogee_pipeline.stage02_mask_and_composite import mask_and_composite
-from scripts.nogee_pipeline.stage03_adaptive_otsu_and_terrain import export_stage3_products
-from scripts.nogee_pipeline.stage04_qa_gate import (
+from scripts.pipelines.nogee_pipeline import BENCHMARK_REACHES
+from scripts.pipelines.nogee_pipeline.stage01_ingest_and_snap import ingest_and_snap_reach
+from scripts.pipelines.nogee_pipeline.stage02_mask_and_composite import mask_and_composite
+from scripts.pipelines.nogee_pipeline.stage03_adaptive_otsu_and_terrain import export_stage3_products
+from scripts.pipelines.nogee_pipeline.stage04_qa_gate import (
     COORDINATOR_ARTIFACT_DIR,
     DEFAULT_CENTERLINE_FC,
     DEFAULT_PARITY_CSV,

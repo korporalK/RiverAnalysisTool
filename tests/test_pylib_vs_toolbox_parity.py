@@ -27,18 +27,23 @@ import pandas as pd
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PYT_PATH = REPO_ROOT / "RiverAnalysisTools.pyt"
+PYT_PATH = REPO_ROOT / "toolbox" / "RiverAnalysisTools.pyt"
 SAMPLE_LEFT = REPO_ROOT / "sample_data" / "left_bank.shp"
 SAMPLE_RIGHT = REPO_ROOT / "sample_data" / "right_bank.shp"
 
-for _p in (str(REPO_ROOT / "src"), str(REPO_ROOT / "scripts"), str(REPO_ROOT)):
+for _p in (
+    str(REPO_ROOT / "src"),
+    str(REPO_ROOT / "scripts" / "arcpy_engines"),
+    str(REPO_ROOT / "scripts"),
+    str(REPO_ROOT),
+):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
 
 def _load_headless_pyt(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """Loads `RiverAnalysisTools.pyt` wired to `scripts.utils_arcpy_shim`."""
-    from scripts import utils_arcpy_shim as shim  # type: ignore
+    """Loads `RiverAnalysisTools.pyt` wired to `scripts.arcpy_engines.utils_arcpy_shim`."""
+    from scripts.arcpy_engines import utils_arcpy_shim as shim  # type: ignore
 
     monkeypatch.setitem(sys.modules, "arcpy", shim)
     loader = importlib.machinery.SourceFileLoader("river_analysis_tools_parity_pyt", str(PYT_PATH))

@@ -17,9 +17,9 @@ from experiments.legacy.stage0_worldcover_datum.generate_river_static_datum impo
     BRAHMAPUTRA_SPEC,
     validate_centerline_qa,
 )
-from scripts.utils_config import load_river_config
-from scripts.utils_corridor import generate_corridor_tiles
-from scripts.utils_crs import enforce_upstream_to_downstream
+from scripts.arcpy_engines.utils_config import load_river_config
+from scripts.arcpy_engines.utils_corridor import generate_corridor_tiles
+from scripts.arcpy_engines.utils_crs import enforce_upstream_to_downstream
 
 
 def _open_vrt_bounds(vrt_path: str):
@@ -450,11 +450,11 @@ def test_part2_fractional_dates_lod_narrowing_and_scripts_parity(tmp_path, monke
     assert "Narrowing" in df_lod.iloc[2]["Process_2018_2022"]
 
     # Scripts parity check (ChannelDynamicsCalculator standalone period_mode & RiverAnalysisTool WLR_SE)
-    from scripts import utils_arcpy_shim as shim
+    from scripts.arcpy_engines import utils_arcpy_shim as shim
     monkeypatch.setitem(sys.modules, "arcpy", shim)
     import importlib
-    import scripts.ChannelDynamicsCalculator as cdc_script
-    import scripts.RiverAnalysisTool as rat_script
+    import scripts.arcpy_engines.ChannelDynamicsCalculator as cdc_script
+    import scripts.arcpy_engines.RiverAnalysisTool as rat_script
     importlib.reload(cdc_script)
     importlib.reload(rat_script)
 
@@ -482,7 +482,7 @@ def test_part2_fractional_dates_lod_narrowing_and_scripts_parity(tmp_path, monke
     assert "Process_2014_2022" not in cdc_df.columns
 
     # Verify BanklineMorphometrics.py does not crash on omega multi-hit and computes Normal_Width_m
-    import scripts.BanklineMorphometrics as bm_script
+    import scripts.arcpy_engines.BanklineMorphometrics as bm_script
     importlib.reload(bm_script)
     om_gdb = tmp_path / "bm_omega.gdb"
     write_vector(

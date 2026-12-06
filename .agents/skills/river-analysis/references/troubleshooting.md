@@ -55,6 +55,6 @@ Valid `--provider` values: `nogee_stac`, `local_tiles`, `cdse`, `usgs_m2m`, `m2m
 
 ## 5. ArcGIS Pro `GpMessages/` Debug Logs
 
-Every ArcGIS Pro execution of `RiverAnalysisTools.pyt` writes a timestamped per-run debug log (with full tracebacks and step timings) into `<repo>/GpMessages/` (falling back to the OS temp directory if `<repo>/GpMessages/` is not writable).
+Every ArcGIS Pro execution of `toolbox/RiverAnalysisTools.pyt` writes a timestamped per-run debug log (with full tracebacks and step timings) into `<repo>/GpMessages/` (falling back to the OS temp directory if `<repo>/GpMessages/` is not writable).
 - Check the newest file in `GpMessages/` first when an ArcGIS Pro tool fails.
 - For CLI runs, pass `river-analysis --log-level DEBUG --log-file debug.log <command> ...`.

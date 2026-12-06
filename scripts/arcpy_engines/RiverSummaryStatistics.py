@@ -20,7 +20,7 @@ import arcpy
 import numpy as np
 import pandas as pd
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _SRC_DIR = os.path.join(_REPO_ROOT, "src")
 if _SRC_DIR not in sys.path and os.path.isdir(_SRC_DIR):
     sys.path.insert(0, _SRC_DIR)

@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 GROUP_FILES: Dict[str, Tuple[str, ...]] = {
     "fast": (
@@ -134,13 +134,13 @@ def detect_affected_files(changed_paths: Iterable[str]) -> Tuple[List[str], Opti
     for p in paths:
         if p.startswith("tests/") and p.endswith(".py") and Path(REPO_ROOT / p).is_file():
             selected.append(p)
-        elif p.startswith(("docs_site/", "scripts/build_docs_site.py", "CHANGELOG.md")):
+        elif p.startswith(("docs_site/", "scripts/dev/build_docs_site.py", "CHANGELOG.md")):
             selected.append("tests/test_docs_site_build.py")
-        elif p.startswith(("RiverAnalysisTools", "scripts/update_toolbox_metadata.py", "scripts/run_toolbox_cli.py")):
+        elif p.startswith(("toolbox/", "scripts/dev/update_toolbox_metadata.py", "scripts/run_toolbox_cli.py")):
             selected.extend(GROUP_FILES["toolbox"])
-        elif p.startswith(("src/river_analysis/io.py", "scripts/package_release.py", "MANIFEST.in", "pyproject.toml")):
+        elif p.startswith(("src/river_analysis/io.py", "scripts/dev/package_release.py", "MANIFEST.in", "pyproject.toml")):
             selected.extend(["tests/test_io_compatibility_and_packaging.py", "tests/test_docs_site_build.py"])
-        elif p.startswith(("src/river_analysis/extraction.py", "src/river_analysis/_polygon_engine.py", "src/river_analysis/_stac_ingest.py", "src/river_analysis/_terrain.py", "src/river_analysis/config.py")):
+        elif p.startswith(("src/river_analysis/extraction.py", "src/river_analysis/_polygon_engine.py", "src/river_analysis/_stac_ingest.py", "src/river_analysis/_terrain.py", "src/river_analysis/config.py", "scripts/arcpy_engines/", "scripts/pipelines/")):
             selected.extend(["tests/test_utils_config.py", "tests/test_native_config_and_ux.py"])
         elif p.startswith(("src/river_analysis/change.py", "src/river_analysis/morphometrics.py", "src/river_analysis/dynamics.py", "src/river_analysis/crs.py")):
             selected.extend(["tests/test_utils_crs.py", "tests/test_brahmaputra_static_datum.py"])

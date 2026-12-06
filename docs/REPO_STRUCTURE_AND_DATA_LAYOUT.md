@@ -9,11 +9,8 @@
 
 ```text
 RiverAnalysisTool/
-├── pyproject.toml                          # PEP 621 package metadata for `river-analysis` v1.1.0 & CLI
-├── RiverAnalysisTools.pyt                  # Master ArcGIS Pro Python Toolbox (3 Parts / 7 Tools: 1.1, 2.1-2.4, 3.1-3.2)
-├── RiverAnalysisTools.pyt.xml              # Master toolbox help XML
-├── RiverAnalysisTools.<Tool>.pyt.xml       # 7 synchronized per-tool XMLs
-├── README.md                               # Project overview, 3-Part/2-Article split & quickstart
+├── pyproject.toml                          # PEP 621 package metadata for `river-analysis` & CLI
+├── README.md                               # Project overview, 3-Part workflow & quickstart
 ├── LICENSE                                 # GNU AGPL-3.0 license (code & toolbox)
 ├── LICENSE-DATA                            # CC BY-SA 4.0 license (data, docs & figures)
 ├── NOTICE                                  # Attribution & modification disclosure notice
@@ -21,6 +18,11 @@ RiverAnalysisTool/
 ├── CONTRIBUTING.md / SECURITY.md           # Contribution workflow & security reporting policy
 ├── environment.yml / requirements.txt      # Conda & pip dependency manifests
 ├── .gitignore                              # Exclusions for local .gdb/.tif/.aprx/.lyrx, caches & secrets
+│
+├── toolbox/                                # ArcGIS Pro Python Toolbox bundle (add from Catalog -> Add Toolbox)
+│   ├── RiverAnalysisTools.pyt              # Master ArcGIS Pro Python Toolbox (3 Parts / 7 Tools: 1.1, 2.1-2.4, 3.1-3.2)
+│   ├── RiverAnalysisTools.pyt.xml          # Master toolbox help XML
+│   └── RiverAnalysisTools.<Tool>.pyt.xml   # 7 synchronized per-tool XMLs
 │
 ├── src/
 │   └── river_analysis/                     # Zero-ArcPy open-source Python library (18 modules)
@@ -42,26 +44,25 @@ RiverAnalysisTool/
 │       ├── reporting.py                    # Tool 3.2: Dynamic 5 summary tables & 8 300-DPI PNG plots
 │       └── pipeline.py                     # End-to-end `RiverPipeline` facade
 │
-├── scripts/                                # Active pipeline runners, ArcGIS/CLI wrappers & helpers
-│   ├── utils_corridor.py                   # Pure-Python guide-polyline tiling & season-window helper
-│   ├── run_nogee_corridor.py               # Parallel Sentinel-2 + Landsat STAC corridor runner
-│   ├── extract_corridor_full_9step.py      # Approved 9-step whole-corridor engine -> 24-layer FileGDB
-│   ├── run_corridor_tile_extraction.py     # Multi-year corridor tile extractor & verification runner
-│   ├── join_full_corridor_banklines.py     # Dynamic UTM tentacle gate & N-tile bankline splicer
-│   ├── validate_global_banklines_qa.py / validate_banklines.py
+├── scripts/                                # User helpers at root + organized runtime/pipeline/dev subpackages
+│   ├── setup_env.bat / setup_environment.py # One-click ArcGIS Pro environment setup helpers
 │   ├── run_toolbox_cli.py                  # Dual-mode CLI exposing all 7 ArcGIS Pro tools (1.1..3.2)
-│   ├── update_toolbox_metadata.py          # Synchronizes all 8 `.pyt.xml` help files from `RiverAnalysisTools.pyt`
-│   ├── build_docs_site.py / package_release.py / setup_environment.py / setup_env.bat
-│   ├── utils_config.py / utils_crs.py / utils_arcpy_shim.py
-│   ├── RiverBodyExtractor.py / RiverAnalysisTool.py / CustomPeriodChangeCalculator.py
-│   ├── BanklineMorphometrics.py / ChannelDynamicsCalculator.py / RiverMigrationForecaster.py
-│   ├── RiverSummaryStatistics.py / ModelInsightPlotter.py / TopographicConstraint.py
-│   ├── DEMManager.py / satellite_downloader.py / export_intermediate_layers.py
 │   ├── api_credentials.json.example        # Tracked template (copy outside git; never commit secrets)
-│   ├── nogee_pipeline/                     # Modular Stage 1-4 scripts (`stage01`..`stage04`, `run_nogee_pipeline.py`)
-│   └── maintenance/
-│       ├── organize_local_assets.ps1       # Safe `-DryRun` / `-Execute` root clutter archiver
-│       └── generate_doc_charts.py          # Reproducible 300-DPI chart builder (`doc_00`..`doc_04`)
+│   ├── arcpy_engines/                      # ArcGIS Pro tool fallback engines, ArcPy shim & CRS/corridor utilities
+│   │   ├── utils_config.py / utils_crs.py / utils_corridor.py / utils_arcpy_shim.py
+│   │   ├── RiverBodyExtractor.py / RiverAnalysisTool.py / CustomPeriodChangeCalculator.py
+│   │   ├── BanklineMorphometrics.py / ChannelDynamicsCalculator.py / RiverMigrationForecaster.py
+│   │   ├── RiverSummaryStatistics.py / ModelInsightPlotter.py / TopographicConstraint.py
+│   │   └── DEMManager.py / satellite_downloader.py
+│   ├── pipelines/                          # Standalone multi-reach & 9-step extraction/splicing runners
+│   │   ├── run_nogee_corridor.py / run_corridor_tile_extraction.py / extract_corridor_full_9step.py
+│   │   ├── join_full_corridor_banklines.py / export_intermediate_layers.py
+│   │   ├── validate_global_banklines_qa.py / validate_banklines.py
+│   │   └── nogee_pipeline/                 # Modular Stage 1-4 scripts (`stage01`..`stage04`, `run_nogee_pipeline.py`)
+│   └── dev/                                # Contributor build, docs, metadata sync, packaging & test scripts
+│       ├── update_toolbox_metadata.py      # Synchronizes all 8 `.pyt.xml` help files in `toolbox/`
+│       ├── build_docs_site.py / package_release.py / run_tests.py
+│       └── maintenance/                    # `organize_local_assets.ps1`, chart & benchmark generators
 │
 ├── rivers/                                 # User-style sample guide polylines & multi-regime YAMLs (4 rivers)
 │   └── <river_id>/
@@ -145,14 +146,14 @@ Heavy binary geospatial datasets, machine-local ArcGIS Pro projects, and secret 
 
 ## 3. Keeping the Root Clean (`organize_local_assets.ps1`)
 
-Use [`scripts/maintenance/organize_local_assets.ps1`](../scripts/maintenance/organize_local_assets.ps1) whenever stray root `.gdb`, `.tif`, `.aprx`, or backup files accumulate during ArcGIS Pro sessions:
+Use [`scripts/dev/maintenance/organize_local_assets.ps1`](../scripts/dev/maintenance/organize_local_assets.ps1) whenever stray root `.gdb`, `.tif`, `.aprx`, or backup files accumulate during ArcGIS Pro sessions:
 
 ```powershell
 # Preview planned moves without modifying anything (default mode):
-pwsh -NoProfile -File scripts/maintenance/organize_local_assets.ps1
+pwsh -NoProfile -File scripts/dev/maintenance/organize_local_assets.ps1
 
 # Close ArcGIS Pro and Python processes first, then archive:
-pwsh -NoProfile -File scripts/maintenance/organize_local_assets.ps1 -Execute
+pwsh -NoProfile -File scripts/dev/maintenance/organize_local_assets.ps1 -Execute
 ```
 
-The script refuses `-Execute` if any `ArcGISPro`, `python`, or `pythonw` process is running, and skips all git-tracked files, `scripts/api_credentials.json`, `.venv*/`, `rivers/`, `sample_data/`, `data/`, `data_nogee/`, `DEM_Cache/`, and `outputs/`.
+The script refuses `-Execute` if any `ArcGISPro`, `python`, or `pythonw` process is running, and skips all git-tracked files, `scripts/api_credentials.json`, `.venv*/`, `toolbox/`, `docs_site/`, `rivers/`, `sample_data/`, `data/`, `data_nogee/`, `DEM_Cache/`, and `outputs/`.

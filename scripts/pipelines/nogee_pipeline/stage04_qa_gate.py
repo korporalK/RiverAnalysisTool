@@ -39,13 +39,12 @@ from shapely.geometry import (
 )
 from shapely.ops import linemerge, transform as shapely_transform, unary_union
 from shapely.strtree import STRtree
+from scripts.arcpy_engines import RiverBodyExtractor as rbe
+from scripts.arcpy_engines import TopographicConstraint as tc
+from scripts.pipelines.nogee_pipeline import BENCHMARK_REACHES
 
-from scripts import RiverBodyExtractor as rbe
-from scripts import TopographicConstraint as tc
-from scripts.nogee_pipeline import BENCHMARK_REACHES
 
-
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 DEFAULT_CENTERLINE_FC = os.path.join(REPO_ROOT, "Ganga.gdb", "Ganga_Centerline_Simplified")
 DEFAULT_TEST_GDB = os.path.join(REPO_ROOT, "Ganga_Intermediates_Test.gdb")
 DEFAULT_PARITY_CSV = os.path.join(

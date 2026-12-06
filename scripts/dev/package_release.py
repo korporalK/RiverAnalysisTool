@@ -26,9 +26,17 @@ import zipfile
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
-RUNTIME_SCRIPTS: Tuple[str, ...] = (
+USER_HELPERS: Tuple[str, ...] = (
+    "__init__.py",
+    "run_toolbox_cli.py",
+    "setup_environment.py",
+    "setup_env.bat",
+    "api_credentials.json.example",
+)
+
+ENGINE_SCRIPTS: Tuple[str, ...] = (
     "__init__.py",
     "RiverBodyExtractor.py",
     "RiverAnalysisTool.py",
@@ -45,22 +53,18 @@ RUNTIME_SCRIPTS: Tuple[str, ...] = (
     "utils_config.py",
     "utils_corridor.py",
     "utils_crs.py",
-    "run_toolbox_cli.py",
-    "setup_environment.py",
-    "setup_env.bat",
-    "api_credentials.json.example",
 )
 
 ROOT_FILES: Tuple[str, ...] = (
-    "RiverAnalysisTools.pyt",
-    "RiverAnalysisTools.pyt.xml",
-    "RiverAnalysisTools.RiverBodyExtractor.pyt.xml",
-    "RiverAnalysisTools.RiverBankChangeAnalysis.pyt.xml",
-    "RiverAnalysisTools.CustomPeriodChangeCalculator.pyt.xml",
-    "RiverAnalysisTools.BanklineMorphometricsCalculator.pyt.xml",
-    "RiverAnalysisTools.ChannelDynamicsCalculator.pyt.xml",
-    "RiverAnalysisTools.RiverMigrationForecaster.pyt.xml",
-    "RiverAnalysisTools.RiverSummaryStatistics.pyt.xml",
+    "toolbox/RiverAnalysisTools.pyt",
+    "toolbox/RiverAnalysisTools.pyt.xml",
+    "toolbox/RiverAnalysisTools.RiverBodyExtractor.pyt.xml",
+    "toolbox/RiverAnalysisTools.RiverBankChangeAnalysis.pyt.xml",
+    "toolbox/RiverAnalysisTools.CustomPeriodChangeCalculator.pyt.xml",
+    "toolbox/RiverAnalysisTools.BanklineMorphometricsCalculator.pyt.xml",
+    "toolbox/RiverAnalysisTools.ChannelDynamicsCalculator.pyt.xml",
+    "toolbox/RiverAnalysisTools.RiverMigrationForecaster.pyt.xml",
+    "toolbox/RiverAnalysisTools.RiverSummaryStatistics.pyt.xml",
     "LICENSE",
     "LICENSE-DATA",
     "NOTICE",
@@ -105,7 +109,7 @@ Unified 3-Part / 7-Tool fluvial geomorphology platform delivering mathematical a
    ```
    *(Or install directly inside a cloned environment: `pip install -e ".[ml]"`.)*
 2. **Add the Toolbox:**
-   In ArcGIS Pro **Catalog**, right-click **Toolboxes -> Add Toolbox** and select `RiverAnalysisTools.pyt`.
+   In ArcGIS Pro **Catalog**, right-click **Toolboxes -> Add Toolbox** and select `toolbox/RiverAnalysisTools.pyt`.
 3. **Verify with Included Sample Data:**
    Run **2.1 River Bank Change Analysis** on `sample_data/left_bank.shp` and `sample_data/right_bank.shp` (attribute field `Date`), or start from raw Sentinel-2/Landsat imagery with **1.1 Automated River Bankline, Polygon & Centerline Extractor** using default zero-login **Cloud STAC**.
 
@@ -163,9 +167,17 @@ def collect_arcgis_bundle_files() -> List[Tuple[Path, str]]:
         else:
             missing.append(rel)
 
-    for script_name in RUNTIME_SCRIPTS:
+    for script_name in USER_HELPERS:
         rel = f"scripts/{script_name}"
         abs_p = REPO_ROOT / "scripts" / script_name
+        if abs_p.is_file():
+            files.append((abs_p, rel))
+        else:
+            missing.append(rel)
+
+    for script_name in ENGINE_SCRIPTS:
+        rel = f"scripts/arcpy_engines/{script_name}"
+        abs_p = REPO_ROOT / "scripts" / "arcpy_engines" / script_name
         if abs_p.is_file():
             files.append((abs_p, rel))
         else:

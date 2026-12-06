@@ -15,22 +15,22 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from scripts.nogee_pipeline import BENCHMARK_REACHES, GridSpec
-from scripts.nogee_pipeline.run_nogee_pipeline import main as cli_main, run_nogee_pipeline
-from scripts.nogee_pipeline.stage01_ingest_and_snap import (
+from scripts.pipelines.nogee_pipeline import BENCHMARK_REACHES, GridSpec
+from scripts.pipelines.nogee_pipeline.run_nogee_pipeline import main as cli_main, run_nogee_pipeline
+from scripts.pipelines.nogee_pipeline.stage01_ingest_and_snap import (
     compute_snapped_utm_grid,
     grid_from_geotiff,
     harmonize_s2_reflectance,
 )
-from scripts.nogee_pipeline.stage02_mask_and_composite import (
+from scripts.pipelines.nogee_pipeline.stage02_mask_and_composite import (
     mask_and_composite,
     mask_sentinel2_scl,
 )
-from scripts.nogee_pipeline.stage03_adaptive_otsu_and_terrain import (
+from scripts.pipelines.nogee_pipeline.stage03_adaptive_otsu_and_terrain import (
     compute_seeded_otsu_masks,
     otsu_threshold_256,
 )
-from scripts.nogee_pipeline.stage04_qa_gate import (
+from scripts.pipelines.nogee_pipeline.stage04_qa_gate import (
     REPO_ROOT as S4_REPO_ROOT,
     _subpixel_phase_shift,
     assert_safe_gdb,

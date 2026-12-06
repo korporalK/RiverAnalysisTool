@@ -32,11 +32,14 @@ gdal.UseExceptions()
 ogr.UseExceptions()
 
 try:
-    from scripts import TopographicConstraint
+    from scripts.arcpy_engines import TopographicConstraint
 except ImportError:
-    _scripts_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    if _scripts_dir not in sys.path:
-        sys.path.insert(0, _scripts_dir)
+    _engines_dir = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "arcpy_engines",
+    )
+    if _engines_dir not in sys.path:
+        sys.path.insert(0, _engines_dir)
     import TopographicConstraint
 
 
@@ -714,7 +717,7 @@ def resolve_guide_line_proj(
 
     if guide_line_wgs84_or_proj is None:
         repo_root = os.path.dirname(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         )
         default_fc = os.path.join(repo_root, "Ganga.gdb", "Ganga_Centerline_Simplified")
         geom, src_crs = _read_layer_geometry_readonly(default_fc)

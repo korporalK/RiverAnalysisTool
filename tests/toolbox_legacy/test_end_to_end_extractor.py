@@ -112,7 +112,7 @@ class TestEndToEndExtractorRealData(unittest.TestCase):
         self.assertTrue(arcpy.Exists(self.sample_lb), f"Sample LB missing: {self.sample_lb}")
         self.assertTrue(arcpy.Exists(self.sample_rb), f"Sample RB missing: {self.sample_rb}")
 
-        tb_path = os.path.normpath(os.path.abspath(os.path.join(base_dir, "RiverAnalysisTools.pyt")))
+        tb_path = os.path.normpath(os.path.abspath(os.path.join(base_dir, "toolbox", "RiverAnalysisTools.pyt")))
         tb = arcpy.ImportToolbox(tb_path)
 
         out_baseline = os.path.join(self.scratch_gdb, "test_e2e_baseline")

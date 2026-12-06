@@ -15,11 +15,11 @@ import numpy as np
 from osgeo import gdal
 import pyproj
 
-from scripts.nogee_pipeline import GridSpec
+from scripts.pipelines.nogee_pipeline import GridSpec
 
 
 _REPO_ROOT = os.path.normpath(
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
 )
 
 _SCL_INVALID_WITH_CIRRUS = (0, 1, 2, 3, 7, 8, 9, 10, 11)

@@ -68,18 +68,20 @@ from shapely.strtree import STRtree
 gdal.UseExceptions()
 ogr.UseExceptions()
 
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
-if SCRIPTS_DIR not in sys.path:
-    sys.path.insert(0, SCRIPTS_DIR)
+ENGINES_DIR = os.path.join(SCRIPTS_DIR, "arcpy_engines")
+for _p in (ENGINES_DIR, SCRIPTS_DIR):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
 SRC_DIR = os.path.join(REPO_ROOT, "src")
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
-import scripts.join_full_corridor_banklines as join_mod
-import scripts.RiverBodyExtractor as rbe
+import scripts.pipelines.join_full_corridor_banklines as join_mod
+import scripts.arcpy_engines.RiverBodyExtractor as rbe
 from river_analysis._terrain import (
     build_topographic_barrier_polygon,
     detect_valley_confinement,
@@ -89,7 +91,7 @@ from river_analysis.crs import (
     compute_polygon_utm_area_m2,
     resolve_corridor_metric_crs,
 )
-from scripts.utils_config import RiverConfig, load_river_config
+from scripts.arcpy_engines.utils_config import RiverConfig, load_river_config
 
 
 def _arcpy_sr_from_crs(crs_obj: Any) -> arcpy.SpatialReference:

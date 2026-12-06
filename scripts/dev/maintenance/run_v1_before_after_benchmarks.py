@@ -43,7 +43,7 @@ from osgeo import gdal, ogr
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import nearest_points, transform as shp_transform, unary_union
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 MAIN_REPO_FALLBACK = Path(r"C:\Attic\Projects\Spatial\RiverAnalysisTool")
 BENCH_DIR = REPO_ROOT / "docs" / "benchmarks"
 FIG_DIR = REPO_ROOT / "docs" / "figures" / "audit"

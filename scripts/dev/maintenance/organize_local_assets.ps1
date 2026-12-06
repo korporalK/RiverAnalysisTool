@@ -22,18 +22,18 @@
     Preview planned moves without modifying the filesystem (default: $true unless -Execute is set).
 
 .EXAMPLE
-    pwsh -File scripts/maintenance/organize_local_assets.ps1
+    pwsh -File scripts/dev/maintenance/organize_local_assets.ps1
     # Dry-run preview of all candidate local assets
 
 .EXAMPLE
-    pwsh -File scripts/maintenance/organize_local_assets.ps1 -Execute
+    pwsh -File scripts/dev/maintenance/organize_local_assets.ps1 -Execute
     # Moves untracked legacy root .gdb, .tif, river_inputs-*, .pyt.bak, and stray geojson into local_archive/
 #>
 
 [CmdletBinding()]
 param(
     [Parameter()]
-    [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path,
+    [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path,
 
     [Parameter()]
     [switch]$Execute,
@@ -101,8 +101,8 @@ $protectedNames = [System.Collections.Generic.HashSet[string]]::new([System.Stri
 foreach ($p in @(
     ".git", ".gitignore", ".venv", ".backups", ".agents",
     "data", "data_nogee", "DEM_Cache", "tile_cache",
-    "docs", "experiments", "outputs", "rivers", "sample_data", "scripts", "src", "tests",
-    "local_archive", "RiverAnalysisTools.pyt", "River_Migration.aprx"
+    "docs", "docs_site", "experiments", "outputs", "rivers", "sample_data", "scripts", "src", "tests", "toolbox",
+    "local_archive", "River_Migration.aprx"
 )) {
     [void]$protectedNames.Add($p)
 }

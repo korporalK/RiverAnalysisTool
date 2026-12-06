@@ -48,7 +48,7 @@ jobs:
 
       - name: Build Python sdist, wheel, ArcGIS Pro bundle, and SHA256SUMS
         run: |
-          python scripts/package_release.py --version "${{ steps.meta.outputs.tag }}" --out-dir dist --with-python-dist
+          python scripts/dev/package_release.py --version "${{ steps.meta.outputs.tag }}" --out-dir dist --with-python-dist
           ls -lh dist/
 
       - name: Upload release artifacts

@@ -52,22 +52,24 @@ from shapely.ops import linemerge, substring, transform as shp_transform, unary_
 gdal.UseExceptions()
 ogr.UseExceptions()
 
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
-if SCRIPTS_DIR not in sys.path:
-    sys.path.insert(0, SCRIPTS_DIR)
+ENGINES_DIR = os.path.join(SCRIPTS_DIR, "arcpy_engines")
+for _p in (ENGINES_DIR, SCRIPTS_DIR):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
 
-import scripts.join_full_corridor_banklines as join_mod
-import scripts.RiverBodyExtractor as rbe
-from scripts.utils_corridor import generate_corridor_tiles
-from scripts.TopographicConstraint import (
+import scripts.pipelines.join_full_corridor_banklines as join_mod
+import scripts.arcpy_engines.RiverBodyExtractor as rbe
+from scripts.arcpy_engines.utils_corridor import generate_corridor_tiles
+from scripts.arcpy_engines.TopographicConstraint import (
     build_topographic_barrier_polygon,
     detect_valley_confinement,
 )
-from scripts.utils_config import RiverConfig, load_river_config
-from scripts.utils_crs import DynamicUTMTransformer
+from scripts.arcpy_engines.utils_config import RiverConfig, load_river_config
+from scripts.arcpy_engines.utils_crs import DynamicUTMTransformer
 
 
 SR_WM = arcpy.SpatialReference(3857)

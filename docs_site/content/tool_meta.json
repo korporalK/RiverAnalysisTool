@@ -31,7 +31,7 @@
     },
     "syntax_cli": "river-analysis extract \\\n  --guide <guide.shp> --start-year 2020 --end-year 2023 \\\n  [--source-mode nogee_stac|m2m_download|local_tiles] \\\n  [--season-start 10-15 --season-end 11-30 --max-cloud-cover-pct 60] \\\n  [--otsu-rail-min -0.08 --otsu-rail-max 0.15] \\\n  [--exclusion-polygons <mask.gpkg>] \\\n  [--export-config-yaml <config.yaml>] \\\n  --out <outputs/river.gpkg>",
     "syntax_python": "from river_analysis import extract_banklines\n\nres = extract_banklines(\n    guide_polyline='guide_utm.shp',\n    start_year=2020, end_year=2023,\n    source_mode='nogee_stac',\n    season_start='11-01', season_end='12-15',\n    max_cloud_cover_pct=45.0,\n    out_path='outputs/river.gpkg',\n)",
-    "syntax_arcpy": "arcpy.ImportToolbox('RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.RiverBodyExtractor(\n    in_guide_polyline, extraction_mode, imagery_source, start_year, end_year, sensor_type, ...\n)",
+    "syntax_arcpy": "arcpy.ImportToolbox('toolbox/RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.RiverBodyExtractor(\n    in_guide_polyline, extraction_mode, imagery_source, start_year, end_year, sensor_type, ...\n)",
     "code_samples": [
       {
         "title": "CLI — Zero-Login Cloud STAC Extraction with Inline River Config",
@@ -75,7 +75,7 @@
     },
     "syntax_cli": "river-analysis change \\\n  --left-bank <left.shp> --right-bank <right.shp> \\\n  --date-field Date --spacing 200 \\\n  --out-baseline <out.gpkg/Baseline> \\\n  --out-transects <out.gpkg/Transects> \\\n  --out-intersects <out.gpkg/Intersects>",
     "syntax_python": "from river_analysis import analyze_bank_change\n\nres = analyze_bank_change(\n    left_bank='sample_data/left_bank.shp',\n    right_bank='sample_data/right_bank.shp',\n    date_field='Date',\n    transect_spacing=200.0,\n    out_baseline='outputs/run.gpkg/Baseline',\n    out_transects='outputs/run.gpkg/Transects',\n    out_intersects='outputs/run.gpkg/Intersects',\n)",
-    "syntax_arcpy": "arcpy.ImportToolbox('RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.RiverBankChangeAnalysis(\n    in_left_bank, in_right_bank, date_field, transect_spacing, out_baseline, out_transects, out_intersects, ...\n)",
+    "syntax_arcpy": "arcpy.ImportToolbox('toolbox/RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.RiverBankChangeAnalysis(\n    in_left_bank, in_right_bank, date_field, transect_spacing, out_baseline, out_transects, out_intersects, ...\n)",
     "code_samples": [
       {
         "title": "CLI — Run Tool 2.1 on Sample Yamuna Data",
@@ -118,7 +118,7 @@
     },
     "syntax_cli": "river-analysis custom-period \\\n  --transects <out.gpkg/Transects> \\\n  --intersects <out.gpkg/Intersects> \\\n  --baseline <out.gpkg/Baseline> \\\n  --date-field Date \\\n  --period-mode 'All Possible Pairwise Combinations'",
     "syntax_python": "from river_analysis import calculate_custom_period_change\n\ncalculate_custom_period_change(\n    transects='outputs/run.gpkg/Transects',\n    intersects='outputs/run.gpkg/Intersects',\n    baseline='outputs/run.gpkg/Baseline',\n    date_field='Date',\n    period_mode='All Possible Pairwise Combinations',\n)",
-    "syntax_arcpy": "arcpy.ImportToolbox('RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.CustomPeriodChangeCalculator(\n    in_transects, in_intersects, in_baseline, date_field, period_mode, ...\n)",
+    "syntax_arcpy": "arcpy.ImportToolbox('toolbox/RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.CustomPeriodChangeCalculator(\n    in_transects, in_intersects, in_baseline, date_field, period_mode, ...\n)",
     "code_samples": [
       {
         "title": "CLI — Compute All Pairwise & Custom Flood Periods",
@@ -161,7 +161,7 @@
     },
     "syntax_cli": "river-analysis morphometrics \\\n  --transects <out.gpkg/Transects> \\\n  --intersects <out.gpkg/Intersects> \\\n  --baseline <out.gpkg/Baseline> \\\n  --date-field Date",
     "syntax_python": "from river_analysis import compute_morphometrics\n\ncompute_morphometrics(\n    transects='outputs/run.gpkg/Transects',\n    intersects='outputs/run.gpkg/Intersects',\n    baseline='outputs/run.gpkg/Baseline',\n    date_field='Date',\n)",
-    "syntax_arcpy": "arcpy.ImportToolbox('RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.BanklineMorphometricsCalculator(\n    in_transects, in_intersects, in_baseline, date_field, ...\n)",
+    "syntax_arcpy": "arcpy.ImportToolbox('toolbox/RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.BanklineMorphometricsCalculator(\n    in_transects, in_intersects, in_baseline, date_field, ...\n)",
     "code_samples": [
       {
         "title": "CLI — Compute 29 Morphodynamic & Kinematic Fields",
@@ -204,7 +204,7 @@
     },
     "syntax_cli": "river-analysis dynamics --transects <out.gpkg/Transects> \\\n  --period-mode 'All Available NBM Periods (from layer)'",
     "syntax_python": "from river_analysis import classify_channel_dynamics\n\nclassify_channel_dynamics(\n    transects='outputs/run.gpkg/Transects',\n    period_mode='All Available NBM Periods (from layer)',\n)",
-    "syntax_arcpy": "arcpy.ImportToolbox('RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.ChannelDynamicsCalculator(\n    in_transects, period_mode, ...\n)",
+    "syntax_arcpy": "arcpy.ImportToolbox('toolbox/RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.ChannelDynamicsCalculator(\n    in_transects, period_mode, ...\n)",
     "code_samples": [
       {
         "title": "CLI — Classify 14 Fluvial Regimes & 5-Tier Hazards",
@@ -248,7 +248,7 @@
     },
     "syntax_cli": "river-analysis forecast \\\n  --transects <out.gpkg/Transects> \\\n  --intersects <out.gpkg/Intersects> \\\n  --baseline <out.gpkg/Baseline> \\\n  --horizons '2026;2030;2035' \\\n  --model 'Gradient Boosting (HistGBR)' \\\n  --out-banklines <out.gpkg/Forecast_Banklines>",
     "syntax_python": "from river_analysis import forecast_migration\n\nfc = forecast_migration(\n    transects='outputs/run.gpkg/Transects',\n    intersects='outputs/run.gpkg/Intersects',\n    baseline='outputs/run.gpkg/Baseline',\n    forecast_horizons='2026;2030;2035',\n    model_family='Gradient Boosting (HistGBR)',\n    strict_causal_features=True,\n    uncertainty_method='cqr',\n)",
-    "syntax_arcpy": "arcpy.ImportToolbox('RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.RiverMigrationForecaster(\n    in_transects, in_intersects, in_baseline, date_field, forecast_horizons, model_family, ...\n)",
+    "syntax_arcpy": "arcpy.ImportToolbox('toolbox/RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.RiverMigrationForecaster(\n    in_transects, in_intersects, in_baseline, date_field, forecast_horizons, model_family, ...\n)",
     "code_samples": [
       {
         "title": "CLI — Coupled CQR Migration Forecast",
@@ -291,7 +291,7 @@
     },
     "syntax_cli": "river-analysis summarize \\\n  --transects <out.gpkg/Transects> \\\n  --out-tables-db <out.gpkg> \\\n  --out-csv-dir <outputs/tables> \\\n  --out-figures-dir <outputs/figures>",
     "syntax_python": "from river_analysis import generate_summary_statistics, generate_insight_plots\n\ngenerate_summary_statistics(transects='outputs/run.gpkg/Transects', out_csv_dir='outputs/tables')\ngenerate_insight_plots(transects='outputs/run.gpkg/Transects', out_figures_dir='outputs/figures', forecast_result=fc)",
-    "syntax_arcpy": "arcpy.ImportToolbox('RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.RiverSummaryStatistics(\n    in_transects, out_tables_gdb, out_csv_dir, out_figures_dir\n)",
+    "syntax_arcpy": "arcpy.ImportToolbox('toolbox/RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.RiverSummaryStatistics(\n    in_transects, out_tables_gdb, out_csv_dir, out_figures_dir\n)",
     "code_samples": [
       {
         "title": "CLI — Export 5 Summary Tables & 8 300-DPI Figures",

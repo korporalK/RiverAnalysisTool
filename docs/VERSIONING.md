@@ -20,7 +20,7 @@ RiverAnalysisTool is currently in **`0.x.y` Alpha** starting at **`0.1.0`**. Whi
 ## 2. Single Source of Truth
 
 1. **`pyproject.toml`** (`[project].version`) is the single authoritative version in source control.
-2. Runtime code (`src/river_analysis/__init__.py` `__version__`), citation metadata (`CITATION.cff`), changelog headers (`CHANGELOG.md`), release archives (`scripts/package_release.py`), and the Calcite documentation site (`scripts/build_docs_site.py`) must stay synchronized to `pyproject.toml`.
+2. Runtime code (`src/river_analysis/__init__.py` `__version__`), citation metadata (`CITATION.cff`), changelog headers (`CHANGELOG.md`), release archives (`scripts/dev/package_release.py`), and the Calcite documentation site (`scripts/dev/build_docs_site.py`) must stay synchronized to `pyproject.toml`.
 3. Tagged GitHub Releases (`git tag v0.x.y`) trigger `.github/workflows/release.yml` automatically, generating the ArcGIS Pro bundle (`RiverAnalysisTool-ArcGISPro-v<version>.zip`), Python wheel/sdist (`.whl`, `.tar.gz`), and `SHA256SUMS.txt`.
 
 ---

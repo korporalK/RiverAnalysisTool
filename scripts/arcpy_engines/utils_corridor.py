@@ -16,8 +16,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from shapely.geometry import LineString
 
-from scripts.utils_config import RiverConfig
-from scripts.utils_crs import DynamicUTMTransformer
+from scripts.arcpy_engines.utils_config import RiverConfig
+from scripts.arcpy_engines.utils_crs import DynamicUTMTransformer
 
 
 def compute_season_window(

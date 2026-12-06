@@ -32,7 +32,7 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
-from scripts.utils_crs import DynamicUTMTransformer
+from scripts.arcpy_engines.utils_crs import DynamicUTMTransformer
 
 BENCHMARK_GDB = os.path.join(REPO_ROOT, "Ganga_Current_Banklines.gdb")
 REFERENCE_GAN_GDB = os.path.join(REPO_ROOT, "Ganga.gdb")
@@ -111,8 +111,8 @@ def parity_context() -> Dict[str, Any]:
     )
 
     arcpy = pytest.importorskip("arcpy")
-    from scripts.join_full_corridor_banklines import analyze_line_qa_dynamic
-    from scripts.validate_global_banklines_qa import analyze_line_qa
+    from scripts.pipelines.join_full_corridor_banklines import analyze_line_qa_dynamic
+    from scripts.pipelines.validate_global_banklines_qa import analyze_line_qa
 
     sr_3857 = arcpy.SpatialReference(3857)
 
@@ -509,7 +509,7 @@ def test_tier5_regression_qa_table_parity(parity_context: Dict[str, Any]):
 
 def test_phase5_guardrails_reject_protected_gdbs_and_baseline_tables():
     """Confirm join_full_corridor_banklines guardrails refuse production GDBs and root tables."""
-    from scripts.join_full_corridor_banklines import (
+    from scripts.pipelines.join_full_corridor_banklines import (
         assert_safe_output_gdb,
         assert_safe_tables_dir,
     )

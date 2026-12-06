@@ -5,7 +5,7 @@ import os
 
 # Add the scripts directory to the path so we can import the exact file
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SCRIPTS_DIR = os.path.join(BASE_DIR, 'scripts')
+SCRIPTS_DIR = os.path.join(BASE_DIR, 'scripts', 'arcpy_engines')
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
     sys.path.insert(0, BASE_DIR) # Add root as well
@@ -23,7 +23,7 @@ try:
     import ChannelDynamicsCalculator
 except ImportError:
     # Fallback for some IDEs/Specialized environments
-    from scripts import ChannelDynamicsCalculator
+    from scripts.arcpy_engines import ChannelDynamicsCalculator
 
 calculate_transect_dynamics = ChannelDynamicsCalculator.calculate_transect_dynamics
 

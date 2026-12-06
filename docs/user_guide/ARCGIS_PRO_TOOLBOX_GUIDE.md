@@ -1,4 +1,4 @@
-# ArcGIS Pro Toolbox & CLI User Guide (`RiverAnalysisTools.pyt`)
+# ArcGIS Pro Toolbox & CLI User Guide (`toolbox/RiverAnalysisTools.pyt`)
 
 **Compatible with:** ArcGIS Pro 3.x+, Python 3.9–3.13, Headless CLI (`scripts/run_toolbox_cli.py`), and the open-source `river_analysis` Python library.
 
@@ -31,15 +31,15 @@ You do **not** need API keys, a YAML config file, or any `Advanced Options` chec
    .\.venv\Scripts\python.exe -m river_analysis doctor --check-network
    ```
 2. **ArcGIS Pro Environment Setup:**
-   - If you keep ArcGIS Pro on its default `arcgispro-py3` Python environment, [`RiverAnalysisTools.pyt`](../../RiverAnalysisTools.pyt) automatically detects and appends a matching-ABI local `.venv\Lib\site-packages` (keeping ArcGIS Pro's native `arcpy`, `osgeo`, and `numpy` intact).
+   - If you keep ArcGIS Pro on its default `arcgispro-py3` Python environment, [`toolbox/RiverAnalysisTools.pyt`](../../toolbox/RiverAnalysisTools.pyt) automatically detects and appends a matching-ABI local `.venv\Lib\site-packages` (keeping ArcGIS Pro's native `arcpy`, `osgeo`, and `numpy` intact).
    - Alternatively, create a dedicated cloned ArcGIS Pro conda environment once using:
      ```powershell
      & "C:\Program Files\ArcGIS\Pro\bin\Python\Scripts\propy.bat" scripts\setup_environment.py
      ```
 3. **Add the Toolbox to ArcGIS Pro:**
    - Open **ArcGIS Pro** (3.x or later).
-   - In the **Catalog** pane, right-click **Toolboxes** → **Add Toolbox** and select [`RiverAnalysisTools.pyt`](../../RiverAnalysisTools.pyt).
-   - Expand **Part 1**, **Part 2**, and **Part 3** under `RiverAnalysisTools.pyt`. Every parameter displays plain-English GUI tooltips and examples synchronized from the companion `RiverAnalysisTools.*.pyt.xml` files.
+   - In the **Catalog** pane, right-click **Toolboxes** → **Add Toolbox** and select [`toolbox/RiverAnalysisTools.pyt`](../../toolbox/RiverAnalysisTools.pyt).
+   - Expand **Part 1**, **Part 2**, and **Part 3** under `RiverAnalysisTools.pyt`. Every parameter displays plain-English GUI tooltips and examples synchronized from the companion `toolbox/RiverAnalysisTools.*.pyt.xml` files.
 4. **Recommended Execution Order (Minimum Required Fields Only):**
    - **Step 1 (`1.1 Extractor`):** Supply your guide centerline polyline + Start/End Year (e.g., `2018`–`2020`). Leave `Extraction Mode` on **`Cloud STAC (Sentinel-2 & Landsat)`**. Specify an `Output Geodatabase` (`.gdb` or `.gpkg`) — or leave it blank to save automatically into your active ArcGIS `workspace` / `scratchGDB` / `outputs/river_banklines.gpkg`.
    - **Step 2 (`2.1 Bank Change`):** Feed `Annual_Left_Banks`, `Annual_Right_Banks`, choose `Date`, and set `Transect Spacing` (e.g., `100 Meters` or `auto`).
