@@ -1,6 +1,6 @@
 # RiverAnalysisTool Technical Reference (Version 1 Beta — 3-Part Architecture)
 
-**Purpose:** End-to-end engineering reference for the RiverAnalysisTool **Version 1 (Beta)** codebase, audited directly against [`src/river_analysis/`](../src/river_analysis/__init__.py), [`RiverAnalysisTools.pyt`](../RiverAnalysisTools.pyt), [`scripts/`](../scripts/extract_corridor_full_9step.py), [`rivers/*/config.yaml`](../rivers/ganga/config.yaml), and executed Version 1 benchmark outputs.  
+**Purpose:** End-to-end engineering reference for the RiverAnalysisTool **Version 1 (Beta)** codebase, audited directly against [`src/river_analysis/`](../../src/river_analysis/__init__.py), [`RiverAnalysisTools.pyt`](../../toolbox/RiverAnalysisTools.pyt), [`scripts/`](../../scripts/pipelines/extract_corridor_full_9step.py), [`rivers/*/config.yaml`](../../rivers/ganga/config.yaml), and executed Version 1 benchmark outputs.  
 **Audience:** Researchers preparing the software and case-study manuscripts, and engineers extending the extraction, morphodynamic, or forecasting pipelines.
 
 ---
@@ -22,19 +22,19 @@ Continental-scale river mapping fails when it treats water extraction as a purel
 
 Version 1 (Beta) delivers exact computational parity across two interfaces:
 
-- **Open-Source Python Library & CLI (`river_analysis` v1.0.0):** Installed from [`pyproject.toml`](../pyproject.toml) with **zero `arcpy` imports** (verified by AST scan across all modules in `src/river_analysis/`). Uses GDAL/OGR, Shapely, PyProj, NumPy, SciPy, Pandas, and scikit-learn, reading and writing `.gpkg`, `.gdb`, `.shp`, and `.geojson`. Exposed via Python API and the `river-analysis` Click CLI ([`src/river_analysis/cli.py`](../src/river_analysis/cli.py)).
-- **ArcGIS Pro Python Toolbox ([`RiverAnalysisTools.pyt`](../RiverAnalysisTools.pyt)):** Organizes 7 geoprocessing tools (`108` parameters) into 3 Parts (`Part 1` [`1.1`], `Part 2` [`2.1`–`2.4`], `Part 3` [`3.1`–`3.2`]), exposes `GPStringHidden` credential fields for CDSE/USGS/Planetary Computer, synchronizes all parameter help records across 8 `.pyt.xml` files ([`scripts/update_toolbox_metadata.py`](../scripts/update_toolbox_metadata.py)), and delegates execution to `river_analysis` (also runnable headlessly via [`scripts/run_toolbox_cli.py`](../scripts/run_toolbox_cli.py)).
+- **Open-Source Python Library & CLI (`river_analysis` v1.0.0):** Installed from [`pyproject.toml`](../../pyproject.toml) with **zero `arcpy` imports** (verified by AST scan across all modules in `src/river_analysis/`). Uses GDAL/OGR, Shapely, PyProj, NumPy, SciPy, Pandas, and scikit-learn, reading and writing `.gpkg`, `.gdb`, `.shp`, and `.geojson`. Exposed via Python API and the `river-analysis` Click CLI ([`src/river_analysis/cli.py`](../../src/river_analysis/cli.py)).
+- **ArcGIS Pro Python Toolbox ([`RiverAnalysisTools.pyt`](../../toolbox/RiverAnalysisTools.pyt)):** Organizes 7 geoprocessing tools (`108` parameters) into 3 Parts (`Part 1` [`1.1`], `Part 2` [`2.1`–`2.4`], `Part 3` [`3.1`–`3.2`]), exposes `GPStringHidden` credential fields for CDSE/USGS/Planetary Computer, synchronizes all parameter help records across 8 `.pyt.xml` files ([`scripts/update_toolbox_metadata.py`](../../scripts/dev/update_toolbox_metadata.py)), and delegates execution to `river_analysis` (also runnable headlessly via [`scripts/run_toolbox_cli.py`](../../scripts/run_toolbox_cli.py)).
 
-![3-Part / 7-Tool Architecture & 2-Article Map](./figures/doc_00_3part_2article_architecture.png)
+![3-Part / 7-Tool Architecture & 2-Article Map](../figures/doc_00_3part_2article_architecture.png)
 
 > [!NOTE]
-> *Retired / Archived Prototypes:* Earlier exploratory prototypes that reconstructed centerlines automatically from ESA WorldCover 2021 (Stage 0) or exported imagery via Google Earth Engine were archived to [`experiments/legacy/`](../experiments/legacy/stage0_worldcover_datum/generate_river_static_datum.py) (`ADR-014`). Pre-generated guide polylines under `rivers/*/centerline/*_centerline_wgs84.geojson` remain preserved strictly as sample user-supplied inputs.
+> *Retired / Archived Prototypes:* Earlier exploratory prototypes that reconstructed centerlines automatically from ESA WorldCover 2021 (Stage 0) or exported imagery via Google Earth Engine were archived to [`experiments/legacy/`](../../experiments/legacy/stage0_worldcover_datum/generate_river_static_datum.py) (`ADR-014`). Pre-generated guide polylines under `rivers/*/centerline/*_centerline_wgs84.geojson` remain preserved strictly as sample user-supplied inputs.
 
 ---
 
 ## 2. Part 1 Input Geometry & Declarative Multi-Regime Config (`_tiling.py`, `config.py`)
 
-In standard runs, the user supplies a single projected polyline (`in_guide_polyline`) plus a uniform `buffer_km` half-width (`10.0 km` default) and flow orientation is verified via Copernicus GLO-30 elevation slope (`enforce_upstream_to_downstream` in [`crs.py`](../src/river_analysis/crs.py)) or polyline vertex order. For `1,000+ km` continental corridors spanning distinct geomorphic zones, users can optionally pass a YAML file (`river_config_yaml`). `generate_corridor_tiles()` in [`src/river_analysis/_tiling.py`](../src/river_analysis/_tiling.py) and [`scripts/utils_corridor.py`](../scripts/utils_corridor.py) slices any guide polyline into overlapping UTM-aligned corridor chunks (`50–120 km` long, `6–10 km` overlap).
+In standard runs, the user supplies a single projected polyline (`in_guide_polyline`) plus a uniform `buffer_km` half-width (`10.0 km` default) and flow orientation is verified via Copernicus GLO-30 elevation slope (`enforce_upstream_to_downstream` in [`crs.py`](../../src/river_analysis/crs.py)) or polyline vertex order. For `1,000+ km` continental corridors spanning distinct geomorphic zones, users can optionally pass a YAML file (`river_config_yaml`). `generate_corridor_tiles()` in [`src/river_analysis/_tiling.py`](../../src/river_analysis/_tiling.py) and [`scripts/utils_corridor.py`](../../scripts/arcpy_engines/utils_corridor.py) slices any guide polyline into overlapping UTM-aligned corridor chunks (`50–120 km` long, `6–10 km` overlap).
 
 ### 2.2 Declarative YAML Configuration (`config.py`, `utils_config.py`)
 
@@ -68,13 +68,13 @@ In standard runs, the user supplies a single projected polyline (`in_guide_polyl
 
 ## 3. Part 1 (Stages 1–3): Sentinel-2 & Landsat Acquisition and Water Classification
 
-Google Earth Engine limits standard users to 150 EECU-hours per month unless granted an institutional Partner Tier grant ([`docs/GEE_PARTNER_TIER_APPLICATION.md`](./GEE_PARTNER_TIER_APPLICATION.md)). `RiverAnalysisTool` therefore uses open **Sentinel-2 L2A (10 m)** and **Landsat 8/9 C2 L2 (30 m)** backends natively across **Cloud STAC** (`nogee_stac`), **Direct Download** (`m2m_download` via Copernicus CDSE + USGS M2M), and **Local Imagery** (`local_tiles`), keeping the earlier GEE export scripts archived in `experiments/legacy/gee_comparison/` solely for benchmark comparison in Article 1.
+Google Earth Engine limits standard users to 150 EECU-hours per month unless granted an institutional Partner Tier grant. `RiverAnalysisTool` therefore uses open **Sentinel-2 L2A (10 m)** and **Landsat 8/9 C2 L2 (30 m)** backends natively across **Cloud STAC** (`nogee_stac`), **Direct Download** (`m2m_download` via Copernicus CDSE + USGS M2M), and **Local Imagery** (`local_tiles`), keeping the earlier GEE export scripts archived in `experiments/legacy/gee_comparison/` solely for benchmark comparison in Article 1.
 
 ### 3.1 Stage 1: STAC Streaming and Exact Nested UTM Grid Snap
 
 `generate_corridor_tiles()` walks along the user's guide polyline in overlapping UTM chunks (`50–120 km` long, `6–10 km` overlap), pads by the local regime half-width plus `2,000.0 m`, and picks the midpoint UTM EPSG. `compute_snapped_utm_grid()` snaps bounding coordinates outward to exact multiples of `res_m` (`30.0 m` for DEM, `10.0 m` for optical). Because $30$ is divisible by $10$, each `30 m` elevation pixel nests over a $3 \times 3$ block of `10 m` optical pixels with **0.00 m grid phase shift**.
 
-For each tile, `search_sentinel2_stac()` ([`scripts/nogee_pipeline/stage01_ingest_and_snap.py`](../scripts/nogee_pipeline/stage01_ingest_and_snap.py), [`src/river_analysis/_stac_ingest.py`](../src/river_analysis/_stac_ingest.py)) queries AWS Earth Search (`sentinel-2-l2a`), discards broken legacy `sentinel-s2-l2a/` paths, ranks dates by scene coverage and low cloud cover, keeps the top `max_dates` (default `5`), and fetches **6 bands**: `("blue", "green", "red", "nir", "swir16", "scl")`. `_resample_alg_for_band()` strictly routes categorical mask/QA bands (`scl`, `qa_pixel`) to **`gdal.GRA_NearestNeighbour`** (`srcNodata=0`, `dstNodata=0`) and continuous optical reflectance bands to **`gdal.GRA_Bilinear`**. `harmonize_s2_reflectance()` inspects `earthsearch:boa_offset_applied` and `s2:processing_baseline >= 4.0` (`_extract_s2_scale_offset`) to subtract `-0.1` only when needed (eliminating double-subtraction), clipping valid pixels to `[0.0001, 1.0]`. Copernicus GLO-30 DEM tiles warp via `gdal.GRA_Bilinear` onto the `30 m` grid (`dstNodata = -9999.0`).
+For each tile, `search_sentinel2_stac()` ([`scripts/nogee_pipeline/stage01_ingest_and_snap.py`](../../scripts/pipelines/nogee_pipeline/stage01_ingest_and_snap.py), [`src/river_analysis/_stac_ingest.py`](../../src/river_analysis/_stac_ingest.py)) queries AWS Earth Search (`sentinel-2-l2a`), discards broken legacy `sentinel-s2-l2a/` paths, ranks dates by scene coverage and low cloud cover, keeps the top `max_dates` (default `5`), and fetches **6 bands**: `("blue", "green", "red", "nir", "swir16", "scl")`. `_resample_alg_for_band()` strictly routes categorical mask/QA bands (`scl`, `qa_pixel`) to **`gdal.GRA_NearestNeighbour`** (`srcNodata=0`, `dstNodata=0`) and continuous optical reflectance bands to **`gdal.GRA_Bilinear`**. `harmonize_s2_reflectance()` inspects `earthsearch:boa_offset_applied` and `s2:processing_baseline >= 4.0` (`_extract_s2_scale_offset`) to subtract `-0.1` only when needed (eliminating double-subtraction), clipping valid pixels to `[0.0001, 1.0]`. Copernicus GLO-30 DEM tiles warp via `gdal.GRA_Bilinear` onto the `30 m` grid (`dstNodata = -9999.0`).
 
 ### 3.2 Stage 2: Quality Masking, Landsat Void Infill, and Indices
 
@@ -84,7 +84,7 @@ Whenever residual **corridor-clipped** Sentinel-2 gaps exceed `min_corridor_miss
 
 ### 3.3 Stage 3: Corridor-Seeded 256-Bin Otsu, Ensemble Consensus & Spatial Hysteresis
 
-Global Otsu thresholds drift wildly when wet floodplains dominate a tile. `compute_seeded_otsu_masks()` ([`stage03_adaptive_otsu_and_terrain.py`](../scripts/nogee_pipeline/stage03_adaptive_otsu_and_terrain.py)) and `compute_water_seeded_otsu_mask()` ([`_stac_ingest.py`](../src/river_analysis/_stac_ingest.py)) share one unified algorithm:
+Global Otsu thresholds drift wildly when wet floodplains dominate a tile. `compute_seeded_otsu_masks()` ([`stage03_adaptive_otsu_and_terrain.py`](../../scripts/pipelines/nogee_pipeline/stage03_adaptive_otsu_and_terrain.py)) and `compute_water_seeded_otsu_mask()` ([`_stac_ingest.py`](../../src/river_analysis/_stac_ingest.py)) share one unified algorithm:
 1. Forms a non-vegetated, low-SWIR base mask `(NDVI < 0.15) & (B11 < 0.18) & (n_obs > 0)` inside a corridor seed buffer (`12,000 m` where `max_hw >= 15,000 m`, else `4,000 m`), intersects with `MNDWI > 0.0` (fallback `-0.05` if $< 200$ pixels), and dilates via `distance_transform_edt` by `seed_radius_m` (`600 m` vs `250 m`).
 2. Evaluates 256-bin Otsu (`otsu_threshold_256`) on `MNDWI[seed_mask]` and clamps $T_w$ within `rail_mndwi` from YAML (`[-0.08, 0.15]` Ganga; `[-0.20, 0.25]` Brahmaputra, Yangtze, Ucayali).
 3. Applies **8-connected spatial hysteresis** (`scipy.ndimage.label` with a $3\times 3$ structure) wired to `water_index_method` (`is_ensemble_water_method()`):
@@ -93,13 +93,13 @@ Global Otsu thresholds drift wildly when wet floodplains dominate a tile. `compu
    Retains every connected component of `candidates | water_core` touching at least one `water_core` pixel.
 4. Writes the 10-band `Int16` mask GeoTIFF (`[MNDWI*1e4, NDVI*1e4, BSI*1e4, water, veg, bare, built, dw_bare, dw_label, n_obs]`) and 3-band `Float32` terrain GeoTIFF (`[elev_m, slope_deg, hand_m]`) computed via flow-conditioned **HAND** (`compute_relative_riverbed_relief`).
 
-![Track 1 Zero-GEE vs Track 2 GEE Parity](./figures/doc_02_nogee_vs_gee_parity.png)
+![Track 1 Zero-GEE vs Track 2 GEE Parity](../figures/doc_02_nogee_vs_gee_parity.png)
 
 ---
 
 ## 4. Steps 1–9: Metric-Projected Polygon-First Whole-Corridor Vector Engine
 
-Vectorizing banklines independently per tile creates gaps across cloud pockets and jagged overlaps across $20\text{ km}$ braidbelts. [`scripts/extract_corridor_full_9step.py`](../scripts/extract_corridor_full_9step.py) (and [`src/river_analysis/_polygon_engine.py`](../src/river_analysis/_polygon_engine.py) / [`extraction.py`](../src/river_analysis/extraction.py)) avoids this by dissolving **every tile's Band 4 (`water`) polygon** inside a continuous metric workspace (`CorridorMetricCRS` — `metric_crs_mode="dynamic_utm"` default, supporting `"central_utm"`, `"corridor_tmerc"`, `"corridor_omerc"`, `"corridor_albers"`, or `"epsg:3857"`) before topology repair, splitting banks only at Step 6, preserving Step 3 large islands in `Annual_River_Polygons`, and exporting true metric areas/lengths (`compute_polygon_utm_area_m2` and `DynamicUTMTransformer`).
+Vectorizing banklines independently per tile creates gaps across cloud pockets and jagged overlaps across $20\text{ km}$ braidbelts. [`scripts/extract_corridor_full_9step.py`](../../scripts/pipelines/extract_corridor_full_9step.py) (and [`src/river_analysis/_polygon_engine.py`](../../src/river_analysis/_polygon_engine.py) / [`extraction.py`](../../src/river_analysis/extraction.py)) avoids this by dissolving **every tile's Band 4 (`water`) polygon** inside a continuous metric workspace (`CorridorMetricCRS` — `metric_crs_mode="dynamic_utm"` default, supporting `"central_utm"`, `"corridor_tmerc"`, `"corridor_omerc"`, `"corridor_albers"`, or `"epsg:3857"`) before topology repair, splitting banks only at Step 6, preserving Step 3 large islands in `Annual_River_Polygons`, and exporting true metric areas/lengths (`compute_polygon_utm_area_m2` and `DynamicUTMTransformer`).
 
 ```mermaid
 flowchart LR
@@ -200,7 +200,7 @@ Replaces sample-dependent `0.25 * std(NBM)` with physical **Level of Detection**
 
 ## 7. Verified Empirical Benchmarks and Test Coverage
 
-![Cross-Continental Bankline Extraction Benchmark](./figures/doc_01_continental_4river_overview.png)
+![Cross-Continental Bankline Extraction Benchmark](../figures/doc_01_continental_4river_overview.png)
 
 ### 7.1 Cross-Continental Bankline Extraction Results
 
@@ -214,13 +214,13 @@ Replaces sample-dependent `0.25 * std(NBM)` with physical **Level of Detection**
 | **Yangtze (2022 No-GEE 9-Step, `688540c`)** | `1,402.00` | 27 (`60x6 km`) | `7,195.58` | `3,644.12` | `5,420.11` | `1,745.85 / 1,597.17` | `12.11 / 12.30` | `95.22 / 79.12` | `85.34 / 86.79` | `278.16` | **`0 / 0 / 0`** |
 | **Ucayali (2022 No-GEE 9-Step)** | `1,278.60` | 24 (`60x6 km`) | `1,835.09` | `1,588.23` | `2,419.03` | `1,764.67 / 1,737.41` | `11.57 / 11.71` | `21.85 / 22.94` | `93.70 / 92.45` | `69.77` | **`0 / 0 / 0`** |
 
-![Fixed-Datum Multi-Epoch Migration Comparison](./figures/doc_03_multi_epoch_migration_comparison.png)
+![Fixed-Datum Multi-Epoch Migration Comparison](../figures/doc_03_multi_epoch_migration_comparison.png)
 
-![Ghaghra Ayodhya ML Forecasting Benchmarks](./figures/doc_04_ml_benchmark_and_scaling.png)
+![Ghaghra Ayodhya ML Forecasting Benchmarks](../figures/doc_04_ml_benchmark_and_scaling.png)
 
 ### 7.2 Version 1 (Beta) Strict-Causal Ghaghra ML Benchmark & Verification (`c51e51b`)
 
-Regenerated verbatim in [`docs/benchmarks/benchmark_model_comparison.csv`](./benchmarks/benchmark_model_comparison.csv) (`strict_causal_features=True`, `44,088` rows, `use_log_width=True`, `inverse_dt_overlap`, bilateral L+R evaluation):
+Regenerated verbatim in [`docs/benchmarks/benchmark_model_comparison.csv`](../benchmarks/benchmark_model_comparison.csv) (`strict_causal_features=True`, `44,088` rows, `use_log_width=True`, `inverse_dt_overlap`, bilateral L+R evaluation):
 - **`Random Forest`:** `C_RMSE = 447.62 m`, `C_R2 = 0.6851`, `W_RMSE = 946.76 m`, `HD = 1,525.79 m`, `MHD = 464.93 m`, `IoU = 0.4639`
 - **`HistGBR` (Default):** `C_RMSE = 453.68 m`, `C_R2 = 0.6765`, `W_RMSE = 905.87 m` (`W_R2 = 0.4350`, best width), `Bankline_Mean_Error = 522.29 m`, `MHD = 454.59 m`, `IoU = 0.4793`, Spatial-Block CV = `651.03 m`, CQR 95% empirical coverage = `95.01%` (`2030/2040/2050` Buf95 `1509.7 -> 1586.3 -> 1724.4 m`).
 - **`Ridge Regression`:** `C_RMSE = 455.89 m`, `C_R2 = 0.6734`; **`MLP`:** `C_RMSE = 487.01 m`, `C_R2 = 0.6272`; **`Kinematic Kalman Filter`:** `C_RMSE = 516.68 m`, `C_R2 = 0.5804` (`IoU = 0.4953`); **`Persistence`:** `C_RMSE = 931.73 m`, `C_R2 = -0.3643`.
@@ -266,12 +266,12 @@ Full line-anchored peer-review audits, Before vs. After proofs, and cross-contin
 
 ### Version 1 (Beta) Before vs. After Proof & Case-Study Figure Gallery
 
-- ![Version 1 Part 1 Extraction Before vs. After](./figures/audit/v1_before_after_part1_extraction.png)
-- ![Version 1 Part 2 Morphometrics Before vs. After](./figures/audit/v1_before_after_part2_morphometrics.png)
-- ![Version 1 Part 3 Forecasting Before vs. After](./figures/audit/v1_before_after_part3_forecasting.png)
-- ![Version 1 Ghaghra Strict-Causal Benchmark & Scaling](./figures/audit/v1_before_after_ghaghra_ml_and_scaling.png)
-- ![Steps 1–2: Floodplain Pond Rejection vs. Edge Pockets](./figures/audit/audit_fig01_step1_step2_ponds_good_vs_edge.png)
-- ![Steps 3–4: Majuli Mega-Islands, Bridges & Gezhouba Dam Weld](./figures/audit/audit_fig02_step3_step4_islands_bridges_dam_weld.png)
-- ![Steps 5–8: Wuhan Confluence Resection & Ucayali Loop Pruning](./figures/audit/audit_fig03_step5_step6_step8_loop_pruning.png)
-- ![Step 9: Wet-Edge Alignment & Dual-Track Divergence](./figures/audit/audit_fig04_step9_wet_edge_good_vs_bad.png)
-- ![Parts 2–3: Non-Crossing Transects, Regimes & Coupled Forecasting (`sample_data/`)](./figures/audit/audit_fig05_part2_part3_transects_regimes_forecast.png)
+- ![Version 1 Part 1 Extraction Before vs. After](../figures/audit/v1_before_after_part1_extraction.png)
+- ![Version 1 Part 2 Morphometrics Before vs. After](../figures/audit/v1_before_after_part2_morphometrics.png)
+- ![Version 1 Part 3 Forecasting Before vs. After](../figures/audit/v1_before_after_part3_forecasting.png)
+- ![Version 1 Ghaghra Strict-Causal Benchmark & Scaling](../figures/audit/v1_before_after_ghaghra_ml_and_scaling.png)
+- ![Steps 1–2: Floodplain Pond Rejection vs. Edge Pockets](../figures/audit/audit_fig01_step1_step2_ponds_good_vs_edge.png)
+- ![Steps 3–4: Majuli Mega-Islands, Bridges & Gezhouba Dam Weld](../figures/audit/audit_fig02_step3_step4_islands_bridges_dam_weld.png)
+- ![Steps 5–8: Wuhan Confluence Resection & Ucayali Loop Pruning](../figures/audit/audit_fig03_step5_step6_step8_loop_pruning.png)
+- ![Step 9: Wet-Edge Alignment & Dual-Track Divergence](../figures/audit/audit_fig04_step9_wet_edge_good_vs_bad.png)
+- ![Parts 2–3: Non-Crossing Transects, Regimes & Coupled Forecasting (`sample_data/`)](../figures/audit/audit_fig05_part2_part3_transects_regimes_forecast.png)
