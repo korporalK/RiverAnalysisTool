@@ -1,230 +1,235 @@
-# RiverAnalysisTools: Geospatial Fluvial Kinematics & Machine Learning Forecasting Pipeline
+# RiverAnalysisTools & `river_analysis`
 
 [![Platform: ArcGIS Pro 3.x+](https://img.shields.io/badge/Platform-ArcGIS%20Pro%203.x%2B-007AC2.svg)](https://www.esri.com/en-us/arcgis/products/arcgis-pro/overview)
-[![Python: 3.9+](https://img.shields.io/badge/Python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![Docs: GitHub Pages](https://img.shields.io/badge/Docs-GitHub%20Pages%20(Calcite)-007AC2.svg)](https://korporalk.github.io/RiverAnalysisTool/)
+[![Python: 3.9–3.13](https://img.shields.io/badge/Python-3.9%20%E2%80%93%203.13-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![Open-Source Library: Zero ArcPy](https://img.shields.io/badge/river__analysis-Zero%20ArcPy%20v1.0.0-2E8B57.svg)](src/river_analysis/)
 [![Toolbox: Pure .pyt](https://img.shields.io/badge/Toolbox-100%25%20Pure%20.pyt-green.svg)](RiverAnalysisTools.pyt)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Award: Esri India Young Scholar](https://img.shields.io/badge/Award-Esri%20India%20Young%20Scholar%202024-gold.svg)](https://www.esri.in/)
 
-**RiverAnalysisTools** is an open-source, production-grade geospatial and machine learning engineering pipeline native to **ArcGIS Pro**. It is engineered specifically for fluvial geomorphologists, hydraulic modelers, flood hazard planners, and civil infrastructure engineers analyzing multi-temporal riverbank migration, planform kinematics, channel widths, and multi-horizon forward projections.
+> **Documentation Website:** Browse the full Esri Calcite / ArcGIS Pro-styled reference (all 7 tools, 119 searchable parameters, Cloud STAC & River Config guides, verified benchmarks, and the Shared Global River Corpus roadmap) at **[https://korporalk.github.io/RiverAnalysisTool/](https://korporalk.github.io/RiverAnalysisTool/)** — see **[CHANGELOG.md](CHANGELOG.md)** for release notes.
 
----
-
-## 🌊 Core Capabilities & Highlights
-
-* **Automated Satellite-to-Bankline Extraction Engine (Tool 0)**: Transforms raw multi-spectral satellite imagery (Sentinel-2 L2A & Landsat 8/9 OLI) across multi-thousand-kilometer corridors (e.g. 2,010 km Ganga Corridor) into topologically verified, knot-free Left and Right banklines through a 9-stage geomorphic pipeline.
-* **100% Self-Contained Geospatial Engine**: Zero reliance on external elevation DEMs, stream gauges, or satellite rainfall rasters. All fluid dynamic momentum, cross-sectional expansion, and boundary shear stress proxies are derived purely from multi-temporal planform geometry.
-* **Coupled Centerline + Width ML Engine (Zero Bank Inversions)**: Rather than forecasting Left and Right banks independently (which causes fatal channel inversions where banks cross each other), the forecaster predicts **Centerline Lateral Displacement ($\Delta C$)** and **Active Channel Width ($W_{\text{pred}} > 0$)**, mathematically guaranteeing that banklines never invert.
-* **Autonomous Hydrodynamic Law Discovery**: In data-driven benchmarks, the ML ensemble autonomously rediscovers the classic **Hickin-Nanson (1984)** fluid mechanics law, identifying maximum outer-bank shear stress at $R_c / W \approx 2.5 - 3.2$.
-* **Mathematical Topological Guarantees**: Banklines enforce `is_simple == True` via C-GEOS planar graph noding and Dijkstra shortest-path traversal (zero self-intersections or figure-8 knots), non-crossing banks (`LB ∩ RB = ∅`), and strict mutual bank clearance ($\ge 30.0\text{ m}$).
-* **Native Geodatabase Standalone Tables (`DETable`)**: Generates 5 native geodatabase tables with descriptive aliases, full statistical distributions (mean, std dev, min, max, percentiles), and native ArcGIS Pro charting support.
-* **8 High-Resolution 300 DPI Analytical Figures**: Automatically outputs training loss convergence curves, 9-model comparative benchmarks, 1:1 regression diagnostics, and explainable AI (XAI) feature rankings.
-* **100% Pure Python Toolbox (`.pyt`)**: Built with universal cross-platform compatibility, zero binary lock collisions, and clean Git transparency.
+**RiverAnalysisTool (Version 1 Beta)** is a unified **3-Part / 7-Tool** fluvial geomorphology platform providing **100% mathematical and schema parity** between:
+1. **Open-Source Python Library & CLI (`river_analysis` / `river-analysis`)** — completely **zero-ArcPy**, backed by GDAL (`osgeo.ogr`/`osr`), `shapely`, `pyproj`, `scipy`, `pandas`, `scikit-learn`, `matplotlib`, and `click`, outputting GeoPackage (`.gpkg`), OpenFileGDB (`.gdb`), Shapefile, GeoJSON, and CSV.
+2. **ArcGIS Pro Python Toolbox (`RiverAnalysisTools.pyt`) & Headless CLI (`scripts/run_toolbox_cli.py`)** — 7 geoprocessing tools organized into 3 Parts (`1.1`, `2.1`–`2.4`, `3.1`–`3.2`) with expanded-by-default core parameters, synchronized `.pyt.xml` help metadata, `GPStringHidden` credential masking, and seamless delegation to `river_analysis`.
 
 ---
 
-## 🛠️ System Architecture
+## 3-Part / 7-Tool Platform Architecture
 
-```mermaid
-flowchart TD
-    subgraph Inputs["1. Raw Historical Banklines"]
-        LB["Left Bank Multi-Epoch Lines<br/>(sample_data/left_bank.shp)"]
-        RB["Right Bank Multi-Epoch Lines<br/>(sample_data/right_bank.shp)"]
-    end
+![3-Part / 7-Tool Architecture](docs/figures/doc_00_3part_2article_architecture.png)
 
-    subgraph Tool1["Tool 1: River Bank Change Analysis"]
-        BASE["Auto-Smoothed Baseline Offset<br/>(PAEK + Shapely Vector Offset)"]
-        TRANS["Orthogonal Non-Crossing Transects<br/>(Decoupled Tangent Guide)"]
-        HIST["Historical Rates & Channel Widths<br/>(EPR, LRR, NBM, Annual Widths)"]
-    end
+- **Part 1 — Bankline, Polygon & Centerline Extraction (Tool `1.1`):**  
+  Given a user-supplied guide polyline and target year(s), streams free public **Sentinel-2 L2A (10 m)** and **Landsat-8/9 C2 L2 (30 m)** imagery via Cloud STAC (or uses Direct Download / Local Imagery, with optional Copernicus GLO-30 DEM **HAND** valley-wall barrier off by default). Its metric-projected (`dynamic_utm`) 9-Step Polygon-First Engine outputs annual **River Polygons** (preserving large islands), **Left Banks**, **Right Banks**, and **Centerlines** (`is_simple == True`, `0` cross-bank intersections), validated across 10 major global rivers (`34,200+ km`).
+- **Part 2 — Historical Change & Morphometric Analysis (Tools `2.1`–`2.4`):**  
+  Consumes Part 1's multi-year Left and Right banklines directly with automatic `EPSG:3857 → UTM` reprojection, complementary L/R epoch pairing, scale-invariant width-scaled baselines and non-crossing orthogonal transects (`Tool 2.1`), custom flood/barrage sub-period `NBM`/`EPR`/`LoD` (`Tool 2.2`), **29 morphodynamic & kinematic fields** including spline curvature, normal channel width, and Hickin–Nanson $R_c/W$ (`Tool 2.3`), and physical Level-of-Detection (`LoD`) 14-regime & 5-tier stability hazard classification (`Tool 2.4`).
+- **Part 3 — Channel Migration Forecasting & Visual Insights (Tools `3.1`–`3.2`):**  
+  Benchmarks strictly causal (`strict_causal_features=True`) coupled **Centerline + Log-Width ($C \pm W/2$)** ML & Kalman-Filter models (`Persistence`, `Ridge`, `Random Forest`, `HistGBR`, `Kinematic Kalman Filter`, `MLP`) with bilateral L+R / Polygon IoU evaluation, Spatio-Temporal Blocked Cross-Validation, **Conformalized Quantile Regression (`CQR`)** anisotropic setback corridors, 3-tier risk zoning (`Tool 3.1`), and 5 summary tables plus 8 publication-ready 300-DPI diagnostic figures (`Tool 3.2`).
 
-    subgraph Tool2["Tool 2: Custom Period Change Calculator"]
-        EPOCHS["Sub-Period / Epoch Pairwise Rates<br/>(Consecutive, Baseline-to-Recent, Custom)"]
-    end
+---
 
-    subgraph Tool3["Tool 3: Bankline Morphometrics Calculator"]
-        MORPH["26 Physical & Kinematic Parameters<br/>(Curvature κ, Rc/W, Sinuosity, V_C, A_C, Momentum Lags)"]
-    end
+## Repository Layout
 
-    subgraph Tool4["Tool 4: Fluvial Regime Classifier"]
-        REGIME["Geomorphic Dynamics & Hazards<br/>(Hickin-Nanson Law, Neck Cut-offs, Stability Hazard Index)"]
-    end
-
-    subgraph Tool5["Tool 5: River Migration Forecaster"]
-        ML["Coupled Centerline + Width ML Engine<br/>(HistGBR, Kalman Filter, Random Forest, MLP, Ridge)"]
-        HORIZONS["Multi-Horizon Projections (2026–2050)<br/>(Banklines, Centerlines, Channel Polygons)"]
-        UNCERT["Dynamic 95% CI Uncertainty Corridors<br/>(Sub-linear Δt^0.22 Scaling & Multi-Tier Setbacks)"]
-        BENCH["Native Model Benchmark Table<br/>(Model_Comparative_Benchmark_Metrics)"]
-    end
-
-    subgraph Tool6["Tool 6: Summary Statistics & Visual Insights"]
-        GDB_TBL["5 Native GDB Standalone Tables<br/>(Rates, Morphometrics, Regimes, Forecasts, Executive)"]
-        FIGS["8 High-Resolution 300 DPI Figures<br/>(Loss Curves, Benchmarks, 1:1 Scatter, XAI Rankings)"]
-    end
-
-    Inputs --> Tool1
-    Tool1 --> Tool2
-    Tool1 --> Tool3
-    Tool2 --> Tool4
-    Tool3 --> Tool4
-    Tool3 --> Tool5
-    Tool4 --> Tool6
-    Tool5 --> Tool6
+```text
+RiverAnalysisTool/
+├── pyproject.toml                        # Open-source `river-analysis` v1.0.0 & CLI entry point
+├── src/river_analysis/                   # Zero-ArcPy Python library (extraction, _tiling, change, morphometrics, dynamics, forecasting, reporting, cli, config, credentials, pipeline)
+├── RiverAnalysisTools.pyt                # Master ArcGIS Pro Python Toolbox (3 Parts / 7 Tools: 1.1, 2.1-2.4, 3.1-3.2)
+├── RiverAnalysisTools*.pyt.xml           # 8 synchronized toolbox & per-tool XML metadata files
+├── scripts/                              # Core extraction runners, STAC modules, CLI & maintenance scripts
+│   ├── utils_corridor.py                 # Pure-Python guide-polyline tiling & season-window helper
+│   ├── run_toolbox_cli.py                # Headless / ArcPy CLI wrapper for all 7 .pyt tools
+│   ├── update_toolbox_metadata.py        # Synchronizes all 8 .pyt.xml files directly from getParameterInfo()
+│   ├── utils_arcpy_shim.py               # OpenFileGDB + GDAL pure-Python ArcPy compatibility shim
+│   ├── nogee_pipeline/                   # Cloud STAC Sentinel-2 + Landsat Otsu & 9-step QA stages
+│   ├── maintenance/                      # `organize_local_assets.ps1` & `generate_doc_charts.py`
+│   └── api_credentials.json.example      # Credential template (copy outside repo; never commit secrets)
+├── .agents/skills/river-analysis/        # Canonical AI coding-agent skill (SKILL.md + progressive references/)
+├── .claude/skills/river-analysis/        # Claude Code skill pointer shim
+├── AGENTS.md / CLAUDE.md                 # Cross-agent discovery instructions (Codex, Antigravity, Claude Code)
+├── .github/copilot-instructions.md       # GitHub Copilot repository instructions
+├── rivers/                               # Sample guide polylines, negative-control masks & multi-regime YAMLs
+├── sample_data/                          # Lightweight 4-epoch Yamuna benchmark shapefiles (EPSG:32643, 2013–2022)
+├── outputs/                              # Tracked lightweight QA JSON/CSV tables & verification figures
+├── docs/                                 # Documentation hub, user guides, API reference, benchmarks & audits
+├── experiments/                          # Global benchmarks, archived diagnostics & legacy comparisons
+└── tests/                                # Unified pytest suite (zero-ArcPy, native config, toolbox metadata & parity)
 ```
 
----
-
-## 📁 Repository Directory Structure
-
-```
-River_Migration/
-├── RiverAnalysisTools.pyt                          <-- Master ArcGIS Pro Python Toolbox (All 6 tools)
-├── RiverAnalysisTools.pyt.xml                      <-- Master Toolbox Metadata XML
-├── RiverAnalysisTools.*.pyt.xml                    <-- 6 Tool Metadata XMLs (Tooltips & Parameters)
-├── River_Migration.aprx                            <-- Pre-configured ArcGIS Pro Project File
-├── README.md                                       <-- This Comprehensive Guide
-├── LICENSE                                         <-- Apache 2.0 Open Source License
-├── environment.yml                                 <-- Conda Environment Specification
-├── requirements.txt                                <-- Pip Package Dependency Manifest
-├── .gitignore                                      <-- Comprehensive GIS & Python Exclusions
-│
-├── sample_data/                                    <-- Ready-to-Use Multi-Epoch Banklines (2000–2024)
-│   ├── README.md                                   <-- Dataset Guide (UTM 43N, Attributes, Testing)
-│   ├── left_bank.shp                               <-- Multi-epoch left bank polyline shapefile
-│   └── right_bank.shp                              <-- Multi-epoch right bank polyline shapefile
-│
-├── scripts/                                        <-- Core Computational Engine & Utilities
-│   ├── RiverBodyExtractor.py                       <-- Tool 0: Automated Satellite-to-Bankline Extraction Engine
-│   ├── export_intermediate_layers.py               <-- 9-Stage Corridor Pipeline & Difference Layers Exporter
-│   ├── RiverAnalysisTool.py                        <-- Tool 1: Migration Rates & Baseline Transects
-│   ├── CustomPeriodChangeCalculator.py             <-- Tool 2: Custom Period Calculator
-│   ├── BanklineMorphometrics.py                    <-- Tool 3: 26 Morphometrics & Kinematics
-│   ├── ChannelDynamicsCalculator.py                <-- Tool 4: Fluvial Regime Classifier
-│   ├── RiverMigrationForecaster.py                 <-- Tool 5: Coupled Centerline+Width Forecaster
-│   ├── RiverSummaryStatistics.py                   <-- Tool 6: Native Standalone Summary Tables
-│   ├── ModelInsightPlotter.py                      <-- Tool 5/6: 300 DPI Analytical Plotter
-│   ├── validate_banklines.py                       <-- Dual-Reference Invariant & Deviation Scanner
-│   ├── build_documentation.py                      <-- Automated Word/PDF Manual Generator
-│   ├── package_release.py                          <-- One-Click Release Distribution Packager
-│   ├── setup_environment.py                        <-- Python Environment Setup Utility
-│   └── setup_env.bat                               <-- Windows Environment Setup Batch Launcher
-│
-├── documentation/                                  <-- Publication Manuals & Technical Specifications
-│   ├── RiverAnalysisTools_UserGuide_v2.pdf         <-- Executive User Manual (Print-Ready PDF)
-│   ├── RiverAnalysisTools_UserGuide_v2.docx        <-- Executive User Manual (Editable Word DOCX)
-│   ├── RiverAnalysisTools_UserGuide_v2.md          <-- Master Technical Manual Source (Markdown)
-│   ├── FLUVIAL_EXTRACTION_WORKFLOW_AND_HEURISTICS.md <-- Ganga Bankline Extraction Engine Specification
-│   ├── UNIFIED_FLUVIAL_ARCHITECTURE.md             <-- The Four Fluvial Pillars & Unified Contract
-│   ├── convert_user_guide.py                       <-- Reusable Document Builder Script
-│   ├── figures/                                    <-- High-Resolution Analytical Charts & Verification Proofs
-│   ├── benchmarks/                                 <-- Empirical Model Benchmarks & Scaling Curves
-│   ├── developer/                                  <-- Developer Specifications & Architecture
-│   └── legacy/                                     <-- Historical v1 Documents & LaTeX Source
-│
-├── dev_tools/                                      <-- Advanced Diagnostic, Forensic & Inspection Tools
-│   ├── diagnose_*.py                               <-- Reach-specific geomorphic anomaly diagnostic tools
-│   ├── inspect_*.py                                <-- Stationing & topological cross-section inspection suites
-│   ├── plot_*.py                                   <-- Analytical reach & comparison plotting scripts
-│   └── test_*.py                                   <-- Algorithmic prototype & bridge validation scripts
-│
-├── scratch/                                        <-- Consolidated Scratch Directory
-│   ├── scratch_*.png                               <-- Diagnostic audit charts & before/after visual proof plots
-│   ├── *.tif / *.tfw                               <-- Temporary raster masks, test tiles & DEM validation subsets
-│   └── test_*.py                                   <-- One-off scratch scripts & diagnostic snippets
-│
-├── test/                                           <-- Automated Test Suite & Benchmark Scripts
-│   ├── test_*.py                                   <-- 12 Automated Unit Test Modules (74 Tests)
-│   ├── run_advanced_experimental_suite.py          <-- 9-Model Benchmark Runner
-│   └── analyze_combinations.py                     <-- Parameter Sensitivity Suite
-│
-└── dist/                                           <-- Packaged Distribution Archives
-    └── RiverAnalysisTools_v2.0_Distribution.zip    <-- Portable Release Archive
-```
+See [docs/REPO_STRUCTURE_AND_DATA_LAYOUT.md](docs/REPO_STRUCTURE_AND_DATA_LAYOUT.md) for the full tracked vs. untracked local asset contract (`.gdb/`, `data/`, `data_nogee/`, `DEM_Cache/`, `*.aprx`, `*api_credentials.json`).
 
 ---
 
-## 🚀 Quick Start Guide (3 Simple Steps)
+## Quick Start
 
-### Step 1: Environment Setup
-RiverAnalysisTools requires Python 3.9+ with standard scientific libraries (`numpy`, `scipy`, `scikit-learn`, `shapely`, `matplotlib`, `seaborn`, `python-docx`).
+### Option A: Open-Source Python Library & CLI (`river_analysis` — Zero ArcPy)
 
-**Option A: Clone ArcGIS Pro Default Environment (Recommended)**
-Open the **Python Command Prompt** from your ArcGIS Pro start menu:
+Requires Python **3.9–3.13** with GDAL (`osgeo.gdal` / `osgeo.ogr`) and scientific Python dependencies (`numpy`, `scipy`, `pandas`, `shapely`, `pyproj`, `scikit-learn`, `matplotlib`, `click`).
+
+```bash
+pip install -e ".[ml,dev]"
+river-analysis doctor                  # Pre-flight check (packages, GDAL drivers, write access)
+river-analysis doctor --check-network  # Also verify public STAC endpoints
+river-analysis --help
+river-analysis check-credentials
+```
+
+For step-by-step debugging in the CLI or Python:
+```bash
+river-analysis --log-level DEBUG --log-file gp_debug.log doctor
+```
+
+Run Part 2–3 end-to-end (`Tools 2.1–3.2`) on `sample_data/` into a GeoPackage (`.gpkg`) or FileGDB (`.gdb`):
+
+```python
+from river_analysis import RiverPipeline
+
+pipe = RiverPipeline(workspace_dir="./outputs/sample_run", output_format="gpkg")
+results = pipe.run_post_extraction_suite(
+    left_bank="sample_data/left_bank.shp",
+    right_bank="sample_data/right_bank.shp",
+    date_field="DSAS_date",
+    transect_spacing=200.0,
+    forecast_horizons="2026;2030;2035",
+)
+```
+
+Full API and CLI documentation: [docs/api/PYTHON_LIBRARY_GUIDE.md](docs/api/PYTHON_LIBRARY_GUIDE.md).
+
+### Option B: ArcGIS Pro Toolbox (`RiverAnalysisTools.pyt`) & Headless Toolbox CLI
+
+1. **Environment:** Leave ArcGIS Pro on `arcgispro-py3` (with a matching-ABI local `.venv` at the repo root, auto-detected at runtime by [`RiverAnalysisTools.pyt`](RiverAnalysisTools.pyt)), **or** run `propy.bat scripts/setup_environment.py` once to clone a dedicated `river_analysis` conda environment.
+2. In ArcGIS Pro **Catalog**, right-click **Toolboxes** → **Add Toolbox** → select [`RiverAnalysisTools.pyt`](RiverAnalysisTools.pyt).
+3. **Expanded-by-Default GUI Layout:** Across all 7 tools, every essential parameter (Inputs, Extraction Mode, Years, Outputs, Horizons, Model Family) is displayed at the top level (`category=None`) immediately—no extra clicks needed to find core inputs. Only optional/expert groups (`River Configuration (Optional)`, `Advanced Options`, `API Credentials (Optional)`) start collapsed. Every run writes a full trace log to `GpMessages/<ToolName>_*.log`.
+4. **ArcGIS Pro Environments:** All 7 tools honor `workspace` and `scratchGDB`; vector-writing tools also honor `overwriteOutput` and `outputCoordinateSystem`; Tool `1.1` honors `parallelProcessingFactor` when CPU Cores is set to `-1`. Raster/extent environments (`extent`, `mask`, `cellSize`, `snapRaster`) are ignored because corridor extent and native 10 m / 30 m sensor resolution are managed automatically.
+5. Or execute any of the 7 `.pyt` tools from the terminal:
+
 ```powershell
-# Clone the default arcgispro-py3 environment
-conda create --name river-tools --clone arcgispro-py3 --yes
-activate river-tools
-
-# Install additional analytical dependencies
-pip install -r requirements.txt
+python scripts/run_toolbox_cli.py --list-tools
+python scripts/run_toolbox_cli.py bank-change --use-headless `
+  --in-left-bank sample_data/left_bank.shp `
+  --in-right-bank sample_data/right_bank.shp `
+  --date-field DSAS_date --transect-spacing "200 Meters" `
+  --out-baseline outputs/sample.gdb/Baseline `
+  --out-transects outputs/sample.gdb/Transects `
+  --out-intersects outputs/sample.gdb/Intersects
 ```
 
-**Option B: Automated Setup Script**
-Run the automated environment installer:
-```powershell
-python scripts/setup_environment.py
-```
-
-### Step 2: Open in ArcGIS Pro
-1. Launch **ArcGIS Pro**.
-2. In the **Catalog** pane, right-click **Toolboxes** > **Add Toolbox**.
-3. Select [`RiverAnalysisTools.pyt`](RiverAnalysisTools.pyt) from this directory.
-*(Alternatively, simply open `River_Migration.aprx` which already has the toolbox linked!)*
-
-### Step 3: Run with Sample Data
-1. Expand `RiverAnalysisTools.pyt` and open **1. River Bank Change Analysis**.
-2. Configure parameters using the provided `sample_data/`:
-   * **Left Bank**: `sample_data/left_bank.shp`
-   * **Right Bank**: `sample_data/right_bank.shp`
-   * **Date Field**: `Year`
-   * **Transect Spacing**: `100` meters
-   * **Output Workspace**: Your local `.gdb`
-3. Click **Run**!
+Full ArcGIS Pro, GUI layout, Environments & CLI guide: [docs/user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md](docs/user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md).
 
 ---
 
-## 📖 Comprehensive Documentation
+## How Cloud STAC Works & Satellite Credentials
 
-| Document | Format | Description |
-| :--- | :---: | :--- |
-| **[RiverAnalysisTools User Guide (v2.0)](documentation/RiverAnalysisTools_UserGuide_v2.pdf)** | **PDF** | Complete 11-part executive engineering manual & forensic interpretation handbook. |
-| **[RiverAnalysisTools User Guide (v2.0)](documentation/RiverAnalysisTools_UserGuide_v2.docx)** | **DOCX** | Full Microsoft Word publication document with corporate styling. |
-| **[Master Markdown Guide](documentation/RiverAnalysisTools_UserGuide_v2.md)** | **MD** | Raw technical reference markdown source. |
+Tool `1.1` (`extract` / `RiverBodyExtractor`) defaults to **`Cloud STAC (Sentinel-2 & Landsat)`**, which requires **zero login, account, or API token**:
 
-To rebuild the Word and PDF documents at any time, run:
+- **Primary Imagery — Sentinel-2 L2A (10 m):** Streamed directly as Cloud-Optimized GeoTIFFs (COGs) from the free public **Element 84 Earth Search** STAC catalog on AWS Open Data.
+- **Automatic Void Infill — Landsat-8/9 C2 L2 (30 m):** When clouds or missing pixels cover $\ge 2\%$ of the river corridor, gaps are automatically filled using free public Landsat Collection 2 Level-2 COGs from **Microsoft Planetary Computer** via anonymous SAS tokens (no sign-in needed).
+- **Optional Rate-Limit Boost:** For very large multi-year or continental runs, you can optionally supply a Planetary Computer subscription key (`PC_SDK_SUBSCRIPTION_KEY` / `pc_subscription_key`) to raise Planetary Computer SAS rate limits.
+
+Alternative acquisition modes:
+- **`Direct Download (Copernicus CDSE + USGS M2M)`:** Downloads selective spectral bands directly into a local folder using your CDSE and/or USGS M2M accounts.
+- **`Local Imagery Folder`:** Runs completely offline against pre-downloaded Sentinel-2/Landsat GeoTIFFs.
+
+When using **Direct Download** (or an optional Planetary Computer key), credentials are resolved in precedence order:
+1. Explicit Python API kwargs / Tool `1.1` parameters (`GPStringHidden` masked in ArcGIS Pro GUI & history).
+2. Environment variables (`CDSE_CLIENT_ID`, `CDSE_CLIENT_SECRET`, `CDSE_USERNAME`, `CDSE_PASSWORD`, `USGS_USERNAME`, `USGS_TOKEN` / `USGS_APP_TOKEN`, `PC_SDK_SUBSCRIPTION_KEY`).
+3. Explicit JSON path passed via `credentials_file` / `RIVER_ANALYSIS_CREDS`.
+4. User config `~/.config/river_analysis/api_credentials.json` (copy [`scripts/api_credentials.json.example`](scripts/api_credentials.json.example) outside the repository).
+
+> Never commit `scripts/api_credentials.json` or raw API tokens to git. Both `.gitignore` and `river_analysis.credentials` enforce strict secret exclusion and `***REDACTED***` log masking.
+
+---
+
+## River Configuration (No YAML Required — Optional Reusable YAML)
+
+You **do not need to hand-write a YAML file** to configure seasonal windows, cloud ceilings, Otsu water-threshold rails, exclusion masks, or channel clearance. Every river setting works natively across all three interfaces:
+
+- **ArcGIS Pro GUI (Tool `1.1`):** Expand **`River Configuration (Optional)`** to set `Season Start` / `Season End` (`MM-DD`, defaults `10-15` / `11-30`), `Max Cloud Cover (%)` (default `60.0`), `Otsu Rail Min` / `Max` (`-0.08` / `0.15`), `Exclusion Polygons` (lakes/reservoirs/oxbows to exclude), and `Min Channel Clearance (m)` (default `30.0`).
+- **CLI (`river-analysis extract`):** Pass inline flags directly:
+  ```bash
+  river-analysis extract \
+    --guide-polyline my_river.shp --start-year 2022 --end-year 2022 \
+    --season-start 11-01 --season-end 12-15 --max-cloud-cover-pct 45 \
+    --otsu-rail-min -0.05 --otsu-rail-max 0.15 \
+    --exclusion-polygons lakes.gpkg/reservoirs --min-channel-clearance-m 30 \
+    --export-config-yaml my_river_config.yaml \
+    --out-gdb outputs/my_river.gpkg
+  ```
+- **Python API (`extract_banklines`):** Pass the matching keyword arguments (`season_start`, `season_end`, `max_cloud_cover_pct`, `otsu_rail_min`, `otsu_rail_max`, `exclusion_polygons`, `min_channel_clearance_m`, `geomorphic_regimes`, `export_config_yaml`).
+- **Reusable YAML Files (Optional):** Pass `export_config_yaml` (or `--export-config-yaml` / `Export River Config YAML` in Tool `1.1`) to save your resolved settings to a clean `.yaml` file for reproducibility or team sharing. Reload it later via `river_config` / `--river-config` / `river_config_yaml` — any inline parameter you specify overrides the YAML value.
+
+---
+
+## Using RiverAnalysisTool with AI Coding Agents
+
+This repository ships a progressive-disclosure **AI Agent Skill package** so coding agents can inspect your environment, run `river-analysis doctor`, extract banklines, analyze change/morphometrics, forecast migration, and troubleshoot issues using verified CLI flags and Python APIs:
+
+| AI Coding Agent | Discovery / Skill Path |
+| :--- | :--- |
+| **Antigravity** | [`.agents/skills/river-analysis/SKILL.md`](.agents/skills/river-analysis/SKILL.md) (canonical skill + [`references/`](.agents/skills/river-analysis/references/)) |
+| **OpenAI Codex** | [`AGENTS.md`](AGENTS.md) → [`.agents/skills/river-analysis/SKILL.md`](.agents/skills/river-analysis/SKILL.md) |
+| **Claude Code** | [`CLAUDE.md`](CLAUDE.md) and [`.claude/skills/river-analysis/SKILL.md`](.claude/skills/river-analysis/SKILL.md) (pointer shim) |
+| **GitHub Copilot** | [`.github/copilot-instructions.md`](.github/copilot-instructions.md) |
+
+The canonical skill uses progressive disclosure with four focused references under `.agents/skills/river-analysis/references/`:
+- [`extraction.md`](.agents/skills/river-analysis/references/extraction.md) — Part 1 Cloud STAC, native River Config vs. YAML, storage modes & mega-corridors
+- [`analysis.md`](.agents/skills/river-analysis/references/analysis.md) — Part 2 bank change, custom periods, 29-field morphometrics & fluvial dynamics
+- [`forecasting.md`](.agents/skills/river-analysis/references/forecasting.md) — Part 3 coupled ML/Kalman forecasting, CQR corridors, summary tables & 300-DPI plots
+- [`troubleshooting.md`](.agents/skills/river-analysis/references/troubleshooting.md) — `doctor`, credentials precedence, GeoPackage `main.` layers, memory/tiling & `GpMessages/` logs
+
+---
+
+## Documentation & Research Index
+
+| Document | Scope |
+| :--- | :--- |
+| [docs/README.md](docs/README.md) | Documentation hub, architecture flowchart & reading guide |
+| [docs/user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md](docs/user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md) | ArcGIS Pro `.pyt` GUI layout, Cloud STAC, River Config, Environments, parameter tuning & CLI guide |
+| [docs/api/PYTHON_LIBRARY_GUIDE.md](docs/api/PYTHON_LIBRARY_GUIDE.md) | Open-source `river_analysis` Python API, `river-analysis` CLI & parity matrix |
+| [docs/PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md](docs/PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md) | Master technical reference across Parts 1–3, 24-layer GDB contract & known limitations (`D1–D14`) |
+| [docs/article/PAPER_1_BANKLINE_EXTRACTION.md](docs/article/PAPER_1_BANKLINE_EXTRACTION.md) | Research manuscript blueprint — Part 1 global river extraction methodology, hyperparameters & continental proof |
+| [docs/article/PAPER_2_CHANGE_AND_FORECASTING.md](docs/article/PAPER_2_CHANGE_AND_FORECASTING.md) | Research manuscript blueprint — Part 2 historical change/morphometrics & Part 3 ML migration forecasting |
+| [docs/retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md](docs/retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md) | Chronological Architecture Decision Records (`ADR-001`–`ADR-016`) |
+| [docs/experiments/EXPERIMENT_LEDGER.md](docs/experiments/EXPERIMENT_LEDGER.md) | Verified ledger of strict-causal ML benchmarks, Before/After hardening proofs, water-mask recipes & continental runs ([`experiment_registry.csv`](docs/experiments/experiment_registry.csv)) |
+| [docs/rivers/RIVER_BENCHMARK_COMPENDIUM.md](docs/rivers/RIVER_BENCHMARK_COMPENDIUM.md) | Inventory of Ganga, Brahmaputra–Jamuna, Yangtze, Ucayali & Yamuna `sample_data` ([`river_inventory.yaml`](docs/rivers/river_inventory.yaml)) |
+
+### Scientific Defensibility Audits & Empirical Case-Study Gallery
+
+| Report / Figure | Scope |
+| :--- | :--- |
+| [docs/audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md](docs/audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md) | Peer-review synthesis, 92-DOI verification scorecard, and Version 1 (Beta) verified resolution & Before/After proof matrix |
+| [docs/audit/AUDIT_PART1_EXTRACTION_SCIENTIFIC_DEFENSIBILITY.md](docs/audit/AUDIT_PART1_EXTRACTION_SCIENTIFIC_DEFENSIBILITY.md) | Part 1 (Tool `1.1`) algorithmic, radiometric, HAND terrain, geomorphic & computational-geometry audit (Verified Fixed in V1) |
+| [docs/audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md](docs/audit/AUDIT_PART2_MORPHOMETRICS_SCIENTIFIC_DEFENSIBILITY.md) | Part 2 (Tools `2.1`–`2.4`) DSAS statistics, 29 morphometrics, scale-invariance & physical LoD regime audit (Verified Fixed in V1) |
+| [docs/audit/AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md](docs/audit/AUDIT_PART3_FORECASTING_SCIENTIFIC_DEFENSIBILITY.md) | Part 3 (Tools `3.1`–`3.2`) causal ML, Kalman filter, CQR conformal uncertainty, spatial CV & reporting audit (Verified Fixed in V1) |
+| [docs/audit/EMPIRICAL_STEP_BY_STEP_CASE_STUDIES.md](docs/audit/EMPIRICAL_STEP_BY_STEP_CASE_STUDIES.md) | Step-by-step good, challenging & edge-case atlas across Brahmaputra, Yangtze, Ucayali & `sample_data` |
+
+- **Version 1 (Beta) Before vs. After Proof Figures & Empirical Audit Gallery (`docs/figures/audit/`):**
+  - [Version 1 Part 1 Proof: CRS Bias Elimination, HAND Barrier & Wet-Edge Adherence (`v1_before_after_part1_extraction`)](docs/figures/audit/v1_before_after_part1_extraction.png)
+  - [Version 1 Part 2 Proof: Scale-Invariance, UTM Reprojection, LoD & Omega Disambiguation (`v1_before_after_part2_morphometrics`)](docs/figures/audit/v1_before_after_part2_morphometrics.png)
+  - [Version 1 Part 3 Proof: Causal ML, Growing CQR Horizons, Narrow-River Scaling & Spatial CV (`v1_before_after_part3_forecasting`)](docs/figures/audit/v1_before_after_part3_forecasting.png)
+  - [Version 1 Ghaghra Strict-Causal Benchmark & Scaling Curves (`v1_before_after_ghaghra_ml_and_scaling`)](docs/figures/audit/v1_before_after_ghaghra_ml_and_scaling.png)
+  - [Steps 1–2: Floodplain Pond Rejection vs. Edge Pockets (`audit_fig01`)](docs/figures/audit/audit_fig01_step1_step2_ponds_good_vs_edge.png)
+  - [Steps 3–4: Majuli Mega-Islands, Bridges & Gezhouba Dam Weld (`audit_fig02`)](docs/figures/audit/audit_fig02_step3_step4_islands_bridges_dam_weld.png)
+  - [Steps 5–8: Wuhan Confluence Resection & Ucayali Loop Pruning (`audit_fig03`)](docs/figures/audit/audit_fig03_step5_step6_step8_loop_pruning.png)
+  - [Step 9: Wet-Edge Alignment & Dual-Track Divergence (`audit_fig04`)](docs/figures/audit/audit_fig04_step9_wet_edge_good_vs_bad.png)
+  - [Parts 2–3: Transects, Regimes & Coupled Forecasting on `sample_data/` (`audit_fig05`)](docs/figures/audit/audit_fig05_part2_part3_transects_regimes_forecast.png)
+
+---
+
+## Running Automated Tests
+
+```bash
+# Core open-source library, native config UX, ArcGIS toolbox metadata/validation, and parity tests
+pytest -v tests/test_pylib_zero_arcpy.py tests/test_native_config_and_ux.py tests/test_toolbox_metadata_and_validation.py tests/test_pylib_vs_toolbox_parity.py
+
+# Unit/config/CRS/STAC/logging suites
+pytest -v tests/test_utils_config.py tests/test_utils_crs.py tests/test_nogee_pipeline.py tests/test_runtime_and_logging.py
+```
+
+To rebuild the Word/PDF user manual or tidy untracked root clutter safely:
 ```powershell
 python scripts/build_documentation.py
+pwsh -NoProfile -File scripts/maintenance/organize_local_assets.ps1            # Dry-run preview (default)
+pwsh -NoProfile -File scripts/maintenance/organize_local_assets.ps1 -Execute   # Refuses if ArcGISPro/python is active
 ```
-
----
-
-## 📦 User-Focused Distribution Packaging
-
-To generate a pristine, standalone, and shareable release ZIP tailored specifically for end-users, run:
-```powershell
-python scripts/package_release.py
-```
-This automatically produces `dist/RiverAnalysisTools_v2.0_Distribution.zip` (~5.5 MB), which bundles:
-* **The Master ArcGIS Pro Python Toolbox** (`RiverAnalysisTools.pyt`) + 8 complete XML metadata files.
-* **Pre-configured ArcGIS Pro Project** (`River_Migration.aprx`) ready for immediate execution.
-* **Multi-epoch validation dataset** in `sample_data/` with clear setup instructions.
-* **Full Executive User Manual** in `documentation/` (`RiverAnalysisTools_UserGuide_v2.pdf` and `.docx`).
-* **Clean User Quick Start Guide** (`README.md`) and environment installers (`requirements.txt`, `environment.yml`).
-
-All internal developer utilities (`package_release.py`, `build_documentation.py`, `update_toolbox_metadata.py`), automated test suites (`test/`), internal benchmarks, and legacy v1 documents are **strictly excluded** from the distribution package.
-
----
-
-## 🧪 Automated Testing
-All core algorithms, kinematic equations, and parameter validators are covered by automated unit tests:
-```powershell
-python -m unittest discover -s test -p "test_*.py"
-```
-*Current Status*: **74 passed, 0 failed (100% pass rate)**.
-
----
-
-## 👤 Author & Acknowledgments
-* **Author**: Raihan Ahmad Khan ([raihanahmadkhan@gmail.com](mailto:raihanahmadkhan@gmail.com)) | Aadil Hamid Ganie ([aadilhamid3079@gmail.com](mailto:aadilhamid3079@gmail.com))
-* **Recognition**: Awarded **2nd Prize** in the **Esri India Young Scholar Program (2024)**.
-* **License**: [Apache 2.0 Open Source License](LICENSE).

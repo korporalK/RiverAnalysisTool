@@ -1,0 +1,1581 @@
+# -*- coding: utf-8 -*-
+"""
+river_analysis.change
+=====================
+
+Tools 2.1 & 2.2: Pure-Python (ZERO ArcPy) River Bank Change Analysis (`analyze_bank_change`)
+and Custom Period Change Calculator (`calculate_custom_period_change`).
+"""
+
+from __future__ import annotations
+
+import datetime
+import logging
+import math
+import os
+import warnings
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+
+import numpy as np
+import pandas as pd
+import pyproj
+import shapely
+from scipy.stats import linregress
+from shapely.geometry import LineString, MultiLineString, Point
+from shapely.ops import nearest_points, substring, transform as shp_transform, unary_union
+from shapely.strtree import STRtree
+
+from river_analysis.crs import DynamicUTMTransformer
+from river_analysis.io import (
+    VectorLayer,
+    parse_date_value,
+    parse_linear_unit,
+    read_vector,
+    write_vector,
+)
+
+logger = logging.getLogger(__name__)
+
+_WEB_MERCATOR_EPSGS = frozenset({3857, 3785, 900913, 102100, 102113})
+_EARTH_RADIUS_M = 6378137.0
+
+
+@dataclass
+class BankChangeResult:
+    """Structured result from `analyze_bank_change` (Tool 1)."""
+
+    transects_path: str
+    baseline_path: Optional[str]
+    intersects_path: Optional[str]
+    n_transects: int
+    years: List[int]
+    crs_epsg: Optional[int]
+    morphometry: Dict[str, float]
+    transects_df: pd.DataFrame = field(repr=False, default_factory=pd.DataFrame)
+    dates: List[datetime.date] = field(default_factory=list)
+    reprojected_from_3857: bool = False
+    source_crs_epsg: Optional[int] = None
+    orientation_info: Dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def transect_count(self) -> int:
+        return self.n_transects
+
+
+def is_web_mercator_crs(crs: Optional[pyproj.CRS]) -> bool:
+    """Returns True if `crs` is Web Mercator / Pseudo-Mercator (EPSG:3857 or equivalent)."""
+    if crs is None:
+        return False
+    try:
+        epsg = crs.to_epsg()
+        if epsg in _WEB_MERCATOR_EPSGS:
+            return True
+    except Exception:
+        pass
+    name_low = (crs.name or "").lower()
+    if "transverse" in name_low or "utm" in name_low:
+        return False
+    if "pseudo" in name_low or "web mercator" in name_low or "auxiliary sphere" in name_low:
+        return True
+    if "mercator" in name_low:
+        return True
+    try:
+        wkt_low = (crs.to_wkt() or "").lower()
+        if "pseudo_mercator" in wkt_low or "mercator_auxiliary_sphere" in wkt_low or 'id["epsg",3857]' in wkt_low:
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def compute_web_mercator_scale_k(y_coords: Sequence[float]) -> np.ndarray:
+    """Inverse Web Mercator linear scale factor `cos(phi) = sech(y / R)`."""
+    arr = np.asarray(y_coords, dtype=np.float64)
+    if arr.size == 0:
+        return arr
+    return 1.0 / np.cosh(np.clip(arr / _EARTH_RADIUS_M, -1.5, 1.5))
+
+
+def _mean_layer_centroid(layers: Sequence[Optional[VectorLayer]]) -> Optional[Tuple[float, float]]:
+    xs: List[float] = []
+    ys: List[float] = []
+    for vl in layers:
+        if vl is None:
+            continue
+        for g in vl.geometries:
+            if g is not None and not g.is_empty:
+                c = g.centroid
+                if math.isfinite(c.x) and math.isfinite(c.y):
+                    xs.append(float(c.x))
+                    ys.append(float(c.y))
+    if not xs:
+        return None
+    return float(np.mean(xs)), float(np.mean(ys))
+
+
+def reproject_layers_if_web_mercator(
+    layers: Sequence[Optional[VectorLayer]],
+    context_label: str = "Part 2",
+) -> Tuple[List[Optional[VectorLayer]], Dict[str, Any]]:
+    """
+    Auto-detects Web Mercator (`EPSG:3857`) on input layers and reprojects them
+    internally to local UTM via `DynamicUTMTransformer` so all linear, curvature,
+    area, and rate computations are free of secant-latitude distortion.
+    """
+    primary = next((vl for vl in layers if vl is not None and len(vl) > 0), None)
+    if primary is None:
+        return list(layers), {
+            "reprojected_from_3857": False,
+            "source_crs_epsg": None,
+            "crs_epsg": None,
+            "pre_reprojection_scale_k": 1.0,
+        }
+
+    src_epsg = primary.epsg
+    if not is_web_mercator_crs(primary.crs):
+        return list(layers), {
+            "reprojected_from_3857": False,
+            "source_crs_epsg": src_epsg,
+            "crs_epsg": src_epsg,
+            "pre_reprojection_scale_k": 1.0,
+        }
+
+    centroid = _mean_layer_centroid(layers)
+    if centroid is None:
+        return list(layers), {
+            "reprojected_from_3857": False,
+            "source_crs_epsg": src_epsg,
+            "crs_epsg": src_epsg,
+            "pre_reprojection_scale_k": 1.0,
+        }
+
+    cx, cy = centroid
+    src_crs_str = f"EPSG:{src_epsg}" if src_epsg else primary.crs.to_wkt()
+    utm_tf = DynamicUTMTransformer(from_crs=src_crs_str)
+    if utm_tf._to_wgs84 is not None:
+        ref_lon, ref_lat = utm_tf._to_wgs84(cx, cy)
+    else:
+        to_wgs = pyproj.Transformer.from_crs(primary.crs, pyproj.CRS("EPSG:4326"), always_xy=True).transform
+        ref_lon, ref_lat = to_wgs(cx, cy)
+
+    utm_zone, utm_epsg = utm_tf.get_zone_and_epsg(ref_lon, ref_lat)
+    utm_crs = pyproj.CRS.from_epsg(utm_epsg)
+    pre_scale_k = float(compute_web_mercator_scale_k([cy])[0])
+
+    warn_msg = (
+        f"[{context_label}] Input layer(s) are in EPSG:3857 (Web Mercator; "
+        f"latitude scale factor k={pre_scale_k:.4f}). Auto-reprojected internally to "
+        f"local UTM EPSG:{utm_epsg} (Zone {utm_zone}) via DynamicUTMTransformer "
+        f"(Scale_Correction_k=1.0)."
+    )
+    logger.warning(warn_msg)
+    warnings.warn(warn_msg, UserWarning, stacklevel=3)
+
+    out_layers: List[Optional[VectorLayer]] = []
+    for vl in layers:
+        if vl is None:
+            out_layers.append(None)
+            continue
+        if vl.crs == primary.crs:
+            reproj_geoms = [
+                utm_tf.project_geometry_to_local_utm(g, ref_lon, ref_lat)
+                if (g is not None and not g.is_empty)
+                else g
+                for g in vl.geometries
+            ]
+        else:
+            tf = pyproj.Transformer.from_crs(vl.crs, utm_crs, always_xy=True).transform
+            reproj_geoms = [
+                shp_transform(tf, g) if (g is not None and not g.is_empty) else g
+                for g in vl.geometries
+            ]
+        out_layers.append(
+            VectorLayer(
+                geometries=reproj_geoms,
+                records=[dict(r) for r in vl.records],
+                crs=utm_crs,
+                layer_name=vl.layer_name,
+                geom_type=vl.geom_type,
+            )
+        )
+
+    return out_layers, {
+        "reprojected_from_3857": True,
+        "source_crs_epsg": src_epsg or 3857,
+        "crs_epsg": utm_epsg,
+        "utm_zone": utm_zone,
+        "pre_reprojection_scale_k": pre_scale_k,
+        "utm_crs": utm_crs,
+    }
+
+
+def pair_complementary_bank_dates(
+    hits: Sequence[Dict[str, Any]],
+    tolerance_days: int = 30,
+) -> Tuple[Dict[datetime.date, datetime.date], Dict[datetime.date, float], List[Tuple[datetime.date, List[datetime.date]]]]:
+    """
+    Pairs near-contemporary complementary single-bank survey dates within
+    `tolerance_days` (e.g., Left bank digitized on 2022-05-06 and Right bank on
+    2022-05-07) into a single shared epoch date and mean fractional year.
+
+    True repeat surveys that both carry Left+Right banks on overlapping transects
+    are kept as distinct sub-annual epochs.
+    """
+    dates_sorted = sorted({h["date"] for h in hits if h.get("date") is not None})
+    if not dates_sorted:
+        return {}, {}, []
+
+    def _frac_year(d: datetime.date) -> float:
+        return float(d.year) + (d - datetime.date(d.year, 1, 1)).days / 365.25
+
+    if tolerance_days <= 0 or len(dates_sorted) < 2:
+        date_map = {d: d for d in dates_sorted}
+        frac_map = {d: _frac_year(d) for d in dates_sorted}
+        return date_map, frac_map, []
+
+    pairs_by_date: Dict[datetime.date, set] = defaultdict(set)
+    sides_by_date: Dict[datetime.date, set] = defaultdict(set)
+    for h in hits:
+        d = h.get("date")
+        if d is None:
+            continue
+        pairs_by_date[d].add((int(h["tid"]), str(h["side"])))
+        sides_by_date[d].add(str(h["side"]))
+
+    clusters: List[List[datetime.date]] = [[dates_sorted[0]]]
+    cur_pairs = set(pairs_by_date[dates_sorted[0]])
+    cur_sides = set(sides_by_date[dates_sorted[0]])
+
+    for d in dates_sorted[1:]:
+        span_days = (d - clusters[-1][0]).days
+        d_pairs = pairs_by_date[d]
+        d_sides = sides_by_date[d]
+        both_full = (cur_sides == {"L", "R"}) and (d_sides == {"L", "R"})
+        overlap_cnt = len(cur_pairs & d_pairs)
+        min_cnt = max(1, min(len(cur_pairs), len(d_pairs)))
+        is_complementary = (overlap_cnt == 0) or (
+            not both_full and (overlap_cnt / float(min_cnt)) <= 0.25
+        )
+        if span_days <= tolerance_days and is_complementary:
+            clusters[-1].append(d)
+            cur_pairs |= d_pairs
+            cur_sides |= d_sides
+        else:
+            clusters.append([d])
+            cur_pairs = set(d_pairs)
+            cur_sides = set(d_sides)
+
+    date_map: Dict[datetime.date, datetime.date] = {}
+    frac_map: Dict[datetime.date, float] = {}
+    paired_groups: List[Tuple[datetime.date, List[datetime.date]]] = []
+    for grp in clusters:
+        if len(grp) == 1:
+            d = grp[0]
+            date_map[d] = d
+            frac_map[d] = _frac_year(d)
+        else:
+            avg_ord = int(round(sum(x.toordinal() for x in grp) / float(len(grp))))
+            rep_date = datetime.date.fromordinal(avg_ord)
+            # Guard against ordinal collision with an adjacent cluster's representative date
+            while rep_date in frac_map:
+                rep_date = rep_date + datetime.timedelta(days=1)
+            mean_frac = sum(_frac_year(x) for x in grp) / float(len(grp))
+            for x in grp:
+                date_map[x] = rep_date
+            frac_map[rep_date] = mean_frac
+            paired_groups.append((rep_date, grp))
+    return date_map, frac_map, paired_groups
+
+
+def disambiguate_bank_hits(
+    hits: Sequence[Dict[str, Any]],
+    sorted_tids: Optional[Sequence[int]] = None,
+    policy: str = "continuity",
+) -> Dict[Tuple[int, Any, str], Dict[str, Any]]:
+    """
+    Deterministic multi-hit disambiguation shared across Tools 2.1, 2.2, and 2.3.
+
+    Each item in `hits` must provide keys: `"tid"` (int), `"date"` (hashable date/epoch),
+    `"side"` (`"L"` or `"R"`), and `"dist"` (float distance along transect ray or to baseline).
+
+    Policies:
+      - `"continuity"` (default): uses unambiguous single-hit transects for each
+        `(date, side)` to interpolate a continuous reference trajectory along `TransectID`,
+        then selects the hit closest to the interpolated reference (breaking ties by
+        outer envelope: `max` for `"L"`, `min` for `"R"`). Falls back cleanly to
+        `"outer_envelope"` if no single-hit anchors exist.
+      - `"outer_envelope"`: deterministic outer bank envelope (`max(dist)` for `"L"`,
+        `min(dist)` for `"R"`).
+    """
+    pol = str(policy or "continuity").strip().lower()
+    if pol not in ("continuity", "outer_envelope"):
+        pol = "continuity"
+
+    grouped_sd: Dict[Tuple[Any, str], Dict[int, List[Dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
+    all_tids = set(sorted_tids) if sorted_tids is not None else set()
+    for h in hits:
+        tid = int(h["tid"])
+        all_tids.add(tid)
+        grouped_sd[(h["date"], h["side"])][tid].append(h)
+
+    tid_order = sorted(all_tids)
+    tid_to_pos = {tid: idx for idx, tid in enumerate(tid_order)}
+    selected: Dict[Tuple[int, Any, str], Dict[str, Any]] = {}
+
+    def _outer_best(cands: List[Dict[str, Any]], side: str) -> Dict[str, Any]:
+        if side == "L":
+            return max(cands, key=lambda c: float(c["dist"]))
+        return min(cands, key=lambda c: float(c["dist"]))
+
+    for (dt_key, side), by_tid in grouped_sd.items():
+        anchor_pos: List[float] = []
+        anchor_dist: List[float] = []
+        if pol == "continuity":
+            for tid in tid_order:
+                cands = by_tid.get(tid)
+                if cands and len(cands) == 1:
+                    anchor_pos.append(float(tid_to_pos[tid]))
+                    anchor_dist.append(float(cands[0]["dist"]))
+
+        for tid, cands in by_tid.items():
+            if len(cands) == 1:
+                selected[(tid, dt_key, side)] = cands[0]
+            elif pol == "continuity" and len(anchor_pos) >= 1:
+                ref_d = float(np.interp(float(tid_to_pos[tid]), anchor_pos, anchor_dist))
+                if side == "L":
+                    best = min(cands, key=lambda c: (abs(float(c["dist"]) - ref_d), -float(c["dist"])))
+                else:
+                    best = min(cands, key=lambda c: (abs(float(c["dist"]) - ref_d), float(c["dist"])))
+                selected[(tid, dt_key, side)] = best
+            else:
+                selected[(tid, dt_key, side)] = _outer_best(cands, side)
+
+    return selected
+
+
+def _to_single_line(geom: Any) -> LineString:
+    if isinstance(geom, LineString):
+        return geom
+    if isinstance(geom, MultiLineString):
+        return max(geom.geoms, key=lambda g: g.length)
+    raise ValueError(f"Expected LineString or MultiLineString, got {type(geom).__name__}")
+
+
+def _merge_lines_to_single(geoms: Sequence[Any]) -> Optional[LineString]:
+    valid = [g for g in geoms if g is not None and not g.is_empty]
+    if not valid:
+        return None
+    parts: List[LineString] = []
+    for g in valid:
+        if isinstance(g, LineString):
+            parts.append(g)
+        elif isinstance(g, MultiLineString):
+            parts.extend(list(g.geoms))
+    if not parts:
+        return None
+    if len(parts) == 1:
+        return parts[0]
+    merged = shapely.ops.linemerge(parts)
+    if isinstance(merged, LineString):
+        return merged
+    if isinstance(merged, MultiLineString):
+        coords: List[Tuple[float, float]] = []
+        for p in merged.geoms:
+            coords.extend(list(p.coords))
+        return LineString(coords)
+    return parts[0]
+
+
+def smooth_polyline_gaussian(
+    geom: Union[LineString, MultiLineString],
+    tolerance_m: float,
+) -> Union[LineString, MultiLineString]:
+    """
+    Scale-invariant arc-length Gaussian convolution smoothing with endpoint taper
+    followed by topology-preserving Douglas-Peucker simplification.
+
+    Note: Unlike ArcGIS `SmoothLine(..., "PAEK")` (Bodansky et al., 2002 local
+    polynomial regression), this uses an explicit Gaussian kernel over uniform
+    arc-length samples; `smooth_polyline_paek` is retained as a backward-compatible alias.
+    """
+    if geom is None or geom.is_empty or float(tolerance_m) <= 0.0:
+        return geom
+    if isinstance(geom, MultiLineString):
+        return MultiLineString([smooth_polyline_gaussian(g, tolerance_m) for g in geom.geoms])
+    if not isinstance(geom, LineString):
+        return geom
+    total_len = float(geom.length)
+    if total_len <= 1e-3 or len(geom.coords) < 3:
+        return geom
+
+    # Scale-invariant arc-length sampling step (works identically from 10 m creeks to 10 km mega-rivers)
+    step = max(0.05, min(100.0, max(float(tolerance_m) / 20.0, total_len / 4000.0)))
+    n_pts = max(5, min(8000, int(math.ceil(total_len / step)) + 1))
+    s_grid = np.linspace(0.0, total_len, n_pts)
+    pts = np.asarray([geom.interpolate(float(s)).coords[0][:2] for s in s_grid], dtype=np.float64)
+
+    ds = max(total_len / max(n_pts - 1, 1), 1e-6)
+    sigma_steps = max(1.0, (float(tolerance_m) * 0.25) / ds)
+    k_half = min(n_pts // 2, max(2, int(round(3.0 * sigma_steps))))
+    if k_half < 2 or len(pts) <= 4:
+        return geom
+
+    kx = np.arange(-k_half, k_half + 1, dtype=np.float64)
+    kernel = np.exp(-0.5 * (kx / sigma_steps) ** 2)
+    kernel /= kernel.sum()
+
+    pad = np.pad(pts, ((k_half, k_half), (0, 0)), mode="edge")
+    sm_x = np.convolve(pad[:, 0], kernel, mode="valid")
+    sm_y = np.convolve(pad[:, 1], kernel, mode="valid")
+
+    taper_n = max(2.0, min(8.0, float(n_pts) * 0.1))
+    idx = np.arange(n_pts, dtype=np.float64)
+    taper = np.minimum(1.0, idx / taper_n) * np.minimum(1.0, (n_pts - 1.0 - idx) / taper_n)
+    out_x = taper * sm_x + (1.0 - taper) * pts[:, 0]
+    out_y = taper * sm_y + (1.0 - taper) * pts[:, 1]
+    out_x[0], out_y[0] = pts[0, 0], pts[0, 1]
+    out_x[-1], out_y[-1] = pts[-1, 0], pts[-1, 1]
+
+    out_line = LineString(list(zip(out_x.tolist(), out_y.tolist())))
+    simp_tol = max(1e-3, min(10.0, float(tolerance_m) * 0.002))
+    return out_line.simplify(simp_tol, preserve_topology=True)
+
+
+# Backward-compatible alias
+smooth_polyline_paek = smooth_polyline_gaussian
+
+
+def _select_most_recent_geoms(vl: VectorLayer, date_field: str) -> Tuple[List[LineString], datetime.date]:
+    latest_date: Optional[datetime.date] = None
+    grouped: Dict[datetime.date, List[LineString]] = defaultdict(list)
+    for geom, rec in zip(vl.geometries, vl.records):
+        if geom is None or geom.is_empty:
+            continue
+        d = parse_date_value(rec.get(date_field))
+        if d is None:
+            continue
+        grouped[d].append(_to_single_line(geom))
+        if latest_date is None or d > latest_date:
+            latest_date = d
+    if latest_date is None or not grouped:
+        raise ValueError(f"Could not find any valid dates in date field {date_field!r}.")
+    return grouped[latest_date], latest_date
+
+
+def _reverse_geom(geom: BaseGeometry) -> BaseGeometry:
+    if isinstance(geom, LineString):
+        return shapely.reverse(geom)
+    if isinstance(geom, MultiLineString):
+        return MultiLineString([shapely.reverse(g) for g in reversed(list(geom.geoms))])
+    return geom
+
+
+def enforce_upstream_to_downstream_banks(
+    left_vl: Optional[VectorLayer],
+    right_vl: VectorLayer,
+    date_field: str,
+) -> Tuple[Optional[VectorLayer], VectorLayer, Dict[str, Any]]:
+    """
+    Automatic bank vertex-ordering guard using the fluvial right-hand bank rule:
+    looking downstream along the right bank tangent `t`, the left bank must lie
+    to the left (`t x (q_L - p_R) > 0`). If `median(cross) < 0`, the right bank
+    was digitized downstream-to-upstream and all bank geometries are auto-reversed
+    and longitudinally aligned upstream-to-downstream.
+    """
+    info: Dict[str, Any] = {
+        "right_reversed": False,
+        "left_reversed": False,
+        "median_cross": None,
+    }
+    if right_vl is None or len(right_vl) == 0:
+        return left_vl, right_vl, info
+
+    try:
+        ref_r_geoms, ref_date = _select_most_recent_geoms(right_vl, date_field)
+    except Exception:
+        ref_r_geoms = [_to_single_line(g) for g in right_vl.geometries if g is not None and not g.is_empty]
+        ref_date = None
+
+    ref_r = _merge_lines_to_single(ref_r_geoms)
+    if ref_r is None or ref_r.length <= 0:
+        return left_vl, right_vl, info
+
+    # Align all right-bank epochs consistently with ref_r before testing right-hand rule
+    r_s = Point(ref_r.coords[0])
+    r_e = Point(ref_r.coords[-1])
+    aligned_r_geoms: List[Optional[BaseGeometry]] = []
+    for g in right_vl.geometries:
+        if g is None or g.is_empty:
+            aligned_r_geoms.append(g)
+            continue
+        sg = _to_single_line(g)
+        gs, ge = Point(sg.coords[0]), Point(sg.coords[-1])
+        if (gs.distance(r_e) + ge.distance(r_s)) < (gs.distance(r_s) + ge.distance(r_e)):
+            aligned_r_geoms.append(_reverse_geom(g))
+        else:
+            aligned_r_geoms.append(g)
+
+    need_flip_r = False
+    if left_vl is not None and len(left_vl) > 0:
+        ref_l_geoms: List[LineString] = []
+        if ref_date is not None:
+            for g, rec in zip(left_vl.geometries, left_vl.records):
+                if g is not None and not g.is_empty and parse_date_value(rec.get(date_field)) == ref_date:
+                    ref_l_geoms.append(_to_single_line(g))
+        if not ref_l_geoms:
+            try:
+                ref_l_geoms, _ = _select_most_recent_geoms(left_vl, date_field)
+            except Exception:
+                ref_l_geoms = [_to_single_line(g) for g in left_vl.geometries if g is not None and not g.is_empty]
+
+        ref_l = _merge_lines_to_single(ref_l_geoms)
+        if ref_l is not None and ref_l.length > 0:
+            eps = min(max(1e-3, ref_r.length * 0.005), 25.0)
+            crosses: List[float] = []
+            for d in np.linspace(0.1 * ref_r.length, 0.9 * ref_r.length, 21):
+                p_r = ref_r.interpolate(float(d))
+                p_b = ref_r.interpolate(max(0.0, float(d) - eps))
+                p_a = ref_r.interpolate(min(ref_r.length, float(d) + eps))
+                tx, ty = p_a.x - p_b.x, p_a.y - p_b.y
+                t_norm = math.hypot(tx, ty)
+                if t_norm <= 1e-9:
+                    continue
+                tx /= t_norm
+                ty /= t_norm
+                _, q_l = nearest_points(p_r, ref_l)
+                crosses.append(tx * (q_l.y - p_r.y) - ty * (q_l.x - p_r.x))
+            if crosses:
+                med_cross = float(np.median(crosses))
+                info["median_cross"] = med_cross
+                if med_cross < 0.0:
+                    need_flip_r = True
+                    info["right_reversed"] = True
+                    warn_msg = (
+                        "Bank vertex-ordering guard detected downstream-to-upstream digitization "
+                        f"(median cross={med_cross:.3f} < 0); auto-reversing banklines to upstream-to-downstream."
+                    )
+                    logger.warning(warn_msg)
+                    warnings.warn(warn_msg, UserWarning, stacklevel=2)
+
+    if need_flip_r:
+        aligned_r_geoms = [
+            _reverse_geom(g) if (g is not None and not g.is_empty) else g
+            for g in aligned_r_geoms
+        ]
+        ref_r = _reverse_geom(ref_r)
+        r_s = Point(ref_r.coords[0])
+        r_e = Point(ref_r.coords[-1])
+
+    out_right_vl = VectorLayer(
+        geometries=aligned_r_geoms,
+        records=[dict(r) for r in right_vl.records],
+        crs=right_vl.crs,
+        layer_name=right_vl.layer_name,
+        geom_type=right_vl.geom_type,
+    )
+
+    out_left_vl = left_vl
+    if left_vl is not None and len(left_vl) > 0:
+        aligned_l_geoms: List[Optional[BaseGeometry]] = []
+        any_l_rev = False
+        for g in left_vl.geometries:
+            if g is None or g.is_empty:
+                aligned_l_geoms.append(g)
+                continue
+            sg = _to_single_line(g)
+            gs, ge = Point(sg.coords[0]), Point(sg.coords[-1])
+            if (gs.distance(r_e) + ge.distance(r_s)) < (gs.distance(r_s) + ge.distance(r_e)):
+                aligned_l_geoms.append(_reverse_geom(g))
+                any_l_rev = True
+            else:
+                aligned_l_geoms.append(g)
+        info["left_reversed"] = any_l_rev
+        out_left_vl = VectorLayer(
+            geometries=aligned_l_geoms,
+            records=[dict(r) for r in left_vl.records],
+            crs=left_vl.crs,
+            layer_name=left_vl.layer_name,
+            geom_type=left_vl.geom_type,
+        )
+
+    return out_left_vl, out_right_vl, info
+
+
+def auto_detect_optimal_morphometry(
+    left_vl: Optional[VectorLayer],
+    right_vl: Optional[VectorLayer],
+    date_field: str,
+    *,
+    offset_w_mult: float = 1.35,
+    baseline_smooth_w_mult: float = 4.0,
+    length_w_p95_mult: float = 1.45,
+    length_margin_w_mult: float = 0.50,
+    transect_smooth_w_mult: float = 15.0,
+    baseline_offset_m: Optional[float] = None,
+    baseline_smoothing_m: Optional[float] = None,
+    transect_length_m: Optional[float] = None,
+    transect_smoothing_m: Optional[float] = None,
+) -> Dict[str, float]:
+    """
+    Scale-invariant morphometric parameterization from contemporary same-epoch
+    bank pairs (`W_mean`, `W_p95`), expressing baseline offset, smoothing, and
+    transect length as dimensionless multiples of `W_mean` with zero hardcoded
+    mega-river metric floors, while honoring any explicit caller overrides.
+    """
+    try:
+        geoms_r: List[LineString] = []
+        if right_vl is not None and len(right_vl) > 0:
+            geoms_r, _ = _select_most_recent_geoms(right_vl, date_field)
+        geoms_l: List[LineString] = []
+        if left_vl is not None and len(left_vl) > 0:
+            try:
+                geoms_l, _ = _select_most_recent_geoms(left_vl, date_field)
+            except Exception:
+                geoms_l = [_to_single_line(g) for g in left_vl.geometries if g is not None and not g.is_empty]
+
+        poly_r = _merge_lines_to_single(geoms_r)
+        poly_l = _merge_lines_to_single(geoms_l)
+        primary = poly_r if poly_r is not None else poly_l
+        if primary is None or primary.length <= 0:
+            reach_fallback = 100.0
+            w_mean = reach_fallback * 0.05
+            w_p95 = w_mean * 1.5
+            w_max = w_mean * 2.0
+        else:
+            reach_len = float(primary.length)
+            # Pair left & right banks strictly on contemporary same-epoch surveys
+            r_by_date: Dict[datetime.date, List[LineString]] = defaultdict(list)
+            l_by_date: Dict[datetime.date, List[LineString]] = defaultdict(list)
+            if right_vl is not None:
+                for g, rec in zip(right_vl.geometries, right_vl.records):
+                    if g is not None and not g.is_empty:
+                        d = parse_date_value(rec.get(date_field))
+                        if d is not None:
+                            r_by_date[d].append(_to_single_line(g))
+            if left_vl is not None:
+                for g, rec in zip(left_vl.geometries, left_vl.records):
+                    if g is not None and not g.is_empty:
+                        d = parse_date_value(rec.get(date_field))
+                        if d is not None:
+                            l_by_date[d].append(_to_single_line(g))
+
+            common_dates = sorted(set(r_by_date.keys()) & set(l_by_date.keys()))
+            epoch_pairs: List[Tuple[LineString, LineString]] = []
+            if common_dates:
+                for d in common_dates:
+                    mr = _merge_lines_to_single(r_by_date[d])
+                    ml = _merge_lines_to_single(l_by_date[d])
+                    if mr is not None and ml is not None and mr.length > 0:
+                        epoch_pairs.append((mr, ml))
+            else:
+                # Fallback to same calendar year if survey days differ slightly between banks
+                r_by_yr: Dict[int, List[LineString]] = defaultdict(list)
+                l_by_yr: Dict[int, List[LineString]] = defaultdict(list)
+                for d, gs in r_by_date.items():
+                    r_by_yr[d.year].extend(gs)
+                for d, gs in l_by_date.items():
+                    l_by_yr[d.year].extend(gs)
+                for yr in sorted(set(r_by_yr.keys()) & set(l_by_yr.keys())):
+                    mr = _merge_lines_to_single(r_by_yr[yr])
+                    ml = _merge_lines_to_single(l_by_yr[yr])
+                    if mr is not None and ml is not None and mr.length > 0:
+                        epoch_pairs.append((mr, ml))
+
+            if not epoch_pairs and poly_r is not None and poly_l is not None:
+                epoch_pairs.append((poly_r, poly_l))
+
+            widths: List[float] = []
+            for mr, ml in epoch_pairs:
+                n_samples = 200
+                for s_dist in np.linspace(0.0, float(mr.length), n_samples):
+                    pt = mr.interpolate(float(s_dist))
+                    dist_w = float(ml.distance(pt))
+                    if dist_w > 0.0:
+                        widths.append(dist_w)
+
+            if widths:
+                w_mean = float(np.mean(widths))
+                w_p95 = float(np.percentile(widths, 95))
+                w_max = float(np.max(widths))
+            else:
+                w_mean = max(1.0, reach_len * 0.05)
+                w_p95 = w_mean * 1.5
+                w_max = w_mean * 2.0
+
+        opt_offset = (
+            float(baseline_offset_m)
+            if baseline_offset_m is not None
+            else round(w_mean * float(offset_w_mult), 2)
+        )
+        opt_b_smooth = (
+            float(baseline_smoothing_m)
+            if baseline_smoothing_m is not None
+            else round(w_mean * float(baseline_smooth_w_mult), 2)
+        )
+        opt_length = (
+            float(transect_length_m)
+            if transect_length_m is not None
+            else round(opt_offset + w_p95 * float(length_w_p95_mult) + w_mean * float(length_margin_w_mult), 2)
+        )
+        opt_t_smooth = (
+            float(transect_smoothing_m)
+            if transect_smoothing_m is not None
+            else round(w_mean * float(transect_smooth_w_mult), 2)
+        )
+
+        return {
+            "offset": float(opt_offset),
+            "b_smooth": float(opt_b_smooth),
+            "length": float(opt_length),
+            "t_smooth": float(opt_t_smooth),
+            "w_mean": float(w_mean),
+            "w_p95": float(w_p95),
+            "w_max": float(w_max),
+        }
+    except Exception:
+        w_mean = 50.0
+        opt_offset = float(baseline_offset_m) if baseline_offset_m is not None else round(w_mean * float(offset_w_mult), 2)
+        opt_b_smooth = float(baseline_smoothing_m) if baseline_smoothing_m is not None else round(w_mean * float(baseline_smooth_w_mult), 2)
+        opt_length = float(transect_length_m) if transect_length_m is not None else round(opt_offset + w_mean * (1.5 * float(length_w_p95_mult) + float(length_margin_w_mult)), 2)
+        opt_t_smooth = float(transect_smoothing_m) if transect_smoothing_m is not None else round(w_mean * float(transect_smooth_w_mult), 2)
+        return {
+            "offset": opt_offset,
+            "b_smooth": opt_b_smooth,
+            "length": opt_length,
+            "t_smooth": opt_t_smooth,
+            "w_mean": w_mean,
+            "w_p95": w_mean * 1.5,
+            "w_max": w_mean * 2.0,
+        }
+
+
+def generate_right_bank_baseline(
+    all_right_geoms: Sequence[Any],
+    ref_right_geoms: Sequence[Any],
+    offset_m: float,
+    smoothing_m: float,
+    left_geoms: Optional[Sequence[Any]] = None,
+) -> LineString:
+    """
+    Constructs a smooth, bank-disjoint baseline on the absolute right flank of the
+    multi-temporal migration envelope using scale-invariant tolerances.
+    """
+    bank_geoms = [_to_single_line(g) for g in all_right_geoms if g is not None and not g.is_empty]
+    ref_geoms = [_to_single_line(g) for g in ref_right_geoms if g is not None and not g.is_empty]
+    if not bank_geoms:
+        raise ValueError("No valid bankline geometries found for baseline generation.")
+
+    ref_line = _merge_lines_to_single(ref_geoms) or bank_geoms[0]
+    start_pt = Point(ref_line.coords[0])
+
+    ref_lb: Optional[LineString] = None
+    if left_geoms:
+        lb_valid = [_to_single_line(g) for g in left_geoms if g is not None and not g.is_empty]
+        if lb_valid:
+            ref_lb = _merge_lines_to_single(lb_valid)
+            if ref_lb is not None and Point(ref_lb.coords[-1]).distance(start_pt) < Point(ref_lb.coords[0]).distance(start_pt):
+                ref_lb = shapely.reverse(ref_lb)
+
+    sample_dist = min(max(float(offset_m) * 2.0, 1.0), ref_line.length * 0.1)
+    rb_p0 = ref_line.coords[0]
+    rb_p_ref = ref_line.interpolate(sample_dist)
+    if ref_lb is not None:
+        lb_p0 = ref_lb.coords[0]
+        lb_p_ref = ref_lb.interpolate(min(sample_dist, ref_lb.length * 0.1))
+        v_entry = (
+            (rb_p_ref.x - rb_p0[0] + lb_p_ref.x - lb_p0[0]) / 2.0,
+            (rb_p_ref.y - rb_p0[1] + lb_p_ref.y - lb_p0[1]) / 2.0,
+        )
+    else:
+        v_entry = (rb_p_ref.x - rb_p0[0], rb_p_ref.y - rb_p0[1])
+    len_entry = math.hypot(v_entry[0], v_entry[1]) or 1.0
+    t_entry = (v_entry[0] / len_entry, v_entry[1] / len_entry)
+    n_entry = (t_entry[1], -t_entry[0])
+
+    rb_pn = ref_line.coords[-1]
+    rb_pn_ref = ref_line.interpolate(max(0.0, ref_line.length - sample_dist))
+    if ref_lb is not None:
+        lb_pn = ref_lb.coords[-1]
+        lb_pn_ref = ref_lb.interpolate(max(0.0, ref_lb.length - sample_dist))
+        v_exit = (
+            (rb_pn[0] - rb_pn_ref.x + lb_pn[0] - lb_pn_ref.x) / 2.0,
+            (rb_pn[1] - rb_pn_ref.y + lb_pn[1] - lb_pn_ref.y) / 2.0,
+        )
+    else:
+        v_exit = (rb_pn[0] - rb_pn_ref.x, rb_pn[1] - rb_pn_ref.y)
+    len_exit = math.hypot(v_exit[0], v_exit[1]) or 1.0
+    t_exit = (v_exit[0] / len_exit, v_exit[1] / len_exit)
+    n_exit = (t_exit[1], -t_exit[0])
+
+    p_start_flank = Point(rb_p0[0] + offset_m * n_entry[0], rb_p0[1] + offset_m * n_entry[1])
+    p_end_flank = Point(rb_pn[0] + offset_m * n_exit[0], rb_pn[1] + offset_m * n_exit[1])
+
+    simp_tol = min(25.0, max(0.05, float(offset_m) * 0.02))
+    buffers = [g.simplify(simp_tol).buffer(offset_m) for g in bank_geoms]
+    corridor = unary_union(buffers)
+    if corridor.geom_type == "MultiPolygon":
+        corridor = max(corridor.geoms, key=lambda p: p.area)
+    boundary = LineString(corridor.exterior.coords)
+
+    d_start = float(boundary.project(p_start_flank))
+    d_end = float(boundary.project(p_end_flank))
+    if d_start < d_end:
+        path_a = substring(boundary, d_start, d_end)
+        p_b1 = substring(boundary, d_end, boundary.length)
+        p_b2 = substring(boundary, 0.0, d_start)
+        path_b = LineString(list(p_b1.coords) + list(p_b2.coords))
+    else:
+        path_a = substring(boundary, d_end, d_start)
+        p_b1 = substring(boundary, d_start, boundary.length)
+        p_b2 = substring(boundary, 0.0, d_end)
+        path_b = LineString(list(p_b1.coords) + list(p_b2.coords))
+
+    mid_dist = ref_line.length * 0.5
+    eps_mid = min(10.0, ref_line.length * 0.01)
+    p_mid = ref_line.interpolate(mid_dist)
+    p_before = ref_line.interpolate(max(0.0, mid_dist - eps_mid))
+    p_after = ref_line.interpolate(min(ref_line.length, mid_dist + eps_mid))
+    dx, dy = p_after.x - p_before.x, p_after.y - p_before.y
+    length = math.hypot(dx, dy) or 1.0
+    nx, ny = dy / length, -dx / length
+    probe = Point(p_mid.x + offset_m * nx, p_mid.y + offset_m * ny)
+
+    chosen = path_a if path_a.distance(probe) < path_b.distance(probe) else path_b
+    if Point(chosen.coords[0]).distance(p_start_flank) > Point(chosen.coords[-1]).distance(p_start_flank):
+        chosen = shapely.reverse(chosen)
+
+    filtered_pts = [chosen.coords[0]]
+    for k in range(1, len(chosen.coords) - 1):
+        p_prev = filtered_pts[-1]
+        p_curr = chosen.coords[k]
+        p_next = chosen.coords[k + 1]
+        v1 = (p_curr[0] - p_prev[0], p_curr[1] - p_prev[1])
+        v2 = (p_next[0] - p_curr[0], p_next[1] - p_curr[1])
+        l1, l2 = math.hypot(*v1), math.hypot(*v2)
+        if l1 > 0 and l2 > 0 and ((v1[0] * v2[0] + v1[1] * v2[1]) / (l1 * l2)) < -0.2:
+            continue
+        filtered_pts.append(p_curr)
+    filtered_pts.append(chosen.coords[-1])
+
+    ext_len = min(offset_m * 0.5, max(5.0, offset_m * 0.5))
+    c0, cn = filtered_pts[0], filtered_pts[-1]
+    p_ext_start = (c0[0] - ext_len * t_entry[0], c0[1] - ext_len * t_entry[1])
+    p_ext_end = (cn[0] + ext_len * t_exit[0], cn[1] + ext_len * t_exit[1])
+    raw_bl = LineString([p_ext_start] + filtered_pts + [p_ext_end])
+    return smooth_polyline_gaussian(raw_bl, smoothing_m) if smoothing_m > 0 else raw_bl
+
+
+def _extract_intersection_points(geom_a: LineString, geom_b: LineString) -> List[Point]:
+    inter = geom_a.intersection(geom_b)
+    if inter.is_empty:
+        return []
+    if inter.geom_type == "Point":
+        return [inter]
+    if inter.geom_type in ("MultiPoint", "GeometryCollection"):
+        pts: List[Point] = []
+        for g in inter.geoms:
+            if g.geom_type == "Point":
+                pts.append(g)
+            elif g.geom_type == "LineString" and len(g.coords) > 0:
+                pts.append(Point(g.coords[len(g.coords) // 2]))
+        return pts
+    if inter.geom_type == "LineString" and len(inter.coords) > 0:
+        return [Point(inter.coords[len(inter.coords) // 2])]
+    return []
+
+
+def generate_non_crossing_transects(
+    baseline: LineString,
+    left_vl: Optional[VectorLayer],
+    right_vl: Optional[VectorLayer],
+    spacing_m: float,
+    default_length_m: float,
+    smoothing_dist_m: float,
+    date_field: str,
+    *,
+    default_uncy_m: float = 10.0,
+) -> Tuple[List[Tuple[int, LineString]], List[Dict[str, Any]]]:
+    """
+    Generates scale-invariant adaptive full-spanning orthogonal transects along
+    `baseline`, computes intersections with all banklines, filters to full multi-date
+    coverage, and performs greedy max-degree de-confliction to guarantee 0 crossings.
+    """
+    macro_smooth = max(0.0, float(smoothing_dist_m))
+    orientation_line = _to_single_line(smooth_polyline_gaussian(baseline, macro_smooth)) if macro_smooth > 0 else baseline
+
+    all_lb = [_to_single_line(g) for g in left_vl.geometries if g is not None and not g.is_empty] if left_vl else []
+    lb_tree = STRtree(all_lb) if all_lb else None
+
+    candidates: Dict[int, LineString] = {}
+    tid = 1
+    bl_len = float(baseline.length)
+    span = max(0.5, min(500.0, macro_smooth * 0.15, bl_len * 0.1)) if macro_smooth > 0 else max(0.5, min(float(spacing_m), bl_len * 0.05))
+    max_test_len = max(float(default_length_m) * 2.0, 1.0)
+    extend_margin = min(100.0, max(1.0, float(default_length_m) * 0.05))
+    step_s = max(1e-3, float(spacing_m))
+
+    for dist in np.arange(0.0, bl_len, step_s):
+        pt = baseline.interpolate(float(dist))
+        near_d = float(orientation_line.project(pt))
+        p1 = orientation_line.interpolate(max(0.0, near_d - span))
+        p2 = orientation_line.interpolate(min(orientation_line.length, near_d + span))
+        tangent_rad = math.atan2(p2.y - p1.y, p2.x - p1.x)
+        perp_rad = tangent_rad + (math.pi / 2.0)
+
+        tip = Point(pt.x + max_test_len * math.cos(perp_rad), pt.y + max_test_len * math.sin(perp_rad))
+        test_ray = LineString([pt, tip])
+
+        farthest_lb_dist = 0.0
+        if lb_tree is not None:
+            for idx in lb_tree.query(test_ray):
+                lb_g = all_lb[int(idx)]
+                if not test_ray.disjoint(lb_g):
+                    for hit_pt in _extract_intersection_points(test_ray, lb_g):
+                        d_hit = float(test_ray.project(hit_pt))
+                        if d_hit > farthest_lb_dist:
+                            farthest_lb_dist = d_hit
+
+        actual_len = (farthest_lb_dist + extend_margin) if farthest_lb_dist > 0.0 else float(default_length_m)
+        end_pt = Point(pt.x + actual_len * math.cos(perp_rad), pt.y + actual_len * math.sin(perp_rad))
+        candidates[tid] = LineString([pt, end_pt])
+        tid += 1
+
+    # Compute intersections with left & right banks
+    def _intersect_side(vl: Optional[VectorLayer], side_label: str) -> Tuple[set, List[Dict[str, Any]]]:
+        if vl is None or len(vl) == 0:
+            return set(), []
+        dates_set = set()
+        bank_lines: List[LineString] = []
+        bank_dates: List[datetime.date] = []
+        bank_uncy: List[float] = []
+        uncy_key = next((k for k in vl.records[0].keys() if k.lower() in ("dsas_uncy", "uncertainty", "uncy")), None) if vl.records else None
+
+        for g, rec in zip(vl.geometries, vl.records):
+            if g is None or g.is_empty:
+                continue
+            d_obj = parse_date_value(rec.get(date_field))
+            if d_obj is None:
+                continue
+            dates_set.add(d_obj)
+            u_val = float(rec[uncy_key]) if (uncy_key and rec.get(uncy_key) is not None) else float(default_uncy_m)
+            parts = list(g.geoms) if isinstance(g, MultiLineString) else [g]
+            for part in parts:
+                bank_lines.append(part)
+                bank_dates.append(d_obj)
+                bank_uncy.append(u_val)
+
+        if not bank_lines:
+            return dates_set, []
+
+        b_tree = STRtree(bank_lines)
+        hits: List[Dict[str, Any]] = []
+        for cand_tid, t_geom in candidates.items():
+            for b_idx in b_tree.query(t_geom):
+                bi = int(b_idx)
+                bg = bank_lines[bi]
+                if t_geom.intersects(bg):
+                    for pt in _extract_intersection_points(t_geom, bg):
+                        hits.append({
+                            "TransectID": cand_tid,
+                            "Bank_Side": side_label,
+                            date_field: bank_dates[bi].strftime("%Y-%m-%d"),
+                            "_date_obj": bank_dates[bi],
+                            "DSAS_uncy": bank_uncy[bi],
+                            "geometry": pt,
+                        })
+        return dates_set, hits
+
+    req_l_dates, hits_l = _intersect_side(left_vl, "Left")
+    req_r_dates, hits_r = _intersect_side(right_vl, "Right")
+
+    transect_dates: Dict[int, Dict[str, set]] = defaultdict(lambda: {"L": set(), "R": set()})
+    for h in hits_l:
+        transect_dates[h["TransectID"]]["L"].add(h["_date_obj"])
+    for h in hits_r:
+        transect_dates[h["TransectID"]]["R"].add(h["_date_obj"])
+
+    full_cov_tids = []
+    for cand_tid in sorted(candidates.keys()):
+        l_ok = (len(transect_dates[cand_tid]["L"]) >= len(req_l_dates)) if req_l_dates else True
+        r_ok = (len(transect_dates[cand_tid]["R"]) >= len(req_r_dates)) if req_r_dates else True
+        if l_ok and r_ok:
+            full_cov_tids.append(cand_tid)
+
+    # Topological De-Confliction: Greedy Max-Degree Pruning for 0 crossings
+    surv_list = list(full_cov_tids)
+    if len(surv_list) > 1:
+        surv_geoms = [candidates[t] for t in surv_list]
+        t_tree = STRtree(surv_geoms)
+        conflict_adj: Dict[int, set] = defaultdict(set)
+        for idx_i, ti in enumerate(surv_list):
+            gi = surv_geoms[idx_i]
+            for idx_j in t_tree.query(gi):
+                j = int(idx_j)
+                if j <= idx_i:
+                    continue
+                tj = surv_list[j]
+                if gi.crosses(surv_geoms[j]):
+                    conflict_adj[ti].add(tj)
+                    conflict_adj[tj].add(ti)
+        surv_set = set(surv_list)
+        while True:
+            active_conflicts = {k: len(conflict_adj[k] & surv_set) for k in surv_set if conflict_adj[k] & surv_set}
+            if not active_conflicts:
+                break
+            worst_tid = max(active_conflicts, key=active_conflicts.__getitem__)
+            surv_set.remove(worst_tid)
+        final_tids = sorted(surv_set)
+    else:
+        final_tids = surv_list
+
+    if not final_tids:
+        raise ValueError("No transects met the full bankline coverage and non-crossing criteria.")
+
+    old_to_new = {old_tid: idx + 1 for idx, old_tid in enumerate(final_tids)}
+    clean_transects = [(old_to_new[old_tid], candidates[old_tid]) for old_tid in final_tids]
+
+    clean_hits: List[Dict[str, Any]] = []
+    for h in hits_l + hits_r:
+        old_id = h["TransectID"]
+        if old_id in old_to_new:
+            item = dict(h)
+            item["TransectID"] = old_to_new[old_id]
+            clean_hits.append(item)
+
+    return clean_transects, clean_hits
+
+
+def _compute_bank_rates(
+    intersections: List[Dict[str, Any]],
+    bank_suffix: str,
+    baseline_geom: LineString,
+    nbm_field_name: str,
+) -> Dict[str, float]:
+    if len(intersections) < 2:
+        return {}
+    all_distances = [
+        {"date": item["date"], "distance": float(item["point"].distance(baseline_geom)), "uncy": float(item.get("uncy", 10.0))}
+        for item in intersections
+    ]
+    all_distances.sort(key=lambda x: x["date"])
+    oldest, newest = all_distances[0], all_distances[-1]
+
+    nbm = newest["distance"] - oldest["distance"]
+    if bank_suffix == "L":
+        nbm = -nbm
+
+    res: Dict[str, float] = {nbm_field_name: nbm}
+    time_delta = (newest["date"] - oldest["date"]).days / 365.25
+    if time_delta > 0:
+        res[f"EPR_{bank_suffix}_m_yr"] = nbm / time_delta
+
+    d_0 = oldest["date"]
+    t_years = [(d["date"] - d_0).days / 365.25 for d in all_distances]
+    distances = [d["distance"] for d in all_distances]
+    uncies = [max(0.1, float(d["uncy"])) for d in all_distances]
+
+    try:
+        slope, _, r_val, _, _ = linregress(t_years, distances)
+        lrr = float(slope)
+        if bank_suffix == "L":
+            lrr = -lrr
+        res[f"LRR_{bank_suffix}_m_yr"] = lrr
+        res[f"LRR_{bank_suffix}_R2"] = float(r_val ** 2)
+    except Exception:
+        pass
+
+    try:
+        weights = [1.0 / (u * u) for u in uncies]
+        w_sum = sum(weights)
+        x_w = sum(w * x for w, x in zip(weights, t_years)) / w_sum
+        y_w = sum(w * y for w, y in zip(weights, distances)) / w_sum
+        ss_xx_w = sum(w * (x - x_w) ** 2 for w, x in zip(weights, t_years))
+        ss_xy_w = sum(w * (x - x_w) * (y - y_w) for w, x, y in zip(weights, t_years, distances))
+        if ss_xx_w > 1e-12:
+            w_slope = ss_xy_w / ss_xx_w
+            w_intercept = y_w - w_slope * x_w
+            wlr = w_slope
+            if bank_suffix == "L":
+                wlr = -wlr
+            ss_tot_w = sum(w * (y - y_w) ** 2 for w, y in zip(weights, distances))
+            ss_res_w = sum(w * (y - (w_intercept + w_slope * x)) ** 2 for w, x, y in zip(weights, t_years, distances))
+            wlr_r2 = max(0.0, min(1.0, 1.0 - (ss_res_w / ss_tot_w))) if ss_tot_w > 1e-12 else 1.0
+            n_pts = len(t_years)
+            if n_pts > 2:
+                # ss_res_w = sum(w_i * r_i^2) is dimensionless; dividing by (n - 2) gives
+                # exact dimensionless weighted variance so sqrt(s2_w / ss_xx_w) is in m/yr.
+                s2_w = ss_res_w / (n_pts - 2)
+                wlr_se = math.sqrt(max(0.0, s2_w / ss_xx_w))
+            else:
+                dt_yrs = abs(t_years[1] - t_years[0])
+                wlr_se = math.hypot(uncies[0], uncies[1]) / max(1.0 / 365.25, dt_yrs)
+            res[f"WLR_{bank_suffix}_m_yr"] = float(wlr)
+            res[f"WLR_{bank_suffix}_R2"] = float(wlr_r2)
+            res[f"WLR_{bank_suffix}_SE"] = float(wlr_se)
+    except Exception:
+        pass
+    return res
+
+
+def analyze_bank_change(
+    left_bank: str,
+    right_bank: str,
+    date_field: str = "DSAS_date",
+    transect_spacing: Union[float, str, None] = 100.0,
+    out_transects: str = "river_change_statistics.gpkg",
+    out_baseline: Optional[str] = None,
+    out_intersects: Optional[str] = None,
+    *,
+    left_layer: Optional[str] = None,
+    right_layer: Optional[str] = None,
+    transects_layer: Optional[str] = None,
+    baseline_layer: Optional[str] = None,
+    intersects_layer: Optional[str] = None,
+    offset_w_mult: float = 1.35,
+    baseline_smooth_w_mult: float = 4.0,
+    length_w_p95_mult: float = 1.45,
+    length_margin_w_mult: float = 0.50,
+    transect_smooth_w_mult: float = 15.0,
+    baseline_offset_m: Optional[float] = None,
+    baseline_smoothing_m: Optional[float] = None,
+    transect_length_m: Optional[float] = None,
+    transect_smoothing_m: Optional[float] = None,
+    default_uncy_m: float = 10.0,
+    auto_orient_banks: bool = True,
+    multi_hit_policy: str = "continuity",
+    epoch_pair_tolerance_days: int = 30,
+) -> BankChangeResult:
+    """
+    Tool 1: Pure-Python, ZERO-ArcPy River Bank Change Analysis.
+
+    Auto-reprojects `EPSG:3857` inputs to local UTM via `DynamicUTMTransformer`,
+    enforces upstream-to-downstream bank vertex orientation, auto-parameterizes
+    baseline/transect geometry purely in dimensionless multiples of contemporary
+    channel width `W_mean` (honoring explicit caller overrides), preserves full
+    `datetime.date` fractional years, resolves omega-bend multi-hits deterministically,
+    and computes DSAS rate statistics (`NBM`, `EPR`, `LRR`, `LRR_R2`, `WLR`, `WLR_R2`,
+    `WLR_SE`, `Width_<epoch>_m`, `Mean_Width_m`, `Station_m`, `Mean_Uncy_m`).
+    """
+    left_vl = read_vector(left_bank, layer=left_layer) if left_bank else None
+    right_vl = read_vector(right_bank, layer=right_layer) if right_bank else None
+
+    primary_vl = right_vl if right_vl is not None else left_vl
+    if primary_vl is None or len(primary_vl) == 0:
+        raise ValueError("At least one non-empty input bankline must be provided.")
+    if not primary_vl.is_projected:
+        raise ValueError(
+            "CRITICAL ERROR: Input banklines must be in a Projected Coordinate System (PCS) "
+            "(e.g., UTM) to calculate accurate linear distances."
+        )
+
+    # Reproject EPSG:3857 -> local UTM first; keep non-3857 layers aligned to primary CRS
+    if right_vl is not None:
+        [right_vl, left_vl], crs_info = reproject_layers_if_web_mercator(
+            [right_vl, left_vl], context_label="Tool 2.1 (analyze_bank_change)"
+        )
+    else:
+        [left_vl], crs_info = reproject_layers_if_web_mercator(
+            [left_vl], context_label="Tool 2.1 (analyze_bank_change)"
+        )
+
+    primary_vl = right_vl if right_vl is not None else left_vl
+    crs = primary_vl.crs
+    if left_vl is not None and right_vl is not None and left_vl.crs != right_vl.crs:
+        tf = pyproj.Transformer.from_crs(left_vl.crs, crs, always_xy=True).transform
+        left_vl = VectorLayer(
+            geometries=[shp_transform(tf, g) if (g is not None and not g.is_empty) else g for g in left_vl.geometries],
+            records=[dict(r) for r in left_vl.records],
+            crs=crs,
+            layer_name=left_vl.layer_name,
+            geom_type=left_vl.geom_type,
+        )
+
+    if right_vl is None:
+        raise ValueError("Right Bank is required for automatic baseline generation.")
+
+    orientation_info: Dict[str, Any] = {"right_reversed": False, "left_reversed": False, "median_cross": None}
+    if auto_orient_banks:
+        left_vl, right_vl, orientation_info = enforce_upstream_to_downstream_banks(left_vl, right_vl, date_field)
+
+    morph = auto_detect_optimal_morphometry(
+        left_vl,
+        right_vl,
+        date_field,
+        offset_w_mult=offset_w_mult,
+        baseline_smooth_w_mult=baseline_smooth_w_mult,
+        length_w_p95_mult=length_w_p95_mult,
+        length_margin_w_mult=length_margin_w_mult,
+        transect_smooth_w_mult=transect_smooth_w_mult,
+        baseline_offset_m=baseline_offset_m,
+        baseline_smoothing_m=baseline_smoothing_m,
+        transect_length_m=transect_length_m,
+        transect_smoothing_m=transect_smoothing_m,
+    )
+
+    if transect_spacing is None or str(transect_spacing).strip().lower() == "auto":
+        spacing_m = max(1.0, round(morph["w_mean"] * 0.5, 2))
+    else:
+        spacing_m = parse_linear_unit(transect_spacing, default_val=100.0)
+
+    most_recent_r, _ = _select_most_recent_geoms(right_vl, date_field)
+    baseline_geom = generate_right_bank_baseline(
+        all_right_geoms=right_vl.geometries,
+        ref_right_geoms=most_recent_r,
+        offset_m=morph["offset"],
+        smoothing_m=morph["b_smooth"],
+        left_geoms=left_vl.geometries if left_vl else None,
+    )
+
+    clean_transects, clean_hits = generate_non_crossing_transects(
+        baseline=baseline_geom,
+        left_vl=left_vl,
+        right_vl=right_vl,
+        spacing_m=spacing_m,
+        default_length_m=morph["length"],
+        smoothing_dist_m=morph["t_smooth"],
+        date_field=date_field,
+        default_uncy_m=default_uncy_m,
+    )
+
+    sorted_tids = [int(tid_val) for tid_val, _ in clean_transects]
+    t_geom_map = {int(tid_val): t_geom for tid_val, t_geom in clean_transects}
+
+    # Unified deterministic multi-hit disambiguation (distance along transect ray from baseline origin)
+    raw_hit_items: List[Dict[str, Any]] = []
+    unique_dates_set = set()
+    for h in clean_hits:
+        tid_val = int(h["TransectID"])
+        d_obj = h["_date_obj"]
+        side_char = "L" if h["Bank_Side"] == "Left" else "R"
+        unique_dates_set.add(d_obj)
+        tg = t_geom_map[tid_val]
+        ox, oy = tg.coords[0][:2]
+        ex, ey = tg.coords[-1][:2]
+        t_len = math.hypot(ex - ox, ey - oy) or 1.0
+        ux, uy = (ex - ox) / t_len, (ey - oy) / t_len
+        pt = h["geometry"]
+        ray_dist = (pt.x - ox) * ux + (pt.y - oy) * uy
+        raw_hit_items.append({
+            "tid": tid_val,
+            "date": d_obj,
+            "orig_date": d_obj,
+            "side": side_char,
+            "dist": float(ray_dist),
+            "point": pt,
+            "uncy": float(h["DSAS_uncy"]),
+        })
+
+    date_map, _, paired_groups = pair_complementary_bank_dates(
+        raw_hit_items, tolerance_days=epoch_pair_tolerance_days
+    )
+    if paired_groups:
+        logger.info(
+            "Paired %d complementary single-bank survey group(s): %s",
+            len(paired_groups),
+            [(str(rep), [str(x) for x in grp]) for rep, grp in paired_groups],
+        )
+    for item in raw_hit_items:
+        item["date"] = date_map.get(item["date"], item["date"])
+    unique_dates_set = {item["date"] for item in raw_hit_items}
+
+    resolved_hits = disambiguate_bank_hits(raw_hit_items, sorted_tids=sorted_tids, policy=multi_hit_policy)
+
+    all_intersects: Dict[int, Dict[datetime.date, Dict[str, Any]]] = defaultdict(lambda: defaultdict(dict))
+    for (tid_val, d_obj, side_char), item in resolved_hits.items():
+        all_intersects[tid_val][d_obj][side_char] = {
+            "point": item["point"],
+            "uncy": item["uncy"],
+            "orig_date": item.get("orig_date", d_obj),
+        }
+
+    sorted_dates = sorted(unique_dates_set)
+    sorted_years = sorted({d.year for d in sorted_dates})
+    years_unique = len(sorted_dates) == len(sorted_years)
+
+    def _date_tag(d: datetime.date) -> str:
+        return str(d.year) if years_unique else d.strftime("%Y%m%d")
+
+    min_tag = _date_tag(sorted_dates[0]) if sorted_dates else None
+    max_tag = _date_tag(sorted_dates[-1]) if sorted_dates else None
+    nbm_l_field = f"NBM_{min_tag}_{max_tag}_L_m" if min_tag and max_tag else "NBM_L_m"
+    nbm_r_field = f"NBM_{min_tag}_{max_tag}_R_m" if min_tag and max_tag else "NBM_R_m"
+
+    transect_records: List[Dict[str, Any]] = []
+    transect_geoms: List[LineString] = []
+    for tid_val, t_geom in clean_transects:
+        station_m = float(baseline_geom.project(Point(t_geom.coords[0])))
+        rec: Dict[str, Any] = {"TransectID": int(tid_val), "Station_m": station_m}
+        t_ints = all_intersects.get(tid_val, {})
+        left_rate_data = [{"date": p["L"]["orig_date"], "point": p["L"]["point"], "uncy": p["L"]["uncy"]} for d, p in t_ints.items() if "L" in p]
+        right_rate_data = [{"date": p["R"]["orig_date"], "point": p["R"]["point"], "uncy": p["R"]["uncy"]} for d, p in t_ints.items() if "R" in p]
+
+        if left_rate_data:
+            rec.update(_compute_bank_rates(left_rate_data, "L", baseline_geom, nbm_l_field))
+        if right_rate_data:
+            rec.update(_compute_bank_rates(right_rate_data, "R", baseline_geom, nbm_r_field))
+
+        widths_row: List[float] = []
+        uncies_row: List[float] = []
+        for d in sorted_dates:
+            ydata = t_ints.get(d)
+            if ydata:
+                if "L" in ydata:
+                    uncies_row.append(float(ydata["L"]["uncy"]))
+                if "R" in ydata:
+                    uncies_row.append(float(ydata["R"]["uncy"]))
+                if "L" in ydata and "R" in ydata:
+                    w = float(ydata["L"]["point"].distance(ydata["R"]["point"]))
+                    rec[f"Width_{_date_tag(d)}_m"] = w
+                    widths_row.append(w)
+        if widths_row:
+            rec["Mean_Width_m"] = float(np.mean(widths_row))
+        if uncies_row:
+            rec["Mean_Uncy_m"] = float(np.mean(uncies_row))
+
+        transect_geoms.append(t_geom)
+        transect_records.append(rec)
+
+    t_out_layer = transects_layer or (os.path.splitext(os.path.basename(out_transects))[0] if out_transects.lower().endswith((".gpkg", ".gdb")) else "river_change_statistics")
+    t_written = write_vector(out_transects, transect_geoms, transect_records, crs=crs, layer=t_out_layer)
+
+    b_written: Optional[str] = None
+    if out_baseline:
+        b_out_layer = baseline_layer or ("baseline" if out_baseline.lower().endswith((".gpkg", ".gdb")) else None)
+        b_written = write_vector(out_baseline, [baseline_geom], [{"Name": "Right_Bank_Baseline", "Length_m": float(baseline_geom.length)}], crs=crs, layer=b_out_layer)
+
+    i_written: Optional[str] = None
+    if out_intersects:
+        i_geoms = [h["geometry"] for h in clean_hits]
+        i_recs = [{k: v for k, v in h.items() if k not in ("geometry", "_date_obj")} for h in clean_hits]
+        i_out_layer = intersects_layer or ("intersects" if out_intersects.lower().endswith((".gpkg", ".gdb")) else None)
+        i_written = write_vector(out_intersects, i_geoms, i_recs, crs=crs, layer=i_out_layer)
+
+    return BankChangeResult(
+        transects_path=t_written,
+        baseline_path=b_written,
+        intersects_path=i_written,
+        n_transects=len(clean_transects),
+        years=sorted_years,
+        crs_epsg=primary_vl.epsg,
+        morphometry=morph,
+        transects_df=pd.DataFrame(transect_records),
+        dates=sorted_dates,
+        reprojected_from_3857=bool(crs_info.get("reprojected_from_3857", False)),
+        source_crs_epsg=crs_info.get("source_crs_epsg"),
+        orientation_info=orientation_info,
+    )
+
+
+def _find_field_ci(columns: Sequence[str], candidates: Sequence[str], fallback_substrings: Sequence[str]) -> str:
+    col_map = {c.lower(): c for c in columns}
+    for cand in candidates:
+        if cand.lower() in col_map:
+            return col_map[cand.lower()]
+    for col in columns:
+        low = col.lower()
+        if any(sub in low for sub in fallback_substrings):
+            return col
+    raise ValueError(f"Could not locate field matching {candidates}")
+
+
+def _bank_code(val: Any) -> Optional[str]:
+    if val is None:
+        return None
+    s = str(val).strip().upper()
+    if s in ("L", "LEFT", "LEFT BANK"):
+        return "L"
+    if s in ("R", "RIGHT", "RIGHT BANK"):
+        return "R"
+    return None
+
+
+def calculate_custom_period_change(
+    transects: str,
+    intersects: str,
+    baseline: str,
+    date_field: str = "DSAS_date",
+    period_mode: str = "All Possible Pairwise Combinations",
+    period_combinations: Optional[Sequence[Tuple[Any, Any]]] = None,
+    *,
+    out_transects: Optional[str] = None,
+    transects_layer: Optional[str] = None,
+    intersects_layer: Optional[str] = None,
+    baseline_layer: Optional[str] = None,
+    multi_hit_policy: str = "continuity",
+    default_uncy_m: float = 10.0,
+    epoch_pair_tolerance_days: int = 30,
+) -> Dict[str, Any]:
+    """
+    Tool 2: Pure-Python Custom Period Change Calculator (`NBM_<y1>_<y2>_{L,R}_m`,
+    `EPR_<y1>_<y2>_{L,R}_m_yr`, plus propagated uncertainty `LoD_<y1>_<y2>_m` and
+    `EPR_<y1>_<y2>_unc_m_yr`). Auto-reprojects `EPSG:3857` inputs to local UTM and
+    uses unified deterministic omega-bend multi-hit disambiguation.
+    """
+    t_vl = read_vector(transects, layer=transects_layer)
+    if not t_vl.is_projected:
+        raise ValueError("Input transects must be in a Projected Coordinate System (PCS).")
+    i_vl = read_vector(intersects, layer=intersects_layer, target_crs=t_vl.crs)
+    b_vl = read_vector(baseline, layer=baseline_layer, target_crs=t_vl.crs)
+
+    [t_vl, i_vl, b_vl], crs_info = reproject_layers_if_web_mercator(
+        [t_vl, i_vl, b_vl], context_label="Tool 2.2 (calculate_custom_period_change)"
+    )
+
+    baseline_geom = unary_union([g for g in b_vl.geometries if g is not None and not g.is_empty])
+
+    i_cols = list(i_vl.records[0].keys()) if i_vl.records else []
+    bank_field = _find_field_ci(i_cols, ["Bank_Side", "Bank Side", "Bank", "Side"], ["bank", "side"])
+    i_tid_field = _find_field_ci(i_cols, ["TransectID", "Transect_ID", "TransectId"], ["transect"])
+    actual_date_field = _find_field_ci(i_cols, [date_field], [date_field.lower()])
+    uncy_field = next((c for c in i_cols if c.lower() in ("dsas_uncy", "uncertainty", "uncy")), None)
+
+    t_cols = list(t_vl.records[0].keys()) if t_vl.records else []
+    t_tid_field = _find_field_ci(t_cols, ["TransectID", "Transect_ID", "TransectId"], ["transect"])
+
+    # Build transect ray basis so multi-hit selection matches Tools 2.1 and 2.3 identically
+    transect_rays: Dict[int, Tuple[float, float, float, float]] = {}
+    sorted_tids: List[int] = []
+    for geom, rec in zip(t_vl.geometries, t_vl.records):
+        tid_val = rec.get(t_tid_field)
+        if tid_val is None or geom is None or geom.is_empty:
+            continue
+        tid_int = int(tid_val)
+        sorted_tids.append(tid_int)
+        coords = list(geom.geoms[0].coords if hasattr(geom, "geoms") else geom.coords)
+        if len(coords) >= 2:
+            x0, y0 = coords[0][:2]
+            x1, y1 = coords[-1][:2]
+            tlen = math.hypot(x1 - x0, y1 - y0) or 1.0
+            transect_rays[tid_int] = (float(x0), float(y0), (x1 - x0) / tlen, (y1 - y0) / tlen)
+    sorted_tids = sorted(set(sorted_tids))
+
+    raw_hits_all: List[Dict[str, Any]] = []
+    for geom, rec in zip(i_vl.geometries, i_vl.records):
+        if geom is None or geom.is_empty:
+            continue
+        tid = rec.get(i_tid_field)
+        d_obj = parse_date_value(rec.get(actual_date_field))
+        b_code = _bank_code(rec.get(bank_field))
+        if tid is None or d_obj is None or b_code is None:
+            continue
+        tid_int = int(tid)
+        pt = geom.centroid if geom.geom_type != "Point" else geom
+        base_dist = float(pt.distance(baseline_geom))
+        if tid_int in transect_rays:
+            ox, oy, ux, uy = transect_rays[tid_int]
+            ray_dist = (pt.x - ox) * ux + (pt.y - oy) * uy
+        else:
+            ray_dist = base_dist
+        uncy_val = float(rec[uncy_field]) if (uncy_field and rec.get(uncy_field) is not None) else float(default_uncy_m)
+        raw_hits_all.append({
+            "tid": tid_int,
+            "date": d_obj,
+            "side": b_code,
+            "dist": float(ray_dist),
+            "base_dist": base_dist,
+            "uncy": uncy_val,
+        })
+
+    if not period_combinations and raw_hits_all:
+        date_map, _, paired_groups = pair_complementary_bank_dates(
+            raw_hits_all, tolerance_days=epoch_pair_tolerance_days
+        )
+        if paired_groups:
+            for item in raw_hits_all:
+                item["date"] = date_map.get(item["date"], item["date"])
+
+    available_dates = sorted({h["date"] for h in raw_hits_all})
+    if len(available_dates) < 2:
+        available_dates = sorted({
+            d for d in (parse_date_value(rec.get(actual_date_field)) for rec in i_vl.records) if d is not None
+        })
+    if len(available_dates) < 2:
+        raise ValueError("At least two distinct survey dates are required in intersects.")
+
+    raw_pairs: List[Tuple[datetime.date, datetime.date]] = []
+    if period_combinations:
+        for s_raw, e_raw in period_combinations:
+            s_d, e_d = parse_date_value(s_raw), parse_date_value(e_raw)
+            if s_d and e_d and s_d < e_d:
+                raw_pairs.append((s_d, e_d))
+    else:
+        m_low = str(period_mode).lower()
+        if "consecutive" in m_low:
+            raw_pairs = [(available_dates[i], available_dates[i + 1]) for i in range(len(available_dates) - 1)]
+        elif "recent" in m_low:
+            raw_pairs = [(d, available_dates[-1]) for d in available_dates[:-1]]
+        else:
+            raw_pairs = [
+                (available_dates[i], available_dates[j])
+                for i in range(len(available_dates))
+                for j in range(i + 1, len(available_dates))
+            ]
+
+    unique_pairs: List[Tuple[datetime.date, datetime.date]] = []
+    seen = set()
+    for p in raw_pairs:
+        if p not in seen:
+            seen.add(p)
+            unique_pairs.append(p)
+    if not unique_pairs:
+        raise ValueError("No valid period combinations with Start Date < End Date were found.")
+
+    all_needed_dates = {s for s, _ in unique_pairs} | {e for _, e in unique_pairs}
+    raw_hits = [h for h in raw_hits_all if h["date"] in all_needed_dates]
+
+    resolved = disambiguate_bank_hits(raw_hits, sorted_tids=sorted_tids, policy=multi_hit_policy)
+    data_by_tid: Dict[int, Dict[Tuple[datetime.date, str], Tuple[float, float]]] = defaultdict(dict)
+    for (tid_int, d_obj, b_code), item in resolved.items():
+        data_by_tid[tid_int][(d_obj, b_code)] = (float(item["base_dist"]), float(item["uncy"]))
+
+    years = [d.year for d in all_needed_dates]
+    years_unique = len(years) == len(set(years))
+
+    def _tag(d: datetime.date) -> str:
+        if (d.month == 1 and d.day == 1) or years_unique:
+            return str(d.year)
+        return d.strftime("%Y%m%d")
+
+    created_fields: List[str] = []
+    for s_date, e_date in unique_pairs:
+        s_tag, e_tag = _tag(s_date), _tag(e_date)
+        nl, nr = f"NBM_{s_tag}_{e_tag}_L_m", f"NBM_{s_tag}_{e_tag}_R_m"
+        el, er = f"EPR_{s_tag}_{e_tag}_L_m_yr", f"EPR_{s_tag}_{e_tag}_R_m_yr"
+        ul_f, ur_f = f"LoD_{s_tag}_{e_tag}_L_m", f"LoD_{s_tag}_{e_tag}_R_m"
+        created_fields.extend([nl, nr, el, er])
+        time_years = (e_date - s_date).days / 365.25
+        for rec in t_vl.records:
+            tid_val = rec.get(t_tid_field)
+            if tid_val is None:
+                continue
+            t_dict = data_by_tid.get(int(tid_val), {})
+            if (s_date, "L") in t_dict and (e_date, "L") in t_dict:
+                d_s, u_s = t_dict[(s_date, "L")]
+                d_e, u_e = t_dict[(e_date, "L")]
+                nbm_l = -(d_e - d_s)
+                rec[nl] = nbm_l
+                rec[ul_f] = math.hypot(u_s, u_e)
+                if time_years > 0:
+                    rec[el] = nbm_l / time_years
+            if (s_date, "R") in t_dict and (e_date, "R") in t_dict:
+                d_s, u_s = t_dict[(s_date, "R")]
+                d_e, u_e = t_dict[(e_date, "R")]
+                nbm_r = d_e - d_s
+                rec[nr] = nbm_r
+                rec[ur_f] = math.hypot(u_s, u_e)
+                if time_years > 0:
+                    rec[er] = nbm_r / time_years
+
+    target = out_transects or transects
+    out_lyr = transects_layer or t_vl.layer_name
+    written = write_vector(target, t_vl, layer=out_lyr)
+    return {
+        "output_path": written,
+        "periods": [(s.isoformat(), e.isoformat()) for s, e in unique_pairs],
+        "fields_added": created_fields,
+        "n_transects": len(t_vl),
+        "reprojected_from_3857": bool(crs_info.get("reprojected_from_3857", False)),
+        "crs_epsg": crs_info.get("crs_epsg"),
+    }

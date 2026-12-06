@@ -1,0 +1,66 @@
+# Scale-adaptive RiverConfig for Po River (Europe)
+# Derived strictly from SWORD v17c hydrography statistics (10.5281/zenodo.23870877)
+river:
+  id: po
+  name: Po River
+  basin: Po
+  flow_direction: E
+  expected_flow_vector:
+  - 0.9975
+  - 0.0705
+  expected_flow_direction_deg: 86.0
+datum:
+  centerline_geojson: experiments/global_v1_full_rivers/polylines/po_full_wgs84.geojson
+  stations_500m_geojson: experiments/global_v1_full_rivers/polylines/po_stations_500m.geojson
+  dem_mosaic_vrt: auto_vsicurl
+  reference_ground_length_km: 588.32
+  coordinate_systems:
+    base_geographic_epsg: 4326
+    planar_work_epsg: 3857
+    utm_zones:
+    - 32632
+    - 32633
+geomorphic_regimes:
+- name: Segment_1_braided
+  station_start_km: 0.0
+  station_end_km: 272.35
+  confinement_type: braided
+  corridor_half_width_m: 1500.0
+  max_braid_proximity_m: 341.5
+  max_braid_gap_m: 711.5
+  max_braid_dist_from_guide_m: 1350.0
+  macro_loop_departure_ceiling_m: 1125.0
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 323988.6
+  bridge_width_m: 150.0
+  step2_max_prox_m: 200.0
+  is_mountain_gorge: false
+- name: Segment_2_alluvial
+  station_start_km: 272.35
+  station_end_km: 688.32
+  confinement_type: alluvial
+  corridor_half_width_m: 1749.6
+  max_braid_proximity_m: 524.9
+  max_braid_gap_m: 1093.5
+  max_braid_dist_from_guide_m: 1574.6
+  macro_loop_departure_ceiling_m: 1312.2
+  closing_longitudinal_m: 64.2
+  closing_lateral_m: 20.0
+  max_island_area_m2: 765275.0
+  bridge_width_m: 218.7
+  step2_max_prox_m: 240.6
+  is_mountain_gorge: false
+spatial_filters:
+  max_transect_channel_width_m: 2187.0
+  min_channel_clearance_m: 20.0
+  water_density_threshold: 0.15
+  negative_control_masks_geojson: null
+year_defaults:
+  season_start_mm_dd: 07-01
+  season_end_mm_dd: 10-15
+  max_cloud_cover_pct: 50.0
+  default_sensor: SENTINEL_2
+  adaptive_otsu_rails:
+  - -0.15
+  - 0.2

@@ -1,0 +1,50 @@
+{
+  "river_id": "yangtze",
+  "year": 2022,
+  "source_tag": "NoGEE",
+  "tiles_dir": "data_nogee/yangtze/2022/tiles",
+  "n_tiles": 27,
+  "out_gdb": "C:\\Attic\\Projects\\Spatial\\RiverAnalysisTool\\outputs\\yangtze\\2022\\Yangtze_2022_NoGEE.gdb",
+  "elapsed_seconds": 2386.5,
+  "step1_water_polys": 17443,
+  "step1_water_area_km2": 7195.58,
+  "step2_active_polys": 2072,
+  "step2_active_area_km2": 3644.12,
+  "step4_envelope_area_km2": 4598.27,
+  "step5_envelope_area_km2": 5420.11,
+  "qa_left": {
+    "utm_len_km": 1745.85,
+    "n_tentacles": 0,
+    "tentacles_detail": [],
+    "max_dist_to_cl_km": 8.172,
+    "max_seg_len_m": 2619.8,
+    "n_seg_gt_1000m": 6,
+    "is_simple": true
+  },
+  "qa_right": {
+    "utm_len_km": 1597.17,
+    "n_tentacles": 0,
+    "tentacles_detail": [],
+    "max_dist_to_cl_km": 7.701,
+    "max_seg_len_m": 1121.5,
+    "n_seg_gt_1000m": 1,
+    "is_simple": true
+  },
+  "water_alignment_left": {
+    "p50_m": 12.11,
+    "p90_m": 95.22,
+    "mean_m": 48.5,
+    "pct_within_50m": 85.34,
+    "pct_within_100m": 90.3
+  },
+  "water_alignment_right": {
+    "p50_m": 12.3,
+    "p90_m": 79.12,
+    "mean_m": 33.81,
+    "pct_within_50m": 86.79,
+    "pct_within_100m": 91.46
+  },
+  "min_clearance_m": 278.16,
+  "cross_bank_intersections": 0,
+  "neg_control_violations": 0
+}

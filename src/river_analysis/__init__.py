@@ -1,0 +1,74 @@
+# -*- coding: utf-8 -*-
+"""
+river_analysis
+==============
+
+100% open-source, zero-ArcPy Python library for the 3-Part River Analysis suite:
+  - Part 1 (Tool 1.1): Automated multi-temporal river bankline, polygon & centerline extraction
+  - Part 2 (Tools 2.1-2.4): Historical bank change, custom periods, morphometrics & regime dynamics
+  - Part 3 (Tools 3.1-3.2): ML channel migration forecasting & publication summary reporting
+"""
+
+from __future__ import annotations
+
+from river_analysis._logging import (
+    collect_environment_diagnostics,
+    configure_logging,
+    run_preflight_checks,
+)
+from river_analysis.change import (
+    BankChangeResult,
+    analyze_bank_change,
+    calculate_custom_period_change,
+)
+from river_analysis.config import (
+    GeomorphicRegimeConfig,
+    RiverConfig,
+    apply_river_config_overrides,
+    load_river_config,
+    save_river_config,
+)
+from river_analysis.credentials import CredentialsConfig
+from river_analysis.dynamics import classify_channel_dynamics
+from river_analysis.extraction import ExtractionResult, extract_banklines, normalize_source_mode
+from river_analysis.forecasting import ForecastResult, forecast_migration
+from river_analysis.io import VectorLayer, list_layers, read_vector, write_vector
+from river_analysis.morphometrics import MORPHOMETRIC_FIELDS, compute_morphometrics
+from river_analysis.pipeline import RiverPipeline
+from river_analysis.reporting import (
+    generate_insight_plots,
+    generate_summary_statistics,
+)
+
+__version__ = "1.1.0"
+
+__all__ = [
+    "__version__",
+    "configure_logging",
+    "collect_environment_diagnostics",
+    "run_preflight_checks",
+    "CredentialsConfig",
+    "RiverConfig",
+    "GeomorphicRegimeConfig",
+    "load_river_config",
+    "save_river_config",
+    "apply_river_config_overrides",
+    "normalize_source_mode",
+    "ExtractionResult",
+    "BankChangeResult",
+    "ForecastResult",
+    "RiverPipeline",
+    "VectorLayer",
+    "read_vector",
+    "write_vector",
+    "list_layers",
+    "extract_banklines",
+    "analyze_bank_change",
+    "calculate_custom_period_change",
+    "MORPHOMETRIC_FIELDS",
+    "compute_morphometrics",
+    "classify_channel_dynamics",
+    "forecast_migration",
+    "generate_summary_statistics",
+    "generate_insight_plots",
+]

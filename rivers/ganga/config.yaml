@@ -1,0 +1,144 @@
+# ==============================================================================
+# CONFIGURATION: Ganga River (Verified Production Datum)
+# ==============================================================================
+river:
+  id: "ganga"
+  name: "Ganga River"
+  basin: "Ganges"
+  flow_direction: "E"
+  expected_flow_vector: [0.94, -0.34] # East-southeast bulk flow (~110 deg compass bearing)
+  expected_flow_direction_deg: 110.0
+
+datum:
+  centerline_geojson: "rivers/ganga/centerline/ganga_centerline_wgs84.geojson"
+  stations_500m_geojson: "rivers/ganga/centerline/ganga_stations_500m.geojson"
+  dem_mosaic_vrt: "DEM_Cache/dem_corridor_mosaic_21_tiles.vrt"
+  reference_ground_length_km: 1770.80
+  coordinate_systems:
+    base_geographic_epsg: 4326
+    planar_work_epsg: 3857
+    utm_zones: [32644, 32645] # Zone 44N (<84.0E), Zone 45N (>=84.0E)
+
+geomorphic_regimes:
+  - name: "Upper Ganga (Rishikesh - Narora)"
+    station_start_km: 0.0
+    station_end_km: 450.0
+    confinement_type: "semi_confined"
+    corridor_half_width_m: 3500.0
+    max_braid_proximity_m: 400.0
+    max_braid_gap_m: 600.0
+    max_braid_dist_from_guide_m: 1200.0
+    macro_loop_departure_ceiling_m: 1000.0
+    closing_longitudinal_m: 120.0
+    closing_lateral_m: 35.0
+    max_island_area_m2: 1000000.0
+    bridge_width_m: 300.0
+    step2_max_prox_m: 250.0
+    is_mountain_gorge: false
+
+  - name: "Middle Ganga (Narora - Buxar)"
+    station_start_km: 450.0
+    station_end_km: 1500.0
+    confinement_type: "alluvial"
+    corridor_half_width_m: 4500.0
+    max_braid_proximity_m: 700.0
+    max_braid_gap_m: 2500.0
+    max_braid_dist_from_guide_m: 4500.0
+    macro_loop_departure_ceiling_m: 4500.0
+    closing_longitudinal_m: 180.0
+    closing_lateral_m: 40.0
+    max_island_area_m2: 1500000.0
+    bridge_width_m: 600.0
+    step2_max_prox_m: 400.0
+    is_mountain_gorge: false
+
+  - name: "Bihar / Patna Mega-Braidplain"
+    station_start_km: 1500.0
+    station_end_km: 1650.0
+    confinement_type: "braided"
+    corridor_half_width_m: 8500.0
+    max_braid_proximity_m: 2500.0
+    max_braid_gap_m: 5000.0
+    max_braid_dist_from_guide_m: 8000.0
+    macro_loop_departure_ceiling_m: 4000.0
+    closing_longitudinal_m: 250.0
+    closing_lateral_m: 50.0
+    max_island_area_m2: 2000000.0
+    bridge_width_m: 800.0
+    step2_max_prox_m: 800.0
+    is_mountain_gorge: false
+
+  - name: "Munger–Sultanganj Geomorphic Narrows"
+    station_start_km: 1650.0
+    station_end_km: 1765.0
+    confinement_type: "semi_confined"
+    corridor_half_width_m: 4500.0
+    max_braid_proximity_m: 2500.0
+    max_braid_gap_m: 2000.0
+    max_braid_dist_from_guide_m: 4000.0
+    macro_loop_departure_ceiling_m: 4000.0
+    closing_longitudinal_m: 250.0
+    closing_lateral_m: 50.0
+    max_island_area_m2: 1000000.0
+    bridge_width_m: 800.0
+    step2_max_prox_m: 800.0
+    is_mountain_gorge: false
+
+  - name: "Kahalgaon/Sahibganj Mega-Braidplain"
+    station_start_km: 1765.0
+    station_end_km: 1930.0
+    confinement_type: "braided"
+    corridor_half_width_m: 8500.0
+    max_braid_proximity_m: 2500.0
+    max_braid_gap_m: 5000.0
+    max_braid_dist_from_guide_m: 8000.0
+    macro_loop_departure_ceiling_m: 4000.0
+    closing_longitudinal_m: 250.0
+    closing_lateral_m: 50.0
+    max_island_area_m2: 2000000.0
+    bridge_width_m: 800.0
+    step2_max_prox_m: 800.0
+    is_mountain_gorge: false
+
+  - name: "Delta / Farakka"
+    station_start_km: 1930.0
+    station_end_km: 2200.0
+    confinement_type: "alluvial"
+    corridor_half_width_m: 6500.0
+    max_braid_proximity_m: 1200.0
+    max_braid_gap_m: 1200.0
+    max_braid_dist_from_guide_m: 2500.0
+    macro_loop_departure_ceiling_m: 2500.0
+    closing_longitudinal_m: 150.0
+    closing_lateral_m: 40.0
+    max_island_area_m2: 1500000.0
+    bridge_width_m: 600.0
+    step2_max_prox_m: 400.0
+    is_mountain_gorge: false
+
+spatial_filters:
+  max_transect_channel_width_m: 15000.0
+  min_channel_clearance_m: 10.0
+  water_density_threshold: 0.15
+  negative_control_masks_geojson: "rivers/ganga/negative_control_masks.geojson"
+
+year_defaults:
+  season_start_mm_dd: "10-15"
+  season_end_mm_dd: "11-30"
+  max_cloud_cover_pct: 60.0
+  default_sensor: "SENTINEL_2"
+  adaptive_otsu_rails: [-0.08, 0.15]
+
+verification_proof_windows:
+  - label: "Sirsa_Prayagraj"
+    lon_min: 82.01
+    lat_min: 25.21
+    lon_max: 82.11
+    lat_max: 25.30
+    description: "Proof 1: Tight meander cut and tributary severance"
+  - label: "Rishikesh_Piedmont"
+    lon_min: 78.04
+    lat_min: 29.85
+    lon_max: 78.38
+    lat_max: 30.18
+    description: "Proof 2: Upstream gorge exit and piedmont braided gravel transition"

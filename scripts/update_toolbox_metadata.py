@@ -1,556 +1,1413 @@
 # -*- coding: utf-8 -*-
 """
-update_toolbox_metadata.py
-==========================
-Synchronizes and enriches the ArcGIS Pro metadata XML files for RiverAnalysisTools.pyt.
-Ensures 100% parameter name correspondence, provides exhaustive parameter dialog references
-(GUI tooltips) and command references (ArcPy script help) across all 6 tools.
+scripts/update_toolbox_metadata.py
+==================================
+Synchronizes and enriches the ArcGIS Pro metadata XML files for `RiverAnalysisTools.pyt`
+and ALL 7 tools across 3 Parts:
+  - Part 1: RiverBodyExtractor (1.1)
+  - Part 2: RiverBankChangeAnalysis (2.1), CustomPeriodChangeCalculator (2.2),
+            BanklineMorphometricsCalculator (2.3), ChannelDynamicsCalculator (2.4)
+  - Part 3: RiverMigrationForecaster (3.1), RiverSummaryStatistics (3.2)
+
+Loads `RiverAnalysisTools.pyt` directly and asserts 100% 1-to-1 correspondence on
+parameter `name`, `displayname`, `type`, `direction`, and `datatype`, while writing
+human-first `dialogReference` (ArcGIS Pro GUI) and `commandReference` (ArcPy / CLI)
+documentation explaining purpose, valid types/units/ranges, defaults, effect on results,
+and concrete usage examples.
 """
 
+from __future__ import annotations
+
+import html
+import importlib.machinery
+import importlib.util
 import os
+import sys
 import xml.etree.ElementTree as ET
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PYT_PATH = os.path.join(REPO_ROOT, "RiverAnalysisTools.pyt")
 
 
-def build_master_toolbox_xml():
-    """Builds the master RiverAnalysisTools.pyt.xml metadata file."""
+def _load_pyt_module(pyt_path: str = PYT_PATH) -> Any:
+    """Loads `RiverAnalysisTools.pyt` cleanly with Python 3.9-3.13 compatibility."""
+    loader = importlib.machinery.SourceFileLoader("river_analysis_tools_pyt", pyt_path)
+    spec = importlib.util.spec_from_loader("river_analysis_tools_pyt", loader)
+    if spec is None:
+        raise RuntimeError(f"Could not create module spec for {pyt_path}")
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def _format_datatype(dt: Any) -> str:
+    if isinstance(dt, (list, tuple)):
+        return ";".join(str(x) for x in dt)
+    return str(dt)
+
+
+def _indent_xml(elem: ET.Element) -> None:
+    if hasattr(ET, "indent"):
+        ET.indent(elem, space="  ")
+
+
+def _make_doc(
+    meaning: str,
+    valid_spec: str,
+    default_val: str,
+    effect: str,
+    example: str,
+    options: Optional[Sequence[Tuple[str, str]]] = None,
+    options_heading: str = "Options",
+) -> Dict[str, str]:
+    """Builds paired HTML `dialogReference` and plain-text `commandReference` blocks."""
+    opts_html = ""
+    opts_cmd = ""
+    if options:
+        items_html = "".join(
+            f"<li><b>{html.escape(label)}:</b> {html.escape(desc)}</li>"
+            for label, desc in options
+        )
+        opts_html = f"<p><b>{html.escape(options_heading)}:</b></p><ul>{items_html}</ul>"
+        opts_cmd = (
+            f" {options_heading}: "
+            + " | ".join(f"{label}: {desc}" for label, desc in options)
+            + "."
+        )
+
+    dialog_html = (
+        "<div>"
+        f"<p>{html.escape(meaning)}</p>"
+        f"{opts_html}"
+        f"<p><b>Valid Types / Units / Range:</b> {html.escape(valid_spec)}<br/>"
+        f"<b>Default:</b> {html.escape(default_val)}</p>"
+        f"<p><b>What Changes When Adjusted:</b> {html.escape(effect)}</p>"
+        f"<p><b>Example:</b> <code>{html.escape(example)}</code></p>"
+        "</div>"
+    )
+    cmd_ref = (
+        f"{meaning}"
+        f"{opts_cmd} "
+        f"Valid: {valid_spec}. "
+        f"Default: {default_val}. "
+        f"What changes when adjusted: {effect} "
+        f"Example: {example}"
+    )
+    return {"dialogReference": dialog_html, "commandReference": cmd_ref}
+
+
+# =============================================================================
+# TOOL SUMMARIES & HUMAN-FIRST PARAMETER DOCUMENTATION (ALL 7 TOOLS)
+# =============================================================================
+
+TOOL_SUMMARIES: Dict[str, str] = {
+    "RiverBodyExtractor": (
+        "<div><p><b>1.1 Automated River Bankline, Polygon &amp; Centerline Extractor</b> delineates clean, "
+        "non-crossing annual River Polygons, Left and Right banklines, and medial-axis centerlines from a "
+        "river guide polyline and satellite imagery using a 9-step polygon-first corridor engine.</p>"
+        "<p><b>Cloud STAC (Default):</b> Streams free public Sentinel-2 L2A Cloud-Optimized GeoTIFFs from "
+        "Element 84 Earth Search (AWS) and fills residual cloud gaps with free public Landsat-8/9 Collection 2 "
+        "Level-2 imagery from Microsoft Planetary Computer. No login or API token is required (supplying an "
+        "optional Planetary Computer subscription key raises rate limits for very large runs). Direct Download "
+        "(Copernicus CDSE + USGS M2M) and Local Imagery Folder modes are also supported.</p>"
+        "<p><b>River Configuration (Optional):</b> Customize seasonal window, cloud cap, adaptive Otsu water "
+        "threshold rails, exclusion polygons, and minimum bank clearance directly in the dialog—no YAML file "
+        "required—or load/export a reusable YAML config for repeat runs.</p>"
+        "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, "
+        "<code>overwriteOutput</code>, <code>parallelProcessingFactor</code> (when CPU Cores is -1), and "
+        "<code>outputCoordinateSystem</code>. Ignores <code>extent</code>, <code>mask</code>, "
+        "<code>cellSize</code>, and <code>snapRaster</code> because corridor extent and native sensor "
+        "resolution (10 m / 30 m) are managed automatically.</p></div>"
+    ),
+    "RiverBankChangeAnalysis": (
+        "<div><p><b>2.1 River Bank Change Analysis</b> generates automatically sized, strictly non-crossing "
+        "orthogonal transects along your multi-temporal Left and Right river banklines and computes Net Bankline "
+        "Movement (NBM, m), End Point Rate (EPR, m/yr), Linear Regression Rate (LRR, m/yr &amp; R2), "
+        "inverse-variance Weighted Linear Regression (WLR, m/yr, R2 &amp; SE), and annual channel widths.</p>"
+        "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, "
+        "<code>overwriteOutput</code>, and <code>outputCoordinateSystem</code>. Ignores <code>extent</code>, "
+        "<code>mask</code>, and raster environments.</p></div>"
+    ),
+    "CustomPeriodChangeCalculator": (
+        "<div><p><b>2.2 Custom Period Change Calculator</b> computes Net Bankline Movement (NBM, m) and "
+        "End Point Rate (EPR, m/yr) across preset or user-chosen historical epoch pairs (such as pre-dam vs. "
+        "post-dam or flood-year intervals) without regenerating the baseline or transect geometries.</p>"
+        "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code> and <code>scratchGDB</code>. "
+        "Appends new fields to the input transects layer in place; ignores <code>extent</code>, "
+        "<code>mask</code>, and raster environments.</p></div>"
+    ),
+    "BanklineMorphometricsCalculator": (
+        "<div><p><b>2.3 Bankline Morphometrics &amp; Kinematics</b> computes 29 physical and kinematic "
+        "descriptors on each transect, including centerline curvature, Hickin-Nanson bend tightness ratio "
+        "(Rc/W), migration velocity, acceleration, upstream spatial lags, local reach sinuosity, bank "
+        "asymmetry, and meander neck-cutoff proximity.</p>"
+        "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, "
+        "<code>overwriteOutput</code>, and <code>outputCoordinateSystem</code> (when writing to a new "
+        "output feature class). Ignores <code>extent</code>, <code>mask</code>, and raster environments.</p></div>"
+    ),
+    "ChannelDynamicsCalculator": (
+        "<div><p><b>2.4 Fluvial Regime &amp; Channel Dynamics</b> classifies each transect and period into "
+        "width-normalized channel behaviors, 14 fluvial regimes, 5-tier Bank Stability Hazard levels, "
+        "outer-bank meander attack zones (Rc/W between 2.0 and 3.2), and active neck-cutoff threats.</p>"
+        "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code> and <code>scratchGDB</code>. "
+        "Appends classification fields to the input transects layer in place; ignores <code>extent</code>, "
+        "<code>mask</code>, and raster environments.</p></div>"
+    ),
+    "RiverMigrationForecaster": (
+        "<div><p><b>3.1 River Channel Migration Forecaster</b> predicts future banklines, centerlines, "
+        "active river polygons, and calibrated 68%/95% uncertainty corridors using coupled Centerline + "
+        "log-Width machine-learning models (zero bankline inversions) trained with strict causal predictors "
+        "and spatio-temporal blocked cross-validation.</p>"
+        "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, "
+        "<code>overwriteOutput</code>, and <code>outputCoordinateSystem</code>. Ignores <code>extent</code>, "
+        "<code>mask</code>, and raster environments.</p></div>"
+    ),
+    "RiverSummaryStatistics": (
+        "<div><p><b>3.2 Summary Statistics &amp; Visual Insights</b> compiles 5 reach-level summary tables "
+        "(Historical Rates &amp; Widths, Morphometrics &amp; Kinematics, Regimes &amp; Stability Hazards, "
+        "Multi-Horizon Forecasts, and Master Executive Summary) into a geodatabase or GeoPackage, optionally "
+        "exports CSV spreadsheets, and optionally renders 8 high-resolution 300 DPI analytical charts.</p>"
+        "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, and "
+        "<code>overwriteOutput</code>. Ignores <code>extent</code>, <code>mask</code>, and raster "
+        "environments.</p></div>"
+    ),
+}
+
+PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
+    "RiverBodyExtractor": {
+        "in_guide_polyline": _make_doc(
+            "Single polyline roughly tracing the river centerline from upstream to downstream. This is the only spatial input required for a quick run; it defines flow direction (Left vs. Right bank) and centers the satellite search corridor.",
+            "Polyline feature layer in a Projected Coordinate System (metric units, e.g., UTM). Geographic CRS (lat/lon) is rejected. Leave blank only if you supply a Declarative River Config YAML that already defines a centerline.",
+            "None (required unless Declarative River Config YAML is provided)",
+            "Controls which bank is labeled Left vs. Right (looking downstream), centers the search corridor, and filters out disconnected off-channel lakes and ponds.",
+            "in_guide_polyline='River.gdb/Guide_Line_UTM'",
+        ),
+        "extraction_mode": _make_doc(
+            "Selects where satellite imagery comes from for river water extraction.",
+            "Choice list (3 modes). Controls whether Input Imagery Source or Download Cache Folder and API Credentials are enabled.",
+            "Cloud STAC (Sentinel-2 & Landsat)",
+            "Determines whether scenes are streamed anonymously from free cloud catalogs, downloaded directly from space-agency APIs, or read completely offline from local GeoTIFFs.",
+            "extraction_mode='Cloud STAC (Sentinel-2 & Landsat)'",
+            options=[
+                (
+                    "Cloud STAC (Sentinel-2 & Landsat)",
+                    "Recommended default. Streams free public Sentinel-2 L2A Cloud-Optimized GeoTIFFs (10 m) from Element 84 Earth Search (AWS) and fills cloud gaps with free Landsat-8/9 Collection 2 Level-2 (30 m) from Microsoft Planetary Computer. Requires zero login or API key and downloads only pixels inside your river corridor. Pick this for almost all runs.",
+                ),
+                (
+                    "Direct Download (Copernicus CDSE + USGS M2M)",
+                    "Downloads satellite imagery directly from Copernicus Data Space Ecosystem (Sentinel-2) and/or USGS M2M (Landsat) into your cache folder. Requires free CDSE and/or USGS credentials in API Credentials (Optional). Pick this if your network blocks public STAC endpoints or you prefer direct agency archive downloads.",
+                ),
+                (
+                    "Local Imagery Folder",
+                    "Runs 100% offline using GeoTIFFs or cached masks already stored on disk in Input Imagery Source or Download Cache Folder. Supports 1-band binary water masks (1 = water, 0 = land), multi-band optical Sentinel-2/Landsat GeoTIFFs, or pre-generated *_masks.tif / *_nogee_polys.geojson caches from a prior run. Pick this for offline workflows, custom classified/UAV rasters, or re-running extraction without re-downloading.",
+                ),
+            ],
+        ),
+        "imagery_source": _make_doc(
+            "Folder path for offline input imagery (Local Imagery Folder mode) or downloaded scene caching (Direct Download mode). Behavior depends on the selected Extraction Mode:",
+            "Folder path containing .tif files (or single GeoTIFF/raster layer). Required in Local Imagery Folder mode; optional in Direct Download mode; automatically disabled in Cloud STAC mode.",
+            "None (disabled in Cloud STAC; auto-creates <river_id>_<year>_tiles next to output in Direct Download)",
+            "In Local Imagery Folder mode, every raw .tif in the folder is converted to a water mask on first run (and cached as *_masks.tif or *_nogee_polys.geojson for fast re-runs). In Direct Download mode, sets where downloaded agency scenes and masks are stored on disk.",
+            "imagery_source='D:/Satellite_Archive/Ganga_2022'",
+            options=[
+                (
+                    "Cloud STAC (Sentinel-2 & Landsat)",
+                    "Disabled in the GUI—Cloud STAC automatically creates a per-year tile cache folder (<river_id>_<year>_tiles) next to your output file (in CLI/Python, tiles_dir can optionally override that cache path).",
+                ),
+                (
+                    "Direct Download (Copernicus CDSE + USGS M2M)",
+                    "Optional download target folder where Copernicus CDSE Sentinel-2 and USGS M2M Landsat scenes and generated masks are saved. Leave blank to auto-create <river_id>_<year>_tiles next to your output.",
+                ),
+                (
+                    "Local Imagery Folder",
+                    "Required folder containing one or more .tif files for the river corridor. Supported formats: (1) 1-band binary water mask GeoTIFFs where pixel value 1 = water and 0 = land; (2) multi-band optical Sentinel-2 or Landsat GeoTIFFs (Green + SWIR1 + optional Blue/NIR/SWIR2 bands), which are automatically thresholded with adaptive Otsu MNDWI/Ensemble; or (3) pre-generated *_masks.tif (*_s2_masks.tif, *_ls_masks.tif, *_nogee_masks.tif) or *_nogee_polys.geojson cache files from a prior run.",
+                ),
+            ],
+            options_heading="Behavior by Extraction Mode & Supported Local Formats",
+        ),
+        "start_year": _make_doc(
+            "First calendar year to extract river polygons, banklines, and centerlines (inclusive).",
+            "Integer year from 1972 through next calendar year, less than or equal to End Year.",
+            "2020",
+            "Sets the earliest epoch in your output time series. Years before 2016 automatically use 30 m Landsat when Sensor Type is set to Auto.",
+            "start_year=2020",
+        ),
+        "end_year": _make_doc(
+            "Last calendar year to extract river polygons, banklines, and centerlines (inclusive).",
+            "Integer year from 1972 through next calendar year, greater than or equal to Start Year.",
+            "2023",
+            "Sets the latest epoch in your output time series. Set equal to Start Year to extract a single year.",
+            "end_year=2023",
+        ),
+        "sensor_type": _make_doc(
+            "Optical satellite sensor used to classify active river water across the requested years.",
+            "Choice list (3 options). Sentinel-2 L2A begins in mid-2015; selecting Sentinel-2 for End Year < 2015 triggers a validation error.",
+            "Auto (Sentinel-2 >=2016, Landsat <2016)",
+            "Controls spatial resolution (10 m vs. 30 m) and multi-decade sensor continuity across your time series.",
+            "sensor_type='Auto (Sentinel-2 >=2016, Landsat <2016)'",
+            options=[
+                (
+                    "Auto (Sentinel-2 >=2016, Landsat <2016)",
+                    "Recommended default. Automatically uses 10 m Sentinel-2 L2A from 2016 onward (with optional Landsat cloud infill) and 30 m Landsat 8/9 Collection 2 Level-2 for years before 2016. Pick this for multi-decade runs spanning both eras.",
+                ),
+                (
+                    "Sentinel-2 L2A (10m)",
+                    "Forces 10 m Sentinel-2 L2A optical imagery for every requested year (requires years >= 2015). Pick this when you want the sharpest 10 m banklines on narrow or tightly meandering channels from 2016 onward.",
+                ),
+                (
+                    "Landsat 8/9 C2 L2 (30m)",
+                    "Forces 30 m Landsat Collection 2 Level-2 optical imagery for every requested year. Pick this when you want uniform 30 m pixel resolution across pre-2016 and post-2016 epochs, or faster processing on very wide rivers.",
+                ),
+            ],
+        ),
+        "out_gdb": _make_doc(
+            "Output File Geodatabase (.gdb) or GeoPackage (.gpkg) where extracted banklines, polygons, centerlines, and diagnostic layers are saved.",
+            "Workspace path (.gdb, .gpkg, or folder). Leave blank to save into ArcGIS Pro's Current Workspace (or a default outputs/river_banklines.gpkg).",
+            "Current ArcGIS Pro workspace (or outputs/river_banklines.gpkg)",
+            "Determines the container where all extracted vector layers are written so they can be passed directly into Tool 2.1 (River Bank Change Analysis).",
+            "out_gdb='C:/Projects/River.gdb'",
+        ),
+        "out_left_bank": _make_doc(
+            "Output layer name for the extracted annual Left Bank polylines (left side of the river when looking downstream along the guide line).",
+            "Valid feature class / layer name (letters, numbers, underscores; no spaces).",
+            "Annual_Left_Banks",
+            "Names the Left Bank output layer (with Year and DSAS_date attributes) passed as Input Left Bank in Tool 2.1.",
+            "out_left_bank='Annual_Left_Banks'",
+        ),
+        "out_right_bank": _make_doc(
+            "Output layer name for the extracted annual Right Bank polylines (right side of the river when looking downstream along the guide line).",
+            "Valid feature class / layer name (letters, numbers, underscores; no spaces).",
+            "Annual_Right_Banks",
+            "Names the Right Bank output layer (with Year and DSAS_date attributes) passed as Input Right Bank in Tool 2.1.",
+            "out_right_bank='Annual_Right_Banks'",
+        ),
+        "out_polygon": _make_doc(
+            "Optional output layer name for the extracted annual active River Polygons (closed channel-belt water envelope).",
+            "Valid feature class / layer name, or leave blank to skip writing river polygons.",
+            "Annual_River_Polygons",
+            "Saves the cleaned closed water polygon per year for surface-area budgets, mapping, and bar/island tracking.",
+            "out_polygon='Annual_River_Polygons'",
+        ),
+        "out_centerline": _make_doc(
+            "Optional output layer name for the extracted annual medial-axis Centerlines.",
+            "Valid feature class / layer name, or leave blank to skip writing centerlines.",
+            "Annual_Centerlines",
+            "Saves the smoothed centerline positioned symmetrically between the extracted Left and Right banklines.",
+            "out_centerline='Annual_Centerlines'",
+        ),
+        "save_monthly": _make_doc(
+            "Writes intermediate step-by-step diagnostic layers (raw water polygons, corridor-filtered polygons, hole-filled polygons, and pruned channel envelope) alongside the final banklines.",
+            "Boolean (Checked = True, Unchecked = False).",
+            "True (Checked)",
+            "Keep checked to visually inspect how clouds, tributaries, or braids were handled at each cleaning stage; uncheck to save disk space and slightly reduce runtime.",
+            "save_monthly=True",
+        ),
+        "river_config_yaml": _make_doc(
+            "Optional YAML configuration file defining reusable river settings (per-reach corridor widths, seasonal window, Otsu water-threshold rails, and exclusion masks). Not required for standard runs—you can also enter key overrides directly in the fields below.",
+            "Existing .yaml or .yml file. Leave blank to auto-build a configuration from your guide polyline and the fields below.",
+            "None (optional)",
+            "Loads a saved multi-regime river profile. Any River Configuration field filled in below overrides the matching YAML value for this run.",
+            "river_config_yaml='rivers/ganga/config.yaml'",
+        ),
+        "season_start": _make_doc(
+            "Start date of the annual satellite search window in month-day (MM-DD) format—typically the start of the dry/low-flow season when riverbanks are clearest and clouds are fewest.",
+            "String in MM-DD format (01-01 through 12-31). Leave blank to inherit from River Config YAML or use the built-in default (10-15).",
+            "Blank (built-in default: '10-15')",
+            "Shifts which calendar months are composited each year. Choosing a consistent low-flow dry-season window avoids monsoon clouds and temporary flood inundation.",
+            "season_start='11-01'",
+        ),
+        "season_end": _make_doc(
+            "End date of the annual satellite search window in month-day (MM-DD) format. Supports windows that wrap across New Year (e.g., 11-15 to 02-15).",
+            "String in MM-DD format (01-01 through 12-31). Leave blank to inherit from River Config YAML or use the built-in default (11-30).",
+            "Blank (built-in default: '11-30')",
+            "Wider windows collect more cloud-free satellite passes; narrower windows keep water stage more uniform from year to year.",
+            "season_end='12-31'",
+        ),
+        "max_cloud_cover_pct": _make_doc(
+            "Maximum scene-level cloud cover percentage allowed when querying satellite imagery.",
+            "Number from 0.0 to 100.0 (%). Leave blank to inherit from River Config YAML or use the built-in default (60.0%).",
+            "Blank (built-in default: 60.0%)",
+            "Decreasing (e.g., 20%) restricts queries to very clear scenes; increasing (e.g., 70–80%) helps cloudy tropical basins find enough partially clear passes to composite.",
+            "max_cloud_cover_pct=40.0",
+        ),
+        "otsu_rail_min": _make_doc(
+            "Lower safety clamp on the automatic Otsu water-index threshold so dark wet sand, charred soil, or shadows are not misclassified as open water.",
+            "Number from -1.0 to 1.0, strictly less than Adaptive Otsu Upper Rail. Leave blank to inherit from YAML or use built-in default (-0.08).",
+            "Blank (built-in default: -0.08)",
+            "Increasing toward 0.0 makes water detection stricter in shadowy or wet-sand reaches; decreasing captures shallower or more sediment-laden water.",
+            "otsu_rail_min=-0.05",
+        ),
+        "otsu_rail_max": _make_doc(
+            "Upper safety clamp on the automatic Otsu water-index threshold so bright dry sandbars or sediment plumes do not push the threshold too high and drop real river water.",
+            "Number from -1.0 to 1.0, strictly greater than Adaptive Otsu Lower Rail. Leave blank to inherit from YAML or use built-in default (0.15).",
+            "Blank (built-in default: 0.15)",
+            "Decreasing keeps turbid water included when bright sandbars dominate the scene; increasing allows stricter thresholds on very clear water.",
+            "otsu_rail_max=0.20",
+        ),
+        "exclusion_polygons": _make_doc(
+            "Optional polygon layer masking out off-channel water bodies that should never be merged into the main river (such as parallel irrigation canals, aquaculture ponds, oxbow lakes, or reservoirs).",
+            "Polygon feature layer (File Geodatabase feature class, GeoPackage, Shapefile, or GeoJSON). Leave blank if no mask is needed.",
+            "None (optional)",
+            "Erases masked polygons from raw water classifications and the search corridor before bankline extraction so adjacent water features never pull banklines outward.",
+            "exclusion_polygons='River.gdb/Canal_Exclusions'",
+        ),
+        "min_channel_clearance_m": _make_doc(
+            "Minimum allowed separation distance in meters between the extracted Left and Right banklines to prevent zero-width pinches at narrow constrictions or bridges.",
+            "Number >= 0.0 meters. Leave blank to inherit from YAML or use built-in default (30.0 m).",
+            "Blank (built-in default: 30.0 m)",
+            "Ensures Left and Right banks stay cleanly separated with zero crossings; decrease for narrow streams (< 30 m wide) or increase for wide alluvial rivers.",
+            "min_channel_clearance_m=20.0",
+        ),
+        "export_config_yaml": _make_doc(
+            "Optional output path to save the resolved River Configuration (combining any loaded YAML plus your dialog overrides) as a reusable YAML file.",
+            "Output file path ending in .yaml or .yml. Leave blank to skip exporting.",
+            "None (optional)",
+            "Writes a clean, shareable YAML profile you can reload in future ArcGIS Pro, CLI, or Python runs for exact reproducibility.",
+            "export_config_yaml='C:/Projects/my_river_config.yaml'",
+        ),
+        "show_advanced_options": _make_doc(
+            "Unlocks expert controls below for corridor geometry, metric CRS, spectral water indices, optional 3D DEM valley barriers, CPU parallelism, raster storage, and optional Planetary Computer keys.",
+            "Boolean (Checked = True, Unchecked = False).",
+            "False (Unchecked)",
+            "Leave unchecked for standard runs where automatic defaults work well; check only when you need to fine-tune expert parameters.",
+            "show_advanced_options=False",
+        ),
+        "enable_landsat_infill": _make_doc(
+            "When extracting Sentinel-2 years (2016 onward), automatically fills remaining cloudy or missing corridor pixels using Landsat 8/9 Collection 2 Level-2 imagery.",
+            "Boolean (True / False). Enabled when Show Advanced Options is checked.",
+            "True (Checked)",
+            "Heals persistent cloud gaps without altering clear 10 m Sentinel-2 pixels. Uncheck only if you require strictly pure 10 m Sentinel-2 pixels everywhere.",
+            "enable_landsat_infill=True",
+        ),
+        "buffer_km": _make_doc(
+            "Half-width search distance (in kilometers on each side of the guide polyline) used to clip satellite imagery and bound water extraction.",
+            "Number > 0.0 km (typical 5–25 km). Enabled when Show Advanced Options is checked.",
+            "10.0 km",
+            "Increase for very wide braided belts or large historical meander loops that wander far from the guide line; decrease for narrow valleys to speed up streaming and exclude floodplain lakes.",
+            "buffer_km=12.0",
+        ),
+        "trim_km": _make_doc(
+            "Distance (in kilometers) trimmed off both upstream and downstream ends of the extracted banklines to remove corridor-boundary end-cap artifacts.",
+            "Number >= 0.0 km (typical 0.5–2.0 km). Enabled when Show Advanced Options is checked.",
+            "1.0 km",
+            "Increasing trims terminal hooks more aggressively at the cost of a slightly shorter reach; set to 0.0 to keep the entire guide span.",
+            "trim_km=1.0",
+        ),
+        "metric_crs_mode": _make_doc(
+            "Projected metric coordinate system strategy used internally for accurate corridor distance, width, and polygon-area calculations.",
+            "Choice list (6 modes). Enabled when Show Advanced Options is checked.",
+            "dynamic_utm",
+            "Controls how the river corridor is projected into meters to eliminate Web Mercator latitude distortion.",
+            "metric_crs_mode='dynamic_utm'",
+            options=[
+                (
+                    "dynamic_utm",
+                    "Recommended default. Automatically uses the standard central UTM zone EPSG when the river spans <= 6.5 degrees of longitude, or switches to a continuous corridor-centered Transverse Mercator (k=0.9998) for wider multi-zone continental rivers. Pick this for almost all rivers.",
+                ),
+                (
+                    "central_utm",
+                    "Always projects the entire corridor into the single UTM zone EPSG of the river's midpoint, even if it crosses UTM zone boundaries. Pick this when you need a standard EPSG UTM code for downstream GIS layers on moderate-length rivers.",
+                ),
+                (
+                    "corridor_tmerc",
+                    "Always builds a custom Transverse Mercator centered on the river's midpoint (k=0.9998). Pick this for long north-south or multi-zone corridors where you want uniform scale without UTM zone seams.",
+                ),
+                (
+                    "corridor_omerc",
+                    "Hotine Oblique Mercator rotated to align with the river's upstream-to-downstream azimuth. Pick this for very long diagonal rivers (e.g., NW-SE) to minimize linear scale distortion along the entire channel.",
+                ),
+                (
+                    "corridor_albers",
+                    "Corridor-centered Albers Equal-Area conic projection fitted to the river's latitude span. Pick this when exact water/island surface area preservation matters more than conformal local angles.",
+                ),
+                (
+                    "epsg:3857",
+                    "Legacy Web Mercator projection (emits a distortion warning because lengths inflate by sec(lat) and areas by sec^2(lat)). Pick only for backward compatibility with legacy Web Mercator tile caches; avoid for metric analysis.",
+                ),
+            ],
+        ),
+        "voronoi_step_m": _make_doc(
+            "Vertex sampling spacing (in meters) used when constructing the medial-axis centerline skeleton. Leave blank to auto-scale cleanly from channel width.",
+            "Number > 0.0 meters or blank. Enabled when Show Advanced Options is checked.",
+            "Blank (auto-scaled to channel width)",
+            "Decreasing resolves sharper bends on narrow streams at higher memory/CPU cost; leaving blank balances speed and centerline smoothness automatically.",
+            "voronoi_step_m=None",
+        ),
+        "snap_search_dist_m": _make_doc(
+            "Maximum search radius (in meters) used to snap bankline endpoints cleanly to the outer river polygon boundary. Leave blank to auto-scale.",
+            "Number > 0.0 meters or blank. Enabled when Show Advanced Options is checked.",
+            "Blank (auto-scaled)",
+            "Increasing allows bank endpoints to bridge wider end-cap gaps; leaving blank scales automatically to channel width.",
+            "snap_search_dist_m=None",
+        ),
+        "corridor_chunk_km": _make_doc(
+            "Splits very long continental rivers (> 1,000 km) into overlapping chunks of this length and splices them seamlessly to keep RAM usage bounded. Leave blank to disable chunking.",
+            "Number > 0.0 km or blank. Enabled when Show Advanced Options is checked.",
+            "1000.0 km",
+            "Decreasing (e.g., 300–500 km) lowers peak memory usage on machines with limited RAM; leaving blank processes the entire corridor in one pass.",
+            "corridor_chunk_km=1000.0",
+        ),
+        "water_offset": _make_doc(
+            "Manual shift added directly to the automatic Otsu water-index threshold for fine-tuning water sensitivity.",
+            "Number typically in [-0.25, +0.25]. Enabled when Show Advanced Options is checked.",
+            "0.0",
+            "Positive values (e.g., +0.05) make water classification stricter to exclude wet sandbars or dark soil; negative values (e.g., -0.05) capture shallower or more turbid water.",
+            "water_offset=0.0",
+        ),
+        "min_area_ha": _make_doc(
+            "Smallest contiguous water polygon (in hectares) retained during initial raster-to-polygon vectorization.",
+            "Number > 0.0 hectares (typical 1.0–5.0 ha). Enabled when Show Advanced Options is checked.",
+            "2.0 ha",
+            "Increasing removes small farm ponds and pixel speckles faster; decreasing retains narrow headwater channels and small side braids.",
+            "min_area_ha=1.5",
+        ),
+        "water_index_method": _make_doc(
+            "Spectral water index formula used to separate open river water from land, sandbars, and shadows.",
+            "Choice list (5 methods). Enabled when Show Advanced Options is checked.",
+            "Ensemble Consensus (MNDWI + AWEI + NDWI)",
+            "Controls the trade-off between rejecting dark terrain/urban shadows and capturing bright, sediment-heavy turbid river water.",
+            "water_index_method='Ensemble Consensus (MNDWI + AWEI + NDWI)'",
+            options=[
+                (
+                    "Ensemble Consensus (MNDWI + AWEI + NDWI)",
+                    "Recommended default. Combines adaptive-Otsu MNDWI with an AWEIsh shadow guard and NDWI check (overridden where MNDWI is strongly positive). Best overall balance—suppresses mountain/urban shadows while preserving turbid alluvial water.",
+                ),
+                (
+                    "MNDWI (Green - SWIR1) / (Green + SWIR1)",
+                    "Classic Modified Normalized Difference Water Index with adaptive Otsu thresholding. Fast and reliable on open alluvial floodplains without steep shadows; pick if Ensemble is slightly too strict on bright turbid water.",
+                ),
+                (
+                    "AWEIsh (Shadow-Penetrating Multi-Band)",
+                    "Automated Water Extraction Index (shadow-resistant variant) using Blue, Green, NIR, SWIR1, and SWIR2. Pick in deep mountain gorges, dense urban areas, or low-sun winter scenes where dark shadows mimic water.",
+                ),
+                (
+                    "AWEInsh (Non-Shadow Multi-Band)",
+                    "Automated Water Extraction Index (non-shadow variant) tuned for bright open landscapes without deep topographic shadows. Pick on flat arid or sandy floodplains with minimal shadow interference.",
+                ),
+                (
+                    "NDWI (Green - NIR) / (Green + NIR)",
+                    "Classic McFeeters Green-NIR water index. Pick only for legacy comparisons or 4-band imagery that lacks SWIR bands (more sensitive to built-up surfaces and turbid sediment than MNDWI/Ensemble).",
+                ),
+            ],
+        ),
+        "hls_harmonize": _make_doc(
+            "Applies NASA Harmonized Landsat-Sentinel (HLS) bandpass adjustment when filling Sentinel-2 cloud gaps with Landsat pixels.",
+            "Boolean (True / False). Enabled when Show Advanced Options is checked.",
+            "True (Checked)",
+            "Prevents brightness jumps or seam lines where Landsat infill meets Sentinel-2 pixels; uncheck only for raw unharmonized diagnostics.",
+            "hls_harmonize=True",
+        ),
+        "min_corridor_missing_pct": _make_doc(
+            "Minimum percentage of missing or clouded pixels inside the active river corridor required before triggering Landsat cloud infill.",
+            "Number from 0.0 to 100.0 %. Enabled when Show Advanced Options is checked.",
+            "0.5%",
+            "Decreasing (e.g., 0.1%) infills even tiny cloud patches over the river; increasing (e.g., 5.0%) skips Landsat queries when Sentinel-2 coverage is already nearly complete.",
+            "min_corridor_missing_pct=0.5",
+        ),
+        "kernel_radius": _make_doc(
+            "Morphological closing radius in pixels used to bridge tiny 1–2 pixel water breaks (such as narrow bridges or speckle gaps). Leave blank to auto-scale by satellite resolution.",
+            "Integer >= 1 pixel or blank. Enabled when Show Advanced Options is checked.",
+            "Blank (auto-scaled: 1 px for 30 m Landsat, 2 px for 10 m Sentinel-2)",
+            "Increasing smooths jagged water edges and closes wider bar gaps, but can over-widen very narrow streams.",
+            "kernel_radius=None",
+        ),
+        "use_dem_barrier": _make_doc(
+            "Enables an optional 3D elevation barrier that stops channel closing from crossing steep valley walls, canyon rims, or high river terraces.",
+            "Boolean (True / False). Enabled when Show Advanced Options is checked; unlocks DEM Path, Barrier Relief Threshold, and DEM Valley Relief Mode.",
+            "False (Unchecked — recommended for flat alluvial floodplains; check for mountain gorges)",
+            "Confines the extracted channel inside incised valley walls; leave unchecked on unconfined floodplains to avoid unnecessary DEM streaming.",
+            "use_dem_barrier=False",
+        ),
+        "dem_path": _make_doc(
+            "Optional local Digital Elevation Model (GeoTIFF or VRT) used when 3D DEM Barrier is enabled. Leave blank to stream free 30 m Copernicus GLO-30 elevation tiles automatically.",
+            "Raster file or layer (.tif, .vrt). Enabled when Show Advanced Options and 3D DEM Barrier are checked.",
+            "Blank (auto-streams free Copernicus GLO-30 30 m DEM)",
+            "Supplies higher-resolution local terrain data (such as LiDAR or national DEMs) when available for steep gorge confinement.",
+            "dem_path='DEM_Cache/valley_dem.tif'",
+        ),
+        "barrier_relief_m": _make_doc(
+            "Height above the local riverbed (in meters) treated as an impenetrable valley wall when the 3D DEM barrier is active.",
+            "Number > 0.0 meters (typical 15–50 m). Enabled when Show Advanced Options and 3D DEM Barrier are checked.",
+            "30.0 m",
+            "Decreasing confines the channel tightly to low terraces; increasing blocks only tall canyon walls.",
+            "barrier_relief_m=30.0",
+        ),
+        "relief_mode": _make_doc(
+            "Method used to measure valley-wall height above the riverbed when the 3D DEM barrier is active.",
+            "Choice list (2 modes). Enabled when Show Advanced Options and 3D DEM Barrier are checked.",
+            "hand",
+            "Controls whether valley-wall elevation is measured hydrologically along drainage paths or geometrically from the nearest centerline point.",
+            "relief_mode='hand'",
+            options=[
+                (
+                    "hand",
+                    "Recommended default. Computes Height Above Nearest Drainage (HAND) along hydrological flow paths so terraces and incised gorges are measured accurately relative to the local riverbed. Pick for mountain gorges and terraced valleys.",
+                ),
+                (
+                    "euclidean",
+                    "Compares each pixel's elevation directly to the nearest centerline point elevation without hydrological flow routing. Faster and simpler; pick for quick tests or gentle valleys where flow-path routing is unnecessary.",
+                ),
+            ],
+        ),
+        "parallel_cores": _make_doc(
+            "Number of CPU workers used for parallel corridor-tile processing. Set to -1 to auto-detect (also honors ArcGIS Pro's parallelProcessingFactor environment when -1).",
+            "Integer: -1 (auto) or >= 1. Enabled when Show Advanced Options is checked.",
+            "-1 (auto-detect)",
+            "Increasing speeds up multi-tile corridors; lowering (e.g., 2 or 4) reduces RAM usage on memory-constrained machines.",
+            "parallel_cores=4",
+        ),
+        "raster_storage_mode": _make_doc(
+            "Controls how much temporary raster data is kept on disk for each processed tile.",
+            "Choice list (3 modes). Enabled when Show Advanced Options is checked.",
+            "full",
+            "Balances disk-space usage against keeping diagnostic spectral rasters for inspection or re-runs.",
+            "raster_storage_mode='compact'",
+            options=[
+                (
+                    "full",
+                    "Default. Saves full 10-band diagnostic GeoTIFF stacks (MNDWI, NDVI, BSI, water, veg, bare, built, dw_bare, dw_label, n_obs) per tile. Largest disk footprint, but lets you inspect spectral indices in ArcGIS Pro and reuse cached tiles without re-streaming.",
+                ),
+                (
+                    "compact",
+                    "Saves lightweight 2-band GeoTIFFs (water + n_obs, typically 1–4 MB/tile). Pick for multi-year or long-river projects where you want fast local re-runs and low disk usage without raw spectral bands.",
+                ),
+                (
+                    "stream_cleanup",
+                    "Vectorizes each tile immediately to *_nogee_polys.geojson and deletes temporary GeoTIFFs on the fly. Minimal disk usage; pick for continental-scale runs or drives with limited free space when you only need vector outputs.",
+                ),
+            ],
+        ),
+        "early_stop_coverage_pct": _make_doc(
+            "Stops streaming additional Cloud STAC scenes once the river corridor reaches this percentage of cloud-free coverage (after at least 2 clear scenes).",
+            "Number in (0.0, 100.0] %. Enabled when Show Advanced Options is checked.",
+            "99.0%",
+            "Lower values (e.g., 95%) finish faster by stopping sooner; 100.0% streams all matching scenes in the seasonal window.",
+            "early_stop_coverage_pct=99.0",
+        ),
+        "credentials_json_file": _make_doc(
+            "Optional JSON file containing satellite API credentials (only required for Direct Download mode, or for an optional Planetary Computer key in Cloud STAC mode).",
+            "Existing .json file (structured like scripts/api_credentials.json.example). Leave blank for standard anonymous Cloud STAC runs.",
+            "None (not needed for Cloud STAC)",
+            "Loads credentials without typing secrets into the dialog. Any explicit credential field filled in below overrides the corresponding entry in this JSON file.",
+            "credentials_json_file='C:/secure/api_credentials.json'",
+        ),
+        "cdse_client_id": _make_doc(
+            "Copernicus Data Space Ecosystem (CDSE) OAuth2 Client ID for Direct Download mode (Sentinel-2).",
+            "String (or set CDSE_CLIENT_ID environment variable). Enabled only in Direct Download mode; not needed for Cloud STAC.",
+            "None",
+            "Authenticates Sentinel-2 downloads when Direct Download mode is selected.",
+            "cdse_client_id='sh-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'",
+        ),
+        "cdse_client_secret": _make_doc(
+            "Copernicus CDSE OAuth2 Client Secret (masked in the UI and automatically redacted from Geoprocessing History and logs).",
+            "Hidden string (or set CDSE_CLIENT_SECRET environment variable). Enabled only in Direct Download mode; not needed for Cloud STAC.",
+            "None",
+            "Paired with CDSE Client ID for OAuth2 authentication in Direct Download mode.",
+            "cdse_client_secret='***REDACTED***'",
+        ),
+        "cdse_username": _make_doc(
+            "Copernicus CDSE account email/username (alternative login when not using an OAuth Client ID/Secret).",
+            "String (or set CDSE_USERNAME environment variable). Enabled only in Direct Download mode; not needed for Cloud STAC.",
+            "None",
+            "Used with CDSE Password to obtain download tokens in Direct Download mode.",
+            "cdse_username='user@example.org'",
+        ),
+        "cdse_password": _make_doc(
+            "Copernicus CDSE account password (masked in the UI and automatically redacted from Geoprocessing History and logs).",
+            "Hidden string (or set CDSE_PASSWORD environment variable). Enabled only in Direct Download mode; not needed for Cloud STAC.",
+            "None",
+            "Paired with CDSE Username when OAuth client credentials are not supplied.",
+            "cdse_password='***REDACTED***'",
+        ),
+        "usgs_username": _make_doc(
+            "USGS EROS Registration System (ERS) username for Direct Download mode (Landsat).",
+            "String (or set USGS_USERNAME environment variable). Enabled only in Direct Download mode; not needed for Cloud STAC.",
+            "None",
+            "Required in Direct Download mode when downloading Landsat scenes (< 2016 or infill).",
+            "usgs_username='my_usgs_user'",
+        ),
+        "usgs_app_token": _make_doc(
+            "USGS M2M Application Token (masked in the UI and automatically redacted from Geoprocessing History and logs).",
+            "Hidden string (or set USGS_APP_TOKEN environment variable). Enabled only in Direct Download mode; not needed for Cloud STAC.",
+            "None",
+            "Authenticates USGS M2M sessions for Landsat Collection 2 Level-2 downloads in Direct Download mode.",
+            "usgs_app_token='***REDACTED***'",
+        ),
+        "pc_subscription_key": _make_doc(
+            "Optional Microsoft Planetary Computer subscription key for higher STAC rate limits during very large Cloud STAC runs.",
+            "Hidden string (optional; Cloud STAC works anonymously with zero key). Enabled when Show Advanced Options is checked in Cloud STAC mode.",
+            "None (optional)",
+            "Raises request rate limits on continental-scale runs; leave blank for normal use.",
+            "pc_subscription_key='***REDACTED***'",
+        ),
+    },
+    "RiverBankChangeAnalysis": {
+        "in_left_bank": _make_doc(
+            "Multi-temporal Left Bank polyline layer (from Tool 1.1 or manual digitization) containing one feature per survey year/date.",
+            "Polyline feature layer in a Projected Coordinate System (metric units) with a date/year attribute field (and optional Uncy positional-uncertainty field in meters).",
+            "Required input",
+            "Defines the left channel boundary at each survey epoch for Net Bankline Movement (NBM), End Point Rate (EPR), Linear Regression Rate (LRR), Weighted Linear Regression (WLR), and annual channel width calculations.",
+            "in_left_bank='River.gdb/Annual_Left_Banks'",
+        ),
+        "in_right_bank": _make_doc(
+            "Multi-temporal Right Bank polyline layer (from Tool 1.1 or manual digitization) matching the survey years/dates in Input Left Bank.",
+            "Polyline feature layer in a Projected Coordinate System (metric units) with a date/year attribute field (and optional Uncy field in meters).",
+            "Required input",
+            "Defines the right channel boundary and guides automatic placement of the outer reference baseline.",
+            "in_right_bank='River.gdb/Annual_Right_Banks'",
+        ),
+        "date_field": _make_doc(
+            "Attribute field containing the survey year (e.g., 2020) or date string (e.g., 2020-11-15 or 11/15/2020).",
+            "Field name from the input bank layers (auto-populated dropdown).",
+            "Auto-detected (prefers DSAS_date, then Date or Year)",
+            "Orders banklines chronologically and sets the time intervals (in years) used to calculate annual erosion and accretion rates (m/yr).",
+            "date_field='Year'",
+        ),
+        "transect_spacing": _make_doc(
+            "Along-baseline spacing between consecutive orthogonal measurement transects.",
+            "Linear unit > 0 (e.g., '50 Meters', '100 Meters', '250 Meters').",
+            "100 Meters",
+            "Decreasing (e.g., 50 m) resolves sharp bend erosion hotspots at higher detail; increasing (e.g., 250–500 m) reduces feature count and speeds up processing on long rivers.",
+            "transect_spacing='100 Meters'",
+        ),
+        "out_baseline": _make_doc(
+            "Output polyline feature class for the automatically generated outer reference baseline.",
+            "Output polyline feature class (.gdb or .gpkg). Leave default name to save in the current workspace.",
+            "baseline",
+            "Required downstream by Tools 2.2, 2.3, and 3.1 to order transects upstream-to-downstream and measure signed bank distances.",
+            "out_baseline='River.gdb/baseline'",
+        ),
+        "out_transects": _make_doc(
+            "Primary output polyline feature class containing strictly non-crossing transects populated with NBM, EPR, LRR, WLR, Level of Detection (LoD), and annual Width fields.",
+            "Output polyline feature class (.gdb or .gpkg).",
+            "river_change_statistics",
+            "Core analytical layer consumed by Tools 2.2, 2.3, 2.4, 3.1, and 3.2.",
+            "out_transects='River.gdb/river_change_statistics'",
+        ),
+        "out_intersects": _make_doc(
+            "Output point feature class recording every transect-bankline intersection with Bank_Side (L/R), TransectID, and date attributes.",
+            "Output point feature class (.gdb or .gpkg). Leave default name to save in the current workspace.",
+            "intersects",
+            "Required downstream by Tools 2.2, 2.3, and 3.1 to reconstruct historical bank positions at every epoch.",
+            "out_intersects='River.gdb/intersects'",
+        ),
+        "show_advanced_options": _make_doc(
+            "Unlocks dimensionless channel-width multipliers for baseline offset/smoothing, transect span, default positional uncertainty, auto-orientation, and multi-hit tie-breaking.",
+            "Boolean (Checked = True, Unchecked = False).",
+            "False (Unchecked)",
+            "Leave unchecked to use width-scaled defaults that adapt automatically from narrow creeks to wide braided rivers.",
+            "show_advanced_options=False",
+        ),
+        "offset_w_mult": _make_doc(
+            "Distance to offset the reference baseline outside the outermost historical banklines, expressed as a multiple of mean channel width (W).",
+            "Number > 0.0 (dimensionless multiple of W). Enabled when Show Advanced Options is checked.",
+            "1.35",
+            "Increase if extreme meander bends cross the reference baseline; decrease to keep the baseline tighter to the channel belt.",
+            "offset_w_mult=1.35",
+        ),
+        "baseline_smooth_w_mult": _make_doc(
+            "Smoothing tolerance applied to the reference baseline, expressed as a multiple of mean channel width (W).",
+            "Number > 0.0 (dimensionless multiple of W). Enabled when Show Advanced Options is checked.",
+            "4.0",
+            "Increasing creates a smoother valley-following baseline that prevents transect crowding on tight bends; decreasing tracks local channel bends more closely.",
+            "baseline_smooth_w_mult=4.0",
+        ),
+        "length_w_p95_mult": _make_doc(
+            "Multiplier applied to the 95th-percentile historical migration corridor width when sizing orthogonal transect length.",
+            "Number > 0.0 (dimensionless multiplier). Enabled when Show Advanced Options is checked.",
+            "1.45",
+            "Increase if transects fall short of wide historical avulsions or cutoff loops; decrease to keep transects compact.",
+            "length_w_p95_mult=1.45",
+        ),
+        "transect_smooth_w_mult": _make_doc(
+            "Orientation smoothing window (multiples of mean channel width W) used to align transects smoothly along the valley axis with zero crossings.",
+            "Number > 0.0 (dimensionless multiple of W). Enabled when Show Advanced Options is checked.",
+            "15.0",
+            "Increasing produces more parallel transects around sharp bends; decreasing follows local bend normals more closely.",
+            "transect_smooth_w_mult=15.0",
+        ),
+        "default_uncy_m": _make_doc(
+            "Fallback positional bankline uncertainty in meters used for Weighted Linear Regression (WLR) weights and Level of Detection (LoD) significance checks when input banklines lack an Uncy field.",
+            "Number >= 0.0 meters. Enabled when Show Advanced Options is checked.",
+            "10.0 m (typical 10 m Sentinel-2 pixel scale)",
+            "Increasing raises the minimum bank shift required to be flagged as statistically significant above mapping noise; set to 30.0 m for pure Landsat studies if no Uncy field is present.",
+            "default_uncy_m=10.0",
+        ),
+        "auto_orient_banks": _make_doc(
+            "Automatically checks and aligns all Left and Right bankline epochs to run consistently from upstream to downstream.",
+            "Boolean (True / False). Enabled when Show Advanced Options is checked.",
+            "True (Checked)",
+            "Prevents accidental erosion/accretion sign flips when combining banklines digitized in mixed directions; uncheck only if your input lines are already strictly pre-oriented.",
+            "auto_orient_banks=True",
+        ),
+        "multi_hit_policy": _make_doc(
+            "Tie-breaking rule used to select a single bank intersection when a transect crosses a tightly looped bend more than once in the same year.",
+            "Choice list (2 policies). Enabled when Show Advanced Options is checked.",
+            "continuity",
+            "Controls how bank positions are resolved on convoluted hairpin bends where a transect intersects the same bankline twice.",
+            "multi_hit_policy='continuity'",
+            options=[
+                (
+                    "continuity",
+                    "Recommended default. Uses unambiguous single-hit neighboring transects as anchors and interpolates the smooth bank trajectory across multi-hit transects (falling back to outer_envelope if no single-hit anchors exist). Pick this for meandering or hairpin-bend rivers to keep rates smooth and physically continuous.",
+                ),
+                (
+                    "outer_envelope",
+                    "Deterministically picks the outermost channel edge (maximum distance for Left bank, minimum distance for Right bank) whenever multiple intersections occur. Pick this if you strictly want the outer meander envelope regardless of neighboring transect continuity.",
+                ),
+            ],
+        ),
+    },
+    "CustomPeriodChangeCalculator": {
+        "in_transects": _make_doc(
+            "Transects feature class created by Tool 2.1 (River Bank Change Analysis).",
+            "Polyline feature layer in a Projected Coordinate System containing TransectID.",
+            "Required input",
+            "New sub-period NBM and EPR fields are appended directly to this layer in place without regenerating transect geometries.",
+            "in_transects='River.gdb/river_change_statistics'",
+        ),
+        "in_intersects": _make_doc(
+            "Intersection points feature class created by Tool 2.1.",
+            "Point or Multipoint feature layer with TransectID, Bank_Side, and date attributes.",
+            "Required input",
+            "Provides exact historical bank positions along each transect for every survey date.",
+            "in_intersects='River.gdb/intersects'",
+        ),
+        "in_baseline": _make_doc(
+            "Reference baseline polyline feature class created by Tool 2.1.",
+            "Polyline feature layer.",
+            "Required input",
+            "Serves as the zero-distance reference line for measuring signed bank movement between Start and End dates.",
+            "in_baseline='River.gdb/baseline'",
+        ),
+        "date_field": _make_doc(
+            "Date or year attribute field in the intersection points layer.",
+            "Field name (auto-populated dropdown from Input Intersection Points).",
+            "Auto-detected from intersects (prefers DSAS_date, Date, or Year)",
+            "Determines which historical dates populate the Period Combinations table below.",
+            "date_field='Year'",
+        ),
+        "period_mode": _make_doc(
+            "Preset rule for choosing which Start Date -> End Date epoch pairs to compute NBM (m) and EPR (m/yr) across.",
+            "Choice list (4 modes). Non-custom modes automatically populate and lock the Period Combinations table below.",
+            "Custom Selection (Specify in Table Below)",
+            "Controls how many sub-period NBM/EPR field sets are added to your transects layer.",
+            "period_mode='All Consecutive Periods (Step-by-Step)'",
+            options=[
+                (
+                    "Custom Selection (Specify in Table Below)",
+                    "Default. Evaluates only the exact Start Date -> End Date pairs you enter in the table below (e.g., pre-dam vs. post-dam or specific flood intervals). Pick this to focus on specific historical milestones without cluttering the attribute table.",
+                ),
+                (
+                    "All Consecutive Periods (Step-by-Step)",
+                    "Automatically pairs each epoch with the immediately following epoch (e.g., 2000->2005, 2005->2010, 2010->2015). Pick this to track flood-by-flood or step-by-step migration pulses.",
+                ),
+                (
+                    "All Historical Periods to Most Recent",
+                    "Pairs every earlier epoch with the single most recent epoch (e.g., 2000->2024, 2010->2024, 2020->2024). Pick this to compare cumulative net change from multiple historical baselines up to the present.",
+                ),
+                (
+                    "All Possible Pairwise Combinations",
+                    "Computes every chronological Start < End pair across all available dates. Pick this for exhaustive multi-scale analysis (note: creates N*(N-1)/2 period sets, which can add many columns when N is large).",
+                ),
+            ],
+        ),
+        "period_combinations": _make_doc(
+            "Two-column table of Start Date -> End Date pairs to evaluate (Start must be strictly earlier than End). Editable when Period Combination Mode is Custom Selection; auto-filled and locked for preset modes.",
+            "Value table with columns [Start Date / Year, End Date / Year].",
+            "Auto-populated from available dates",
+            "Appends NBM_<t1>_<t2>_L_m, NBM_<t1>_<t2>_R_m, EPR_<t1>_<t2>_L_m_yr, and EPR_<t1>_<t2>_R_m_yr fields for each listed pair.",
+            "period_combinations=[['2000', '2012'], ['2012', '2024']]",
+        ),
+        "show_advanced_options": _make_doc(
+            "Unlocks multi-hit disambiguation policy and default positional uncertainty overrides.",
+            "Boolean (Checked = True, Unchecked = False).",
+            "False (Unchecked)",
+            "Leave unchecked to match Tool 2.1 defaults; check only if you want to override multi-hit tie-breaking or fallback uncertainty.",
+            "show_advanced_options=False",
+        ),
+        "multi_hit_policy": _make_doc(
+            "Tie-breaking rule for selecting one intersection when a transect crosses a tightly looped bankline more than once in the same year.",
+            "Choice list (2 policies). Enabled when Show Advanced Options is checked.",
+            "continuity",
+            "Keeps sub-period NBM and EPR measurements consistent around sharp hairpin meanders.",
+            "multi_hit_policy='continuity'",
+            options=[
+                (
+                    "continuity",
+                    "Recommended default. Interpolates smooth bank trajectories from neighboring single-hit transects (falling back to outer_envelope if no anchors exist). Pick this to match Tool 2.1's smooth continuity tracking.",
+                ),
+                (
+                    "outer_envelope",
+                    "Always selects the outermost channel edge (max distance for Left bank, min distance for Right bank). Pick this if you strictly want outer meander bounds.",
+                ),
+            ],
+        ),
+        "default_uncy_m": _make_doc(
+            "Fallback positional bankline uncertainty in meters used for sub-period Level of Detection (LoD) significance checks when points lack an Uncy field.",
+            "Number >= 0.0 meters. Enabled when Show Advanced Options is checked.",
+            "10.0 m",
+            "Increasing raises the minimum sub-period shift required to distinguish real bank migration from mapping noise.",
+            "default_uncy_m=10.0",
+        ),
+    },
+    "BanklineMorphometricsCalculator": {
+        "in_transects": _make_doc(
+            "Transects feature class created by Tool 2.1 (or enriched by Tool 2.2).",
+            "Polyline feature layer in a Projected Coordinate System containing TransectID.",
+            "Required input",
+            "Supplies transect geometry along which historical centerline and channel-width time series are reconstructed.",
+            "in_transects='River.gdb/river_change_statistics'",
+        ),
+        "in_intersects": _make_doc(
+            "Multi-epoch bankline intersection points feature class created by Tool 2.1.",
+            "Point or Multipoint feature layer with TransectID, Bank_Side, and date attributes.",
+            "Required input",
+            "Supplies multi-year Left and Right bank positions used to compute curvature, Rc/W bend tightness, migration velocity, acceleration, and neck-cutoff proximity.",
+            "in_intersects='River.gdb/intersects'",
+        ),
+        "in_baseline": _make_doc(
+            "Reference baseline polyline feature class created by Tool 2.1.",
+            "Polyline feature layer.",
+            "Required input",
+            "Orders transects strictly upstream-to-downstream so upstream spatial lags and along-channel curvature gradients are oriented accurately.",
+            "in_baseline='River.gdb/baseline'",
+        ),
+        "date_field": _make_doc(
+            "Date or year attribute field in the intersection points layer.",
+            "Field name (auto-populated dropdown).",
+            "DSAS_date",
+            "Orders historical epochs chronologically to compute migration velocity, acceleration, and temporal volatility.",
+            "date_field='Year'",
+        ),
+        "out_transects": _make_doc(
+            "Optional output feature class for the morphometrically enriched transects. Leave blank to append all 29 morphometric fields directly to the input transects layer in place.",
+            "Output polyline feature class (.gdb or .gpkg), or leave blank for in-place update.",
+            "Blank (updates Input Transects in place)",
+            "Specify a new path to preserve an unmodified copy of the original transects; leave blank to enrich the existing layer directly.",
+            "out_transects='River.gdb/river_transects_morphometrics'",
+        ),
+        "show_advanced_options": _make_doc(
+            "Unlocks channel-width-normalized (x W) smoothing/rolling-window controls, multi-hit policy, and default positional uncertainty.",
+            "Boolean (Checked = True, Unchecked = False).",
+            "False (Unchecked)",
+            "Leave unchecked for scale-invariant defaults that automatically adapt across narrow streams and wide alluvial rivers.",
+            "show_advanced_options=False",
+        ),
+        "curvature_smooth_window_w": _make_doc(
+            "Gaussian smoothing window applied to the reconstructed centerline before calculating bend curvature and radius of curvature (Rc), expressed in multiples of mean channel width (W).",
+            "Number > 0.0 (multiples of W). Enabled when Show Advanced Options is checked.",
+            "1.0",
+            "Increasing suppresses pixel-level digitization jitter; decreasing preserves sharp, tight local bend apexes.",
+            "curvature_smooth_window_w=1.0",
+        ),
+        "sinuosity_window_w": _make_doc(
+            "Rolling reach length window (in multiples of mean channel width W) used to compute local reach sinuosity.",
+            "Number > 0.0 (multiples of W). Enabled when Show Advanced Options is checked.",
+            "10.0",
+            "Decreasing measures single-bend sinuosity; increasing measures broader multi-bend reach sinuosity.",
+            "sinuosity_window_w=10.0",
+        ),
+        "spatial_var_window_w": _make_doc(
+            "Rolling along-channel half-window (in multiples of mean channel width W) for computing spatial variability and upstream lag descriptors.",
+            "Number > 0.0 (multiples of W). Enabled when Show Advanced Options is checked.",
+            "5.0",
+            "Controls how far upstream and downstream neighboring transects influence local variability and lag statistics.",
+            "spatial_var_window_w=5.0",
+        ),
+        "neck_min_arc_w": _make_doc(
+            "Minimum along-channel arc distance (in multiples of mean channel width W) required before two nearby channel bends are evaluated as a potential meander neck cutoff.",
+            "Number > 0.0 (multiples of W). Enabled when Show Advanced Options is checked.",
+            "4.0",
+            "Increasing prevents gentle bends from triggering false neck-cutoff proximity alerts; decreasing detects tighter small-loop cutoffs.",
+            "neck_min_arc_w=4.0",
+        ),
+        "multi_hit_policy": _make_doc(
+            "Tie-breaking rule used when a transect crosses a convoluted bend more than once in the same epoch.",
+            "Choice list (2 policies). Enabled when Show Advanced Options is checked.",
+            "continuity",
+            "Controls how centerline and width trajectories are reconstructed around tight hairpin bends.",
+            "multi_hit_policy='continuity'",
+            options=[
+                (
+                    "continuity",
+                    "Recommended default. Interpolates smooth bank trajectories from neighboring single-hit transects (falling back to outer_envelope if no anchors exist). Pick this for smooth curvature and velocity derivatives.",
+                ),
+                (
+                    "outer_envelope",
+                    "Always selects the outermost channel edge (max distance for Left bank, min distance for Right bank). Pick this only if you strictly want outer meander bounds.",
+                ),
+            ],
+        ),
+        "default_uncy_m": _make_doc(
+            "Fallback positional bankline uncertainty in meters when intersection points do not carry an Uncy field.",
+            "Number >= 0.0 meters. Enabled when Show Advanced Options is checked.",
+            "10.0 m",
+            "Sets baseline positional uncertainty used in morphodynamic signal-to-noise calculations.",
+            "default_uncy_m=10.0",
+        ),
+    },
+    "ChannelDynamicsCalculator": {
+        "in_transects": _make_doc(
+            "Transects feature class containing NBM_<t1>_<t2>_L_m and NBM_<t1>_<t2>_R_m fields from Tool 2.1/2.2 (and optionally Tool 2.3 morphometrics for bend-attack and neck-cutoff flags).",
+            "Polyline feature layer.",
+            "Required input",
+            "Appends Width_Change, Migration, Dominant_Activity, Fluvial_Regime (14 classes), Stability_Hazard (5 tiers), and Planform_Mech fields in place.",
+            "in_transects='River.gdb/river_transects_morphometrics'",
+        ),
+        "period_mode": _make_doc(
+            "Selects which historical NBM period columns already present in the transects layer are classified into fluvial regimes and bank stability hazard tiers.",
+            "Choice list (5 modes). The Period Combinations table below is enabled only when Custom Selection is chosen.",
+            "All Available NBM Periods (from layer)",
+            "Controls how many epoch intervals receive regime, mechanism, and 5-tier stability hazard classifications.",
+            "period_mode='All Available NBM Periods (from layer)'",
+            options=[
+                (
+                    "All Available NBM Periods (from layer)",
+                    "Recommended default. Automatically detects and classifies every NBM_<t1>_<t2>_L_m / R_m period column found in the input transects layer. Pick this for standard runs right after Tools 2.1 or 2.2.",
+                ),
+                (
+                    "All Consecutive Periods (Step-by-Step)",
+                    "Classifies only consecutive epoch-to-epoch NBM periods present in the layer. Pick this to focus regime and hazard mapping on step-by-step temporal evolution.",
+                ),
+                (
+                    "All Historical Periods to Most Recent",
+                    "Classifies only NBM periods ending at the most recent available year. Pick this to compare cumulative regime shifts from earlier baselines to today.",
+                ),
+                (
+                    "All Possible Pairwise Combinations",
+                    "Classifies every chronological NBM period pair present in the layer. Pick this if you computed all pairwise NBM periods in Tool 2.2 and want full regime coverage.",
+                ),
+                (
+                    "Custom Selection (Specify in Table Below)",
+                    "Classifies only the specific Start -> End period pairs you specify in the Period Combinations table below. Pick this to limit new classification fields to a few target intervals.",
+                ),
+            ],
+        ),
+        "period_combinations": _make_doc(
+            "Explicit Start Date -> End Date pairs to classify when Period Combination Mode is set to Custom Selection (must match NBM period columns present in the layer).",
+            "Two-column table [Start Date / Year, End Date / Year]. Enabled only in Custom Selection mode.",
+            "Auto-detected from existing NBM fields",
+            "Restricts regime and hazard classification strictly to the listed period pairs.",
+            "period_combinations=[['2000', '2024']]",
+        ),
+        "show_advanced_options": _make_doc(
+            "Unlocks optional intersection-point uncertainty input and custom JSON threshold overrides.",
+            "Boolean (Checked = True, Unchecked = False).",
+            "False (Unchecked)",
+            "Leave unchecked for standard dimensionless regime thresholds; check to attach empirical Uncy values or customize regime cutoffs.",
+            "show_advanced_options=False",
+        ),
+        "in_intersects": _make_doc(
+            "Optional intersection points layer used to compute epoch-specific Level of Detection (LoD) from recorded Uncy values. Leave blank to use default LoD thresholds.",
+            "Point or Multipoint feature layer. Enabled when Show Advanced Options is checked.",
+            "None (optional)",
+            "Replaces default LoD assumptions with measured per-epoch positional uncertainty so stable vs. active bank movement is calibrated to your sensor accuracy.",
+            "in_intersects='River.gdb/intersects'",
+        ),
+        "date_field": _make_doc(
+            "Date or year attribute field in the optional intersection points layer.",
+            "Field name (auto-populated when Input Intersection Points is provided). Enabled when Show Advanced Options is checked.",
+            "DSAS_date",
+            "Matches intersection timestamps to NBM period columns for LoD uncertainty propagation.",
+            "date_field='Year'",
+        ),
+        "dynamics_config": _make_doc(
+            "Optional JSON object overriding dimensionless fluvial regime and hazard thresholds (e.g., high_rate_w_yr, w_change_norm_thr, hickin_rc_w_min, hickin_rc_w_max). Leave blank to use physical defaults.",
+            "Valid JSON object string {...}. Enabled when Show Advanced Options is checked.",
+            "Blank (uses built-in physical defaults)",
+            "Lets you calibrate stability hazard and regime classification cutoffs to a specific river basin without modifying code.",
+            'dynamics_config=\'{"high_rate_w_yr": 0.05}\'',
+        ),
+    },
+    "RiverMigrationForecaster": {
+        "in_transects": _make_doc(
+            "Morphometrically enriched transects feature class produced by Tool 2.3 (Bankline Morphometrics & Kinematics).",
+            "Polyline feature layer in a Projected Coordinate System.",
+            "Required input",
+            "Supplies physical predictors (curvature, Hickin-Nanson bend tightness Rc/W, spatial lags, neck ratio) used to train the migration models.",
+            "in_transects='River.gdb/river_transects_morphometrics'",
+        ),
+        "in_intersects": _make_doc(
+            "Multi-temporal intersection points feature class produced by Tool 2.1.",
+            "Point or Multipoint feature layer with TransectID, Bank_Side, and date attributes.",
+            "Required input",
+            "Supplies historical centerline and channel-width transitions across epochs for model training and out-of-sample hindcast validation.",
+            "in_intersects='River.gdb/intersects'",
+        ),
+        "in_baseline": _make_doc(
+            "Reference baseline polyline feature class produced by Tool 2.1.",
+            "Polyline feature layer.",
+            "Required input",
+            "Anchors spatial coordinate reconstruction when converting predicted signed distances back into future Left/Right bankline geometries.",
+            "in_baseline='River.gdb/baseline'",
+        ),
+        "date_field": _make_doc(
+            "Date or year attribute field in the intersection points layer.",
+            "Field name (auto-populated dropdown).",
+            "DSAS_date",
+            "Orders historical epochs chronologically and identifies the latest epoch for hindcast accuracy benchmarking.",
+            "date_field='Year'",
+        ),
+        "forecast_horizons": _make_doc(
+            "Future calendar years to forecast, separated by semicolons (or commas).",
+            "String of integer years between 1950 and 2200 separated by ';' (e.g., '2026;2030;2040').",
+            "2026;2030;2035;2040;2050",
+            "Generates predicted banklines, centerlines, active polygons, and calibrated uncertainty corridors for every listed horizon year.",
+            "forecast_horizons='2026;2030;2040;2050'",
+        ),
+        "model_family": _make_doc(
+            "Machine-learning or kinematic model architecture used for the final future channel projection (note: all 5 core models plus Persistence are still benchmarked on the historical hindcast regardless of selection).",
+            "Choice list (5 model architectures).",
+            "Gradient Boosting (HistGBR)",
+            "Controls how historical centerline shift and log-width changes are projected forward to your requested forecast horizons.",
+            "model_family='Gradient Boosting (HistGBR)'",
+            options=[
+                (
+                    "Gradient Boosting (HistGBR)",
+                    "Recommended default. Histogram-based gradient boosted decision trees that capture nonlinear meander curvature thresholds, bend-tightness (Rc/W) dynamics, and upstream spatial lags. Best general accuracy on alluvial rivers with >= 3 historical epochs.",
+                ),
+                (
+                    "Kinematic Kalman Filter (KF)",
+                    "Physics-inspired state-space tracker projecting historical bank velocity and inertia smoothly forward. Pick when you have few historical epochs, noisy morphometrics, or want smooth physically damped inertial trajectories.",
+                ),
+                (
+                    "Random Forest",
+                    "Ensemble of bagged decision trees that resists outliers and overfitting well. Pick as a stable nonlinear alternative to HistGBR on noisy or moderate-sized datasets.",
+                ),
+                (
+                    "Multi-Layer Perceptron (MLP)",
+                    "Feed-forward neural network modeling smooth nonlinear interactions across standardized morphometric predictors. Pick on long, data-rich multi-epoch reaches when you want smooth continuous nonlinear responses.",
+                ),
+                (
+                    "Ridge Regression",
+                    "L2-regularized linear model (RidgeCV). Fast, transparent, and conservative without nonlinear tree jumps; pick as a linear baseline or when historical training data are sparse.",
+                ),
+            ],
+        ),
+        "out_forecast_banklines": _make_doc(
+            "Output polyline feature class containing forecasted Left and Right banklines for every requested horizon year.",
+            "Output polyline feature class (.gdb or .gpkg).",
+            "Required output",
+            "Constructed from coupled Centerline +/- Width/2 predictions so forecasted Left and Right banks never cross or invert.",
+            "out_forecast_banklines='River.gdb/Forecast_Banklines'",
+        ),
+        "out_forecast_centerlines": _make_doc(
+            "Optional output polyline feature class for forecasted active channel centerlines. Leave blank to skip.",
+            "Output polyline feature class (.gdb or .gpkg).",
+            "None (optional)",
+            "Visualizes predicted lateral shift of the river axis separately from channel widening or narrowing.",
+            "out_forecast_centerlines='River.gdb/Forecast_Centerlines'",
+        ),
+        "out_forecast_polygons": _make_doc(
+            "Optional output polygon feature class enclosing the predicted active river channel footprint for each horizon year. Leave blank to skip.",
+            "Output polygon feature class (.gdb or .gpkg).",
+            "None (optional)",
+            "Useful for mapping future channel footprint, land-loss area, and infrastructure exposure.",
+            "out_forecast_polygons='River.gdb/Forecast_Polygons'",
+        ),
+        "out_hazard_corridor": _make_doc(
+            "Optional output polygon feature class showing calibrated 68% and 95% forecast uncertainty envelopes and multi-tier erosion risk zones. Leave blank to skip.",
+            "Output polygon feature class (.gdb or .gpkg).",
+            "None (optional)",
+            "Provides statistically calibrated setback corridors for floodplain planning and infrastructure protection.",
+            "out_hazard_corridor='River.gdb/Forecast_Hazard_Corridor'",
+        ),
+        "out_metrics_table": _make_doc(
+            "Optional output table saving hindcast accuracy metrics (Centerline RMSE, Width RMSE, Hausdorff95, R2, and CQR empirical coverage) across all benchmarked models. Leave blank to skip.",
+            "Output table (.gdb table, .gpkg table, or .csv).",
+            "None (optional)",
+            "Documents out-of-sample model performance on the held-out historical epoch for model selection and reporting.",
+            "out_metrics_table='River.gdb/Model_Benchmark_Metrics'",
+        ),
+        "out_figures_dir": _make_doc(
+            "Optional output folder for 300 DPI diagnostic charts showing model benchmarks, error scaling with horizon, and feature importance. Leave blank to skip.",
+            "Output folder path.",
+            "None (optional)",
+            "Creates ready-to-use visual figures summarizing forecast accuracy and key physical drivers.",
+            "out_figures_dir='outputs/figures/forecast'",
+        ),
+        "show_advanced_options": _make_doc(
+            "Unlocks expert forecasting controls for causal predictor recomputation, channel width floor, uncertainty calibration method, spatial CV folds/buffer, extended model benchmarks, sample weighting, and log-width modeling.",
+            "Boolean (Checked = True, Unchecked = False).",
+            "False (Unchecked)",
+            "Leave unchecked for validated defaults; check only when customizing forecasting methodology.",
+            "show_advanced_options=False",
+        ),
+        "strict_causal_features": _make_doc(
+            "Recomputes morphometric predictors strictly using historical data available up to time t1 for every (t1 -> t2) training interval.",
+            "Boolean (True / False). Enabled when Show Advanced Options is checked.",
+            "True (Checked)",
+            "Prevents future information from leaking into historical hindcast benchmarks; uncheck only for legacy ablation comparisons.",
+            "strict_causal_features=True",
+        ),
+        "min_width_m": _make_doc(
+            "Optional hard minimum forecasted channel width in meters. Leave blank or set to 0 to auto-scale safely from observed channel width using Minimum Width Ratio.",
+            "Number >= 0.0 meters or blank. Enabled when Show Advanced Options is checked.",
+            "Blank (auto-scaled via Minimum Width Ratio)",
+            "Prevents unrealistic zero-width channel collapse; enter an explicit meter value only if you want a fixed physical minimum width.",
+            "min_width_m=None",
+        ),
+        "min_width_ratio": _make_doc(
+            "Fraction of the 5th-percentile historical channel width used as the dynamic width floor whenever Minimum Forecast Channel Width Floor is blank or 0.",
+            "Number in (0.0, 1.0). Enabled when Show Advanced Options is checked.",
+            "0.10",
+            "Increasing sets a higher minimum width floor relative to historical low widths; keeps channels positive and proportional from small streams to wide rivers.",
+            "min_width_ratio=0.10",
+        ),
+        "uncertainty_method": _make_doc(
+            "Statistical method used to compute and calibrate the 68% and 95% forecast uncertainty corridors.",
+            "Choice list (3 methods). Enabled when Show Advanced Options is checked.",
+            "Conformal Quantile (CQR)",
+            "Controls whether uncertainty corridors vary spatially by local bend risk (CQR / EKF Hybrid) or apply a uniform diffusive band.",
+            "uncertainty_method='Conformal Quantile (CQR)'",
+            options=[
+                (
+                    "Conformal Quantile (CQR)",
+                    "Recommended default. Distribution-free Conformalized Quantile Regression calibrated on spatially blocked cross-validation residuals. Adapts corridor width locally to high- vs. low-risk bends and provides statistically calibrated 68%/95% coverage.",
+                ),
+                (
+                    "EKF Hybrid",
+                    "Propagates state-space Kalman Filter forecast covariance scaled against holdout RMSE. Pick when you want smooth, physics-driven temporal error growth coupled with local state uncertainty.",
+                ),
+                (
+                    "Kalman / Empirical",
+                    "Uniform diffusive RMSE scaling (base_rmse * sqrt(dt_fut / dt_ref)) producing constant-width 68% (1.0x) and 95% (1.96x) bands along the reach. Pick as a simple, transparent baseline.",
+                ),
+            ],
+        ),
+        "spatial_cv_folds": _make_doc(
+            "Number of contiguous along-reach spatial blocks used in cross-validation for CQR uncertainty calibration and unbiased evaluation.",
+            "Integer >= 2. Enabled when Show Advanced Options is checked.",
+            "5",
+            "Controls spatial validation granularity; decrease (e.g., 3) on short reaches with few transects, or increase on very long reaches.",
+            "spatial_cv_folds=5",
+        ),
+        "spatial_buffer_transects": _make_doc(
+            "Number of guard transects excluded on each side of a spatial CV block boundary so adjacent correlated transects do not leak information across folds.",
+            "Integer >= 0. Enabled when Show Advanced Options is checked.",
+            "5",
+            "Increasing enforces stricter spatial independence during cross-validation; decreasing retains more training transects on short reaches.",
+            "spatial_buffer_transects=5",
+        ),
+        "include_extended_models": _make_doc(
+            "Benchmarks additional extended architectures (Conformal Quantile CQR and EKF-Hybrid KF + HistGBR) alongside the 6 core models during hindcast validation.",
+            "Boolean (True / False). Enabled when Show Advanced Options is checked.",
+            "False (Unchecked)",
+            "Expands the model comparison metrics table at modest extra compute time.",
+            "include_extended_models=False",
+        ),
+        "sample_weight_mode": _make_doc(
+            "Controls how multi-epoch training intervals (t1 -> t2) are weighted during model fitting.",
+            "Choice list (3 modes). Enabled when Show Advanced Options is checked.",
+            "inverse_dt_overlap",
+            "Prevents overlapping multi-year intervals from dominating model training over shorter consecutive transitions.",
+            "sample_weight_mode='inverse_dt_overlap'",
+            options=[
+                (
+                    "inverse_dt_overlap",
+                    "Recommended default. Weights each (t1 -> t2) training pair by 1 / (dt * span_steps) so long overlapping intervals do not double-count intermediate years already represented in shorter intervals. Pick this for multi-epoch pairwise training.",
+                ),
+                (
+                    "inverse_dt",
+                    "Weights each training pair by 1 / dt (shorter time spans receive higher weight than longer spans, without adjusting for step overlap). Pick if you want short-horizon transitions emphasized regardless of overlap.",
+                ),
+                (
+                    "uniform",
+                    "Assigns equal weight (1.0) to every training pair. Pick only for ablation studies or when training solely on non-overlapping, equal-length intervals.",
+                ),
+            ],
+        ),
+        "use_log_width": _make_doc(
+            "Models channel width evolution in logarithmic space (log(w2 / w1)) instead of raw meter differences.",
+            "Boolean (True / False). Enabled when Show Advanced Options is checked.",
+            "True (Checked)",
+            "Guarantees strictly positive forecasted widths and handles rivers with large reach-to-reach width variation cleanly; uncheck only for linear-meter width ablation.",
+            "use_log_width=True",
+        ),
+    },
+    "RiverSummaryStatistics": {
+        "in_transects": _make_doc(
+            "Enriched transects feature class containing historical bank-change rates (Tool 2.1/2.2), morphometrics (Tool 2.3), fluvial regimes (Tool 2.4), and/or forecast fields (Tool 3.1).",
+            "Polyline feature layer in a Projected Coordinate System.",
+            "Required input",
+            "Supplies all transect-level measurements aggregated into 5 reach-level summary tables (Historical Rates & Widths, Morphometrics & Kinematics, Regimes & Stability Hazards, Multi-Horizon Forecasts, and Master Executive Summary).",
+            "in_transects='River.gdb/river_transects_morphometrics'",
+        ),
+        "out_tables_gdb": _make_doc(
+            "Optional target File Geodatabase (.gdb) or GeoPackage (.gpkg) where the 5 native summary tables are written. Leave blank to write into the same workspace as Input Enriched Transects.",
+            "Workspace path (.gdb or .gpkg), or leave blank to default to the input layer's workspace.",
+            "Same workspace as Input Enriched Transects",
+            "Controls where Summary_Stats_* native attribute tables are saved inside your GIS project.",
+            "out_tables_gdb='River.gdb'",
+        ),
+        "out_csv_folder": _make_doc(
+            "Optional folder where CSV spreadsheet versions of all 5 summary tables are exported. Leave blank to skip CSV export.",
+            "Output folder path (created automatically if it does not exist).",
+            "None (optional — skips CSV export)",
+            "Exports clean CSV files ready for Excel, pandas, R, or manuscript tables.",
+            "out_csv_folder='outputs/tables/summary_csv'",
+        ),
+        "out_figures_dir": _make_doc(
+            "Optional folder where 8 high-resolution 300 DPI analytical charts are rendered and saved. Leave blank to skip plot generation.",
+            "Output folder path (created automatically if it does not exist).",
+            "None (optional — skips plot generation)",
+            "Generates publication-ready PNG charts of historical rates, channel widths, bend curvature dynamics, hazard tiers, and forecast benchmarks.",
+            "out_figures_dir='outputs/figures/summary'",
+        ),
+    },
+}
+
+
+def build_master_toolbox_xml(tool_count: int = 7) -> str:
+    """Builds the master `RiverAnalysisTools.pyt.xml` metadata file."""
     root = ET.Element("metadata", {"xml:lang": "en"})
-    
+
     esri = ET.SubElement(root, "Esri")
-    ET.SubElement(esri, "CreaDate").text = "20260904"
+    ET.SubElement(esri, "CreaDate").text = "20261127"
     ET.SubElement(esri, "CreaTime").text = "18000000"
     ET.SubElement(esri, "ArcGISFormat").text = "1.0"
     ET.SubElement(esri, "SyncOnce").text = "TRUE"
     ET.SubElement(esri, "ArcGISProfile").text = "ItemDescription"
-    ET.SubElement(esri, "ModDate").text = "20260904"
-    ET.SubElement(esri, "ModTime").text = "193000"
+    ET.SubElement(esri, "ModDate").text = "20261206"
+    ET.SubElement(esri, "ModTime").text = "143000"
 
     toolbox = ET.SubElement(root, "toolbox", {"name": "RiverAnalysisTools", "alias": "RiverAnalysisTools"})
     ET.SubElement(toolbox, "arcToolboxHelpPath").text = r"c:\program files\arcgis\pro\Resources\Help\gp"
     ET.SubElement(toolbox, "toolsets")
 
-    dataIdInfo = ET.SubElement(root, "dataIdInfo")
-    idCitation = ET.SubElement(dataIdInfo, "idCitation")
-    ET.SubElement(idCitation, "resTitle").text = "RiverAnalysisTools: River Migration Analysis, Kinematics & Machine Learning Forecasting Pipeline"
-    
-    ET.SubElement(dataIdInfo, "idPurp").text = (
-        "A production-grade, self-contained geospatial and machine learning engineering pipeline "
-        "native to ArcGIS Pro for historical riverbank change detection, planform kinematics, "
-        "multi-horizon channel migration forecasting (2026-2050), and geostatistical risk zoning."
+    data_id_info = ET.SubElement(root, "dataIdInfo")
+    id_citation = ET.SubElement(data_id_info, "idCitation")
+    ET.SubElement(id_citation, "resTitle").text = (
+        "RiverAnalysisTools: 3-Part River Extraction, Morphometric Analysis & Migration Forecasting Toolbox"
     )
-    
-    ET.SubElement(dataIdInfo, "idAbs").text = (
-        "RiverAnalysisTools comprises 6 interconnected geoprocessing tools:\n"
-        "1. River Bank Change Analysis: Auto-morphometry, non-crossing transects, and multi-decadal rates (EPR, LRR, NBM).\n"
-        "2. Custom Period Change Calculator: Sub-period rates and pairwise epoch interval analysis.\n"
-        "3. Bankline Morphometrics & Kinematics Calculator: 26 physical parameters (curvature, Rc/W, velocity, acceleration, sinuosity).\n"
-        "4. Fluvial Regime & Channel Dynamics Classifier: 14 geomorphic regimes, Hickin-Nanson meander attack, and cutoff hazard indices.\n"
-        "5. River Channel Migration Forecaster: Coupled Centerline + Width ML ensemble (HistGBR, Kalman Filter, Random Forest, MLP) with 0 bank inversions and 95% CI corridors.\n"
-        "6. River Summary Statistics & Visual Insights Generator: 5 native geodatabase summary tables and 8 automated 300 DPI analytical charts.\n\n"
-        "Author: Raihan Ahmad Khan (raihanahmadkhan@gmail.com)\n"
-        "Award: Esri India Young Scholar Award (2nd Prize, 2024)"
+    ET.SubElement(data_id_info, "idPurp").text = (
+        "Unified ArcGIS Pro 3.x+ toolbox, command-line interface, and zero-ArcPy `river_analysis` Python library "
+        "organized into 3 Parts and 7 Tools: Part 1 extracts river polygons, banklines, and centerlines from free "
+        "public Sentinel-2 & Landsat Cloud STAC imagery; Part 2 quantifies historical bank change, 29-field "
+        "morphometrics, and 14 fluvial regimes; Part 3 forecasts future channel migration and compiles summary "
+        "tables and 300 DPI charts."
+    )
+    ET.SubElement(data_id_info, "idAbs").text = (
+        f"RiverAnalysisTools comprises {tool_count} interconnected geoprocessing tools organized into 3 Parts:\n"
+        "Part 1 - River Bankline & Polygon Extraction:\n"
+        "   - 1.1 Automated River Bankline, Polygon & Centerline Extractor (RiverBodyExtractor)\n"
+        "Part 2 - Historical Change & Morphometric Analysis:\n"
+        "   - 2.1 River Bank Change Analysis (RiverBankChangeAnalysis)\n"
+        "   - 2.2 Custom Period Change Calculator (CustomPeriodChangeCalculator)\n"
+        "   - 2.3 Bankline Morphometrics & Kinematics (BanklineMorphometricsCalculator)\n"
+        "   - 2.4 Fluvial Regime & Channel Dynamics (ChannelDynamicsCalculator)\n"
+        "Part 3 - Channel Migration Forecasting & Reporting:\n"
+        "   - 3.1 River Channel Migration Forecaster (RiverMigrationForecaster)\n"
+        "   - 3.2 Summary Statistics & Visual Insights (RiverSummaryStatistics)\n\n"
+        "Author: Raihan Ahmad Khan (raihanahmadkhan@gmail.com)"
     )
 
-    searchKeys = ET.SubElement(dataIdInfo, "searchKeys")
-    for tag in ["River Migration", "Geomorphology", "Bankline Erosion", "Machine Learning", "ArcGIS Pro", "Transects", "Hickin-Nanson", "Hydraulics"]:
-        ET.SubElement(searchKeys, "keyword").text = tag
+    search_keys = ET.SubElement(data_id_info, "searchKeys")
+    for tag in [
+        "River Migration",
+        "Geomorphology",
+        "Bankline Extraction",
+        "Cloud STAC",
+        "Sentinel-2",
+        "Landsat",
+        "Machine Learning",
+        "ArcGIS Pro",
+        "Transects",
+        "Hickin-Nanson",
+    ]:
+        ET.SubElement(search_keys, "keyword").text = tag
 
+    _indent_xml(root)
     xml_path = os.path.join(REPO_ROOT, "RiverAnalysisTools.pyt.xml")
     with open(xml_path, "w", encoding="utf-8") as f:
-        f.write(ET.tostring(root, encoding="utf-8", xml_declaration=True).decode('utf-8'))
+        f.write(ET.tostring(root, encoding="utf-8", xml_declaration=True).decode("utf-8"))
     print(f"Updated: {xml_path}")
+    return xml_path
 
 
-def build_tool_xml(tool_name, display_name, summary_text, parameters):
-    """Builds a tool-specific companion XML metadata file."""
+def build_tool_xml_from_instance(tool_cls: Any) -> str:
+    """
+    Inspects a tool class from `RiverAnalysisTools.pyt` (`getParameterInfo()`),
+    verifies every parameter has rich documentation, and writes `RiverAnalysisTools.<Tool>.pyt.xml`.
+    """
+    tool_obj = tool_cls()
+    tool_name = tool_cls.__name__
+    display_name = tool_obj.label
+    params = tool_obj.getParameterInfo()
+
+    if tool_name not in TOOL_SUMMARIES:
+        raise KeyError(f"Missing TOOL_SUMMARIES entry for tool '{tool_name}'")
+    if tool_name not in PARAM_DOCS:
+        raise KeyError(f"Missing PARAM_DOCS entry for tool '{tool_name}'")
+
+    doc_map = PARAM_DOCS[tool_name]
+    actual_names = [p.name for p in params]
+    missing_docs = [n for n in actual_names if n not in doc_map]
+    extra_docs = [n for n in doc_map if n not in actual_names]
+    if missing_docs or extra_docs:
+        raise ValueError(
+            f"Metadata/parameter mismatch for {tool_name}: missing_docs={missing_docs}, extra_docs={extra_docs}"
+        )
+
     root = ET.Element("metadata", {"xml:lang": "en"})
-    
     esri = ET.SubElement(root, "Esri")
-    ET.SubElement(esri, "CreaDate").text = "20260904"
+    ET.SubElement(esri, "CreaDate").text = "20261127"
     ET.SubElement(esri, "CreaTime").text = "18000000"
     ET.SubElement(esri, "ArcGISFormat").text = "1.0"
     ET.SubElement(esri, "SyncOnce").text = "TRUE"
     ET.SubElement(esri, "ArcGISProfile").text = "ItemDescription"
-    ET.SubElement(esri, "ModDate").text = "20260904"
-    ET.SubElement(esri, "ModTime").text = "193000"
+    ET.SubElement(esri, "ModDate").text = "20261206"
+    ET.SubElement(esri, "ModTime").text = "143000"
 
-    tool = ET.SubElement(root, "tool", {"name": tool_name, "displayname": display_name})
-    ET.SubElement(tool, "summary").text = summary_text
+    tool_elem = ET.SubElement(
+        root,
+        "tool",
+        {"name": tool_name, "displayname": display_name, "toolboxalias": "RiverAnalysisTools"},
+    )
+    ET.SubElement(tool_elem, "summary").text = TOOL_SUMMARIES[tool_name]
 
-    params_elem = ET.SubElement(tool, "parameters")
-    for p_info in parameters:
-        p_elem = ET.SubElement(params_elem, "param", {
-            "name": p_info["name"],
-            "displayname": p_info["displayname"],
-            "type": p_info["type"],
-            "direction": p_info["direction"],
-            "datatype": p_info["datatype"]
-        })
-        ET.SubElement(p_elem, "dialogReference").text = p_info["dialogReference"]
-        ET.SubElement(p_elem, "commandReference").text = p_info.get("commandReference", p_info["dialogReference"])
+    params_elem = ET.SubElement(tool_elem, "parameters")
+    for p in params:
+        p_doc = doc_map[p.name]
+        p_elem = ET.SubElement(
+            params_elem,
+            "param",
+            {
+                "name": p.name,
+                "displayname": p.displayName,
+                "type": p.parameterType,
+                "direction": p.direction,
+                "datatype": _format_datatype(p.datatype),
+            },
+        )
+        ET.SubElement(p_elem, "dialogReference").text = p_doc["dialogReference"]
+        ET.SubElement(p_elem, "commandReference").text = p_doc["commandReference"]
 
+    _indent_xml(root)
     xml_path = os.path.join(REPO_ROOT, f"RiverAnalysisTools.{tool_name}.pyt.xml")
     with open(xml_path, "w", encoding="utf-8") as f:
-        f.write(ET.tostring(root, encoding="utf-8", xml_declaration=True).decode('utf-8'))
-    print(f"Updated: {xml_path} ({len(parameters)} parameters)")
+        f.write(ET.tostring(root, encoding="utf-8", xml_declaration=True).decode("utf-8"))
+    print(f"Updated: {xml_path} ({len(params)} parameters)")
+    return xml_path
 
 
-def generate_all_metadata():
-    """Generates complete, synchronized metadata XMLs for all 6 tools."""
+def generate_all_metadata() -> List[str]:
+    """Generates synchronized metadata XMLs for the master toolbox and all 7 tools."""
     print("=" * 75)
-    print("      UPDATING RIVER ANALYSIS TOOLS METADATA XML SPECIFICATIONS")
+    print("  UPDATING RIVER ANALYSIS TOOLS METADATA XML SPECIFICATIONS (7 TOOLS)")
     print("=" * 75)
 
-    # 0. Master Toolbox
-    build_master_toolbox_xml()
+    pyt_mod = _load_pyt_module(PYT_PATH)
+    tb = pyt_mod.Toolbox()
 
-    # 1. Tool 1: River Bank Change Analysis
-    build_tool_xml(
-        tool_name="RiverBankChangeAnalysis",
-        display_name="1. River Bank Change Analysis",
-        summary_text=(
-            "<div><p><b>1. River Bank Change Analysis</b> quantifies multi-decadal historical riverbank migration rates, "
-            "erosion/accretion dynamics, and channel widths from multi-temporal polyline banklines.</p>"
-            "<p><b>Key Capabilities:</b><ul>"
-            "<li><b>Auto-Morphometry:</b> Automatically calculates optimal baseline smoothing tolerance (PAEK), "
-            "lateral offset distance, and orthogonal ray casting extensions directly from active channel width.</li>"
-            "<li><b>Decoupled Orthogonal Transects:</b> Generates strictly non-crossing measurement transects even around "
-            "acute meander loops and hairpin bends.</li>"
-            "<li><b>Comprehensive Statistics:</b> Calculates Net Bankline Movement (NBM, meters), End Point Rate (EPR, m/yr), "
-            "Linear Regression Rate (LRR, m/yr), Coefficient of Determination (R2), Shoreline Change Envelope (SCE), and Annual Channel Widths.</li>"
-            "</ul></p></div>"
-        ),
-        parameters=[
-            {
-                "name": "in_left_bank",
-                "displayname": "Input Left Bank Feature Class",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPFeatureLayer",
-                "dialogReference": "<div><p>Polyline feature layer containing historical survey lines for the <b>Left Bank</b> of the river, digitized from upstream to downstream.</p></div>",
-                "commandReference": "The input left bank polyline feature class containing multi-temporal digitized banklines."
-            },
-            {
-                "name": "in_right_bank",
-                "displayname": "Input Right Bank Feature Class",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPFeatureLayer",
-                "dialogReference": "<div><p>Polyline feature layer containing historical survey lines for the <b>Right Bank</b> of the river, digitized from upstream to downstream.</p></div>",
-                "commandReference": "The input right bank polyline feature class containing multi-temporal digitized banklines."
-            },
-            {
-                "name": "date_field",
-                "displayname": "Date Field",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPString",
-                "dialogReference": "<div><p>The attribute field in the bankline layers recording survey date or year (e.g., <b>Year</b> or <b>DSAS_date</b>). Supports Integer years (2000), Date fields, or text strings (YYYY-MM-DD).</p></div>",
-                "commandReference": "The name of the attribute field representing survey dates or calendar years."
-            },
-            {
-                "name": "transect_spacing",
-                "displayname": "Transect Spacing",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPLinearUnit",
-                "dialogReference": "<div><p>The distance interval along the baseline between adjacent orthogonal measurement transects (Default: <b>100 Meters</b>). Recommended: 50–200 m depending on channel reach scale.</p></div>",
-                "commandReference": "The distance between consecutive orthogonal transects along the smoothed baseline."
-            },
-            {
-                "name": "out_baseline",
-                "displayname": "Output Baseline",
-                "type": "Optional",
-                "direction": "Output",
-                "datatype": "DEFeatureClass",
-                "dialogReference": "<div><p>(Optional) Output polyline feature class for the automatically generated reference baseline positioned along the valley margin.</p></div>",
-                "commandReference": "Optional output polyline feature class for the smoothed reference baseline."
-            },
-            {
-                "name": "out_transects",
-                "displayname": "Output Transects Feature Class",
-                "type": "Required",
-                "direction": "Output",
-                "datatype": "DEFeatureClass",
-                "dialogReference": "<div><p>The primary output polyline feature class containing orthogonal measurement transects populated with multi-decadal migration rates (EPR_L, EPR_R, LRR_L, LRR_R, R2_L, R2_R, NBM) and annual channel widths.</p></div>",
-                "commandReference": "The primary output polyline feature class containing orthogonal transects and rate statistics."
-            },
-            {
-                "name": "out_intersects",
-                "displayname": "Output Intersection Points",
-                "type": "Optional",
-                "direction": "Output",
-                "datatype": "DEFeatureClass",
-                "dialogReference": "<div><p>(Optional) Output point feature class storing every geometric intersection point between transects and historical banklines, attributed with BankSide, SurveyDate, and BaselineDistance.</p></div>",
-                "commandReference": "Optional output point feature class storing bankline-transect intersection coordinates and attributes."
-            }
-        ]
-    )
+    written = [build_master_toolbox_xml(tool_count=len(tb.tools))]
+    for tool_cls in tb.tools:
+        written.append(build_tool_xml_from_instance(tool_cls))
 
-    # 2. Tool 2: Custom Period Change Calculator
-    build_tool_xml(
-        tool_name="CustomPeriodChangeCalculator",
-        display_name="2. Custom Period Change Calculator",
-        summary_text=(
-            "<div><p><b>2. Custom Period Change Calculator</b> calculates migration rates (EPR, LRR, NBM) for user-selected historical "
-            "sub-periods and pairwise epoch intervals without regenerating baseline geometry or transect lines.</p>"
-            "<p><b>Preset Selection Modes:</b><ul>"
-            "<li><b>All Consecutive Periods:</b> Computes step-by-step rates (e.g., 2000-2002, 2002-2004) to capture biennial migration pulses.</li>"
-            "<li><b>All Historical Periods to Most Recent:</b> Evaluates cumulative retreat from each historical year against the latest epoch (e.g., 2000-2024, 2002-2024).</li>"
-            "<li><b>All Possible Pairwise Combinations:</b> Computes change rates across every unique historical epoch combination.</li>"
-            "<li><b>Custom Selection:</b> Allows manual selection of specific start and end years in the interactive value table.</li>"
-            "</ul></p></div>"
-        ),
-        parameters=[
-            {
-                "name": "in_transects",
-                "displayname": "Input Transects Feature Class",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPFeatureLayer",
-                "dialogReference": "<div><p>The transect feature class generated by Tool 1 (River Bank Change Analysis) containing baseline attributes and TransectID identifiers.</p></div>",
-                "commandReference": "The transect polyline feature class generated by Tool 1."
-            },
-            {
-                "name": "in_intersects",
-                "displayname": "Input Intersection Points Feature Class",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPFeatureLayer",
-                "dialogReference": "<div><p>The intersection points feature class produced by Tool 1 storing multi-temporal bankline intersections with date and side attribution.</p></div>",
-                "commandReference": "The intersection points feature class produced by Tool 1."
-            },
-            {
-                "name": "in_baseline",
-                "displayname": "Input Baseline Feature Class",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPFeatureLayer",
-                "dialogReference": "<div><p>The reference baseline polyline feature class produced by Tool 1 used for streamwise stationing and distance orientation.</p></div>",
-                "commandReference": "The reference baseline polyline feature class produced by Tool 1."
-            },
-            {
-                "name": "date_field",
-                "displayname": "Date Field in Intersects",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPString",
-                "dialogReference": "<div><p>The column in the intersection points layer that stores the survey date or year (e.g., <b>Year</b> or <b>DSAS_date</b>). Automatically scanned to populate date combinations.</p></div>",
-                "commandReference": "The attribute field name in the intersection points layer recording survey dates."
-            },
-            {
-                "name": "period_mode",
-                "displayname": "Period Selection Mode",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPString",
-                "dialogReference": "<div><p>Preset mode used to automatically configure period combinations: All Consecutive Periods, All Historical to Most Recent, All Possible Pairwise Combinations, or Custom Selection.</p></div>",
-                "commandReference": "The sub-period calculation mode string."
-            },
-            {
-                "name": "period_combinations",
-                "displayname": "Period Combinations (Start Date -> End Date)",
-                "type": "Optional",
-                "direction": "Input",
-                "datatype": "GPValueTable",
-                "dialogReference": "<div><p>Interactive table defining Start Date / Year and End Date / Year pairs. Sub-period rate fields (e.g., <b>EPR_2000_2010_L_m_yr</b>, <b>NBM_2000_2010_L_m</b>) will be calculated and appended directly to the transect layer.</p></div>",
-                "commandReference": "Value table containing pairs of Start Date and End Date for custom period calculations."
-            }
-        ]
-    )
-
-    # 3. Tool 3: Bankline Morphometrics Calculator
-    build_tool_xml(
-        tool_name="BanklineMorphometricsCalculator",
-        display_name="3. Bankline Morphometrics & Kinematics Calculator",
-        summary_text=(
-            "<div><p><b>3. Bankline Morphometrics & Kinematics Calculator</b> enriches transects with an exhaustive suite "
-            "of 26 physical, hydrodynamic, and kinematic parameters governing fluvial channel migration.</p>"
-            "<p><b>Parameters Calculated:</b><ul>"
-            "<li><b>Curvature Metrics:</b> Centerline Curvature (Curv_C, 1/m), Left/Right Bank Curvatures (Curv_L, Curv_R), Radius of Curvature (Rc, m), and Hickin-Nanson Ratio (Rc_W).</li>"
-            "<li><b>Kinematic Vectors:</b> Centerline Migration Velocity (Vel_C, m/yr), Acceleration (Acc_C, m/yr2), and Lateral Displacement Volatility.</li>"
-            "<li><b>Multi-Scale Spatial Lags:</b> Upstream and downstream context windows for Centerline displacement (C_up1, C_up2, C_dn1) and Channel Width (W_up1, W_dn1).</li>"
-            "<li><b>Planform Geometry:</b> Local Channel Sinuosity, Meander Wavelength, Meander Neck Width, and Meander Neck Proximity Ratio (Dneck_W).</li>"
-            "</ul></p></div>"
-        ),
-        parameters=[
-            {
-                "name": "in_transects",
-                "displayname": "Input Transects Feature Class",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPFeatureLayer",
-                "dialogReference": "<div><p>Polyline feature class containing orthogonal transects from Tool 1 or Tool 2 cast across the active river corridor.</p></div>",
-                "commandReference": "The input transect polyline feature class."
-            },
-            {
-                "name": "in_intersects",
-                "displayname": "Input Intersection Points Feature Class",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPFeatureLayer",
-                "dialogReference": "<div><p>Point/Multipoint feature class containing multi-temporal intersection points with bank side and date attribution.</p></div>",
-                "commandReference": "The multi-temporal intersection points feature class."
-            },
-            {
-                "name": "in_baseline",
-                "displayname": "Input Baseline Feature Class",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPFeatureLayer",
-                "dialogReference": "<div><p>Polyline feature class representing the reference baseline used to extract normal angles and longitudinal reach stationing.</p></div>",
-                "commandReference": "The reference baseline polyline feature class."
-            },
-            {
-                "name": "date_field",
-                "displayname": "Date Field in Intersects",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPString",
-                "dialogReference": "<div><p>The attribute column in the intersection points feature class that records the survey date or year.</p></div>",
-                "commandReference": "The attribute field name in the intersection points layer recording survey dates."
-            },
-            {
-                "name": "out_transects",
-                "displayname": "Output Enriched Transects Feature Class (Optional)",
-                "type": "Optional",
-                "direction": "Output",
-                "datatype": "DEFeatureClass",
-                "dialogReference": "<div><p>(Optional) Destination feature class for the enriched transects. If left blank, all 26 morphometric and kinematic attributes are appended directly to the input transect layer in-place.</p></div>",
-                "commandReference": "Optional destination feature class for the morphometrically enriched transects."
-            }
-        ]
-    )
-
-    # 4. Tool 4: Fluvial Regime Classifier
-    build_tool_xml(
-        tool_name="ChannelDynamicsCalculator",
-        display_name="4. Fluvial Regime & Channel Dynamics Classifier",
-        summary_text=(
-            "<div><p><b>4. Fluvial Regime & Channel Dynamics Classifier</b> classifies geomorphic channel dynamics, bank stability hazards, "
-            "and 14 advanced fluvial regimes from multi-period migration rates and bankline morphometrics.</p>"
-            "<p><b>Classifications Derived:</b><ul>"
-            "<li><b>14 Fluvial Regimes:</b> Differentiates Stable Sinuous, Active Progressive Meandering, Accelerating Bend Expansion, Choked Meander Neck Cutoff, Rapid Avulsion Threat, and Widening Braided dynamics.</li>"
-            "<li><b>Hickin-Nanson Meander Attack:</b> Flags reaches where Rc/W falls into the peak outer-bank shear stress zone (2.0 to 3.5).</li>"
-            "<li><b>Bank Stability Hazard Index:</b> 4-tier risk classification (Low, Moderate, High, Critical) based on multi-decadal retreat rates and bend curvature.</li>"
-            "<li><b>Dominant Bank Activity:</b> Identifies primary process (Left Erosion, Right Erosion, Channel Widening, Channel Narrowing, or Dynamic Equilibrium).</li>"
-            "</ul></p></div>"
-        ),
-        parameters=[
-            {
-                "name": "in_transects",
-                "displayname": "Input Transects with NBM Statistics",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPFeatureLayer",
-                "dialogReference": "<div><p>The transect feature class containing calculated migration rates (from Tool 1 or Tool 2) and morphometric parameters (from Tool 3).</p></div>",
-                "commandReference": "The input transect feature class containing migration rates and morphometrics."
-            },
-            {
-                "name": "period_mode",
-                "displayname": "Period Combination Mode",
-                "type": "Optional",
-                "direction": "Input",
-                "datatype": "GPString",
-                "dialogReference": "<div><p>Select the period combination mode to classify: All Available NBM Periods (from layer), All Consecutive Periods, All Historical Periods to Most Recent, All Possible Pairwise Combinations, or Custom Selection.</p></div>",
-                "commandReference": "The period combination mode string."
-            },
-            {
-                "name": "period_combinations",
-                "displayname": "Period Combinations (Start Date -> End Date)",
-                "type": "Optional",
-                "direction": "Input",
-                "datatype": "GPValueTable",
-                "dialogReference": "<div><p>Specify pairs of Start Date and End Date to compute Channel Dynamics (Width Change, Migration Distance, Dominant Process, Fluvial Regime, and Stability Hazard Index).</p></div>",
-                "commandReference": "Value table of Start Date and End Date pairs for regime classification."
-            }
-        ]
-    )
-
-    # 5. Tool 5: River Channel Migration Forecaster
-    build_tool_xml(
-        tool_name="RiverMigrationForecaster",
-        display_name="5. River Channel Migration Forecaster",
-        summary_text=(
-            "<div><p><b>5. River Channel Migration Forecaster</b> forecasts future riverbank positions, channel centerlines, active channel polygons, "
-            "dynamic 95% CI uncertainty corridors, and multi-tier civil planning setback limits using Machine Learning ensembles and Kalman filtering.</p>"
-            "<p><b>Core Scientific Innovations:</b><ul>"
-            "<li><b>Coupled Centerline + Width Target:</b> Predicts Centerline Lateral Displacement (ΔC) and Positive Channel Width (W_pred > 0), mathematically guaranteeing zero bankline inversions.</li>"
-            "<li><b>6 Predictive Architectures:</b> Gradient Boosting (HistGBR - Optimal HPO), Kinematic Kalman Filter (KF state-space tracking), Random Forest Regressor, Multi-Layer Perceptron (MLP Neural Net), Ridge Regression, and Persistence (Historical LRR).</li>"
-            "<li><b>Sub-Linear Error Scaling:</b> Applies empirical Δt^0.22 scaling to prevent runaway error compounding over multi-decadal projection horizons (2026 to 2050).</li>"
-            "<li><b>Multi-Tier Planning Risk Zoning:</b> Automates delineation of Tier 1 (Core Inundation), Tier 2 (68% CI Moderate Hazard), and Tier 3 (95% CI Statutory Setback Limit) hazard zones.</li>"
-            "</ul></p></div>"
-        ),
-        parameters=[
-            {
-                "name": "in_transects",
-                "displayname": "Input Transects Feature Class",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPFeatureLayer",
-                "dialogReference": "<div><p>Polyline transects layer containing calculated morphometric and kinematic parameters (output of Tool 3).</p></div>",
-                "commandReference": "The input morphometrically enriched transects feature class."
-            },
-            {
-                "name": "in_intersects",
-                "displayname": "Input Intersection Points Feature Class",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPFeatureLayer",
-                "dialogReference": "<div><p>Point/Multipoint feature class storing historical multi-temporal bankline intersections with date and side attribution.</p></div>",
-                "commandReference": "The multi-temporal bankline intersection points feature class."
-            },
-            {
-                "name": "in_baseline",
-                "displayname": "Input Baseline Feature Class",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPFeatureLayer",
-                "dialogReference": "<div><p>Polyline reference baseline feature class used to extract transect normal angles and spatial origin coordinates.</p></div>",
-                "commandReference": "The reference baseline polyline feature class."
-            },
-            {
-                "name": "date_field",
-                "displayname": "Date Field in Intersects",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPString",
-                "dialogReference": "<div><p>The column in the intersection points layer storing the survey date or year (e.g., <b>Year</b> or <b>DSAS_date</b>).</p></div>",
-                "commandReference": "The attribute field name in the intersection points layer recording survey dates."
-            },
-            {
-                "name": "forecast_horizons",
-                "displayname": "Forecast Horizon Years (Semicolon-Separated)",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPString",
-                "dialogReference": "<div><p>Semicolon-separated list of future calendar years to forecast (Default: <b>2026;2030;2035;2040;2050</b>). Any future calendar years can be specified.</p></div>",
-                "commandReference": "Semicolon-separated string of future target years (e.g. '2026;2030;2040;2050')."
-            },
-            {
-                "name": "model_family",
-                "displayname": "Predictive Model Architecture",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPString",
-                "dialogReference": "<div><p>Machine learning architecture to train: <b>Gradient Boosting (HistGBR - Optimal HPO)</b> (Recommended champion), <b>Kinematic Kalman Filter (KF)</b>, <b>Random Forest Regressor</b>, <b>Multi-Layer Perceptron (MLP Neural Net)</b>, <b>Ridge Regression</b>, or <b>Persistence (Historical LRR Extrapolation)</b>.</p></div>",
-                "commandReference": "The predictive model architecture family name string."
-            },
-            {
-                "name": "out_forecast_banklines",
-                "displayname": "Output Forecast Banklines Feature Class",
-                "type": "Required",
-                "direction": "Output",
-                "datatype": "DEFeatureClass",
-                "dialogReference": "<div><p>Destination polyline feature class for projected Left and Right banklines across all requested forecast horizons, attributed with HorizonYear, BankSide, and ModelFamily.</p></div>",
-                "commandReference": "Destination polyline feature class for forecasted banklines."
-            },
-            {
-                "name": "out_forecast_centerlines",
-                "displayname": "Output Forecast Centerlines Feature Class (Optional)",
-                "type": "Optional",
-                "direction": "Output",
-                "datatype": "DEFeatureClass",
-                "dialogReference": "<div><p>(Optional) Destination polyline feature class for projected active channel centerlines across each forecast horizon.</p></div>",
-                "commandReference": "Optional destination polyline feature class for projected channel centerlines."
-            },
-            {
-                "name": "out_forecast_polygons",
-                "displayname": "Output Forecast River Polygons Feature Class (Optional)",
-                "type": "Optional",
-                "direction": "Output",
-                "datatype": "DEFeatureClass",
-                "dialogReference": "<div><p>(Optional) Destination polygon feature class representing the full active river channel footprint and wetted surface area for each forecast year.</p></div>",
-                "commandReference": "Optional destination polygon feature class for predicted channel polygons."
-            },
-            {
-                "name": "out_hazard_corridor",
-                "displayname": "Output Forecast Uncertainty Corridors 95% CI (Optional)",
-                "type": "Optional",
-                "direction": "Output",
-                "datatype": "DEFeatureClass",
-                "dialogReference": "<div><p>(Optional) Destination polygon feature class representing dynamic per-horizon 95% Confidence Interval uncertainty corridors (scaling with Δt^0.22) and master cumulative civil setback limits.</p></div>",
-                "commandReference": "Optional destination polygon feature class for 95% CI uncertainty envelopes."
-            },
-            {
-                "name": "out_metrics_table",
-                "displayname": "Output Model Benchmark Metrics Table (Optional)",
-                "type": "Optional",
-                "direction": "Output",
-                "datatype": "DETable",
-                "dialogReference": "<div><p>(Optional) Destination standalone geodatabase table saving comparative model evaluation metrics (Centerline RMSE, Width RMSE, Bank Mean Error, 95th Percentile Hausdorff Distance, R2, and training duration) across the 9 benchmark architectures.</p></div>",
-                "commandReference": "Optional destination standalone table for model comparative benchmark metrics."
-            },
-            {
-                "name": "out_figures_dir",
-                "displayname": "Output Model Performance Insights Folder (Optional)",
-                "type": "Optional",
-                "direction": "Output",
-                "datatype": "DEFolder",
-                "dialogReference": "<div><p>(Optional) Destination directory saving 8 high-resolution 300 DPI analytical figures illustrating training curves, XAI feature rankings, error scaling, and longitudinal profiles.</p></div>",
-                "commandReference": "Optional destination folder for 300 DPI model performance insight charts."
-            }
-        ]
-    )
-
-    # 6. Tool 6: River Summary Statistics
-    build_tool_xml(
-        tool_name="RiverSummaryStatistics",
-        display_name="6. River Summary Statistics & Visual Insights Generator",
-        summary_text=(
-            "<div><p><b>6. River Summary Statistics & Visual Insights Generator</b> automatically synthesizes and exports "
-            "comprehensive distributional statistics across 5 native geodatabase standalone tables and generates 8 high-resolution "
-            "300 DPI forensic analytical charts.</p>"
-            "<p><b>5 Native Geodatabase Standalone Tables:</b><ul>"
-            "<li><b>Summary_Historical_Rates_and_Widths:</b> Distributional stats (Mean, SD, Min, Max, P25, P50, P75) for EPR, LRR, R2, NBM, and channel widths.</li>"
-            "<li><b>Summary_Bankline_Morphometrics:</b> Stats for Curvature, Hickin-Nanson Rc/W, migration velocity, acceleration, and sinuosity.</li>"
-            "<li><b>Summary_Fluvial_Regimes_and_Hazards:</b> Frequency counts and percentage reach distribution across 14 fluvial regimes and stability hazard tiers.</li>"
-            "<li><b>Summary_Multi_Horizon_Forecasts:</b> Predicted channel width, lateral displacement, and corridor footprint across future horizons.</li>"
-            "<li><b>Summary_Executive_KPI_Dashboard:</b> Master executive indicator table linking geomorphic change to civil setback planning.</li>"
-            "</ul></p></div>"
-        ),
-        parameters=[
-            {
-                "name": "in_transects",
-                "displayname": "Input Enriched Transects Feature Class",
-                "type": "Required",
-                "direction": "Input",
-                "datatype": "GPFeatureLayer",
-                "dialogReference": "<div><p>Polyline transects layer populated with historical migration rates, morphometrics, channel dynamics, and/or future forecast attributes.</p></div>",
-                "commandReference": "The input transects feature class containing migration and morphometric attributes."
-            },
-            {
-                "name": "out_tables_gdb",
-                "displayname": "Target Geodatabase for Summary Tables (Optional)",
-                "type": "Optional",
-                "direction": "Input",
-                "datatype": "DEWorkspace",
-                "dialogReference": "<div><p>(Optional) Target File Geodatabase to store the 5 native standalone summary tables. If omitted, defaults to the geodatabase of the input transects layer.</p></div>",
-                "commandReference": "Target File Geodatabase for the standalone summary statistics tables."
-            },
-            {
-                "name": "out_csv_folder",
-                "displayname": "Output Summary Statistics CSV Folder (Optional)",
-                "type": "Optional",
-                "direction": "Output",
-                "datatype": "DEFolder",
-                "dialogReference": "<div><p>(Optional) Destination folder where CSV spreadsheet versions of all 5 summary tables are exported for external analysis in Excel or R.</p></div>",
-                "commandReference": "Optional destination directory for CSV exports of the summary tables."
-            },
-            {
-                "name": "out_figures_dir",
-                "displayname": "Output Model Performance Insights Folder (Optional)",
-                "type": "Optional",
-                "direction": "Output",
-                "datatype": "DEFolder",
-                "dialogReference": "<div><p>(Optional) Destination folder where 8 high-resolution 300 DPI analytical charts (loss curves, benchmarks, 1:1 scatter, XAI rankings, Hickin-Nanson curve) are rendered.</p></div>",
-                "commandReference": "Optional destination folder for 300 DPI analytical figure outputs."
-            }
-        ]
-    )
-
-    print("\nAll Toolbox Metadata XML files successfully updated and verified!")
+    print(f"\nAll {len(written)} Toolbox Metadata XML files successfully updated and verified!")
+    return written
 
 
 if __name__ == "__main__":

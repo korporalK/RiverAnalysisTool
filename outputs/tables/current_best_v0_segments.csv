@@ -1,22 +1,23 @@
 Bank,Seg_ID,Source,Station_from_km,Station_to_km,Span_ground_km,Pct_of_1770_8_km,Line_Length_UTM_km,Review,Is_Synthetic,Start_Lon,Start_Lat,End_Lon,End_Lat,Notes
-Left,1,NONE,0.00,0.98,0.98,0.05,0.00,unreviewed,0,78.596799,30.145263,78.596610,30.136387,Headwater tip at Devprayag north of confluence before Upstream_v1_8 start (Ganga_Centerline_Simplified starts ~1.0 km north of Devprayag)
-Left,2,Upstream_v1_8,0.98,115.31,114.33,6.37,136.11,unreviewed,0,78.596610,30.136387,78.168823,29.690510,"Phase 2a Upstream_v1_8 (Devprayag to Bijnor); seamlessly spliced at J1 78.16882E, 29.69051N (0.00 m gap)"
-Left,3,Oct15_fill,115.31,190.87,75.55,4.21,77.06,legacy fill,1,78.168823,29.690510,78.078407,29.149236,Bijnor coverage gap filled by cleaned Oct 15 legacy backup; 0.00 m intersection splices at J1 & J2
-Left,4,Stage3,190.87,401.94,211.07,11.76,217.58,unreviewed,0,78.078407,29.149236,78.953898,27.833101,Stage3 active-belt boundary (seamlessly spliced; unreviewed outside inspected windows)
-Left,5,Stage3,401.94,408.72,6.78,0.38,6.05,user-checked,0,78.953898,27.833101,78.998623,27.805851,User-checked Win 4 (Budaun-Kasganj LB): inner chute cut in Stage3 (remediated)
-Left,6,Stage3,408.72,1299.98,891.26,49.66,991.88,unreviewed,0,78.998623,27.805851,84.520327,25.677954,Stage3 active-belt boundary (seamlessly spliced; unreviewed outside inspected windows)
-Left,7,Stage3,1299.98,1310.60,10.62,0.59,12.29,user-checked,0,84.520327,25.677954,84.602088,25.712764,User-checked Case 2 (Chapra-Revelganj LB): remediated (Ghaghara off-channel loop severed)
-Left,8,Stage3,1310.60,1555.70,245.10,13.66,316.40,unreviewed,0,84.602088,25.712764,86.578323,25.354355,Stage3 active-belt boundary (seamlessly spliced; unreviewed outside inspected windows)
-Left,9,Oct15_fill,1555.70,1794.20,238.50,13.29,330.48,legacy fill,1,86.578323,25.354355,88.035969,24.651669,Munger-Farakka gap filled by cleaned Oct 15 legacy backup; 0.00 m intersection splice at J3
-Left,10,NONE,1794.20,1794.66,0.46,0.03,0.00,unreviewed,0,88.035969,24.651669,88.044772,24.651629,Downstream terminal tip at Farakka beyond Oct 15 left-bank termination
-Right,1,NONE,0.00,0.98,0.98,0.05,0.00,unreviewed,0,78.596799,30.145263,78.595834,30.136476,Headwater tip at Devprayag north of confluence before Upstream_v1_8 start (Ganga_Centerline_Simplified starts ~1.0 km north of Devprayag)
-Right,2,Upstream_v1_8,0.98,115.66,114.69,6.39,135.12,unreviewed,0,78.595834,30.136476,78.159808,29.689152,"Phase 2a Upstream_v1_8 (Devprayag to Bijnor); seamlessly spliced at J1 78.15981E, 29.68915N (0.00 m gap)"
-Right,3,Oct15_fill,115.66,193.92,78.26,4.36,79.43,legacy fill,1,78.159808,29.689152,78.054336,29.136050,Bijnor coverage gap filled by cleaned Oct 15 legacy backup; 0.00 m intersection splices at J1 & J2
-Right,4,Stage3,193.92,897.58,703.66,39.21,764.76,unreviewed,0,78.054336,29.136050,82.044344,25.337418,Stage3 active-belt boundary (seamlessly spliced; unreviewed outside inspected windows)
-Right,5,Stage3,897.58,909.45,11.87,0.66,15.24,user-checked,0,82.044344,25.337418,82.121188,25.277836,User-checked Case 1 (Mirzapur-Sirsa RB): remediated (off-channel excursion severed)
-Right,6,Stage3,909.45,1308.05,398.60,22.21,429.19,unreviewed,0,82.121188,25.277836,84.590742,25.690269,Stage3 active-belt boundary (seamlessly spliced; unreviewed outside inspected windows)
-Right,7,Stage3,1308.05,1319.90,11.85,0.66,11.94,user-checked,0,84.590742,25.690269,84.668266,25.734555,User-checked Case 3 (Danapur-Arrah RB): remediated (Sone intrusion severed)
-Right,8,Stage3,1319.90,1340.18,20.28,1.13,19.20,unreviewed,0,84.668266,25.734555,84.834297,25.705630,Stage3 active-belt boundary (seamlessly spliced; unreviewed outside inspected windows)
-Right,9,Stage3,1340.18,1348.67,8.49,0.47,10.07,user-checked,0,84.834297,25.705630,84.915859,25.661168,User-checked Case 4 (Patna Digha RB): remediated (urban drainage hook severed)
-Right,10,Stage3,1348.67,1558.28,209.61,11.68,247.62,unreviewed,0,84.915859,25.661168,86.577392,25.329409,Stage3 active-belt boundary (seamlessly spliced; unreviewed outside inspected windows)
-Right,11,Oct15_fill,1558.28,1794.66,236.37,13.17,294.11,legacy fill,1,86.577392,25.329409,88.089787,24.643267,Munger-Farakka gap filled by cleaned Oct 15 legacy backup; 0.00 m intersection splice at J3; cross-channel Farakka cap trimmed (4.69 km)
+Left,1,NONE,0.00,1.01,1.01,0.06,0.00,unreviewed,0,78.596799,30.145263,78.596610,30.136387,Headwater tip at Devprayag before Upstream_v1_8 start (Ganga_Centerline_Simplified starts ~1.0 km north of Devprayag)
+Left,2,Upstream_v1_8,1.01,117.55,116.54,6.58,136.16,unreviewed,0,78.596610,30.136387,78.168823,29.690510,"Phase 2a Upstream_v1_8 (Devprayag to Bijnor); seamlessly spliced at J1 78.16882E, 29.69051N (0.00 m gap)"
+Left,3,Oct15_fill,117.55,194.16,76.62,4.33,77.11,legacy fill,1,78.168823,29.690510,78.078407,29.149236,Bijnor coverage gap filled by cleaned Oct 15 legacy backup; 0.00 m intersection splices at J1 & J2
+Left,4,Stage3,194.16,401.94,207.77,11.73,212.65,unreviewed,0,78.078407,29.149236,78.931260,27.862826,Stage3 active-belt boundary (seamlessly spliced; unreviewed outside inspected windows)
+Left,5,Stage3,401.94,408.72,6.78,0.38,11.04,user-checked,0,78.931260,27.862826,78.998308,27.805835,User-checked Win 4 (Budaun-Kasganj LB): inner chute cut in Stage3 (remediated)
+Left,6,Stage3,408.72,1299.98,891.26,50.33,1006.64,unreviewed,0,78.998308,27.805835,84.610994,25.726462,Stage3 active-belt boundary (seamlessly spliced; unreviewed outside inspected windows)
+Left,7,Stage3,1299.98,1310.60,10.62,0.60,14.94,user-checked,0,84.610994,25.726462,84.713109,25.743021,User-checked Case 2 (Chapra-Revelganj LB): remediated (Ghaghara off-channel loop severed)
+Left,8,Stage3,1310.60,1537.58,226.98,12.82,298.68,unreviewed,0,84.713109,25.743021,86.576519,25.356142,Stage3 active-belt boundary (seamlessly spliced; unreviewed outside inspected windows)
+Left,9,Oct15_fill,1537.58,1770.36,232.78,13.15,330.69,legacy fill,1,86.576519,25.356142,88.035969,24.651669,Munger-Farakka gap filled by cleaned Oct 15 legacy backup; 0.00 m intersection splice at J3
+Left,10,NONE,1770.36,1770.80,0.44,0.03,0.00,unreviewed,0,88.035969,24.651669,88.044772,24.651629,Downstream terminal tip at Farakka beyond Oct 15 left-bank termination
+Right,1,NONE,0.00,1.00,1.00,0.06,0.00,unreviewed,0,78.596799,30.145263,78.595834,30.136476,Headwater tip at Devprayag before Upstream_v1_8 start (Ganga_Centerline_Simplified starts ~1.0 km north of Devprayag)
+Right,2,Upstream_v1_8,1.00,117.90,116.90,6.60,135.17,unreviewed,0,78.595834,30.136476,78.159808,29.689152,"Phase 2a Upstream_v1_8 (Devprayag to Bijnor); seamlessly spliced at J1 78.15981E, 29.68915N (0.00 m gap)"
+Right,3,Oct15_fill,117.90,197.25,79.34,4.48,79.48,legacy fill,1,78.159808,29.689152,78.054336,29.136050,Bijnor coverage gap filled by cleaned Oct 15 legacy backup; 0.00 m intersection splices at J1 & J2
+Right,4,Stage3,197.25,897.58,700.33,39.55,768.42,unreviewed,0,78.054336,29.136050,82.073752,25.331575,Stage3 active-belt boundary (seamlessly spliced; unreviewed outside inspected windows)
+Right,5,Stage3,897.58,909.45,11.87,0.67,14.42,user-checked,0,82.073752,25.331575,82.142666,25.295226,User-checked Case 1 (Mirzapur-Sirsa RB): remediated (off-channel excursion severed)
+Right,6,Stage3,909.45,1308.05,398.60,22.51,438.52,unreviewed,0,82.142666,25.295226,84.669675,25.734629,Stage3 active-belt boundary (seamlessly spliced; unreviewed outside inspected windows)
+Right,7,Stage3,1308.05,1319.90,11.85,0.67,10.76,user-checked,0,84.669675,25.734629,84.763270,25.718655,User-checked Case 3 (Danapur-Arrah RB): remediated (Sone intrusion severed)
+Right,8,Stage3,1319.90,1340.18,20.28,1.15,22.47,unreviewed,0,84.763270,25.718655,84.955786,25.659072,Stage3 active-belt boundary (seamlessly spliced; unreviewed outside inspected windows)
+Right,9,Stage3,1340.18,1348.67,8.49,0.48,15.71,user-checked,0,84.955786,25.659072,85.043580,25.639794,User-checked Case 4 (Patna Digha RB): remediated (urban drainage hook severed)
+Right,10,Stage3,1348.67,1540.35,191.67,10.82,227.77,unreviewed,0,85.043580,25.639794,86.577392,25.329409,Stage3 active-belt boundary (seamlessly spliced; unreviewed outside inspected windows)
+Right,11,Oct15_fill,1540.35,1770.69,230.35,13.01,291.77,legacy fill,1,86.577392,25.329409,88.088489,24.626310,Munger-Farakka gap filled by cleaned Oct 15 legacy backup; 0.00 m intersection splice at J3; cross-channel Farakka cap trimmed (7.16 km)
+Right,12,NONE,1770.69,1770.80,0.11,0.01,0.00,unreviewed,0,88.088489,24.626310,88.044772,24.651629,Downstream terminal tip at Farakka beyond Oct 15 left-bank termination

@@ -1,0 +1,113 @@
+# Scale-adaptive RiverConfig for Danube River (Europe)
+# Derived strictly from SWORD v17c hydrography statistics (10.5281/zenodo.23870877)
+river:
+  id: danube
+  name: Danube River
+  basin: Danube
+  flow_direction: E
+  expected_flow_vector:
+  - 0.9953
+  - -0.0964
+  expected_flow_direction_deg: 95.5
+datum:
+  centerline_geojson: experiments/global_v1_full_rivers/polylines/danube_full_wgs84.geojson
+  stations_500m_geojson: experiments/global_v1_full_rivers/polylines/danube_stations_500m.geojson
+  dem_mosaic_vrt: auto_vsicurl
+  reference_ground_length_km: 2604.08
+  coordinate_systems:
+    base_geographic_epsg: 4326
+    planar_work_epsg: 3857
+    utm_zones:
+    - 32632
+    - 32633
+    - 32634
+    - 32635
+geomorphic_regimes:
+- name: Segment_1_alluvial
+  station_start_km: 0.0
+  station_end_km: 308.48
+  confinement_type: alluvial
+  corridor_half_width_m: 1500.0
+  max_braid_proximity_m: 316.3
+  max_braid_gap_m: 659.0
+  max_braid_dist_from_guide_m: 1350.0
+  macro_loop_departure_ceiling_m: 1125.0
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 277939.8
+  bridge_width_m: 150.0
+  step2_max_prox_m: 200.0
+  is_mountain_gorge: false
+- name: Segment_2_braided
+  station_start_km: 308.48
+  station_end_km: 769.22
+  confinement_type: braided
+  corridor_half_width_m: 2002.4
+  max_braid_proximity_m: 600.7
+  max_braid_gap_m: 1251.5
+  max_braid_dist_from_guide_m: 1802.2
+  macro_loop_departure_ceiling_m: 1501.8
+  closing_longitudinal_m: 79.5
+  closing_lateral_m: 20.0
+  max_island_area_m2: 1002401.4
+  bridge_width_m: 250.3
+  step2_max_prox_m: 275.3
+  is_mountain_gorge: false
+- name: Segment_3_braided
+  station_start_km: 769.22
+  station_end_km: 1423.66
+  confinement_type: braided
+  corridor_half_width_m: 3216.0
+  max_braid_proximity_m: 877.8
+  max_braid_gap_m: 1828.8
+  max_braid_dist_from_guide_m: 2894.4
+  macro_loop_departure_ceiling_m: 2412.0
+  closing_longitudinal_m: 134.0
+  closing_lateral_m: 32.2
+  max_island_area_m2: 2140369.0
+  bridge_width_m: 365.8
+  step2_max_prox_m: 402.3
+  is_mountain_gorge: false
+- name: Segment_4_braided
+  station_start_km: 1423.66
+  station_end_km: 2079.42
+  confinement_type: braided
+  corridor_half_width_m: 5850.0
+  max_braid_proximity_m: 1527.6
+  max_braid_gap_m: 3182.5
+  max_braid_dist_from_guide_m: 5265.0
+  macro_loop_departure_ceiling_m: 4387.5
+  closing_longitudinal_m: 243.8
+  closing_lateral_m: 58.5
+  max_island_area_m2: 6482116.0
+  bridge_width_m: 636.5
+  step2_max_prox_m: 700.2
+  is_mountain_gorge: false
+- name: Segment_5_braided
+  station_start_km: 2079.42
+  station_end_km: 2704.08
+  confinement_type: braided
+  corridor_half_width_m: 4896.0
+  max_braid_proximity_m: 1304.9
+  max_braid_gap_m: 2718.5
+  max_braid_dist_from_guide_m: 4406.4
+  macro_loop_departure_ceiling_m: 3672.0
+  closing_longitudinal_m: 204.0
+  closing_lateral_m: 49.0
+  max_island_area_m2: 4729755.0
+  bridge_width_m: 543.7
+  step2_max_prox_m: 598.1
+  is_mountain_gorge: false
+spatial_filters:
+  max_transect_channel_width_m: 7312.5
+  min_channel_clearance_m: 20.0
+  water_density_threshold: 0.15
+  negative_control_masks_geojson: null
+year_defaults:
+  season_start_mm_dd: 07-01
+  season_end_mm_dd: 10-15
+  max_cloud_cover_pct: 50.0
+  default_sensor: SENTINEL_2
+  adaptive_otsu_rails:
+  - -0.15
+  - 0.2

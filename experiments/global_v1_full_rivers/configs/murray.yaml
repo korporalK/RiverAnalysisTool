@@ -1,0 +1,96 @@
+# Scale-adaptive RiverConfig for Murray River (Oceania)
+# Derived strictly from SWORD v17c hydrography statistics (10.5281/zenodo.23870877)
+river:
+  id: murray
+  name: Murray River
+  basin: Murray-Darling
+  flow_direction: W
+  expected_flow_vector:
+  - -0.9993
+  - 0.0375
+  expected_flow_direction_deg: 272.2
+datum:
+  centerline_geojson: experiments/global_v1_full_rivers/polylines/murray_full_wgs84.geojson
+  stations_500m_geojson: experiments/global_v1_full_rivers/polylines/murray_stations_500m.geojson
+  dem_mosaic_vrt: auto_vsicurl
+  reference_ground_length_km: 2217.08
+  coordinate_systems:
+    base_geographic_epsg: 4326
+    planar_work_epsg: 3857
+    utm_zones:
+    - 32755
+    - 32754
+geomorphic_regimes:
+- name: Segment_1_braided
+  station_start_km: 0.0
+  station_end_km: 576.19
+  confinement_type: braided
+  corridor_half_width_m: 1500.0
+  max_braid_proximity_m: 250.0
+  max_braid_gap_m: 400.0
+  max_braid_dist_from_guide_m: 1350.0
+  macro_loop_departure_ceiling_m: 1125.0
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 250000.0
+  bridge_width_m: 150.0
+  step2_max_prox_m: 200.0
+  is_mountain_gorge: false
+- name: Segment_2_semi_confined
+  station_start_km: 576.19
+  station_end_km: 1136.44
+  confinement_type: semi_confined
+  corridor_half_width_m: 1500.0
+  max_braid_proximity_m: 250.0
+  max_braid_gap_m: 400.0
+  max_braid_dist_from_guide_m: 1350.0
+  macro_loop_departure_ceiling_m: 1125.0
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 250000.0
+  bridge_width_m: 150.0
+  step2_max_prox_m: 200.0
+  is_mountain_gorge: true
+- name: Segment_3_semi_confined
+  station_start_km: 1136.44
+  station_end_km: 1677.64
+  confinement_type: semi_confined
+  corridor_half_width_m: 1500.0
+  max_braid_proximity_m: 250.0
+  max_braid_gap_m: 441.0
+  max_braid_dist_from_guide_m: 1350.0
+  macro_loop_departure_ceiling_m: 1125.0
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 250000.0
+  bridge_width_m: 150.0
+  step2_max_prox_m: 200.0
+  is_mountain_gorge: true
+- name: Segment_4_braided
+  station_start_km: 1677.64
+  station_end_km: 2317.08
+  confinement_type: braided
+  corridor_half_width_m: 1500.0
+  max_braid_proximity_m: 257.5
+  max_braid_gap_m: 536.4
+  max_braid_dist_from_guide_m: 1350.0
+  macro_loop_departure_ceiling_m: 1125.0
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 250000.0
+  bridge_width_m: 150.0
+  step2_max_prox_m: 200.0
+  is_mountain_gorge: false
+spatial_filters:
+  max_transect_channel_width_m: 2000.0
+  min_channel_clearance_m: 10.0
+  water_density_threshold: 0.15
+  negative_control_masks_geojson: null
+year_defaults:
+  season_start_mm_dd: 06-01
+  season_end_mm_dd: 10-15
+  max_cloud_cover_pct: 50.0
+  default_sensor: SENTINEL_2
+  adaptive_otsu_rails:
+  - -0.15
+  - 0.2

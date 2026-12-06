@@ -1,2 +1,0 @@
-system:index,crs,dw_collection,label,mndwi_threshold_raw,mndwi_threshold_used,n_scenes,ndvi_threshold_raw,ndvi_threshold_used,rail_mndwi,rail_ndvi,s2_collection,scale_m,window_end,window_start,year,.geo
-0,EPSG:32645,GOOGLE/DYNAMICWORLD/V1,patna_wide,0.1751,0.1751,51,0.425,0.425,"-0.25,0.25","0.1,0.45",COPERNICUS/S2_SR_HARMONIZED,10,2022-11-30,2022-10-15,2022,"{""type"":""MultiPoint"",""coordinates"":[]}"

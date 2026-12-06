@@ -1,0 +1,1104 @@
+"""
+Non-mocked unit tests for the No-GEE Sentinel-2 + Copernicus DEM pipeline (Stages 1-4).
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+
+import numpy as np
+import pytest
+from shapely.geometry import LineString
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+from scripts.nogee_pipeline import BENCHMARK_REACHES, GridSpec
+from scripts.nogee_pipeline.run_nogee_pipeline import main as cli_main, run_nogee_pipeline
+from scripts.nogee_pipeline.stage01_ingest_and_snap import (
+    compute_snapped_utm_grid,
+    grid_from_geotiff,
+    harmonize_s2_reflectance,
+)
+from scripts.nogee_pipeline.stage02_mask_and_composite import (
+    mask_and_composite,
+    mask_sentinel2_scl,
+)
+from scripts.nogee_pipeline.stage03_adaptive_otsu_and_terrain import (
+    compute_seeded_otsu_masks,
+    otsu_threshold_256,
+)
+from scripts.nogee_pipeline.stage04_qa_gate import (
+    REPO_ROOT as S4_REPO_ROOT,
+    _subpixel_phase_shift,
+    assert_safe_gdb,
+    ensure_gdb,
+    extract_reach_banklines_to_gdb,
+    run_utm_bankline_qa,
+)
+
+
+def test_grid_snapping_exact_10m_and_30m_multiples():
+    """Snapped UTM grids for all 4 reaches lie on exact 10m and 30m grid phases."""
+    for reach_name, cfg in BENCHMARK_REACHES.items():
+        bbox = cfg["bbox_wgs84"]
+        g10 = compute_snapped_utm_grid(bbox, res_m=10.0)
+        g30 = compute_snapped_utm_grid(bbox, crs_epsg=g10.crs_epsg, res_m=30.0)
+
+        assert g10.crs_epsg == cfg["crs_epsg"], reach_name
+        assert g30.crs_epsg == cfg["crs_epsg"], reach_name
+
+        xmin10, ymin10, xmax10, ymax10 = g10.bounds
+        assert g10.gt[0] % 10.0 == 0.0
+        assert g10.gt[3] % 10.0 == 0.0
+        assert xmin10 % 10.0 == 0.0
+        assert ymin10 % 10.0 == 0.0
+        assert xmax10 % 10.0 == 0.0
+        assert ymax10 % 10.0 == 0.0
+
+        xmin30, ymin30, xmax30, ymax30 = g30.bounds
+        assert g30.gt[0] % 30.0 == 0.0
+        assert g30.gt[3] % 30.0 == 0.0
+        assert xmin30 % 30.0 == 0.0
+        assert ymin30 % 30.0 == 0.0
+        assert xmax30 % 30.0 == 0.0
+        assert ymax30 % 30.0 == 0.0
+
+        if os.path.exists(cfg["ref_mask_path"]):
+            ref_g10 = grid_from_geotiff(cfg["ref_mask_path"])
+            assert _subpixel_phase_shift(g10.gt[0] - ref_g10.gt[0], 10.0) == 0.0
+            assert _subpixel_phase_shift(g10.gt[3] - ref_g10.gt[3], 10.0) == 0.0
+
+        if os.path.exists(cfg["ref_dem_path"]):
+            ref_g30 = grid_from_geotiff(cfg["ref_dem_path"])
+            assert _subpixel_phase_shift(g30.gt[0] - ref_g30.gt[0], 30.0) == 0.0
+            assert _subpixel_phase_shift(g30.gt[3] - ref_g30.gt[3], 30.0) == 0.0
+
+
+def test_radiometric_boa_add_offset_harmonization():
+    """Verify Earth Search BOA offset handling without double-subtracting PB >= 04.00."""
+    dn = np.array([[0, 500, 2500, 12000]], dtype=np.uint16)
+
+    # 1. Pre-PB 04.00 without BOA offset
+    legacy = harmonize_s2_reflectance(
+        dn,
+        asset_meta={"raster:bands": [{"scale": 0.0001}]},
+        feat_props={"earthsearch:boa_offset_applied": False, "s2:processing_baseline": "02.14"},
+    )
+    assert np.isnan(legacy[0, 0])
+    assert np.isclose(legacy[0, 1], 0.05, atol=1e-6)
+    assert np.isclose(legacy[0, 2], 0.25, atol=1e-6)
+    assert np.isclose(legacy[0, 3], 1.00, atol=1e-6)  # clipped at 1.0
+
+    # 2. Unharmonized PB 04.00+ (boa_offset_applied=False, offset=-0.1)
+    unharm = harmonize_s2_reflectance(
+        dn,
+        asset_meta={"raster:bands": [{"scale": 0.0001, "offset": -0.1}]},
+        feat_props={"earthsearch:boa_offset_applied": False, "s2:processing_baseline": "04.00"},
+    )
+    assert np.isnan(unharm[0, 0])
+    assert np.isclose(unharm[0, 1], 0.0001, atol=1e-6)  # 0.05 - 0.1 -> clipped to 0.0001
+    assert np.isclose(unharm[0, 2], 0.15, atol=1e-6)
+    assert np.isclose(unharm[0, 3], 1.00, atol=1e-6)
+
+    # 3. Earth Search already-harmonized COG (must NOT double-subtract offset=-0.1!)
+    already = harmonize_s2_reflectance(
+        dn,
+        asset_meta={"raster:bands": [{"scale": 0.0001, "offset": -0.1}]},
+        feat_props={"earthsearch:boa_offset_applied": True, "s2:processing_baseline": "04.00"},
+    )
+    assert np.isnan(already[0, 0])
+    assert np.isclose(already[0, 1], 0.05, atol=1e-6)
+    assert np.isclose(already[0, 2], 0.25, atol=1e-6)
+    assert np.isclose(already[0, 3], 1.00, atol=1e-6)
+
+
+def test_scl_cloud_masking_and_temporal_median_n_obs():
+    """Verify SCL class masks (with/without cirrus) and per-pixel temporal median n_obs."""
+    scl_vec = np.arange(12, dtype=np.uint8)
+    valid_strict = mask_sentinel2_scl(scl_vec, mask_cirrus=True)
+    # Valid strict SCL classes: 4 (vegetation), 5 (bare soils), 6 (water)
+    assert list(np.where(valid_strict)[0]) == [4, 5, 6]
+
+    valid_nocirrus = mask_sentinel2_scl(scl_vec, mask_cirrus=False)
+    assert list(np.where(valid_nocirrus)[0]) == [4, 5, 6, 10]
+
+    grid10 = GridSpec(crs_epsg=32644, gt=(250000.0, 10.0, 0.0, 3330000.0, 0.0, -10.0), width=4, height=4, res_m=10.0)
+    grid30 = GridSpec(crs_epsg=32644, gt=(250000.0, 30.0, 0.0, 3330000.0, 0.0, -30.0), width=2, height=2, res_m=30.0)
+
+    def _make_date(green_val: float, swir_val: float, scl_grid: np.ndarray, green_override=None):
+        g = np.full((4, 4), green_val, dtype=np.float32)
+        if green_override is not None:
+            r, c, v = green_override
+            g[r, c] = v
+        return {
+            "blue": np.full((4, 4), 0.05, dtype=np.float32),
+            "green": g,
+            "red": np.full((4, 4), 0.06, dtype=np.float32),
+            "nir": np.full((4, 4), 0.04, dtype=np.float32),
+            "swir16": np.full((4, 4), swir_val, dtype=np.float32),
+            "scl": scl_grid.astype(np.uint8),
+        }
+
+    scl_d1 = np.full((4, 4), 6, dtype=np.uint8)
+    scl_d1[0, 3] = 9  # high-prob cloud
+    scl_d2 = np.full((4, 4), 6, dtype=np.uint8)
+    scl_d2[0, 1] = 8  # medium-prob cloud
+    scl_d2[0, 3] = 3  # cloud shadow
+    scl_d3 = np.full((4, 4), 6, dtype=np.uint8)
+    scl_d3[0, 3] = 10  # thin cirrus
+
+    stage1_synth = {
+        "reach_name": "synth_test",
+        "bbox_wgs84": (78.4, 30.0, 78.41, 30.01),
+        "crs_epsg": 32644,
+        "grid_10m": grid10,
+        "grid_30m": grid30,
+        "dem_30m": np.full((2, 2), 300.0, dtype=np.float32),
+        "dem_tiles_used": [],
+        "n_stac_scenes_total": 3,
+        "n_dates_used": 3,
+        "date_stacks": {
+            # (0,2) has green=0.005 on date 1 -> fails optical green >= 0.02 screen
+            "2022-10-20": _make_date(0.10, 0.03, scl_d1, green_override=(0, 2, 0.005)),
+            "2022-10-25": _make_date(0.30, 0.05, scl_d2),
+            "2022-11-01": _make_date(0.20, 0.04, scl_d3),
+        },
+    }
+
+    s2 = mask_and_composite(stage1_synth, landsat_dir="", mask_cirrus=True)
+    n_obs = s2["n_obs"]
+    b3 = s2["composite_bands"]["B3"]
+    b11 = s2["composite_bands"]["B11"]
+    mndwi = s2["indices"]["MNDWI"]
+
+    assert int(n_obs[0, 0]) == 3
+    assert int(n_obs[0, 1]) == 2  # date 2 masked by SCL=8
+    assert int(n_obs[0, 2]) == 2  # date 1 masked by green < 0.02
+    assert int(n_obs[0, 3]) == 0  # all 3 dates masked by SCL 9, 3, 10
+
+    assert np.isclose(b3[0, 0], 0.20, atol=1e-6)  # median(0.10, 0.30, 0.20) = 0.20
+    assert np.isclose(b3[0, 1], 0.15, atol=1e-6)  # median(0.10, 0.20) = 0.15
+    assert np.isclose(b3[0, 2], 0.25, atol=1e-6)  # median(0.30, 0.20) = 0.25
+    assert np.isnan(b3[0, 3])
+    assert np.isnan(b11[0, 3])
+    assert np.isclose(mndwi[0, 0], (0.20 - 0.04) / (0.20 + 0.04), atol=1e-5)
+
+
+def test_seeded_otsu_hysteresis_and_10band_stack():
+    """Verify bimodal Otsu threshold, hysteresis seeding near guide, and 10-band Int16 stack."""
+    bimodal = np.concatenate([np.full(500, -0.35), np.full(500, 0.45)])
+    t_otsu = otsu_threshold_256(bimodal, vmin=-1.0, vmax=1.0)
+    assert -0.35 < t_otsu < 0.45
+
+    h, w = 80, 80
+    grid = GridSpec(crs_epsg=32644, gt=(250000.0, 10.0, 0.0, 3330800.0, 0.0, -10.0), width=w, height=h, res_m=10.0)
+    guide = LineString([(250400.0, 3330000.0), (250400.0, 3330800.0)])  # col 40
+
+    # Background dry sand / bare floodplain
+    mndwi = np.full((h, w), -0.20, dtype=np.float32)
+    ndvi = np.full((h, w), 0.08, dtype=np.float32)
+    bsi = np.full((h, w), 0.22, dtype=np.float32)
+    b11 = np.full((h, w), 0.22, dtype=np.float32)
+    n_obs = np.full((h, w), 4, dtype=np.int16)
+
+    # Vegetated bank (cols 5..25)
+    mndwi[:, 5:25] = -0.35
+    ndvi[:, 5:25] = 0.60
+    bsi[:, 5:25] = -0.25
+
+    # River channel centered around col 40 (cols 32..48): strong water core
+    mndwi[:, 32:48] = 0.45
+    ndvi[:, 32:48] = -0.15
+    bsi[:, 32:48] = -0.40
+    b11[:, 32:48] = 0.03
+
+    # Shallow fringe connected right onto channel (col 31): moderate MNDWI above Otsu
+    mndwi[:, 31] = 0.16
+    ndvi[:, 31] = -0.02
+    b11[:, 31] = 0.06
+
+    # Far disconnected wet pixel > 350m away from river seed (row 10..15, col 76..79)
+    # Wait: seed radius is 250m from water core; distance from col 48 to col 77 is 290m
+    mndwi[10:15, 76:79] = 0.42
+    ndvi[10:15, 76:79] = -0.10
+    b11[10:15, 76:79] = 0.04
+
+    # Invalid corner pixels (n_obs == 0)
+    n_obs[0:4, 0:4] = 0
+
+    stack, meta = compute_seeded_otsu_masks(
+        indices={"MNDWI": mndwi, "NDVI": ndvi, "BSI": bsi},
+        composite_bands={"B11": b11},
+        n_obs=n_obs,
+        guide_line_proj=guide,
+        grid_10m=grid,
+    )
+
+    assert stack.shape == (10, h, w)
+    assert stack.dtype == np.int16
+    assert -0.25 <= meta["mndwi_threshold_used"] <= 0.25
+    assert 0.10 <= meta["ndvi_threshold_used"] <= 0.45
+
+    # Band 0/1/2 scaled * 10000 and 0 where invalid
+    assert stack[0, 40, 40] == 4500
+    assert stack[1, 40, 10] == 6000
+    assert stack[9, 40, 40] == 4
+    assert stack[9, 0, 0] == 0
+    assert stack[3, 0, 0] == 0  # invalid pixel has water == 0
+
+    # Channel + connected fringe classified as water; vegetation classified as veg; far pocket excluded
+    assert np.all(stack[3, 20:60, 32:48] == 1)
+    assert np.all(stack[3, 20:60, 31] == 1)
+    assert np.all(stack[4, 20:60, 5:25] == 1)
+    assert np.all(stack[3, 20:60, 5:25] == 0)
+    assert np.all(stack[8, 20:60, 32:48] == 0)  # dw_label water == 0
+    assert np.all(stack[8, 20:60, 5:25] == 1)   # dw_label veg == 1
+
+
+def test_protected_gdb_guardrail_refuses_main_gdbs():
+    """Verify Ganga.gdb and Ganga_Current_Banklines.gdb are strictly refused everywhere."""
+    unsafe_targets = [
+        "Ganga.gdb",
+        "ganga.gdb",
+        os.path.join(S4_REPO_ROOT, "Ganga.gdb"),
+        os.path.join(S4_REPO_ROOT, "Ganga_Current_Banklines.gdb"),
+        "Ganga_Current_Banklines.gdb",
+        os.path.join(S4_REPO_ROOT, "Ganga.gdb", "SomeFeatureClass"),
+    ]
+    for bad in unsafe_targets:
+        with pytest.raises(ValueError, match="PROTECTED GDB GUARDRAIL"):
+            assert_safe_gdb(bad)
+        with pytest.raises(ValueError, match="PROTECTED GDB GUARDRAIL"):
+            ensure_gdb(bad)
+        with pytest.raises(ValueError, match="PROTECTED GDB GUARDRAIL"):
+            extract_reach_banklines_to_gdb(
+                reach_name="gorge_test",
+                nogee_masks_tif="unused.tif",
+                nogee_dem_tif="unused_dem.tif",
+                out_gdb=bad,
+            )
+        with pytest.raises(ValueError, match="PROTECTED GDB GUARDRAIL"):
+            run_nogee_pipeline(reaches=["gorge_test"], out_gdb=bad)
+        with pytest.raises(ValueError, match="PROTECTED GDB GUARDRAIL"):
+            cli_main(["--reaches", "gorge_test", "--out-gdb", bad])
+
+
+def test_utm_qa_scanner_detects_clean_vs_tentacle_and_crossing():
+    """Confirm local UTM tentacle scanner catches U-turn spikes and crossing banks."""
+    guide = LineString([(x, 0.0) for x in np.linspace(0.0, 5000.0, 51)])
+    lb_clean = LineString([(x, 400.0) for x in np.linspace(0.0, 5000.0, 51)])
+    rb_clean = LineString([(x, -400.0) for x in np.linspace(0.0, 5000.0, 51)])
+
+    qa_clean = run_utm_bankline_qa(lb_clean, rb_clean, guide)
+    assert qa_clean["n_tentacles"] == 0
+    assert qa_clean["cross_bank_intersections"] == 0
+    assert qa_clean["is_simple"] is True
+
+    # Inject a narrow outward U-turn tentacle on LB: length ~1020m, neck ~40m (xi ~0.04)
+    lb_pts = [(x, 400.0) for x in np.linspace(0.0, 2000.0, 21)]
+    lb_pts += [(2010.0, 900.0), (2020.0, 900.0), (2040.0, 400.0)]
+    lb_pts += [(x, 400.0) for x in np.linspace(2100.0, 5000.0, 30)]
+    lb_tentacle = LineString(lb_pts)
+
+    qa_tent = run_utm_bankline_qa(lb_tentacle, rb_clean, guide)
+    assert qa_tent["n_tentacles"] >= 1
+
+    # Cross banks deliberately
+    rb_cross = LineString([(0.0, -400.0), (2500.0, 500.0), (5000.0, -400.0)])
+    qa_cross = run_utm_bankline_qa(lb_clean, rb_cross, guide)
+    assert qa_cross["cross_bank_intersections"] >= 2
+
+
+def test_water_index_ensemble_shadow_veto_and_hls_harmonization():
+    """
+    Verify Ensemble Consensus (MNDWI + AWEIsh + NDWI) vetoes dark terrain/cloud
+    shadows where AWEIsh <= -0.02 while retaining true turbid river water, and
+    confirm Claverie et al. (2018) HLS bandpass adjustment maps OLI to S2 MSI.
+    """
+    from river_analysis._stac_ingest import (
+        GridSpec,
+        compute_water_seeded_otsu_mask,
+        harmonize_landsat_to_s2,
+    )
+
+    h, w = 64, 64
+    grid = GridSpec(crs_epsg=32645, gt=(300000.0, 10.0, 0.0, 2800000.0, 0.0, -10.0), width=w, height=h, res_m=10.0)
+    mndwi = np.full((h, w), -0.35, dtype=np.float32)
+    ndvi = np.full((h, w), 0.30, dtype=np.float32)
+    b11 = np.full((h, w), 0.25, dtype=np.float32)
+    ndwi = np.full((h, w), -0.25, dtype=np.float32)
+    awei_sh = np.full((h, w), -0.10, dtype=np.float32)
+    n_obs = np.ones((h, w), dtype=np.int16)
+
+    # Turbid active channel pixels: positive MNDWI + moderate AWEIsh > -0.02
+    mndwi[10:54, 24:36] = 0.22
+    ndvi[10:54, 24:36] = 0.02
+    b11[10:54, 24:36] = 0.08
+    ndwi[10:54, 24:36] = -0.02
+    awei_sh[10:54, 24:36] = 0.06
+
+    # Topographic/cloud shadow pocket connected/separate with moderately positive MNDWI
+    # (just above Otsu threshold, <= t_used + 0.15) but negative AWEIsh and negative NDWI
+    mndwi[20:32, 42:52] = 0.14
+    ndvi[20:32, 42:52] = 0.05
+    b11[20:32, 42:52] = 0.05
+    ndwi[20:32, 42:52] = -0.18
+    awei_sh[20:32, 42:52] = -0.12
+
+    w_otsu, _, _ = compute_water_seeded_otsu_mask(
+        mndwi, ndvi, b11, n_obs, grid,
+        ndwi=ndwi, awei_sh=awei_sh, water_index_method="MNDWI (Otsu)",
+    )
+    w_ens, _, _ = compute_water_seeded_otsu_mask(
+        mndwi, ndvi, b11, n_obs, grid,
+        ndwi=ndwi, awei_sh=awei_sh, water_index_method="Ensemble Consensus (MNDWI + AWEI + NDWI)",
+    )
+    assert np.all(w_ens[10:54, 24:36] == 1)
+    assert np.all(w_otsu[20:32, 42:52] == 1)
+    assert np.all(w_ens[20:32, 42:52] == 0)
+
+    oli_blue = np.array([0.09378], dtype=np.float32)  # 0.9778 * 0.10 - 0.0040
+    msi_blue = harmonize_landsat_to_s2(oli_blue, "blue")
+    assert abs(float(msi_blue[0]) - 0.10) < 1e-4
+
+
+def test_terrain_hand_ridge_divide_isolation():
+    """
+    Verify flow-conditioned HAND assigns high relief across an intervening mountain
+    ridge separating a side valley from the main drainage even when Euclidean proximity
+    to the river is close.
+    """
+    from river_analysis._terrain import compute_flow_conditioned_hand
+
+    # 30x30 DEM: stream at x=5 (elevation 100 m), ridge at x=10..13 (elev 220 m),
+    # low side valley behind the ridge at x=20 (elev 105 m)
+    dem = np.full((30, 30), 105.0, dtype=np.float32)
+    dem[:, 5] = 100.0
+    dem[:, 10:14] = 220.0
+    drain_mask = np.zeros_like(dem, dtype=bool)
+    drain_mask[:, 5] = True
+    z_drain = np.where(drain_mask, dem, np.nan)
+
+    hand = compute_flow_conditioned_hand(dem, drain_mask=drain_mask, z_drain=z_drain, res_x_m=30.0, res_y_m=30.0)
+    # Ridge top is high above stream (~120m)
+    assert float(np.nanmin(hand[:, 11])) >= 100.0
+    # Stream pixel itself has ~0 HAND
+    assert float(np.nanmax(hand[:, 5])) <= 1.0
+    # Valley on stream side stays low while ridge-isolated side still exceeds raw diff (5m)
+    assert float(np.nanmin(hand[:, 20])) > 10.0
+
+
+def test_polygon_engine_generalizations_and_snap_no_40m_cap():
+    """
+    Verify:
+      1. Wide braided corridors (>10.5 km) & Step 3 islands (> max_island_area_m2) survive Step 5.
+      2. snap_bankline_to_outer_wet_boundary snaps > 40 m (e.g. 150 m) strictly onto exterior (not holes).
+      3. derive_banklines_transverse_cross_sections adaptive step_m=None resolves narrow 40m channel.
+      4. enforce_streamline_momentum_bankline protects sinuous wet gooseneck meanders.
+      5. compute_sensor_scaled_params(30.0)['kernel_radius'] == 1.
+    """
+    from shapely.geometry import Point, Polygon, LineString
+    from river_analysis import _polygon_engine as pe
+
+    assert pe.compute_sensor_scaled_params(30.0)["kernel_radius"] == 1
+    assert pe.compute_sensor_scaled_params(10.0)["kernel_radius"] == 2
+
+    # 1. Wide 16 km braidplain + preserved 3 km2 island hole across close_channel_belt_envelope
+    guide_wide = LineString([(0.0, 0.0), (20_000.0, 0.0)])
+    outer = Polygon([
+        (0.0, -14_000.0), (20_000.0, -14_000.0),
+        (20_000.0, 14_000.0), (0.0, 14_000.0),
+    ])
+    big_island = [(8000.0, -1000.0), (10_000.0, -1000.0), (10_000.0, 1000.0), (8000.0, 1000.0), (8000.0, -1000.0)]  # 4 km2
+    poly_with_island = Polygon(outer.exterior, [big_island])
+    env = pe.close_channel_belt_envelope(
+        poly_with_island, guide_wide, closing_radius_m=200.0,
+        max_corridor_width_m=18_000.0, max_island_area_m2=1_000_000.0, slice_mouths=False,
+    )
+    assert len(getattr(env, "interiors", ())) >= 1
+
+    # 2. Snap > 40 m (150 m away) strictly onto outer exterior, ignoring an interior hole closer by
+    hole_ring = [(2000.0, 480.0), (8000.0, 480.0), (8000.0, 420.0), (2000.0, 420.0), (2000.0, 480.0)]
+    water_p = Polygon([(0.0, -400.0), (10_000.0, -400.0), (10_000.0, 500.0), (0.0, 500.0)], [hole_ring])
+    raw_lb = LineString([(x, 650.0) for x in np.linspace(500.0, 9500.0, 50)])  # 150 m north of exterior
+    guide_s = LineString([(0.0, 0.0), (10_000.0, 0.0)])
+    snapped_lb, counts = pe.snap_bankline_to_outer_wet_boundary(
+        raw_lb, [water_p], guide_s, bank_side="left", tolerance_m=20.0, max_search_dist_m=400.0,
+    )
+    assert counts["snapped"] > 10
+    assert abs(float(np.median([c[1] for c in snapped_lb.coords])) - 500.0) <= 5.0
+
+    # 3. Narrow 40 m channel adaptive Voronoi step_m=None
+    narrow_g = LineString([(0.0, 0.0), (1200.0, 0.0)])
+    narrow_poly = Polygon([(0.0, -20.0), (1200.0, -20.0), (1200.0, 20.0), (0.0, 20.0)])
+    lb_n, rb_n, cl_n = pe.derive_banklines_transverse_cross_sections(
+        narrow_poly, narrow_g, step_m=None, corridor_width_m=200.0, solidify_envelope=False,
+    )
+    assert lb_n.length > 800.0 and rb_n.length > 800.0 and cl_n.length > 800.0
+
+    # 4. Gooseneck wet bend protection inside enforce_streamline_momentum_bankline
+    goose_guide = LineString([(0.0, 0.0), (600.0, 0.0), (600.0, 600.0), (1200.0, 600.0), (1200.0, 0.0), (2000.0, 0.0)])
+    wet_corridor = goose_guide.buffer(120.0)
+    lb_goose, _, _ = pe.derive_banklines_transverse_cross_sections(
+        wet_corridor, goose_guide, step_m=25.0, corridor_width_m=800.0, solidify_envelope=False,
+    )
+    lb_prot, mom_cuts = pe.enforce_streamline_momentum_bankline(
+        lb_goose, goose_guide, max_throat_width_m=800.0, step1_water=[wet_corridor],
+    )
+    assert lb_prot.length >= 0.90 * lb_goose.length and len(mom_cuts) == 0
+
+
+def test_dynamic_metric_crs_eliminates_web_mercator_area_bias(tmp_path):
+    """Verify resolve_corridor_metric_crs removes Web Mercator 45 deg N +100% area inflation."""
+    from river_analysis.crs import compute_polygon_utm_area_m2, resolve_corridor_metric_crs
+    from shapely.ops import transform as shp_tf
+    import pyproj
+
+    # 45 deg N 10 km x 10 km square corridor (~100 km2 true metric vs ~200 km2 in EPSG:3857)
+    guide_wgs = LineString([(0.0, 45.0), (0.12, 45.0)])
+    spec_utm = resolve_corridor_metric_crs(guide_wgs, metric_crs_mode="dynamic_utm")
+    spec_3857 = resolve_corridor_metric_crs(guide_wgs, metric_crs_mode="epsg:3857")
+    assert spec_utm.epsg != 3857
+    assert spec_3857.epsg == 3857
+
+    poly_wgs = guide_wgs.buffer(0.01)
+    p_utm = shp_tf(pyproj.Transformer.from_crs("EPSG:4326", spec_utm.crs, always_xy=True).transform, poly_wgs)
+    p_3857 = shp_tf(pyproj.Transformer.from_crs("EPSG:4326", spec_3857.crs, always_xy=True).transform, poly_wgs)
+    # EPSG:3857 planar Euclidean area at 45 N is ~sec^2(45 deg) = 2x true area
+    assert p_3857.area > 1.85 * p_utm.area
+    # Geodesic / UTM helper recovers identical true area regardless of source CRS
+    a1 = compute_polygon_utm_area_m2(p_utm, from_crs=spec_utm.crs_str)
+    a2 = compute_polygon_utm_area_m2(p_3857, from_crs="EPSG:3857")
+    assert abs(a1 - a2) / max(a1, 1.0) < 0.015
+
+
+def test_raster_storage_modes_full_compact_and_stream_cleanup(tmp_path, monkeypatch):
+    """
+    Verify:
+      1. 'compact' writes a 2-band compressed Byte GeoTIFF (water + n_obs) >=10x smaller
+         than 'full' 10-band Int16 and is recognized seamlessly by compute_water_mask_from_local_raster.
+      2. _vectorize_tile_mask_to_crs extracts identical water polygons from 'compact' vs 'full'.
+      3. 'stream_cleanup' persists raw tile polygons + per-tile stats JSON/CSV with 0 .tif files
+         remaining, and feeds run_9step_corridor_pure_python cleanly.
+    """
+    import glob
+    import json
+    from osgeo import gdal, osr
+    from shapely.ops import transform as shp_tf, unary_union
+    import pyproj
+
+    from river_analysis import _stac_ingest as si
+    from river_analysis.config import (
+        CoordinateSystemsConfig, DatumConfig, GeomorphicRegimeConfig,
+        RiverConfig, RiverMetaConfig, SpatialFiltersConfig, YearDefaultsConfig,
+    )
+    from river_analysis.extraction import _vectorize_tile_mask_to_crs, run_9step_corridor_pure_python
+    from river_analysis.io import write_vector
+
+    bbox = (78.40, 29.95, 78.48, 30.03)
+    grid = si.compute_snapped_utm_grid(bbox, crs_epsg=32644, res_m=10.0)
+    h, w = grid.height, grid.width
+    guide_wgs = LineString([(78.44, 29.955), (78.44, 30.025)])
+    tf_4326_3857 = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform
+    guide_3857 = shp_tf(tf_4326_3857, guide_wgs)
+
+    # Synthetic 10m bands on disk (so _warp_cog_to_grid reads real GeoTIFFs)
+    cog_dir = tmp_path / "cogs"
+    cog_dir.mkdir()
+    srs = osr.SpatialReference()
+    srs.ImportFromEPSG(int(grid.crs_epsg))
+    srs_wkt = srs.ExportToWkt()
+    drv = gdal.GetDriverByName("GTiff")
+
+    def _save_band(name: str, arr: np.ndarray, dtype: int) -> str:
+        p = str(cog_dir / f"{name}.tif")
+        ds = drv.Create(p, w, h, 1, dtype)
+        ds.SetGeoTransform(grid.gt)
+        ds.SetProjection(srs_wkt)
+        ds.GetRasterBand(1).WriteArray(arr)
+        ds.FlushCache()
+        ds = None
+        return p
+
+    # Channel strip down center columns
+    c_mid = w // 2
+    hw_px = max(6, w // 18)
+    blue = np.full((h, w), 900, dtype=np.uint16)
+    green = np.full((h, w), 1100, dtype=np.uint16)
+    red = np.full((h, w), 1400, dtype=np.uint16)
+    nir = np.full((h, w), 2800, dtype=np.uint16)
+    swir = np.full((h, w), 2600, dtype=np.uint16)
+    scl = np.full((h, w), 5, dtype=np.uint8)
+
+    blue[:, c_mid - hw_px : c_mid + hw_px] = 700
+    green[:, c_mid - hw_px : c_mid + hw_px] = 1600
+    red[:, c_mid - hw_px : c_mid + hw_px] = 800
+    nir[:, c_mid - hw_px : c_mid + hw_px] = 500
+    swir[:, c_mid - hw_px : c_mid + hw_px] = 250
+    scl[:, c_mid - hw_px : c_mid + hw_px] = 6
+
+    assets = {
+        "blue": {"href": _save_band("blue", blue, gdal.GDT_UInt16)},
+        "green": {"href": _save_band("green", green, gdal.GDT_UInt16)},
+        "red": {"href": _save_band("red", red, gdal.GDT_UInt16)},
+        "nir": {"href": _save_band("nir", nir, gdal.GDT_UInt16)},
+        "swir16": {"href": _save_band("swir16", swir, gdal.GDT_UInt16)},
+        "scl": {"href": _save_band("scl", scl, gdal.GDT_Byte)},
+    }
+    fake_search = {
+        "selected_dates": ["2022-10-20", "2022-10-25", "2022-11-01"],
+        "scenes_by_date": {
+            dt: [{"assets": assets, "properties": {"earthsearch:boa_offset_applied": True, "eo:cloud_cover": 1.0}}]
+            for dt in ("2022-10-20", "2022-10-25", "2022-11-01")
+        },
+    }
+    monkeypatch.setattr(si, "_search_s2_stac", lambda *a, **kw: fake_search)
+
+    full_dir = tmp_path / "full"
+    compact_dir = tmp_path / "compact"
+    stream_dir = tmp_path / "stream"
+
+    tif_full, csv_full = si.run_nogee_stac_tile(
+        "tile_01", bbox, 32644, "2022-10-15", "2022-11-30", str(full_dir), 2022, guide_3857,
+        enable_landsat_infill=False, raster_storage_mode="full",
+    )
+    tif_cmp, csv_cmp = si.run_nogee_stac_tile(
+        "tile_01", bbox, 32644, "2022-10-15", "2022-11-30", str(compact_dir), 2022, guide_3857,
+        enable_landsat_infill=False, raster_storage_mode="compact",
+    )
+    poly_cache, csv_strm = si.run_nogee_stac_tile(
+        "tile_01", bbox, 32644, "2022-10-15", "2022-11-30", str(stream_dir), 2022, guide_3857,
+        enable_landsat_infill=False, raster_storage_mode="stream_cleanup",
+    )
+
+    assert os.path.exists(tif_full) and os.path.exists(csv_full)
+    assert os.path.exists(tif_cmp) and os.path.exists(csv_cmp)
+    assert os.path.exists(poly_cache) and os.path.exists(csv_strm)
+    assert glob.glob(str(stream_dir / "*.tif")) == []  # 0 MB raster accumulation
+
+    # Verify compact file structure & >= 10x smaller size
+    sz_full = os.path.getsize(tif_full)
+    sz_cmp = os.path.getsize(tif_cmp)
+    assert sz_cmp * 10 <= sz_full, f"Expected >=10x size reduction, got full={sz_full}, compact={sz_cmp}"
+    ds_cmp = gdal.Open(tif_cmp, gdal.GA_ReadOnly)
+    assert ds_cmp.RasterCount == 2
+    assert ds_cmp.GetRasterBand(1).GetDescription() == "water"
+    assert ds_cmp.GetRasterBand(2).GetDescription() == "n_obs"
+    assert ds_cmp.GetRasterBand(1).DataType == gdal.GDT_Byte
+    ds_cmp = None
+
+    # compute_water_mask_from_local_raster recognizes 2-band compact GeoTIFFs seamlessly
+    assert si.compute_water_mask_from_local_raster(tif_cmp, str(tmp_path / "unused.tif")) == tif_cmp
+
+    # Identical vectorized polygons between full and compact
+    polys_full, _, _ = _vectorize_tile_mask_to_crs(tif_full, neg_controls=[], target_crs="EPSG:32644")
+    polys_cmp, _, _ = _vectorize_tile_mask_to_crs(tif_cmp, neg_controls=[], target_crs="EPSG:32644")
+    assert len(polys_full) == len(polys_cmp) >= 1
+    u_full = unary_union(polys_full)
+    u_cmp = unary_union(polys_cmp)
+    iou = u_full.intersection(u_cmp).area / max(1e-6, u_full.union(u_cmp).area)
+    assert iou > 0.9999
+
+    # Verify stream_cleanup stats JSON & end-to-end 9-step extraction with zero TIFFs
+    stats_path = str(stream_dir / "tile_01_2022_nogee_stats.json")
+    assert os.path.exists(stats_path)
+    stats_obj = json.loads(open(stats_path, encoding="utf-8").read())
+    assert stats_obj["n_polygons"] == len(polys_full)
+    assert abs(stats_obj["total_area_m2"] - u_full.area) < 1.0
+
+    guide_geojson = str(tmp_path / "guide.geojson")
+    write_vector(guide_geojson, [guide_wgs], [{"id": 1}], crs="EPSG:4326")
+    cfg = RiverConfig(
+        river=RiverMetaConfig("storage_test", "Storage Test", "Test", "upstream-to-downstream", [0.0, 1.0], 0.0),
+        datum=DatumConfig(guide_geojson, "", "", 8.0, CoordinateSystemsConfig(4326, 3857, [32644])),
+        geomorphic_regimes=[
+            GeomorphicRegimeConfig(
+                "Alluvial", 0.0, float("inf"), "alluvial",
+                2000.0, 700.0, 1000.0, 2000.0, 2000.0, 150.0, 40.0, 500_000.0, 400.0, 400.0, False,
+            )
+        ],
+        spatial_filters=SpatialFiltersConfig(4000.0, 20.0, 0.15, None),
+        year_defaults=YearDefaultsConfig("10-15", "11-30", 60.0, "SENTINEL_2", [-0.08, 0.15]),
+    )
+    rep_cmp = run_9step_corridor_pure_python(
+        cfg, guide_3857, 2022, "TEST", str(compact_dir), str(tmp_path / "out_cmp.gpkg"),
+        write_intermediate_layers=False, guide_wgs84=guide_wgs,
+    )
+    rep_strm = run_9step_corridor_pure_python(
+        cfg, guide_3857, 2022, "TEST", str(stream_dir), str(tmp_path / "out_strm.gpkg"),
+        write_intermediate_layers=False, guide_wgs84=guide_wgs,
+    )
+    assert rep_strm["cross_bank_intersections"] == 0
+    assert abs(rep_strm["area_utm_km2"] - rep_cmp["area_utm_km2"]) < 1e-4
+
+
+def test_stac_early_stop_date_coverage_and_pooled_session(tmp_path, monkeypatch):
+    """Verify early_stop_coverage_pct halts date scanning after >=2 clear scenes & pooled Session retries 429/5xx."""
+    from river_analysis import _stac_ingest as si
+    from shapely.ops import transform as shp_tf
+    import pyproj
+
+    sess = si.get_stac_http_session()
+    adapter = sess.get_adapter("https://")
+    assert set(adapter.max_retries.status_forcelist) >= {429, 500, 502, 503, 504}
+
+    bbox = (78.40, 29.95, 78.42, 29.97)
+    grid = si.compute_snapped_utm_grid(bbox, crs_epsg=32644, res_m=10.0)
+    h, w = grid.height, grid.width
+    guide_wgs = LineString([(78.41, 29.952), (78.41, 29.968)])
+    guide_3857 = shp_tf(pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform, guide_wgs)
+
+    dates = ["2022-10-16", "2022-10-21", "2022-10-26", "2022-11-01", "2022-11-06"]
+    fake_search = {
+        "selected_dates": dates,
+        "scenes_by_date": {
+            dt: [{
+                "assets": {b: {"href": f"mem://{dt}/{b}.tif"} for b in si.S2_BANDS},
+                "properties": {"earthsearch:boa_offset_applied": True, "eo:cloud_cover": 2.0},
+            }]
+            for dt in dates
+        },
+    }
+    monkeypatch.setattr(si, "_search_s2_stac", lambda *a, **kw: fake_search)
+
+    call_log = []
+
+    def _fake_warp(href: str, grid_arg, *args, **kwargs):
+        call_log.append(href)
+        if href.endswith("/scl.tif"):
+            return np.full((h, w), 6, dtype=np.uint8)
+        if href.endswith("/green.tif"):
+            arr = np.full((h, w), 1100, dtype=np.uint16)
+            arr[:, w // 2 - 4 : w // 2 + 4] = 1700
+            return arr
+        if href.endswith("/swir16.tif"):
+            arr = np.full((h, w), 2400, dtype=np.uint16)
+            arr[:, w // 2 - 4 : w // 2 + 4] = 250
+            return arr
+        return np.full((h, w), 1000, dtype=np.uint16)
+
+    monkeypatch.setattr(si, "_warp_cog_to_grid", _fake_warp)
+
+    out_early = tmp_path / "early"
+    si.run_nogee_stac_tile(
+        "t1", bbox, 32644, "2022-10-15", "2022-11-30", str(out_early), 2022, guide_3857,
+        max_dates=5, enable_landsat_infill=False, raster_storage_mode="compact",
+        early_stop_coverage_pct=99.0,
+    )
+    n_calls_early = len(call_log)
+    assert n_calls_early == 2 * 6  # Stopped strictly after 2 clear scenes (12 COG reads vs 30)
+
+    call_log.clear()
+    out_full = tmp_path / "no_early"
+    si.run_nogee_stac_tile(
+        "t1", bbox, 32644, "2022-10-15", "2022-11-30", str(out_full), 2022, guide_3857,
+        max_dates=5, enable_landsat_infill=False, raster_storage_mode="compact",
+        early_stop_coverage_pct=0.0,
+    )
+    assert len(call_log) == 5 * 6  # All 5 dates read when early stop disabled
+
+
+def test_dem_auto_vsicurl_vrt_builder(tmp_path):
+    """Verify auto_vsicurl builds a lightweight VRT referencing Copernicus GLO-30 /vsicurl/ COGs (~0 local storage)."""
+    from osgeo import gdal
+    from river_analysis._terrain import build_copernicus_vsicurl_vrt, is_virtual_or_remote_dem
+
+    assert is_virtual_or_remote_dem("auto_vsicurl") is True
+    assert is_virtual_or_remote_dem("/vsimem/test_dem.vrt") is True
+
+    guide_wgs = LineString([(78.2, 30.1), (78.8, 30.2)])
+    vrt_local = str(tmp_path / "copernicus_vsicurl.vrt")
+    res_path = build_copernicus_vsicurl_vrt(
+        guide_line_wgs84=guide_wgs,
+        out_vrt_path=vrt_local,
+        verify_urls=False,
+    )
+    assert res_path == vrt_local
+    assert os.path.exists(vrt_local)
+    assert os.path.getsize(vrt_local) < 16_384  # Tiny VRT metadata only (~1-3 KB)
+
+    xml_text = open(vrt_local, encoding="utf-8").read()
+    assert "/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N30_00_E078_00_DEM/" in xml_text
+
+    ds = gdal.Open(vrt_local, gdal.GA_ReadOnly)
+    assert ds is not None
+    assert ds.RasterXSize >= 3600 and ds.RasterYSize >= 3600
+    ds = None
+
+
+def test_run_9step_preserves_config_auto_vsicurl_when_dem_path_none(tmp_path, monkeypatch):
+    """Verify cfg.datum.dem_mosaic_vrt='auto_vsicurl' with dem_path=None calls build_copernicus_vsicurl_vrt."""
+    import json
+    import pyproj
+    from shapely.geometry import Polygon
+    from shapely.ops import transform as shp_tf
+    from river_analysis import extraction as ext
+    from river_analysis.config import (
+        CoordinateSystemsConfig, DatumConfig, GeomorphicRegimeConfig,
+        RiverConfig, RiverMetaConfig, SpatialFiltersConfig, YearDefaultsConfig,
+    )
+
+    tiles_dir = tmp_path / "tiles"
+    tiles_dir.mkdir()
+    poly_cache = tiles_dir / "t1_2022_nogee_polys.geojson"
+    poly_cache.write_text(
+        json.dumps({
+            "type": "FeatureCollection",
+            "metadata": {"crs": "EPSG:32644", "res_m": 10.0},
+            "features": [{
+                "type": "Feature",
+                "properties": {"tile": "t1", "year": 2022},
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [[[250000, 3320000], [250500, 3320000], [250500, 3325000], [250000, 3325000], [250000, 3320000]]],
+                },
+            }],
+        }),
+        encoding="utf-8",
+    )
+
+    cfg = RiverConfig(
+        river=RiverMetaConfig(id="test_vsicurl", name="Test", basin="Test", flow_direction="N", expected_flow_vector=[0.0, 1.0], expected_flow_direction_deg=0.0),
+        datum=DatumConfig(centerline_geojson="cl.geojson", stations_500m_geojson="st.geojson", dem_mosaic_vrt="auto_vsicurl", reference_ground_length_km=5.0, coordinate_systems=CoordinateSystemsConfig(4326, 3857, [32644])),
+        geomorphic_regimes=[GeomorphicRegimeConfig(name="r1", station_start_km=0.0, station_end_km=10.0, confinement_type="alluvial", corridor_half_width_m=500.0, max_braid_proximity_m=150.0, max_braid_gap_m=300.0, max_braid_dist_from_guide_m=450.0, macro_loop_departure_ceiling_m=400.0, closing_longitudinal_m=40.0, closing_lateral_m=20.0, max_island_area_m2=50_000.0, bridge_width_m=100.0, step2_max_prox_m=100.0, is_mountain_gorge=False)],
+        spatial_filters=SpatialFiltersConfig(max_transect_channel_width_m=1000.0, min_channel_clearance_m=20.0, water_density_threshold=0.15),
+        year_defaults=YearDefaultsConfig(season_start_mm_dd="07-01", season_end_mm_dd="10-15", max_cloud_cover_pct=50.0, default_sensor="SENTINEL_2", adaptive_otsu_rails=[-0.15, 0.2]),
+        repo_root=str(tmp_path),
+    )
+
+    guide_wgs = LineString([(78.41, 29.98), (78.41, 30.02)])
+    tf_4326_3857 = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform
+    guide_3857 = shp_tf(tf_4326_3857, guide_wgs)
+
+    vrt_calls = []
+    seen_dem_vrt = []
+
+    def fake_builder(guide_line_wgs84, out_vrt_path=None, verify_urls=False):
+        vrt_calls.append(out_vrt_path)
+        return out_vrt_path
+
+    def fake_slice(**kwargs):
+        seen_dem_vrt.append(kwargs.get("dem_vrt"))
+        g = kwargs["guide_slice"]
+        c0 = g.coords[0]
+        c1 = g.coords[-1]
+        p = Polygon([(c0[0] - 50, c0[1]), (c0[0] + 50, c0[1]), (c1[0] + 50, c1[1]), (c1[0] - 50, c1[1])])
+        lb = LineString([(c0[0] - 50, c0[1]), (c1[0] - 50, c1[1])])
+        rb = LineString([(c0[0] + 50, c0[1]), (c1[0] + 50, c1[1])])
+        return {"polygon": p, "left_bank": lb, "right_bank": rb, "centerline": g, "step1_polys": [p], "s2_polys": [p]}
+
+    monkeypatch.setattr(ext, "build_copernicus_vsicurl_vrt", fake_builder)
+    monkeypatch.setattr(ext, "_run_9step_slice", fake_slice)
+
+    ext.run_9step_corridor_pure_python(
+        cfg=cfg,
+        guide_3857=guide_3857,
+        year=2022,
+        source_tag="NOGEE_STAC",
+        tiles_dir=str(tiles_dir),
+        out_path=str(tmp_path / "out.gpkg"),
+        dem_path=None,
+        use_dem_barrier=True,
+        write_intermediate_layers=False,
+        guide_wgs84=guide_wgs,
+    )
+
+    expected_vrt = str(tiles_dir / "copernicus_dem_vsicurl.vrt")
+    assert vrt_calls == [expected_vrt]
+    assert seen_dem_vrt == [expected_vrt]
+
+
+def test_gdal_vsicurl_config_and_resolution_early_stop(tmp_path, monkeypatch):
+    """Verify GDAL low-speed/timeout config, adaptive 20m/40m resolution, and min_scenes_early_stop=1."""
+    import json
+    import pyproj
+    from osgeo import gdal
+    from shapely.ops import transform as shp_tf
+    from river_analysis import _stac_ingest as si
+
+    si.configure_gdal_vsicurl()
+    assert gdal.GetConfigOption("GDAL_HTTP_TIMEOUT") == "180"
+    assert gdal.GetConfigOption("GDAL_HTTP_LOW_SPEED_LIMIT") == "1024"
+    assert gdal.GetConfigOption("GDAL_HTTP_LOW_SPEED_TIME") == "30"
+    assert gdal.GetConfigOption("GDAL_HTTP_MERGE_CONSECUTIVE_RANGES") == "YES"
+    assert gdal.GetConfigOption("GDAL_HTTP_MULTIPLEX") == "NO"
+    assert gdal.GetConfigOption("CPL_VSIL_CURL_CHUNK_SIZE") == "262144"
+
+    assert si.resolve_tile_resolution_m(20.0) == 20.0
+    assert si.resolve_tile_resolution_m("adaptive", tile_half_width_m=3500.0) == 20.0
+    assert si.resolve_tile_resolution_m("adaptive", tile_half_width_m=4000.0) == 40.0
+    assert si.resolve_tile_resolution_m("adaptive", tile_half_width_m=12000.0) == 40.0
+
+    bbox = (78.40, 29.95, 78.46, 30.01)
+    guide_wgs = LineString([(78.43, 29.955), (78.43, 30.005)])
+    guide_3857 = shp_tf(pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform, guide_wgs)
+
+    dates = ["2022-10-20", "2022-10-25", "2022-10-30"]
+    monkeypatch.setattr(
+        si,
+        "_search_s2_stac",
+        lambda *a, **kw: {
+            "selected_dates": dates,
+            "scenes_by_date": {
+                dt: [{"properties": {"datetime": f"{dt}T05:00:00Z"}, "assets": {b: {"href": f"{dt}_{b}"} for b in si.S2_BANDS}}]
+                for dt in dates
+            },
+        },
+    )
+
+    seen_res = []
+    warp_calls = []
+
+    def fake_warp(href, grid, *args, **kwargs):
+        seen_res.append(grid.res_m)
+        warp_calls.append(href)
+        h, w = grid.height, grid.width
+        band_name = kwargs.get("band_name")
+        if band_name == "scl":
+            return np.full((h, w), 5, dtype=np.uint8)
+        arr = np.full((h, w), 1100, dtype=np.uint16)
+        if band_name in ("green", "blue"):
+            arr[:, w // 3 : (2 * w) // 3] = 2400
+        elif band_name in ("nir", "swir16", "red"):
+            arr[:, w // 3 : (2 * w) // 3] = 350
+        return arr
+
+    monkeypatch.setattr(si, "_warp_cog_to_grid", fake_warp)
+
+    out_1 = tmp_path / "early1"
+    out_poly, _ = si.run_nogee_stac_tile(
+        "t1", bbox, 32644, "2022-10-15", "2022-11-30", str(out_1), 2022, guide_3857,
+        max_dates=3, enable_landsat_infill=False, raster_storage_mode="stream_cleanup",
+        early_stop_coverage_pct=98.0, min_scenes_early_stop=1,
+        target_resolution_m="adaptive", tile_half_width_m=5000.0,
+    )
+    stats = json.loads((out_1 / "t1_2022_nogee_stats.json").read_text(encoding="utf-8"))
+    assert stats["res_m"] == 40.0
+    assert stats["dates_scanned"] == 1
+    assert len(warp_calls) == 6
+    assert set(seen_res) == {40.0}
+    assert out_poly.endswith("_nogee_polys.geojson")
+
+
+def test_terrain_dem_read_retry_and_reopen(monkeypatch):
+    """Verify _terrain retries transient GDAL IReadBlock/low-speed errors and reopens the dataset."""
+    from osgeo import gdal
+    from river_analysis import _terrain as tr
+
+    tr._configure_vsicurl()
+    assert gdal.GetConfigOption("GDAL_HTTP_MAX_RETRY") == "6"
+    assert gdal.GetConfigOption("GDAL_HTTP_RETRY_DELAY") == "3"
+    assert gdal.GetConfigOption("GDAL_HTTP_LOW_SPEED_TIME") == "60"
+
+    attempts = {"n": 0}
+    reopens = {"n": 0}
+    sleeps = []
+
+    class FakeBand:
+        def GetNoDataValue(self):
+            return -9999.0
+
+        def ReadAsArray(self, x0, y0, w, h):
+            attempts["n"] += 1
+            if attempts["n"] <= 2:
+                raise RuntimeError("IReadBlock failed: TIFFFillTile:Read error")
+            return np.full((h, w), 123.5, dtype=np.float32)
+
+    class FakeDS:
+        RasterXSize = 64
+        RasterYSize = 64
+
+        def GetGeoTransform(self):
+            return (0.0, 1.0, 0.0, 64.0, 0.0, -1.0)
+
+        def GetDescription(self):
+            return "/vsicurl/https://example.invalid/dem.tif"
+
+        def GetRasterBand(self, idx):
+            return FakeBand()
+
+    def fake_open(path):
+        reopens["n"] += 1
+        return FakeDS()
+
+    monkeypatch.setattr(tr.time, "sleep", lambda s: sleeps.append(s))
+    monkeypatch.setattr(tr.gdal, "Open", fake_open)
+    monkeypatch.setattr(tr.gdal, "VSICurlClearCache", lambda: None)
+
+    sampler = tr._CachedDEMSampler(FakeDS(), block_size=32, dem_path="/vsicurl/https://example.invalid/dem.tif", max_attempts=4, base_delay_s=1.0)
+    val = sampler.sample_xy(5.0, 60.0)
+    assert val == pytest.approx(123.5)
+    assert attempts["n"] == 3
+    assert reopens["n"] == 2
+    assert sleeps == [1.0, 2.0]
+
+
+def test_terrain_safe_union_polygons_handles_bowtie_and_self_touch():
+    """Verify _safe_union_polygons repairs bowtie/self-touching barrier geometries without TopologyException."""
+    from shapely.geometry import Polygon
+    from river_analysis._terrain import _safe_union_polygons
+
+    bowtie = Polygon([(0, 0), (10, 10), (10, 0), (0, 10), (0, 0)])
+    self_touch = Polygon([(5, 0), (15, 0), (15, 10), (5, 10), (10, 5), (5, 0)])
+    clean = Polygon([(12, 2), (20, 2), (20, 8), (12, 8), (12, 2)])
+    assert not bowtie.is_valid
+
+    merged = _safe_union_polygons([bowtie, self_touch, clean])
+    assert merged is not None
+    assert not merged.is_empty
+    assert merged.is_valid
+    assert merged.area > 100.0
+
+
+def test_splice_corridor_chunks_repairs_seam_crossing():
+    """Verify splice_corridor_chunks resolves inter-chunk LB/RB seam crossings cleanly (cross==0)."""
+    from shapely.geometry import Polygon
+    from river_analysis._polygon_engine import splice_corridor_chunks
+
+    guide = LineString([(0.0, 0.0), (2000.0, 0.0)])
+    # Chunk 1 ends near x=1050; Chunk 2 starts near x=950 with a deliberate seam crossover
+    p1 = Polygon([(0, -100), (1050, -100), (1050, 100), (0, 100)])
+    lb1 = LineString([(0, 100), (980, 100), (1010, -40), (1050, 100)])
+    rb1 = LineString([(0, -100), (980, -100), (1010, 40), (1050, -100)])
+
+    p2 = Polygon([(950, -100), (2000, -100), (2000, 100), (950, 100)])
+    lb2 = LineString([(950, 100), (1000, -30), (1040, 100), (2000, 100)])
+    rb2 = LineString([(950, -100), (1000, 30), (1040, -100), (2000, -100)])
+
+    out = splice_corridor_chunks(
+        [
+            {"polygon": p1, "left_bank": lb1, "right_bank": rb1, "centerline": LineString([(0, 0), (1050, 0)])},
+            {"polygon": p2, "left_bank": lb2, "right_bank": rb2, "centerline": LineString([(950, 0), (2000, 0)])},
+        ],
+        guide_line=guide,
+        seams=[1000.0],
+        min_clearance_m=20.0,
+        corridor_half_width_m=200.0,
+    )
+    assert out["left_bank"].is_simple
+    assert out["right_bank"].is_simple
+    assert not out["left_bank"].intersects(out["right_bank"])
+    assert out["left_bank"].distance(out["right_bank"]) >= 20.0
+
+
+def test_splice_corridor_chunks_sinuous_river_local_repair():
+    """Verify local-window repair fixes crossings on a sinuous river where global offset_curve self-intersects."""
+    import math
+    from shapely.geometry import Polygon
+    from river_analysis._polygon_engine import splice_corridor_chunks
+
+    # Tight hairpin bends (amplitude 20m, wavelength 60m) cause global offset_curve(15m) to cross itself
+    xs = [i * 15.0 for i in range(160)]
+    guide_pts = [(x, 22.0 * math.sin(x / 12.0)) for x in xs]
+    guide = LineString(guide_pts)
+
+    p1 = Polygon([(0, -250), (1300, -250), (1300, 250), (0, 250)])
+    p2 = Polygon([(1100, -250), (2400, -250), (2400, 250), (1100, 250)])
+    lb1 = LineString([(x, 120.0 if x < 900 else (-80.0 if x < 1050 else 120.0)) for x in xs[:90]])
+    rb1 = LineString([(x, -120.0 if x < 900 else (80.0 if x < 1050 else -120.0)) for x in xs[:90]])
+    lb2 = LineString([(x, 120.0) for x in xs[72:]])
+    rb2 = LineString([(x, -120.0) for x in xs[72:]])
+
+    out = splice_corridor_chunks(
+        [
+            {"polygon": p1, "left_bank": lb1, "right_bank": rb1, "centerline": LineString(guide_pts[:90])},
+            {"polygon": p2, "left_bank": lb2, "right_bank": rb2, "centerline": LineString(guide_pts[72:])},
+        ],
+        guide_line=guide,
+        seams=[1200.0],
+        min_clearance_m=20.0,
+        corridor_half_width_m=250.0,
+    )
+    assert out["left_bank"].is_simple
+    assert out["right_bank"].is_simple
+    assert not out["left_bank"].intersects(out["right_bank"])
+    assert out["left_bank"].distance(out["right_bank"]) >= 20.0
+    assert out["left_bank"].length > 2000.0
+
+
+def test_chunk_checkpoint_write_and_resume(tmp_path, monkeypatch):
+    """Verify run_9step_corridor_pure_python writes per-chunk WKB checkpoints and reuses them on resume."""
+    import json
+    import pyproj
+    from shapely.geometry import Polygon
+    from shapely.ops import transform as shp_tf
+    from river_analysis import extraction as ext
+    from river_analysis.config import (
+        CoordinateSystemsConfig, DatumConfig, GeomorphicRegimeConfig,
+        RiverConfig, RiverMetaConfig, SpatialFiltersConfig, YearDefaultsConfig,
+    )
+
+    tiles_dir = tmp_path / "tiles"
+    tiles_dir.mkdir()
+    # Two polygons along a ~22 km corridor so corridor_chunk_km=12.0 creates 2 chunks
+    (tiles_dir / "t1_2022_nogee_polys.geojson").write_text(
+        json.dumps({
+            "type": "FeatureCollection",
+            "metadata": {"crs": "EPSG:32644", "res_m": 20.0},
+            "features": [{
+                "type": "Feature",
+                "properties": {"tile": "t1", "year": 2022},
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [[[250000, 3320000], [250500, 3320000], [250500, 3345000], [250000, 3345000], [250000, 3320000]]],
+                },
+            }],
+        }),
+        encoding="utf-8",
+    )
+
+    cfg = RiverConfig(
+        river=RiverMetaConfig(id="test_ckpt", name="Test", basin="Test", flow_direction="N", expected_flow_vector=[0.0, 1.0], expected_flow_direction_deg=0.0),
+        datum=DatumConfig(centerline_geojson="cl.geojson", stations_500m_geojson="st.geojson", dem_mosaic_vrt="", reference_ground_length_km=22.0, coordinate_systems=CoordinateSystemsConfig(4326, 3857, [32644])),
+        geomorphic_regimes=[GeomorphicRegimeConfig(name="r1", station_start_km=0.0, station_end_km=30.0, confinement_type="alluvial", corridor_half_width_m=500.0, max_braid_proximity_m=150.0, max_braid_gap_m=300.0, max_braid_dist_from_guide_m=450.0, macro_loop_departure_ceiling_m=400.0, closing_longitudinal_m=40.0, closing_lateral_m=20.0, max_island_area_m2=50_000.0, bridge_width_m=100.0, step2_max_prox_m=100.0, is_mountain_gorge=False)],
+        spatial_filters=SpatialFiltersConfig(max_transect_channel_width_m=1000.0, min_channel_clearance_m=20.0, water_density_threshold=0.15),
+        year_defaults=YearDefaultsConfig(season_start_mm_dd="07-01", season_end_mm_dd="10-15", max_cloud_cover_pct=50.0, default_sensor="SENTINEL_2", adaptive_otsu_rails=[-0.15, 0.2]),
+        repo_root=str(tmp_path),
+    )
+
+    guide_wgs = LineString([(78.41, 29.98), (78.41, 30.18)])
+    guide_3857 = shp_tf(pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform, guide_wgs)
+
+    slice_calls = {"n": 0}
+
+    def fake_slice(**kwargs):
+        slice_calls["n"] += 1
+        g = kwargs["guide_slice"]
+        c0, c1 = g.coords[0], g.coords[-1]
+        p = Polygon([(c0[0] - 50, c0[1]), (c0[0] + 50, c0[1]), (c1[0] + 50, c1[1]), (c1[0] - 50, c1[1])])
+        lb = LineString([(c0[0] - 50, c0[1]), (c1[0] - 50, c1[1])])
+        rb = LineString([(c0[0] + 50, c0[1]), (c1[0] + 50, c1[1])])
+        return {"polygon": p, "left_bank": lb, "right_bank": rb, "centerline": g, "step1_polys": [p], "s2_polys": [p]}
+
+    monkeypatch.setattr(ext, "_run_9step_slice", fake_slice)
+
+    ext.run_9step_corridor_pure_python(
+        cfg=cfg, guide_3857=guide_3857, year=2022, source_tag="NOGEE_STAC",
+        tiles_dir=str(tiles_dir), out_path=str(tmp_path / "out1.gpkg"),
+        use_dem_barrier=False, write_intermediate_layers=False, guide_wgs84=guide_wgs,
+        corridor_chunk_km=12.0, corridor_overlap_km=2.0,
+    )
+    assert slice_calls["n"] >= 2
+    assert (tiles_dir / "chunks" / "chunk_00.json").exists()
+    assert (tiles_dir / "chunks" / "chunk_01.json").exists()
+
+    # Second run with same inputs should load all chunks from checkpoints (0 _run_9step_slice calls)
+    slice_calls["n"] = 0
+    ext.run_9step_corridor_pure_python(
+        cfg=cfg, guide_3857=guide_3857, year=2022, source_tag="NOGEE_STAC",
+        tiles_dir=str(tiles_dir), out_path=str(tmp_path / "out2.gpkg"),
+        use_dem_barrier=False, write_intermediate_layers=False, guide_wgs84=guide_wgs,
+        corridor_chunk_km=12.0, corridor_overlap_km=2.0,
+    )
+    assert slice_calls["n"] == 0
+
+
+
+
+
+
+
+

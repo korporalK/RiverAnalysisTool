@@ -1,11 +1,47 @@
-<?xml version="1.0" encoding="utf-8"?>
-<metadata xml:lang="en"><Esri><CreaDate>20260904</CreaDate><CreaTime>18000000</CreaTime><ArcGISFormat>1.0</ArcGISFormat><SyncOnce>TRUE</SyncOnce><ArcGISProfile>ItemDescription</ArcGISProfile><ModDate>20261009</ModDate><ModTime>164544</ModTime></Esri><toolbox name="RiverAnalysisTools" alias="RiverAnalysisTools"><arcToolboxHelpPath>c:\program files\arcgis\pro\Resources\Help\gp</arcToolboxHelpPath><toolsets/></toolbox><dataIdInfo><idCitation><resTitle>RiverAnalysisTools</resTitle></idCitation><idPurp>A production-grade, self-contained geospatial and machine learning engineering pipeline native to ArcGIS Pro for historical riverbank change detection, planform kinematics, multi-horizon channel migration forecasting (2026-2050), and geostatistical risk zoning.</idPurp><idAbs>RiverAnalysisTools comprises 6 interconnected geoprocessing tools:
-1. River Bank Change Analysis: Auto-morphometry, non-crossing transects, and multi-decadal rates (EPR, LRR, NBM).
-2. Custom Period Change Calculator: Sub-period rates and pairwise epoch interval analysis.
-3. Bankline Morphometrics &amp; Kinematics Calculator: 26 physical parameters (curvature, Rc/W, velocity, acceleration, sinuosity).
-4. Fluvial Regime &amp; Channel Dynamics Classifier: 14 geomorphic regimes, Hickin-Nanson meander attack, and cutoff hazard indices.
-5. River Channel Migration Forecaster: Coupled Centerline + Width ML ensemble (HistGBR, Kalman Filter, Random Forest, MLP) with 0 bank inversions and 95% CI corridors.
-6. River Summary Statistics &amp; Visual Insights Generator: 5 native geodatabase summary tables and 8 automated 300 DPI analytical charts.
+<?xml version='1.0' encoding='utf-8'?>
+<metadata xml:lang="en">
+  <Esri>
+    <CreaDate>20261127</CreaDate>
+    <CreaTime>18000000</CreaTime>
+    <ArcGISFormat>1.0</ArcGISFormat>
+    <SyncOnce>TRUE</SyncOnce>
+    <ArcGISProfile>ItemDescription</ArcGISProfile>
+    <ModDate>20261206</ModDate>
+    <ModTime>143000</ModTime>
+  </Esri>
+  <toolbox name="RiverAnalysisTools" alias="RiverAnalysisTools">
+    <arcToolboxHelpPath>c:\program files\arcgis\pro\Resources\Help\gp</arcToolboxHelpPath>
+    <toolsets />
+  </toolbox>
+  <dataIdInfo>
+    <idCitation>
+      <resTitle>RiverAnalysisTools: 3-Part River Extraction, Morphometric Analysis &amp; Migration Forecasting Toolbox</resTitle>
+    </idCitation>
+    <idPurp>Unified ArcGIS Pro 3.x+ toolbox, command-line interface, and zero-ArcPy `river_analysis` Python library organized into 3 Parts and 7 Tools: Part 1 extracts river polygons, banklines, and centerlines from free public Sentinel-2 &amp; Landsat Cloud STAC imagery; Part 2 quantifies historical bank change, 29-field morphometrics, and 14 fluvial regimes; Part 3 forecasts future channel migration and compiles summary tables and 300 DPI charts.</idPurp>
+    <idAbs>RiverAnalysisTools comprises 7 interconnected geoprocessing tools organized into 3 Parts:
+Part 1 - River Bankline &amp; Polygon Extraction:
+   - 1.1 Automated River Bankline, Polygon &amp; Centerline Extractor (RiverBodyExtractor)
+Part 2 - Historical Change &amp; Morphometric Analysis:
+   - 2.1 River Bank Change Analysis (RiverBankChangeAnalysis)
+   - 2.2 Custom Period Change Calculator (CustomPeriodChangeCalculator)
+   - 2.3 Bankline Morphometrics &amp; Kinematics (BanklineMorphometricsCalculator)
+   - 2.4 Fluvial Regime &amp; Channel Dynamics (ChannelDynamicsCalculator)
+Part 3 - Channel Migration Forecasting &amp; Reporting:
+   - 3.1 River Channel Migration Forecaster (RiverMigrationForecaster)
+   - 3.2 Summary Statistics &amp; Visual Insights (RiverSummaryStatistics)
 
-Author: Raihan Ahmad Khan (raihanahmadkhan@gmail.com)
-Award: Esri India Young Scholar Award (2nd Prize, 2024)</idAbs><searchKeys><keyword>River Migration</keyword><keyword>Geomorphology</keyword><keyword>Bankline Erosion</keyword><keyword>Machine Learning</keyword><keyword>ArcGIS Pro</keyword><keyword>Transects</keyword><keyword>Hickin-Nanson</keyword><keyword>Hydraulics</keyword></searchKeys></dataIdInfo><distInfo><distributor><distorFormat><formatName>ArcToolbox Toolbox</formatName></distorFormat></distributor></distInfo></metadata>
+Author: Raihan Ahmad Khan (raihanahmadkhan@gmail.com)</idAbs>
+    <searchKeys>
+      <keyword>River Migration</keyword>
+      <keyword>Geomorphology</keyword>
+      <keyword>Bankline Extraction</keyword>
+      <keyword>Cloud STAC</keyword>
+      <keyword>Sentinel-2</keyword>
+      <keyword>Landsat</keyword>
+      <keyword>Machine Learning</keyword>
+      <keyword>ArcGIS Pro</keyword>
+      <keyword>Transects</keyword>
+      <keyword>Hickin-Nanson</keyword>
+    </searchKeys>
+  </dataIdInfo>
+</metadata>

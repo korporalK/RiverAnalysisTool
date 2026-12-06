@@ -345,6 +345,77 @@ def render_proof_figures():
     plt.close(fig)
     print("Saved remediation_proof_3_gorge_haridwar_sonpur.png")
 
+    # Proof 4: 4-panel verification of 0.000 m splice junctions & Farakka end-cap trim
+    def _load_oct15_2022(fc_path):
+        out = []
+        with arcpy.da.SearchCursor(fc_path, ["Year", "SHAPE@WKT"]) as cur:
+            for yr, w in cur:
+                if yr == 2022 and w:
+                    g = wkt.loads(w)
+                    geoms = [g] if not hasattr(g, "geoms") else list(g.geoms)
+                    out.extend([s for s in geoms if len(s.coords) >= 2])
+        return out
+
+    oct15_l = _load_oct15_2022(os.path.join(gdb_gan, "Annual_Left_Banks_Backup_Original"))
+    oct15_r = _load_oct15_2022(os.path.join(gdb_gan, "Annual_Right_Banks_Backup_Original"))
+    joined_l = load_lines(os.path.join(gdb_cur, "Ganga_2022_Banklines_FullCorridor_Joined_L"))
+    joined_r = load_lines(os.path.join(gdb_cur, "Ganga_2022_Banklines_FullCorridor_Joined_R"))
+
+    j_panels = [
+        ("A. J1 Bijnor (Upstream_v1_8 -> Oct15_fill) — 0.000 m Gap",
+         78.12, 29.65, 78.22, 29.74, 13,
+         pre_up_l + pre_up_r + oct15_l + oct15_r,
+         [(78.168823, 29.690510, "L_J1"), (78.159808, 29.689152, "R_J1")]),
+        ("B. J2 Bijnor (Oct15_fill -> Stage3) — 0.000 m Gap",
+         78.02, 29.10, 78.12, 29.19, 13,
+         pre_lb + pre_rb + oct15_l + oct15_r,
+         [(78.078407, 29.149236, "L_J2"), (78.054336, 29.136050, "R_J2")]),
+        ("C. J3 Munger (Stage3 -> Oct15_fill) — 0.000 m Gap",
+         86.52, 25.30, 86.62, 25.39, 13,
+         pre_lb + pre_rb + oct15_l + oct15_r,
+         [(86.576519, 25.356142, "L_J3"), (86.577392, 25.329409, "R_J3")]),
+        ("D. Farakka Tail — 7.16 km Barrage Cap Trimmed",
+         87.95, 24.61, 88.11, 24.69, 13,
+         oct15_l + oct15_r,
+         [(88.088489, 24.626310, "RB_End"), (88.035969, 24.651669, "LB_End")]),
+    ]
+    fig, axes = plt.subplots(2, 2, figsize=(15, 12), facecolor="#12161A")
+    for ax, (ptitle, plon0, plat0, plon1, plat1, pzoom, raw_ln, pts_ll) in zip(axes.flat, j_panels):
+        canvas, (xmin_m, xmax_m, ymin_m, ymax_m) = fetch_imagery_extent(plon0, plat0, plon1, plat1, zoom=pzoom)
+        bx0, by0 = tf_4326_to_3857(plon0, plat0)
+        bx1, by1 = tf_4326_to_3857(plon1, plat1)
+        cbox = box(bx0, by0, bx1, by1)
+        ax.imshow(canvas, extent=[xmin_m, xmax_m, ymin_m, ymax_m], origin="upper", zorder=1)
+        plot_clipped(ax, raw_ln, cbox, "#FF1744", ls="--", lw=2.0, zorder=3)
+        plot_clipped(ax, joined_l, cbox, "#FF9100", ls="-", lw=2.8, zorder=5)
+        plot_clipped(ax, joined_r, cbox, "#00E5FF", ls="-", lw=2.8, zorder=5)
+        for jlon, jlat, jlbl in pts_ll:
+            jx, jy = tf_4326_to_3857(jlon, jlat)
+            ax.scatter([jx], [jy], s=110, facecolors="#FFD600", edgecolors="black", linewidths=1.5, zorder=7)
+            ax.annotate(
+                f"{jlbl} ({jlon:.4f}E, {jlat:.4f}N)",
+                (jx, jy), xytext=(8, 8), textcoords="offset points", color="white", fontsize=8.5, weight="bold",
+                bbox=dict(boxstyle="round,pad=0.25", fc="#000000CC", ec="#FFD600")
+            )
+        ax.set_xlim(bx0, bx1)
+        ax.set_ylim(by0, by1)
+        ax.set_title(ptitle, color="white", fontsize=10, weight="bold")
+        ax.axis("off")
+    handles4 = [
+        mlines.Line2D([], [], color="#FF1744", lw=2.0, ls="--", label="Pre-Fix / Raw Oct15 Backup (with Farakka end-cap & unpruned tentacles)"),
+        mlines.Line2D([], [], color="#FF9100", lw=2.8, ls="-", label="FullCorridor_Joined_L (0.000 m junction gap)"),
+        mlines.Line2D([], [], color="#00E5FF", lw=2.8, ls="-", label="FullCorridor_Joined_R (0.000 m junction gap)"),
+        mlines.Line2D([], [], color="#FFD600", marker="o", ls="None", markersize=8, markeredgecolor="black", label="Exact Intersection Splice / Clean Termination"),
+    ]
+    fig.legend(handles=handles4, loc="lower center", ncol=2, facecolor="#12161AE0", edgecolor="#777777", labelcolor="white", fontsize=9)
+    fig.suptitle("Remediation Proof 4 — Seamless Full-Corridor Splice Junctions & Farakka End-Cap Trim", color="white", fontsize=12.5, weight="bold", y=0.98)
+    plt.tight_layout(rect=[0, 0.06, 1, 0.95])
+    for p in (os.path.join(out_fig, "remediation_proof_4_joined_transitions.png"),
+              os.path.join(art_dir, "remediation_proof_4_joined_transitions.png")):
+        fig.savefig(p, dpi=170, bbox_inches="tight", facecolor="#12161A")
+    plt.close(fig)
+    print("Saved remediation_proof_4_joined_transitions.png")
+
 
 def main():
     print("=" * 80)
@@ -369,13 +440,15 @@ def main():
         ("CurrentBest_L_v0",    "AFTER",  os.path.join(gdb_cur, "Ganga_2022_Banklines_CurrentBest_L_v0")),
         ("CurrentBest_R_v0",    "BEFORE", os.path.join(gdb_cur, "Ganga_2022_Banklines_CurrentBest_R_v0_pre_fix_backup")),
         ("CurrentBest_R_v0",    "AFTER",  os.path.join(gdb_cur, "Ganga_2022_Banklines_CurrentBest_R_v0")),
+        ("FullCorridor_Joined_L", "AFTER", os.path.join(gdb_cur, "Ganga_2022_Banklines_FullCorridor_Joined_L")),
+        ("FullCorridor_Joined_R", "AFTER", os.path.join(gdb_cur, "Ganga_2022_Banklines_FullCorridor_Joined_R")),
     ]
 
     qa_rows = []
     for layer_lbl, stage, fc_path in targets:
         lines = load_lines(fc_path)
         res = analyze_line_qa(lines, guide)
-        print(f"{layer_lbl:20s} [{stage:6s}] | UTM_km={res['utm_len_km']:7.2f} | Tentacles={res['n_tentacles']:2d} | "
+        print(f"{layer_lbl:22s} [{stage:6s}] | UTM_km={res['utm_len_km']:7.2f} | Tentacles={res['n_tentacles']:2d} | "
               f"MaxDistCL={res['max_dist_to_cl_km']:6.3f} km | MaxSeg={res['max_seg_len_m']:7.1f} m | "
               f"Segs>1km={res['n_seg_gt_1000m']:2d} | Simple={res['is_simple']}")
         for t in res["tentacles_detail"]:
@@ -396,6 +469,7 @@ def main():
         ("Ganga_2022_Left_Bank_Upstream_v1_8", "Ganga_2022_Right_Bank_Upstream_v1_8"),
         ("Ganga_2022_Left_Bank_Stage3", "Ganga_2022_Right_Bank_Stage3"),
         ("Ganga_2022_Banklines_CurrentBest_L_v0", "Ganga_2022_Banklines_CurrentBest_R_v0"),
+        ("Ganga_2022_Banklines_FullCorridor_Joined_L", "Ganga_2022_Banklines_FullCorridor_Joined_R"),
     ]:
         ls_l = load_lines(os.path.join(gdb_cur, name_l))
         ls_r = load_lines(os.path.join(gdb_cur, name_r))

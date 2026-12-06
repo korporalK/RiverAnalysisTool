@@ -1,0 +1,130 @@
+# ==============================================================================
+# CONFIGURATION: Middle-Lower Yangtze River (Continental Meander-to-Anabranch)
+# ==============================================================================
+river:
+  id: "yangtze"
+  name: "Middle-Lower Yangtze River"
+  basin: "Yangtze"
+  flow_direction: "E"
+  expected_flow_vector: [0.9781, 0.2079] # East-northeast bulk flow (~78 deg bearing)
+  expected_flow_direction_deg: 78.0
+
+datum:
+  centerline_geojson: "rivers/yangtze/centerline/yangtze_centerline_wgs84.geojson"
+  stations_500m_geojson: "rivers/yangtze/centerline/yangtze_stations_500m.geojson"
+  dem_mosaic_vrt: "DEM_Cache/yangtze_dem_mosaic.vrt"
+  reference_ground_length_km: 1402.0
+  coordinate_systems:
+    base_geographic_epsg: 4326
+    planar_work_epsg: 3857
+    utm_zones: [32649, 32650, 32651] # 49N (Yichang-Jingzhou), 50N (Wuhan-Anqing), 51N (Nanjing-Jiangyin)
+
+geomorphic_regimes:
+  - name: "Three Gorges Exit & Yichang-Zhicheng Transition"
+    station_start_km: 0.0
+    station_end_km: 120.0
+    confinement_type: "semi_confined"
+    corridor_half_width_m: 3500.0
+    max_braid_proximity_m: 1200.0
+    max_braid_gap_m: 2500.0
+    max_braid_dist_from_guide_m: 3500.0
+    macro_loop_departure_ceiling_m: 2800.0
+    closing_longitudinal_m: 200.0
+    closing_lateral_m: 50.0
+    max_island_area_m2: 15000000.0
+    bridge_width_m: 600.0
+    step2_max_prox_m: 600.0
+    is_mountain_gorge: false
+
+  - name: "Upper & Lower Jingjiang Meandering Reach (Zhicheng-Chenglingji)"
+    station_start_km: 120.0
+    station_end_km: 480.0
+    confinement_type: "alluvial"
+    corridor_half_width_m: 6500.0
+    max_braid_proximity_m: 2000.0
+    max_braid_gap_m: 4500.0
+    max_braid_dist_from_guide_m: 6000.0
+    macro_loop_departure_ceiling_m: 5000.0
+    closing_longitudinal_m: 300.0
+    closing_lateral_m: 80.0
+    max_island_area_m2: 40000000.0
+    bridge_width_m: 900.0
+    step2_max_prox_m: 900.0
+    is_mountain_gorge: false
+
+  - name: "Chenglingji-Wuhan-Jiujiang Lake-Junction Reach"
+    station_start_km: 480.0
+    station_end_km: 960.0
+    confinement_type: "alluvial"
+    corridor_half_width_m: 7500.0
+    max_braid_proximity_m: 2500.0
+    max_braid_gap_m: 5500.0
+    max_braid_dist_from_guide_m: 7000.0
+    macro_loop_departure_ceiling_m: 6000.0
+    closing_longitudinal_m: 350.0
+    closing_lateral_m: 90.0
+    max_island_area_m2: 60000000.0
+    bridge_width_m: 1000.0
+    step2_max_prox_m: 1000.0
+    is_mountain_gorge: false
+
+  - name: "Lower Yangtze Anabranching & Multi-Island Reach (Anqing-Nanjing-Zhenjiang)"
+    station_start_km: 960.0
+    station_end_km: 1900.0
+    confinement_type: "braided"
+    corridor_half_width_m: 9500.0
+    max_braid_proximity_m: 3500.0
+    max_braid_gap_m: 7500.0
+    max_braid_dist_from_guide_m: 9000.0
+    macro_loop_departure_ceiling_m: 7500.0
+    closing_longitudinal_m: 450.0
+    closing_lateral_m: 110.0
+    max_island_area_m2: 120000000.0
+    bridge_width_m: 1200.0
+    step2_max_prox_m: 1200.0
+    is_mountain_gorge: false
+
+spatial_filters:
+  max_transect_channel_width_m: 15000.0
+  min_channel_clearance_m: 20.0
+  water_density_threshold: 0.15
+  negative_control_masks_geojson: "rivers/yangtze/negative_control_masks.geojson"
+
+year_defaults:
+  season_start_mm_dd: "11-01"
+  season_end_mm_dd: "02-28"
+  max_cloud_cover_pct: 50.0
+  default_sensor: "SENTINEL_2"
+  adaptive_otsu_rails: [-0.20, 0.25]
+
+verification_proof_windows:
+  - label: "Three_Gorges_Yichang_Exit"
+    lon_min: 111.00
+    lat_min: 30.15
+    lon_max: 111.65
+    lat_max: 30.88
+    description: "Three Gorges Dam exit through Yichang-Zhicheng confined transition"
+  - label: "Jingjiang_Meander_Reach"
+    lon_min: 112.25
+    lat_min: 29.42
+    lon_max: 113.15
+    lat_max: 29.92
+    description: "Shishou-Jianli high-sinuosity Jingjiang meandering bends and cutoffs"
+  - label: "Wuhan_Urban_Mainstem"
+    lon_min: 114.15
+    lat_min: 30.35
+    lon_max: 114.95
+    lat_max: 30.75
+    description: "Wuhan urban mainstem and Yangluo bend guided by ArcGIS .lyrx centerline"
+  - label: "Wuhan_Jiujiang_Poyang"
+    lon_min: 115.75
+    lat_min: 29.65
+    lon_max: 116.55
+    lat_max: 30.08
+    description: "Poyang Lake mouth at Hukou and mid-river alluvial islands"
+  - label: "Nanjing_Zhenjiang_Anabranch"
+    lon_min: 118.55
+    lat_min: 31.85
+    lon_max: 119.60
+    lat_max: 32.32
+    description: "Lower Yangtze multi-island anabranching belt ending at Zhenjiang"

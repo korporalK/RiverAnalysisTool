@@ -1,0 +1,255 @@
+schema_version: 1
+inventory_date: "2026-11-28"
+source_commit_head: "688540c"
+total_configured_corridor_km: 5390.12
+
+continental_rivers:
+  - id: ganga
+    name: "Ganga River"
+    region: "India / Bangladesh"
+    config_path: "rivers/ganga/config.yaml"
+    centerline_path: "rivers/ganga/centerline/ganga_centerline_wgs84.geojson"
+    stations_path: "rivers/ganga/centerline/ganga_stations_500m.geojson"
+    reference_ground_length_km: 1770.80
+    static_datum_host_file: "Ganga_Centerline_WGS84.geojson (2010.55 km full-extent GeoJSON on primary host; 1374 vertices)"
+    hemisphere: "north"
+    utm_epsg:
+      - 32644
+      - 32645
+    reaches_defined: 6
+    tiles:
+      gee_2020_count: 17
+    benchmarks:
+      golden_2022_gee:
+        summary_csv: "outputs/ganga/2022/tables/full_corridor_joined_summary.csv"
+        qa_metrics_csv: "outputs/tables/global_bankline_remediation_qa_metrics.csv"
+        left_bank_km: 2087.87
+        right_bank_km: 2004.45
+        left_bank_vertices: 23966
+        right_bank_vertices: 22988
+        junction_gap_lb_m: 4.656612873077393e-10
+        junction_gap_rb_m: 0.0
+        farakka_trim_km: 7.162
+        stage2_domain1_features: 2491
+        stage2_domain1_area_km2: 1777.51
+        stage2_excluded_features: 2678
+        stage2_excluded_area_km2: 290.53
+        phase5_hausdorff_m: 0.0
+        phase5_vertex_delta_m: 0.0
+        min_clearance_m: 41.55
+        dynamic_utm_length_correction_km: -0.05
+        source_doc: "docs/GANGA_2022_PARITY_CERTIFICATION.md"
+      nogee_vs_gee_4reach_gate:
+        csv_path: "outputs/tables/nogee_vs_gee_parity_metrics.csv"
+        reaches:
+          - reach: "gorge_test"
+            crs_epsg: 32644
+            grid_shift_m: 0.0
+            iou: 0.8753
+            agreement_pct: 99.9057
+            lb_p50_m: 18.27
+            rb_p50_m: 13.84
+          - reach: "piedmont_test"
+            crs_epsg: 32644
+            grid_shift_m: 0.0
+            iou: 0.8270
+            agreement_pct: 99.7789
+            lb_p50_m: 4.28
+            rb_p50_m: 3.86
+          - reach: "zamania_test"
+            crs_epsg: 32644
+            grid_shift_m: 0.0
+            iou: 0.96948
+            agreement_pct: 99.879
+            lb_p50_m: 4.26
+            rb_p50_m: 1.64
+          - reach: "patna_wide"
+            crs_epsg: 32645
+            grid_shift_m: 0.0
+            iou: 0.84894
+            agreement_pct: 98.449
+            lb_p50_m: 5.10
+            rb_p50_m: 5.14
+      gee_2020_and_migration_2020_2022:
+        joined_csv: "outputs/ganga/2020/tables/full_corridor_joined_summary.csv"
+        source_json: "outputs/ganga/migration_2020_2022/migration_summary.json"
+        left_bank_km: 1985.68
+        right_bank_km: 1912.89
+        total_stations: 3591
+        valid_transects: 3325
+        coverage_pct: 92.59
+        mean_epr_left_m_yr: -90.5
+        median_epr_left_m_yr: 6.9
+        mean_epr_right_m_yr: -38.65
+        median_epr_right_m_yr: 4.54
+        mean_width_2020_m: 1830.5
+        mean_width_2022_m: 1572.2
+        mean_delta_width_m: -258.3
+        median_delta_width_m: 12.6
+
+  - id: brahmaputra_jamuna
+    name: "Brahmaputra-Jamuna River"
+    region: "India / Bangladesh"
+    config_path: "rivers/brahmaputra_jamuna/config.yaml"
+    centerline_path: "rivers/brahmaputra_jamuna/centerline/brahmaputra_centerline_wgs84.geojson"
+    stations_path: "rivers/brahmaputra_jamuna/centerline/brahmaputra_stations_500m.geojson"
+    datum_spec_symbol: "BRAHMAPUTRA_SPEC"
+    reference_ground_length_km: 938.72
+    hemisphere: "north"
+    utm_epsg:
+      - 32645
+      - 32646
+      - 32647
+    special_controls:
+      majuli_core_protection_km2: 460.15
+      unilateral_flank_relief: true
+    tiles:
+      nogee_count: 22
+      gee_count: 7
+    benchmarks:
+      dual_track_9step_2022:
+        qa_json: "outputs/brahmaputra_jamuna/2022/tables/brahmaputra_jamuna_2022_nogee_vs_gee_comparison.json"
+        nogee_step5_envelope_km2: 9486.98
+        gee_step5_envelope_km2: 9432.26
+        nogee_lb_km: 1180.19
+        nogee_rb_km: 1204.89
+        gee_lb_km: 1197.77
+        gee_rb_km: 1208.55
+        nogee_lb_p50_m: 13.24
+        nogee_rb_p50_m: 12.90
+        gee_lb_p50_m: 13.48
+        gee_rb_p50_m: 13.39
+        nogee_vs_gee_lb_p50_m: 10.81
+        nogee_vs_gee_rb_p50_m: 8.44
+        tentacles_total: 0
+        cross_bank_intersections: 0
+        majuli_violations: 0
+      gee_2024_and_migration_2022_2024:
+        joined_csv: "outputs/brahmaputra_jamuna/2024/tables/full_corridor_joined_summary.csv"
+        source_json: "outputs/brahmaputra_jamuna/migration_2022_2024/migration_summary.json"
+        left_bank_2024_km: 1108.9
+        right_bank_2024_km: 1159.01
+        total_stations: 1878
+        valid_transects: 1832
+        coverage_pct: 97.55
+        mean_epr_left_m_yr: 177.86
+        median_epr_left_m_yr: 33.11
+        mean_epr_right_m_yr: 124.4
+        median_epr_right_m_yr: 23.66
+        mean_width_2022_m: 7467.1
+        mean_width_2024_m: 8071.6
+        mean_delta_width_m: 604.5
+        median_delta_width_m: 184.2
+
+  - id: yangtze
+    name: "Middle-Lower Yangtze River"
+    region: "China"
+    config_path: "rivers/yangtze/config.yaml"
+    centerline_path: "rivers/yangtze/centerline/yangtze_centerline_wgs84.geojson"
+    stations_path: "rivers/yangtze/centerline/yangtze_stations_500m.geojson"
+    lyrx_guide_path: "rivers/yangtze/centerline/yangtze_arcgis_lyrx_middle_lower_wgs84.geojson"
+    datum_spec_symbol: "YANGTZE_SPEC"
+    reference_ground_length_km: 1402.00
+    hemisphere: "north"
+    utm_epsg:
+      - 32649
+      - 32650
+      - 32651
+    tiles:
+      nogee_count: 27
+      tile_size_km: "60x6"
+    dijkstra_tuning:
+      closing_iterations: 1
+      dry_land_cost: 2000
+      belt_cost_scale: 80
+      corridor_radius_deg: 0.09
+      avoid_boxes_count: 5
+    benchmarks:
+      nogee_9step_2022:
+        commit: "688540c"
+        qa_json: "outputs/yangtze/2022/tables/nogee_9step_qa_report.json"
+        gdb_name: "Yangtze_2022_NoGEE.gdb"
+        elapsed_seconds: 2386.5
+        step1_water_area_km2: 7195.58
+        step2_active_area_km2: 3644.12
+        step4_envelope_area_km2: 4598.27
+        step5_envelope_area_km2: 5420.11
+        left_bank_km: 1745.85
+        right_bank_km: 1597.17
+        lb_p50_m: 12.11
+        rb_p50_m: 12.30
+        lb_p90_m: 95.22
+        rb_p90_m: 79.12
+        lb_within_50m_pct: 85.34
+        rb_within_50m_pct: 86.79
+        min_clearance_m: 278.16
+        tentacles: 0
+        cross_bank_intersections: 0
+        neg_control_violations: 0
+        gezhouba_dam_weld: "Fixed via Section 5 bridge_channel_gaps() mainstem weld (<= 1500 m spillway DEM bypass)"
+      prior_baseline_b9c129c:
+        commit: "b9c129c / d734b3a"
+        reference_ground_length_km: 1487.30
+        left_bank_km: 1853.37
+        right_bank_km: 1769.77
+        note: "Superseded by 688540c ArcGIS .lyrx guide + Gezhouba Dam weld"
+
+  - id: ucayali
+    name: "Ucayali-Upper Amazon River"
+    region: "Peru"
+    config_path: "rivers/ucayali/config.yaml"
+    centerline_path: "rivers/ucayali/centerline/ucayali_centerline_wgs84.geojson"
+    stations_path: "rivers/ucayali/centerline/ucayali_stations_500m.geojson"
+    datum_spec_symbol: "UCAYALI_SPEC"
+    reference_ground_length_km: 1278.60
+    hemisphere: "south"
+    utm_epsg:
+      - 32718
+    tiles:
+      nogee_count: 24
+    benchmarks:
+      nogee_9step_2022:
+        qa_json: "outputs/ucayali/2022/tables/nogee_9step_qa_report.json"
+        gdb_name: "Ucayali_2022_NoGEE.gdb"
+        left_bank_km: 1764.67
+        right_bank_km: 1737.41
+        lb_p50_m: 11.57
+        rb_p50_m: 11.71
+        lb_within_50m_pct: 93.70
+        rb_within_50m_pct: 92.45
+        min_clearance_m: 69.77
+        tentacles: 0
+        cross_bank_intersections: 0
+        neg_control_violations: 0
+
+toolbox_and_auxiliary_reaches:
+  - id: sample_data_yamuna
+    location: "sample_data/"
+    files:
+      - "sample_data/left_bank.shp"
+      - "sample_data/right_bank.shp"
+      - "sample_data/README.md"
+    utm_epsg: 32643
+    wgs84_bbox: "77.1216E-77.2445E, 28.7876N-29.1665N"
+    on_disk_epochs:
+      - "26/11/2013"
+      - "17/10/2016"
+      - "24/11/2019"
+      - "15/10/2022"
+    dsas_uncy_m: 3.0
+    left_bank_length_km_range: "55.81-59.00"
+    right_bank_length_km_range: "54.81-59.36"
+    readme_note: "sample_data/README.md describes 13 epochs (2000-2024) from the Ghaghra study, whereas on-disk shapefiles hold 4 epochs on the Yamuna north of Delhi."
+
+  - id: ghaghra_ayodhya
+    source_database: "Banklines.gdb (external benchmark)"
+    transects: 668
+    epochs: 13
+    epoch_span: "2000-2024"
+    pairwise_transitions: 52104
+    benchmark_csv: "docs/benchmarks/benchmark_model_comparison.csv"
+
+  - id: kulgam_osm
+    status: "empty_test_artifact"
+    feature_count: 0
+    note: "Empty GeoJSON present only on primary host filesystem; untracked in git."

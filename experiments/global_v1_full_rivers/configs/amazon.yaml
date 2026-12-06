@@ -1,0 +1,130 @@
+# Scale-adaptive RiverConfig for Amazon River (South America)
+# Derived strictly from SWORD v17c hydrography statistics (10.5281/zenodo.23870877)
+river:
+  id: amazon
+  name: Amazon River
+  basin: Amazon
+  flow_direction: NE
+  expected_flow_vector:
+  - 0.8339
+  - 0.5519
+  expected_flow_direction_deg: 56.5
+datum:
+  centerline_geojson: experiments/global_v1_full_rivers/polylines/amazon_full_wgs84.geojson
+  stations_500m_geojson: experiments/global_v1_full_rivers/polylines/amazon_stations_500m.geojson
+  dem_mosaic_vrt: auto_vsicurl
+  reference_ground_length_km: 6060.94
+  coordinate_systems:
+    base_geographic_epsg: 4326
+    planar_work_epsg: 3857
+    utm_zones:
+    - 32719
+    - 32718
+    - 32720
+    - 32721
+    - 32722
+    - 32622
+geomorphic_regimes:
+- name: Segment_1_braided
+  station_start_km: 0.0
+  station_end_km: 1104.14
+  confinement_type: braided
+  corridor_half_width_m: 2945.7
+  max_braid_proximity_m: 883.7
+  max_braid_gap_m: 1841.1
+  max_braid_dist_from_guide_m: 2651.1
+  macro_loop_departure_ceiling_m: 2209.3
+  closing_longitudinal_m: 60.0
+  closing_lateral_m: 20.0
+  max_island_area_m2: 2169287.1
+  bridge_width_m: 368.2
+  step2_max_prox_m: 405.0
+  is_mountain_gorge: false
+- name: Segment_2_braided
+  station_start_km: 1104.14
+  station_end_km: 2185.78
+  confinement_type: braided
+  corridor_half_width_m: 4797.6
+  max_braid_proximity_m: 1439.3
+  max_braid_gap_m: 2998.5
+  max_braid_dist_from_guide_m: 4317.8
+  macro_loop_departure_ceiling_m: 3598.2
+  closing_longitudinal_m: 184.8
+  closing_lateral_m: 44.3
+  max_island_area_m2: 5754241.4
+  bridge_width_m: 599.7
+  step2_max_prox_m: 659.7
+  is_mountain_gorge: false
+- name: Segment_3_braided
+  station_start_km: 2185.78
+  station_end_km: 3129.42
+  confinement_type: braided
+  corridor_half_width_m: 12895.4
+  max_braid_proximity_m: 3868.6
+  max_braid_gap_m: 8059.6
+  max_braid_dist_from_guide_m: 11605.9
+  macro_loop_departure_ceiling_m: 9671.5
+  closing_longitudinal_m: 487.8
+  closing_lateral_m: 117.1
+  max_island_area_m2: 41572835.3
+  bridge_width_m: 1611.9
+  step2_max_prox_m: 1773.1
+  is_mountain_gorge: false
+- name: Segment_4_braided
+  station_start_km: 3129.42
+  station_end_km: 4142.46
+  confinement_type: braided
+  corridor_half_width_m: 16512.4
+  max_braid_proximity_m: 4953.7
+  max_braid_gap_m: 10320.2
+  max_braid_dist_from_guide_m: 14861.2
+  macro_loop_departure_ceiling_m: 12384.3
+  closing_longitudinal_m: 571.0
+  closing_lateral_m: 137.1
+  max_island_area_m2: 68164838.4
+  bridge_width_m: 2000.0
+  step2_max_prox_m: 2270.5
+  is_mountain_gorge: false
+- name: Segment_5_braided
+  station_start_km: 4142.46
+  station_end_km: 4983.52
+  confinement_type: braided
+  corridor_half_width_m: 22560.0
+  max_braid_proximity_m: 6000.0
+  max_braid_gap_m: 13207.0
+  max_braid_dist_from_guide_m: 20304.0
+  macro_loop_departure_ceiling_m: 16920.0
+  closing_longitudinal_m: 600.0
+  closing_lateral_m: 150.0
+  max_island_area_m2: 111631903.4
+  bridge_width_m: 2000.0
+  step2_max_prox_m: 2500.0
+  is_mountain_gorge: false
+- name: Segment_6_braided
+  station_start_km: 4983.52
+  station_end_km: 6160.94
+  confinement_type: braided
+  corridor_half_width_m: 25000.0
+  max_braid_proximity_m: 6000.0
+  max_braid_gap_m: 15000.0
+  max_braid_dist_from_guide_m: 22000.0
+  macro_loop_departure_ceiling_m: 18000.0
+  closing_longitudinal_m: 600.0
+  closing_lateral_m: 150.0
+  max_island_area_m2: 120000000.0
+  bridge_width_m: 2000.0
+  step2_max_prox_m: 2500.0
+  is_mountain_gorge: false
+spatial_filters:
+  max_transect_channel_width_m: 31250.0
+  min_channel_clearance_m: 20.0
+  water_density_threshold: 0.15
+  negative_control_masks_geojson: null
+year_defaults:
+  season_start_mm_dd: 07-01
+  season_end_mm_dd: 10-31
+  max_cloud_cover_pct: 65.0
+  default_sensor: SENTINEL_2
+  adaptive_otsu_rails:
+  - -0.15
+  - 0.2

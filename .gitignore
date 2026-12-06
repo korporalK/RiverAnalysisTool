@@ -1,12 +1,12 @@
 # ==============================================================================
 # .gitignore for RiverAnalysisTool / River Migration Project
-# Excludes raw satellite imagery, elevation rasters, geodatabases, caches, and secrets
+# Excludes raw satellite imagery, elevation rasters, geodatabases, caches,
+# local ArcGIS Pro project files, scratch workspaces, and API secrets.
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
-# 1. Raw Satellite Imagery & Remote Sensing Rasters (Landsat, Sentinel, Planet, etc.)
+# 1. Raw Satellite Imagery & Remote Sensing Rasters (Landsat, Sentinel, Planet)
 # ------------------------------------------------------------------------------
-# Large raster formats
 *.tif
 *.tiff
 *.TIF
@@ -26,12 +26,13 @@
 *.hdf5
 *.vrt
 
-# Satellite raster auxiliary, pyramids & world files
+# Raster auxiliary files, pyramids & world files
 *.ovr
 *.rrd
 *.tfw
 *.j2w
 *.wld
+*.aux.xml
 *.tif.aux.xml
 *.tiff.aux.xml
 *.jp2.aux.xml
@@ -42,7 +43,7 @@
 *.dim
 *.data/
 
-# Raw Satellite Downloader & Cache Directories
+# Raw satellite downloader, DEM & tile caches
 DEM_Cache/
 dem_cache/
 tile_cache/
@@ -56,6 +57,7 @@ rasters/
 downloads/
 temp_imagery/
 output_rasters/
+river_inputs-*/
 
 # Archive bundles from data providers (USGS, CDSE, Copernicus, Earthdata)
 *.tar
@@ -68,20 +70,23 @@ output_rasters/
 # ------------------------------------------------------------------------------
 # 2. ESRI ArcGIS Pro, File Geodatabases & Spatial Data Formats
 # ------------------------------------------------------------------------------
-# All ESRI File Geodatabases (Vector & Raster binary data)
+# All ESRI File Geodatabases (vector & raster binary stores)
 *.gdb/
 *.gdb
 *.sde
 
-# Spatial vector and interchange data formats
+# Local ArcGIS Pro projects & layer files (machine-specific paths/sessions)
+*.aprx
+*.lyrx
+
+# Spatial vector and interchange formats
 *.geojson
 *.kml
 *.kmz
 *.gpkg
 *.geoparquet
-Ganga_Centerline_WGS84.geojson
 
-# Shapefiles (preserve only bundled test data in sample_data/)
+# Shapefiles (preserve only bundled sample data in sample_data/)
 *.shp
 *.shx
 *.dbf
@@ -91,11 +96,11 @@ Ganga_Centerline_WGS84.geojson
 *.cpg
 !sample_data/*
 
-# ArcGIS lock files & runtime temp data
+# ArcGIS lock files, backups & runtime directories
 *.lock
+*.bak
 *.aprx.bak
 *.pyt.bak
-*.bak
 *.pitemx
 GpMessages/
 ImportLog/
@@ -103,17 +108,17 @@ Index/
 RasterFunctionTemplates/
 .pyHistory
 
-# ArcGIS Pro Project files (local machine specific connection paths)
-River_Migration.aprx
-
 # ------------------------------------------------------------------------------
-# 3. Scratch & Temporary Workspaces
+# 3. Scratch, Local Archives, Summary Outputs & Diagnostic Workspaces
 # ------------------------------------------------------------------------------
 scratch/
 temp/
 tmp/
 .backups/
 *.tmp
+dev_tools/
+summary_statistics/
+local_archive/
 
 # ------------------------------------------------------------------------------
 # 4. API Credentials, Tokens & Security Secrets
@@ -125,14 +130,15 @@ token.json
 *.env
 .env.*
 
-# Ensure example credentials template is tracked
+# Ensure example credentials template remains tracked
 !scripts/api_credentials.json.example
 !api_credentials.json.example
 
 # ------------------------------------------------------------------------------
-# 5. Python Runtime, Compiles & Virtual Environments
+# 5. Python Runtime, Compiled Bytecode & Virtual Environments
 # ------------------------------------------------------------------------------
 __pycache__/
+*.pyc
 *.py[cod]
 *$py.class
 dist/
@@ -144,6 +150,7 @@ build/
 .ruff_cache/
 .ipynb_checkpoints/
 .venv/
+.venv*/
 venv/
 env/
 
@@ -161,20 +168,47 @@ $RECYCLE.BIN/
 # ------------------------------------------------------------------------------
 # 7. Documentation Build Caches & Office Temp Locks
 # ------------------------------------------------------------------------------
-documentation/legacy/latex/*.aux
-documentation/legacy/latex/*.log
-documentation/legacy/latex/*.toc
-documentation/legacy/latex/*.out
-documentation/legacy/latex/*.fdb_latexmk
-documentation/legacy/latex/*.fls
-documentation/legacy/latex/*.synctex.gz
-documentation/legacy/latex/*.blg
-documentation/legacy/latex/*.bbl
+docs/legacy/latex/*.aux
+docs/legacy/latex/*.log
+docs/legacy/latex/*.toc
+docs/legacy/latex/*.out
+docs/legacy/latex/*.fdb_latexmk
+docs/legacy/latex/*.fls
+docs/legacy/latex/*.synctex.gz
+docs/legacy/latex/*.blg
+docs/legacy/latex/*.bbl
 ~$*.docx
 ~$*.xlsx
 ~$*.pptx
 
 # ------------------------------------------------------------------------------
-# 8. Local Development & One-Off Diagnostic Tools
+# 8. Multi-River Configuration, Raw Data & Isolated Outputs
 # ------------------------------------------------------------------------------
-dev_tools/
+# Raw multi-spectral data and raster caches remain untracked
+/data/
+data/
+/data_nogee/
+data_nogee/
+
+# Preserve declarative river configurations, oriented centerlines, and control masks
+!rivers/
+!rivers/**/
+!rivers/**/*.yaml
+!rivers/**/*.geojson
+
+# Preserve tracked QA tables, migration summaries, and publication figures
+!outputs/
+!outputs/**/
+!outputs/**/tables/*.csv
+!outputs/**/tables/*.json
+!outputs/**/migration_*/*.csv
+!outputs/**/migration_*/*.json
+!outputs/figures/*.png
+
+# Ensure any geodatabases inside outputs/ remain ignored
+outputs/**/*.gdb/
+outputs/**/*.gdb
+
+# Built documentation site and ad-hoc river tile caches
+_site/
+*_tiles/

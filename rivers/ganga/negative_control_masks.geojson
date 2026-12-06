@@ -1,0 +1,15 @@
+{
+  "type": "FeatureCollection",
+  "name": "ganga_negative_control_masks",
+  "crs": {
+    "type": "name",
+    "properties": {
+      "name": "urn:ogc:def:crs:OGC:1.3:CRS84"
+    }
+  },
+  "metadata": {
+    "river_id": "ganga",
+    "description": "Declarative negative control exclusion polygon collection for the Ganga River corridor (empty by default to maintain 100% Ganga 2022 benchmark parity)."
+  },
+  "features": []
+}

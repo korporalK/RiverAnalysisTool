@@ -1,0 +1,64 @@
+{
+  "river_id": "ganga",
+  "year": 2020,
+  "out_gdb": "C:\\Attic\\Projects\\Spatial\\RiverAnalysisTool\\outputs\\ganga\\2020\\Ganga_2020_Banklines.gdb",
+  "out_tables_dir": "C:\\Attic\\Projects\\Spatial\\RiverAnalysisTool\\outputs\\ganga\\2020\\tables",
+  "joined_fc_left": "C:\\Attic\\Projects\\Spatial\\RiverAnalysisTool\\outputs\\ganga\\2020\\Ganga_2020_Banklines.gdb\\Ganga_2020_Banklines_FullCorridor_Joined_L",
+  "joined_fc_right": "C:\\Attic\\Projects\\Spatial\\RiverAnalysisTool\\outputs\\ganga\\2020\\Ganga_2020_Banklines.gdb\\Ganga_2020_Banklines_FullCorridor_Joined_R",
+  "n_tiles": 17,
+  "qa_left": {
+    "utm_len_km": 1985.68,
+    "n_tentacles": 0,
+    "tentacles_detail": [],
+    "max_dist_to_cl_km": 8.376,
+    "max_seg_len_m": 25362.9,
+    "n_seg_gt_1000m": 14,
+    "is_simple": true
+  },
+  "qa_right": {
+    "utm_len_km": 1912.89,
+    "n_tentacles": 0,
+    "tentacles_detail": [],
+    "max_dist_to_cl_km": 6.701,
+    "max_seg_len_m": 14178.8,
+    "n_seg_gt_1000m": 12,
+    "is_simple": true
+  },
+  "min_clearance_m": 32.48,
+  "cross_bank_intersections": 0,
+  "neg_control_violations": 0,
+  "joined_summary": [
+    {
+      "Bank": "Left",
+      "River_ID": "ganga",
+      "Year": 2020,
+      "Source_Chain": "Ganga_2020_Tile01_L -> Ganga_2020_Tile02_L -> Ganga_2020_Tile03_L -> Ganga_2020_Tile04_L -> Ganga_2020_Tile05_L -> Ganga_2020_Tile06_L -> Ganga_2020_Tile07_L -> Ganga_2020_Tile08_L -> Ganga_2020_Tile09_L -> Ganga_2020_Tile10_L -> Ganga_2020_Tile11_L -> Ganga_2020_Tile12_L -> Ganga_2020_Tile13_L -> Ganga_2020_Tile14_L -> Ganga_2020_Tile15_L -> Ganga_2020_Tile16_L -> Ganga_2020_Tile17_L",
+      "Station_from_km": 30.00031291202203,
+      "Station_to_km": 1754.9228933588388,
+      "Span_ground_km": 1724.9225804468167,
+      "Length_UTM_km": 1985.68,
+      "N_Splice_Junctions": 16,
+      "Max_Transition_Gap_m": 4.656612873077393e-10,
+      "Is_Simple": 1,
+      "N_Tentacles": 0,
+      "Cross_Bank_Intersections": 0,
+      "Notes": "Continuous 0.00 m intersection-spliced full corridor bankline; 16 junctions; max_seg=25362.9 m"
+    },
+    {
+      "Bank": "Right",
+      "River_ID": "ganga",
+      "Year": 2020,
+      "Source_Chain": "Ganga_2020_Tile01_R -> Ganga_2020_Tile02_R -> Ganga_2020_Tile03_R -> Ganga_2020_Tile04_R -> Ganga_2020_Tile05_R -> Ganga_2020_Tile06_R -> Ganga_2020_Tile07_R -> Ganga_2020_Tile08_R -> Ganga_2020_Tile09_R -> Ganga_2020_Tile10_R -> Ganga_2020_Tile11_R -> Ganga_2020_Tile12_R -> Ganga_2020_Tile13_R -> Ganga_2020_Tile14_R -> Ganga_2020_Tile15_R -> Ganga_2020_Tile16_R -> Ganga_2020_Tile17_R",
+      "Station_from_km": 30.022550337271788,
+      "Station_to_km": 1754.9605511580485,
+      "Span_ground_km": 1724.9380008207768,
+      "Length_UTM_km": 1912.89,
+      "N_Splice_Junctions": 16,
+      "Max_Transition_Gap_m": 4.656612873077393e-10,
+      "Is_Simple": 1,
+      "N_Tentacles": 0,
+      "Cross_Bank_Intersections": 0,
+      "Notes": "Continuous 0.00 m intersection-spliced full corridor bankline; 16 junctions; max_seg=14178.8 m"
+    }
+  ]
+}
