@@ -1,0 +1,35 @@
+name: Documentation or Dataset Issue
+description: Report broken links, unclear explanations, parameter mismatches, or sample/river dataset issues
+title: "[Docs/Data]: "
+labels: ["documentation"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Affected Area
+      options:
+        - Documentation Website (https://korporalk.github.io/RiverAnalysisTool/)
+        - ArcGIS Pro Tool Help / Parameter Tooltip (.pyt.xml)
+        - CLI / Python API Guide
+        - Sample Dataset (`sample_data/`) or River Config (`rivers/`)
+    validations:
+      required: true
+  - type: input
+    id: location
+    attributes:
+      label: Page URL, Tool Parameter, or File Path
+      placeholder: "e.g., https://korporalk.github.io/RiverAnalysisTool/workflow.html or Tool 1.1 otsu_rail_min"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What Is Unclear, Incorrect, or Missing?
+      description: Describe the issue and attach screenshots or exact text/output demonstrating the discrepancy.
+    validations:
+      required: true
+  - type: textarea
+    id: suggested_fix
+    attributes:
+      label: Suggested Improvement (Optional)
+      description: How would you phrase or fix this so it is clearer for users?

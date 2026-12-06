@@ -64,7 +64,13 @@
   function applyTheme(theme) {
     root.setAttribute("data-theme", theme);
     if (themeBtn) {
-      themeBtn.textContent = theme === "dark" ? "Light Mode" : "Dark Mode";
+      const labelEl = themeBtn.querySelector(".theme-label");
+      const labelText = theme === "dark" ? "Light Mode" : "Dark Mode";
+      if (labelEl) {
+        labelEl.textContent = labelText;
+      } else {
+        themeBtn.textContent = labelText;
+      }
       themeBtn.setAttribute("aria-pressed", theme === "dark" ? "true" : "false");
     }
     renderMermaidDiagrams(theme);

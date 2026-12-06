@@ -449,6 +449,98 @@ pre code {
   text-decoration: none;
 }
 
+.calcite-svg-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.theme-icon-dark,
+.theme-icon-light {
+  display: inline-flex;
+  align-items: center;
+}
+
+[data-theme="light"] .theme-icon-light {
+  display: none;
+}
+
+[data-theme="dark"] .theme-icon-dark {
+  display: none;
+}
+
+.calcite-notice-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.calcite-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-outline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--calcite-color-brand);
+  background: var(--calcite-color-foreground-1);
+  border: 1px solid var(--calcite-color-brand);
+  text-decoration: none;
+}
+
+.btn-outline:hover {
+  background: var(--calcite-color-brand-subtle);
+  text-decoration: none;
+}
+
+.issue-card-actions {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.issue-banner {
+  margin: 26px 0 18px;
+  padding: 16px 18px;
+  background: var(--calcite-color-foreground-2);
+  border: 1px solid var(--calcite-color-border-2);
+  border-left: 4px solid var(--river-teal);
+  border-radius: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.issue-banner-text h3 {
+  margin: 0 0 3px;
+  font-size: 15.5px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.issue-banner-text p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--calcite-color-text-2);
+}
+
+.issue-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* ==========================================================================
    3-Column Shell Layout — Full Available Width
    ========================================================================== */
@@ -1735,6 +1827,16 @@ figure.doc-figure figcaption {
   .param-filter-input {
     width: 100%;
     min-width: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .header-issue-btn span,
+  .theme-label {
+    display: none;
+  }
+  .header-btn {
+    padding: 0 9px;
   }
 }
 

@@ -1,12 +1,13 @@
 name: Bug Report
-description: Report a bug in RiverAnalysisTool (Python library, CLI, or ArcGIS Pro toolbox)
+description: Report a bug in RiverAnalysisTool (Python library, CLI, or ArcGIS Pro toolbox) with logs and proofs
 title: "[Bug]: "
 labels: ["bug", "triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thank you for reporting an issue. Please ensure you do **not** include any API tokens, passwords, or `api_credentials.json` contents in your report.
+        Thank you for reporting an issue! Attaching clear proofs (redacted logs, screenshots, and minimal parameters) lets us reproduce and fix issues quickly.
+        **Important:** Never include `api_credentials.json`, API keys, tokens, or passwords.
   - type: dropdown
     id: interface
     attributes:
@@ -37,19 +38,34 @@ body:
     id: description
     attributes:
       label: What Happened?
-      description: Clear description of the bug and what you expected to happen instead.
+      description: Clear description of the bug, exact error message, and what you expected to happen instead.
     validations:
       required: true
   - type: textarea
     id: reproduction
     attributes:
       label: Steps / Configuration to Reproduce
-      description: River guide/year range, acquisition mode (Cloud STAC / Direct Download / Local), or minimal command/script.
+      description: River guide/year range, input CRS (e.g., EPSG:32643), acquisition mode (Cloud STAC / Direct Download / Local), exported YAML config, or minimal CLI/Python command.
     validations:
       required: true
   - type: textarea
     id: doctor_logs
     attributes:
-      label: "`river-analysis doctor` Output & Logs (Redacted)"
-      description: Paste `river-analysis doctor` output or relevant lines from `GpMessages/*.log`.
+      label: "`river-analysis doctor` Output & Redacted Trace Log (`GpMessages/*.log`)"
+      description: Paste `river-analysis doctor` output and the relevant lines or traceback from `GpMessages/<ToolName>_*.log` (or `--log-level DEBUG` log).
       render: text
+  - type: textarea
+    id: screenshots_proofs
+    attributes:
+      label: Screenshots / Spatial Output Proofs
+      description: Drag-and-drop screenshots of the ArcGIS Pro tool dialog, Geoprocessing History error, or misaligned map/bankline output (if applicable).
+  - type: checkboxes
+    id: proof_checklist
+    attributes:
+      label: Proofs & Evidence Checklist
+      options:
+        - label: I attached or pasted redacted `GpMessages/<ToolName>_*.log` (or `--log-level DEBUG` output)
+        - label: I included `river-analysis doctor` output (or ArcGIS Pro / Python / GDAL versions)
+        - label: I included screenshots of the error/map output or minimal reproduction parameters/CRS
+        - label: I confirmed that NO `api_credentials.json` secrets, passwords, or raw tokens are included
+          required: true

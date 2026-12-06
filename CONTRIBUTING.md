@@ -72,7 +72,19 @@ If you fix a bug, tune a river configuration, add a regional benchmark, or modif
 
 ---
 
-## 3. Code & Documentation Standards
+## 3. Reporting Issues & Attaching Proofs
+
+Use the structured [GitHub Issue Chooser](https://github.com/korporalK/RiverAnalysisTool/issues/new/choose) (see also the [Issue Reporting & Proofs Guide](https://korporalk.github.io/RiverAnalysisTool/support-and-issues.html)):
+
+- **Bug Report** (`bug_report.yml`) — Attach redacted `GpMessages/<ToolName>_*.log` (or `--log-level DEBUG` trace), `river-analysis doctor` output, screenshots of errors/map outputs, and minimal parameters/CRS. Never attach `api_credentials.json` or raw tokens.
+- **Feature Request** (`feature_request.yml`) — Propose new capabilities, sensors, or geomorphic metrics.
+- **Documentation or Dataset Issue** (`documentation_or_data_issue.yml`) — Flag broken links, unclear parameter tooltips, or `sample_data/` / `rivers/` discrepancies.
+- **Methodology / Tuning Question** (`scientific_question.yml`) — Ask about river configuration, Otsu rails, physical `LoD`, or forecasting behavior.
+- **Downstream Modification** (`downstream_modification.yml`) — Disclose modifications made under AGPL-3.0 / CC BY-SA 4.0 and link forks/PRs.
+
+---
+
+## 4. Code & Documentation Standards
 
 - **Scientific Defensibility:** Keep all metric computations in projected metric CRS (`dynamic_utm`), avoid non-causal leakage in Part 3 forecasting (`strict_causal_features=True`), and back claims with empirical tests.
 - **No Unmocked Secrets:** Use `river_analysis.credentials` and `GPStringHidden` for credentials; never log raw secrets.
