@@ -95,23 +95,15 @@ RiverAnalysisTool/
 │   ├── .agents/skills/river-analysis/      # Canonical AI coding agent skill + 4 focused reference guides
 │   └── .github/workflows/                  # `docs.yml` (Pages), `ci.yml` (PR/push validation), `release.yml` (GitHub Releases + optional PyPI)
 │
-├── docs/                                   # Consolidated technical archive, audits & figures
-│   ├── README.md                           # Hub & 3-Part / 2-Article overview
+├── docs/                                   # Documentation hubs, ADRs, benchmarks, figures & research archive
+│   ├── README.md                           # Documentation hub & live website pointer
 │   ├── REPO_STRUCTURE_AND_DATA_LAYOUT.md   # This layout specification
-│   ├── PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md
-│   ├── GANGA_2022_PARITY_CERTIFICATION.md / GENERALIZED_MULTI_YEAR_MULTI_RIVER_PIPELINE_PLAN.md / GEE_PARTNER_TIER_APPLICATION.md
-│   ├── api/                                # `PYTHON_LIBRARY_GUIDE.md`
-│   ├── architecture/                       # Rules, heuristics & unified fluvial contracts
-│   ├── article/                            # `RESEARCH_ARTICLE_FOUNDATION.md`, `PAPER_1_BANKLINE_EXTRACTION.md`, `PAPER_2_CHANGE_AND_FORECASTING.md`
-│   ├── audit/                              # Scientific defensibility audits & empirical case studies
-│   ├── benchmarks/                         # `benchmark_model_comparison.csv`, `data_scaling_curves.csv`, V1 before/after JSON/CSVs
-│   ├── developer/                          # Creator guide & forecasting specification
-│   ├── experiments/                        # `EXPERIMENT_LEDGER.md` & `experiment_registry.csv`
-│   ├── figures/                            # Generated architecture & summary figures (`doc_00`..`doc_04`) + insight plots (`01`..`08`)
-│   ├── plan/                               # Early audit & improvement plan
-│   ├── retrospective/                      # `PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md`
-│   ├── rivers/                             # `RIVER_BENCHMARK_COMPENDIUM.md` & `river_inventory.yaml`
-│   └── user_guide/                         # `ARCGIS_PRO_TOOLBOX_GUIDE.md` (web docs published at https://korporalk.github.io/RiverAnalysisTool/)
+│   ├── VERSIONING.md                       # SemVer & 0.x.y Alpha release lifecycle
+│   ├── agents/                             # `operations.md`, `domain.md`, `issue-tracker.md`, `triage-labels.md`
+│   ├── adr/                                # Architecture Decision Records (`README.md` + `ADR-XXXX-<slug>.md`)
+│   ├── benchmarks/                         # Machine-readable CSV/JSON benchmarks read by docs site & tests
+│   ├── figures/                            # Architecture diagrams & validation plots bundled into docs site
+│   └── research/                           # Manuscript blueprints (`PAPER_1*`, `PAPER_2*`), `TECHNICAL_REFERENCE.md`, `EXPERIMENT_LEDGER.md`, `RIVER_BENCHMARK_COMPENDIUM.md`, `audit/`
 │
 └── experiments/                            # Archived experimental/legacy code excluded from pytest & active pipeline
     ├── conftest.py                         # `collect_ignore = ["diagnostics"]`

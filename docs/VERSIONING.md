@@ -6,7 +6,7 @@ RiverAnalysisTool follows **Semantic Versioning 2.0.0** (`MAJOR.MINOR.PATCH`) an
 
 ## 1. Current Stage: Pre-1.0.0 Alpha (`0.1.0`)
 
-RiverAnalysisTool is currently in **`0.x.y` Alpha** starting at **`0.1.0`**. While the core 3-Part / 7-Tool pipeline operates end-to-end across ArcGIS Pro, CLI, and Python, pre-1.0.0 versions communicate explicitly that schemas, extension APIs, and distribution formats are still maturing before locking long-term stability at **`1.0.0`**.
+RiverAnalysisTool is currently in **`0.x.y` Alpha** starting at **`0.1.0`**. While the extraction, change analysis, and migration forecasting workflow operates end-to-end across ArcGIS Pro, CLI, and Python, pre-1.0.0 versions communicate explicitly that schemas, extension APIs, and distribution formats are still maturing before locking long-term stability at **`1.0.0`**.
 
 | Version Range | Stage | Meaning & Compatibility Rules | Git Tag / PyPI Form |
 | :--- | :--- | :--- | :--- |

@@ -3,8 +3,7 @@
 tests/test_benchmark_parity.py
 
 Automated 5-Tier Regression Test Suite for Ganga 2022 Benchmark Parity (Phase 5).
-Implements Sections 5.1-5.3 and Phase 5 exit criteria from:
-  docs/GENERALIZED_MULTI_YEAR_MULTI_RIVER_PIPELINE_PLAN.md
+Verifies Phase 5 extraction and corridor-splicing exit criteria.
 
 Strictly read-only against Ganga.gdb, Ganga_Current_Banklines.gdb,
 outputs/tables/, and outputs/ganga/2022/.

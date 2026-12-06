@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Documentation Consolidation (`docs/`):** Removed obsolete Creator Guide PDF/ATBX docs, duplicate guides, personal-path logs, and superseded pre-refactor plans; organized ADRs into `docs/adr/` and manuscript/audit archives into `docs/research/`.
 - **Agent Operations & Plain-Language Policy:** Added concise agent runbook (`docs/agents/operations.md`), streamlined `AGENTS.md` / `CLAUDE.md` routers, and enforced plain-language documentation rules in `CODING_STANDARDS.md`.
 - **Co-Author Attribution:** Attributed **Aadil Hamid Ganie** alongside **Raihan Ahmad Khan** across `CITATION.cff`, `pyproject.toml`, `NOTICE`, `LICENSE-DATA`, `README.md`, toolbox metadata, and docs site.
 - **Directory Organization:** Moved ArcGIS Pro toolbox files into `toolbox/` and organized `scripts/` into `arcpy_engines/`, `pipelines/`, and `dev/` while keeping `src/river_analysis/` zero-ArcPy.

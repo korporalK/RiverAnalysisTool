@@ -2,8 +2,8 @@
 
 **Target Repository:** `c:\Attic\Projects\Spatial\RiverAnalysisTool`  
 **Audited Codebase:**
-- Pure-Python Core (`src/river_analysis/`): [`change.py`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py), [`morphometrics.py`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/morphometrics.py), [`dynamics.py`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/dynamics.py) (plus Part 1/chain interfaces [`extraction.py`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/extraction.py), [`crs.py`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/crs.py), [`pipeline.py`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/pipeline.py))
-- ArcGIS Pro Script Parity Layer (`scripts/`): [`RiverAnalysisTool.py`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/RiverAnalysisTool.py), [`CustomPeriodChangeCalculator.py`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/CustomPeriodChangeCalculator.py), [`BanklineMorphometrics.py`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/BanklineMorphometrics.py), [`ChannelDynamicsCalculator.py`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/ChannelDynamicsCalculator.py)
+- Pure-Python Core (`src/river_analysis/`): [`change.py`](../../../src/river_analysis/change.py), [`morphometrics.py`](../../../src/river_analysis/morphometrics.py), [`dynamics.py`](../../../src/river_analysis/dynamics.py) (plus Part 1/chain interfaces [`extraction.py`](../../../src/river_analysis/extraction.py), [`crs.py`](../../../src/river_analysis/crs.py), [`pipeline.py`](../../../src/river_analysis/pipeline.py))
+- ArcGIS Pro Script Parity Layer (`scripts/`): [`RiverAnalysisTool.py`](../../../scripts/arcpy_engines/RiverAnalysisTool.py), [`CustomPeriodChangeCalculator.py`](../../../scripts/arcpy_engines/CustomPeriodChangeCalculator.py), [`BanklineMorphometrics.py`](../../../scripts/arcpy_engines/BanklineMorphometrics.py), [`ChannelDynamicsCalculator.py`](../../../scripts/arcpy_engines/ChannelDynamicsCalculator.py)
 
 ---
 
@@ -12,7 +12,7 @@
 Part 2 implements a four-stage DSAS-inspired planform analytics chain (Tool 2.1 Bank Change $\rightarrow$ Tool 2.2 Custom Period $\rightarrow$ Tool 2.3 29-Field Morphometrics $\rightarrow$ Tool 2.4 Channel Dynamics & Regime Classification). While the underlying DSAS rate metrics (`NBM`, `EPR`, `LRR`, `WLR`), Hickin–Nanson curvature scaling ($R_c/W$), and cutoff proximity concepts are grounded in established coastal/fluvial literature, **deep audit of the code reveals seven high-severity mathematical, geospatial, and statistical vulnerabilities** that a quantitative Reviewer #2 will immediately target:
 
 > [!NOTE]
-> **Version 1 (Beta) Resolution Update (`c51e51b`):** All seven mathematical, geodetic, scale-invariance, and parity vulnerabilities surfaced in this baseline (`70b18a1`) audit have been **resolved and verified Before vs. After in unified Version 1 (Beta)** (`ADR-015`, `ADR-016`): `reproject_layers_if_web_mercator` auto-reprojects `EPSG:3857` to UTM (`45°N` `+41.72% -> 0.0%`); `pair_complementary_bank_dates(30 d)` + full fractional dates eliminate `+33.38%` `EPR` bias (`0.0%`); `auto_detect_optimal_morphometry` removes `1500/4000/15000 m` floors (`40 m` tight bend rescued from crash to `86` transects); `WLR_SE` (`m/yr`), `Asymmetry_Ratio` (`1.0` pure shift), `<3` epoch `Accel_C` & `LRR_R2` (`NaN`), and omega `continuity` (`147.01 -> 0.0 m`) are fixed across `src/` and `scripts/`; `Normal_Width_m` & arc-length/spline curvature replace index arithmetic; and Tool `2.4` uses physical `LoD = hypot(uncy_1, uncy_2)` (`4.243 m` on Yamuna) with width/time normalization (`narrowing` hazard `37.5% -> 9.8%`). See [`v1_before_after_part2_morphometrics.csv`](../benchmarks/v1_before_after_part2_morphometrics.csv) and [`v1_before_after_part2_morphometrics.png`](../figures/audit/v1_before_after_part2_morphometrics.png).
+> **Version 1 (Beta) Resolution Update (`c51e51b`):** All seven mathematical, geodetic, scale-invariance, and parity vulnerabilities surfaced in this baseline (`70b18a1`) audit have been **resolved and verified Before vs. After in unified Version 1 (Beta)** (`ADR-015`, `ADR-016`): `reproject_layers_if_web_mercator` auto-reprojects `EPSG:3857` to UTM (`45°N` `+41.72% -> 0.0%`); `pair_complementary_bank_dates(30 d)` + full fractional dates eliminate `+33.38%` `EPR` bias (`0.0%`); `auto_detect_optimal_morphometry` removes `1500/4000/15000 m` floors (`40 m` tight bend rescued from crash to `86` transects); `WLR_SE` (`m/yr`), `Asymmetry_Ratio` (`1.0` pure shift), `<3` epoch `Accel_C` & `LRR_R2` (`NaN`), and omega `continuity` (`147.01 -> 0.0 m`) are fixed across `src/` and `scripts/`; `Normal_Width_m` & arc-length/spline curvature replace index arithmetic; and Tool `2.4` uses physical `LoD = hypot(uncy_1, uncy_2)` (`4.243 m` on Yamuna) with width/time normalization (`narrowing` hazard `37.5% -> 9.8%`). See [`v1_before_after_part2_morphometrics.csv`](../../benchmarks/v1_before_after_part2_morphometrics.csv) and [`v1_before_after_part2_morphometrics.png`](../../figures/audit/v1_before_after_part2_morphometrics.png).
 
 | # | Severity | Component | Baseline Finding (`70b18a1`) | Version 1 (Beta) Status |
 |---|---|---|---|---|
@@ -38,24 +38,24 @@ Part 2 implements a four-stage DSAS-inspired planform analytics chain (Tool 2.1 
 ## End-to-End Part 1 $\rightarrow$ Part 2 Chain Analysis
 
 ### 1. Coordinate Reference System Propagation (`EPSG:3857` Web Mercator Trap)
-- **Code Implementation:** Part 1 ([`extraction.py:1136-1139`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/extraction.py#L1136-L1139)) writes `Left_Bank`, `Right_Bank`, `Centerline`, and `River_Polygon` in **`EPSG:3857`** (Web Mercator). In Part 2, [`change.py:610-614`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L610-L614), [`change.py:750-751`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L750-L751), [`morphometrics.py:102-103`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/morphometrics.py#L102-L103), [`dynamics.py:304-305`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/dynamics.py#L304-L305), and all four `scripts/*.py` files check only `is_projected` (`sr.type != "Projected"`). Because `EPSG:3857` is classified as a projected CRS by `pyproj` and `arcpy`, **Part 2 silently accepts Web Mercator pseudo-meters without reprojection**, even though [`DynamicUTMTransformer`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/crs.py#L24-L125) is imported at [`change.py:29`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L29) and never called. Furthermore, Tool 2.3 computes `Scale_Correction_k = 1 / cosh(cy_curr / 6378137.0)` ([`morphometrics.py:266-267`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/morphometrics.py#L266-L267)), stores it as an attribute, and **never multiplies or divides any metric by it** in Tools 2.1–2.4 or Part 3 (`forecasting.py`).
+- **Code Implementation:** Part 1 ([`extraction.py:1136-1139`](../../../src/river_analysis/extraction.py#L1136-L1139)) writes `Left_Bank`, `Right_Bank`, `Centerline`, and `River_Polygon` in **`EPSG:3857`** (Web Mercator). In Part 2, [`change.py:610-614`](../../../src/river_analysis/change.py#L610-L614), [`change.py:750-751`](../../../src/river_analysis/change.py#L750-L751), [`morphometrics.py:102-103`](../../../src/river_analysis/morphometrics.py#L102-L103), [`dynamics.py:304-305`](../../../src/river_analysis/dynamics.py#L304-L305), and all four `scripts/*.py` files check only `is_projected` (`sr.type != "Projected"`). Because `EPSG:3857` is classified as a projected CRS by `pyproj` and `arcpy`, **Part 2 silently accepts Web Mercator pseudo-meters without reprojection**, even though [`DynamicUTMTransformer`](../../../src/river_analysis/crs.py#L24-L125) is imported at [`change.py:29`](../../../src/river_analysis/change.py#L29) and never called. Furthermore, Tool 2.3 computes `Scale_Correction_k = 1 / cosh(cy_curr / 6378137.0)` ([`morphometrics.py:266-267`](../../../src/river_analysis/morphometrics.py#L266-L267)), stores it as an attribute, and **never multiplies or divides any metric by it** in Tools 2.1–2.4 or Part 3 (`forecasting.py`).
 - **Literature & Competing Alternatives:** Web Mercator introduces a latitude-dependent linear scale inflation $k_{\text{WM}}(\phi) = \sec(\phi) = \cosh(y/R)$ [Battersby et al., 2014]. Standard fluvial toolboxes (e.g., RivMAP [Schwenk et al., 2017]) require equal-area or conformal local UTM coordinates.
 - **Strongest Reviewer Criticisms:** Every linear rate (`NBM`, `EPR`, `LRR`, `WLR`, `Vel_C_m_yr`), channel width (`Width_<year>_m`, `W_curr_m`), radius (`Radius_Rc_m`), and curvature (`Curv_Center_1_m`, biased by $\cos\phi$) reported on Part 1 outputs is systematically inflated by $+10.3\%$ at $25^\circ\text{N}$ (Ganga), $+41.4\%$ at $45^\circ\text{N}$ (Po/Mississippi), and $+83.6\%$ at $57^\circ\text{N}$ (Beatton River), invalidating cross-latitude comparison and all dimensional thresholds (`>15 m`, `1500 m`, `|curv| > 0.00015`).
 - **Scientific Justification / Defense OR Better Alternative:** Reproject inputs automatically to local UTM via `DynamicUTMTransformer` (or reject `EPSG:3857` with an explicit warning/auto-projection) at the entry of `analyze_bank_change` and `compute_morphometrics`, and retain `Scale_Correction_k` strictly as a QA field (equal to `1.0` in UTM).
 - **Verdict:** **Verified Fixed in Version 1 (Beta)** *(auto-reprojected `EPSG:3857 -> UTM`, `45°N` bias `+41.72% -> 0.0%`)*.
 
 ### 2. Date Truncation & Temporal Metadata Continuity
-- **Code Implementation:** Part 1 writes `DSAS_date = f"15/10/{yr}"` ([`extraction.py:1116`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/extraction.py#L1116)) and `DSAS_uncy = 3.0 if yr >= 2016 else 10.0` ([`extraction.py:1125,1130`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/extraction.py#L1125-L1130)). Tool 2.1 collapses parsed dates to `datetime.date(y, 1, 1)` ([`change.py:645,661-662`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L645-L662); [`RiverAnalysisTool.py:610,640-641`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/RiverAnalysisTool.py#L610-L641)), and Tool 2.3 groups strictly by `dt_obj.year` ([`morphometrics.py:165`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/morphometrics.py#L165)). By contrast, Tool 2.2 preserves exact `datetime.date` (`(e_date - s_date).days / 365.25`, [`change.py:828`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L828)).
+- **Code Implementation:** Part 1 writes `DSAS_date = f"15/10/{yr}"` ([`extraction.py:1116`](../../../src/river_analysis/extraction.py#L1116)) and `DSAS_uncy = 3.0 if yr >= 2016 else 10.0` ([`extraction.py:1125,1130`](../../../src/river_analysis/extraction.py#L1125-L1130)). Tool 2.1 collapses parsed dates to `datetime.date(y, 1, 1)` ([`change.py:645,661-662`](../../../src/river_analysis/change.py#L645-L662); [`RiverAnalysisTool.py:610,640-641`](../../../scripts/arcpy_engines/RiverAnalysisTool.py#L610-L641)), and Tool 2.3 groups strictly by `dt_obj.year` ([`morphometrics.py:165`](../../../src/river_analysis/morphometrics.py#L165)). By contrast, Tool 2.2 preserves exact `datetime.date` (`(e_date - s_date).days / 365.25`, [`change.py:828`](../../../src/river_analysis/change.py#L828)).
 - **Strongest Reviewer Criticisms:** Sub-annual or post-monsoon vs. pre-monsoon surveys within the same year overwrite each other in Tools 2.1 and 2.3, and irregular inter-annual survey dates (e.g., March 2018 vs. November 2020 = 2.67 yr, treated as 2.0 yr) introduce up to $\pm 33\%$ rate bias in `EPR`/`LRR`/`Vel_C` between Tool 2.1 and Tool 2.2.
 - **Better Alternative:** Preserve full `datetime.date` objects (`_date_obj`) in Tool 2.1 and Tool 2.3 fractional-year regression (`(d - d_0).days / 365.25`).
 - **Verdict:** **Verified Fixed in Version 1 (Beta)** *(complementary L/R pairing + fractional years, `+33.38% -> 0.0%` EPR bias)*.
 
 ### 3. Parity Gaps Between `src/river_analysis/` and `scripts/`
 Auditing both codebases revealed non-trivial behavioral drift between the pure-Python package and the ArcGIS Pro toolbox scripts:
-1. [`RiverAnalysisTool.py:622-627,658-681`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/RiverAnalysisTool.py#L622-L681) omits `DSAS_uncy`, `WLR_{L,R}_m_yr`, `WLR_{L,R}_R2`, `WLR_{L,R}_SE`, and `Mean_Width_m`, which exist in [`change.py:424,551-576,676-677`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L424-L677).
-2. [`RiverAnalysisTool.py:390,438`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/RiverAnalysisTool.py#L390-L438) uses ArcGIS `SmoothLine(..., "PAEK")`, whereas [`change.py:92-139`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L92-L139) uses Gaussian convolution + Douglas-Peucker simplification.
-3. [`BanklineMorphometrics.py:94-95`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/BanklineMorphometrics.py#L94-L95) uses `.pivot(...)` (which crashes with `ValueError` on omega-bend double hits), whereas [`morphometrics.py:179-183`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/morphometrics.py#L179-L183) uses `pivot_table(..., aggfunc="first")`.
-4. [`ChannelDynamicsCalculator.py:413-416`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/ChannelDynamicsCalculator.py#L413-L416) relies on `ToolValidator` to expand `param_mode` strings and falls back to all periods in standalone Python calls, whereas [`dynamics.py:323-343`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/dynamics.py#L323-L343) parses `"consecutive"` and `"recent"` directly.
+1. [`RiverAnalysisTool.py:622-627,658-681`](../../../scripts/arcpy_engines/RiverAnalysisTool.py#L622-L681) omits `DSAS_uncy`, `WLR_{L,R}_m_yr`, `WLR_{L,R}_R2`, `WLR_{L,R}_SE`, and `Mean_Width_m`, which exist in [`change.py:424,551-576,676-677`](../../../src/river_analysis/change.py#L424-L677).
+2. [`RiverAnalysisTool.py:390,438`](../../../scripts/arcpy_engines/RiverAnalysisTool.py#L390-L438) uses ArcGIS `SmoothLine(..., "PAEK")`, whereas [`change.py:92-139`](../../../src/river_analysis/change.py#L92-L139) uses Gaussian convolution + Douglas-Peucker simplification.
+3. [`BanklineMorphometrics.py:94-95`](../../../scripts/arcpy_engines/BanklineMorphometrics.py#L94-L95) uses `.pivot(...)` (which crashes with `ValueError` on omega-bend double hits), whereas [`morphometrics.py:179-183`](../../../src/river_analysis/morphometrics.py#L179-L183) uses `pivot_table(..., aggfunc="first")`.
+4. [`ChannelDynamicsCalculator.py:413-416`](../../../scripts/arcpy_engines/ChannelDynamicsCalculator.py#L413-L416) relies on `ToolValidator` to expand `param_mode` strings and falls back to all periods in standalone Python calls, whereas [`dynamics.py:323-343`](../../../src/river_analysis/dynamics.py#L323-L343) parses `"consecutive"` and `"recent"` directly.
 
 ---
 
@@ -64,14 +64,14 @@ Auditing both codebases revealed non-trivial behavioral drift between the pure-P
 ### 2.1.1 Auto-Morphometry Heuristics (`auto_detect_optimal_morphometry`)
 
 #### Code Implementation
-- [`change.py:159-218`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L159-L218) (parity: [`RiverAnalysisTool.py:91-164`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/RiverAnalysisTool.py#L91-L164)):
+- [`change.py:159-218`](../../../src/river_analysis/change.py#L159-L218) (parity: [`RiverAnalysisTool.py:91-164`](../../../scripts/arcpy_engines/RiverAnalysisTool.py#L91-L164)):
   - Samples `primary` (most recent right bank) at step $\Delta d = \max(200.0, L_{\text{reach}} / 200.0)$ and measures `lb_g.distance(pt)` against **all historical left-bank geometries** (`all_lb`), retaining distances $20.0 < d < 15000.0\text{ m}$ (`change.py:188-194`).
   - Computes empirical parameters with hard-coded metric floors:
     $$\text{opt\_offset} = \text{round}\!\left(\max(1.35\,\bar{W},\; 1500.0),\; -2\right)$$
     $$\text{opt\_b\_smooth} = \text{round}\!\left(\max(4.0\,\bar{W},\; 4000.0),\; -2\right)$$
     $$\text{opt\_length} = \text{round}\!\left(\text{opt\_offset} + 1.45\,W_{p95} + 500.0,\; -2\right)$$
     $$\text{opt\_t\_smooth} = \text{round}\!\left(\max(15.0\,\bar{W},\; 15000.0),\; -2\right)$$
-  - In [`change.py:368,378,401`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L368-L401), `macro_smooth` is further floored at `15000.0 m`, `max_test_len` at `7500.0 m`, and fallback length capped at `min(default_length_m, 3000.0)`.
+  - In [`change.py:368,378,401`](../../../src/river_analysis/change.py#L368-L401), `macro_smooth` is further floored at `15000.0 m`, `max_test_len` at `7500.0 m`, and fallback length capped at `min(default_length_m, 3000.0)`.
 
 #### Literature & Competing Alternatives
 - Planform parameterization in fluvial geomorphology scales all reach-averaging windows, smoothing lengths, and transect spans strictly as dimensionless multiples of bankfull channel width $W$—for example, meander wavelengths $\lambda \approx 10\text{–}14\,W$ [Leopold & Wolman, 1960] and RivMAP smoothing/corridor windows parameterized relative to median $W$ [Schwenk et al., 2017].
@@ -94,9 +94,9 @@ Auditing both codebases revealed non-trivial behavioral drift between the pure-P
 ### 2.1.2 Right-Bank Envelope Baseline & Pseudo-PAEK Smoothing vs. Centerline-Fitted Coordinates
 
 #### Code Implementation
-- [`smooth_polyline_paek`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L92-L139): Resamples along arc length (`step` $10\text{–}100\text{ m}$), applies a 1D **Gaussian kernel** ($\sigma_{\text{steps}} = 0.25 \cdot \text{tol} / \Delta s$, truncated at $\pm 3\sigma$) with edge-padding and linear endpoint taper, followed by `LineString.simplify(..., preserve_topology=True)`.
-- [`generate_right_bank_baseline`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L221-L332): Buffers all historical right-bank lines by `offset_m`, takes `unary_union` exterior boundary, extracts the right-flank path via tangent-normal probes `n_entry = (t_entry[1], -t_entry[0])`, filters acute hooks (`dot < -0.2`), adds linear tangent extensions, and smooths.
-- [`generate_non_crossing_transects`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L368-L404): Casts rays at `perp_rad = tangent_rad + pi/2` from the `baseline` using tangents projected onto `orientation_line` (`smooth(baseline, >=15000 m)`).
+- [`smooth_polyline_paek`](../../../src/river_analysis/change.py#L92-L139): Resamples along arc length (`step` $10\text{–}100\text{ m}$), applies a 1D **Gaussian kernel** ($\sigma_{\text{steps}} = 0.25 \cdot \text{tol} / \Delta s$, truncated at $\pm 3\sigma$) with edge-padding and linear endpoint taper, followed by `LineString.simplify(..., preserve_topology=True)`.
+- [`generate_right_bank_baseline`](../../../src/river_analysis/change.py#L221-L332): Buffers all historical right-bank lines by `offset_m`, takes `unary_union` exterior boundary, extracts the right-flank path via tangent-normal probes `n_entry = (t_entry[1], -t_entry[0])`, filters acute hooks (`dot < -0.2`), adds linear tangent extensions, and smooths.
+- [`generate_non_crossing_transects`](../../../src/river_analysis/change.py#L368-L404): Casts rays at `perp_rad = tangent_rad + pi/2` from the `baseline` using tangents projected onto `orientation_line` (`smooth(baseline, >=15000 m)`).
 
 #### Literature & Competing Alternatives
 - **True PAEK vs. Gaussian Smoothing:** Bodansky et al. [2002] defined Polynomial Approximation with Exponential Kernel (PAEK) as local weighted polynomial regression over arc-length windows (implemented in Esri `SmoothLine`), not a zero-order Gaussian moving average + Douglas-Peucker simplification.
@@ -119,7 +119,7 @@ Auditing both codebases revealed non-trivial behavioral drift between the pure-P
 ### 2.1.3 Full-Coverage Filtering & Greedy Max-Degree Non-Crossing Pruning
 
 #### Code Implementation
-- [`change.py:462-494`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L462-L494) (parity: [`RiverAnalysisTool.py:823-860`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/RiverAnalysisTool.py#L823-L860)):
+- [`change.py:462-494`](../../../src/river_analysis/change.py#L462-L494) (parity: [`RiverAnalysisTool.py:823-860`](../../../scripts/arcpy_engines/RiverAnalysisTool.py#L823-L860)):
   - Drops any transect missing any survey date on either Left or Right bank (`full_cov_tids`).
   - Builds a crossing conflict graph `gi.crosses(surv_geoms[j])` and iteratively deletes the transect with the maximum conflict degree (`worst_tid = max(active_conflicts, ...)`), then sequentially re-indexes survivors `1..N` (`old_to_new`, `line 499`).
 
@@ -143,14 +143,14 @@ Auditing both codebases revealed non-trivial behavioral drift between the pure-P
 ### 2.1.4 Sign Conventions, Multi-Hit Selection, and DSAS Rate Statistics (`NBM`, `EPR`, `LRR`, `WLR`)
 
 #### Code Implementation
-- **Multi-hit overwriting:** [`change.py:648`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L648) writes `all_intersects[tid][yr][side_char] = ...`, overwriting earlier intersections in the same year/bank with whichever point appears last in `clean_hits`.
-- **Sign convention ([`change.py:528-545`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L528-L545)):** Baseline lies on the geographic right flank. `distance = point.distance(baseline_geom)`.
+- **Multi-hit overwriting:** [`change.py:648`](../../../src/river_analysis/change.py#L648) writes `all_intersects[tid][yr][side_char] = ...`, overwriting earlier intersections in the same year/bank with whichever point appears last in `clean_hits`.
+- **Sign convention ([`change.py:528-545`](../../../src/river_analysis/change.py#L528-L545)):** Baseline lies on the geographic right flank. `distance = point.distance(baseline_geom)`.
   - `Right`: $\text{NBM}_R = d_{\text{newest}} - d_{\text{oldest}}$ (negative = moved toward right baseline = **Erosion**; positive = **Accretion**).
   - `Left`: $\text{NBM}_L = -(d_{\text{newest}} - d_{\text{oldest}})$ (negative = moved away from right baseline = **Erosion**; positive = **Accretion**).
-- **DSAS rates ([`change.py:533-577`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L533-L577)):**
+- **DSAS rates ([`change.py:533-577`](../../../src/river_analysis/change.py#L533-L577)):**
   - `EPR = NBM / time_delta`, `LRR = scipy.stats.linregress(dates, distances).slope * 365.25` (negated for `L`).
   - `WLR`: weights $w_i = 1/\sigma_i^2$ (`uncies = max(0.1, uncy)`, default `10.0 m` at `line 424`).
-  - **Bugged `WLR_SE` ([`change.py:568-570`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L568-L570)):**
+  - **Bugged `WLR_SE` ([`change.py:568-570`](../../../src/river_analysis/change.py#L568-L570)):**
     ```python
     s2 = ss_res_w / ((n_pts - 2) * (w_sum / n_pts))
     wlr_se = math.sqrt(max(0.0, s2 / ss_xx_w)) * 365.25
@@ -164,7 +164,7 @@ Auditing both codebases revealed non-trivial behavioral drift between the pure-P
 - Remote-sensing bankline uncertainty components (image pixel size, coregistration RMSE, stage variability, classification edge error) are quantified by Donovan et al. [2019].
 
 #### Strongest Reviewer Criticisms
-1. **Dimensional Bug in `WLR_SE`:** In [`change.py:569-570`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L569-L570), `ss_res_w` is dimensionless ($\sum w_i r_i^2$, since $[w_i]=\text{m}^{-2}$ and $[r_i^2]=\text{m}^2$), and dividing by `w_sum / n_pts` ($\bar{w}$, units $\text{m}^{-2}$) gives `s2` units of $\text{m}^2$. Dividing `s2` by `ss_xx_w` (units $\text{day}^2/\text{m}^2$) yields $\text{m}^4/\text{day}^2$, so `wlr_se` has **units of $\text{m}^2/\text{yr}$** and is inflated by a factor of $\bar{\sigma}$ ($10\times$ under the `10.0 m` default, $3\times$ for $\sigma = 3\text{ m}$)!
+1. **Dimensional Bug in `WLR_SE`:** In [`change.py:569-570`](../../../src/river_analysis/change.py#L569-L570), `ss_res_w` is dimensionless ($\sum w_i r_i^2$, since $[w_i]=\text{m}^{-2}$ and $[r_i^2]=\text{m}^2$), and dividing by `w_sum / n_pts` ($\bar{w}$, units $\text{m}^{-2}$) gives `s2` units of $\text{m}^2$. Dividing `s2` by `ss_xx_w` (units $\text{day}^2/\text{m}^2$) yields $\text{m}^4/\text{day}^2$, so `wlr_se` has **units of $\text{m}^2/\text{yr}$** and is inflated by a factor of $\bar{\sigma}$ ($10\times$ under the `10.0 m` default, $3\times$ for $\sigma = 3\text{ m}$)!
 2. **Non-Deterministic Multi-Hit Overwrite:** `change.py:648` silently overwrites multi-hits in arbitrary order, contradicting Tool 2.2 (`min(dist)`) and Tool 2.3 (`max(dist)` for Left, `min(dist)` for Right).
 3. **Default `sigma = 10.0 m` & Unmodeled Uncertainty Sources:** When `DSAS_uncy` is absent, uniform `10.0 m` reduces `WLR` identically to `LRR`. When Part 1 provides `3.0 m` ($\ge 2016$) vs `10.0 m` ($< 2016$), post-2016 points receive $11.11\times$ weight—which appropriately reflects Sentinel-2 vs Landsat resolution, but omits **hydrologic stage bias** and **temporal autocorrelation**, causing OLS/WLR $R^2$ and confidence intervals to be over-optimistic [Dolan et al., 1991; Genz et al., 2007; Donovan et al., 2019].
 4. **Fold-Over Risk:** `point.distance(baseline_geom)` is unsigned Euclidean distance; if an eroding right bank migrates past the baseline (when `offset` is underestimated), distance bounces off zero and reverses the erosion sign.
@@ -181,7 +181,7 @@ Auditing both codebases revealed non-trivial behavioral drift between the pure-P
 ## Tool 2.2: Custom Period Change Calculator (`change.py`, `CustomPeriodChangeCalculator.py`)
 
 ### Code Implementation
-- [`calculate_custom_period_change`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/change.py#L732-L853) (parity: [`CustomPeriodChangeCalculator.py:239-368`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/CustomPeriodChangeCalculator.py#L239-L368)):
+- [`calculate_custom_period_change`](../../../src/river_analysis/change.py#L732-L853) (parity: [`CustomPeriodChangeCalculator.py:239-368`](../../../scripts/arcpy_engines/CustomPeriodChangeCalculator.py#L239-L368)):
   - Isolates `all_needed_dates` from requested pairs (consecutive, to-recent, all pairwise, or custom).
   - Multi-hit handling (`change.py:811-812`): retains `dist < data_by_tid[tid_int][key]` (closest to right-bank baseline) for **both** Left and Right banks.
   - Computes `nbm_l = -(d_end - d_start)`, `nbm_r = d_end - d_start`, and `epr = nbm / time_years` where `time_years = (e_date - s_date).days / 365.25` whenever `time_years > 0`.
@@ -210,7 +210,7 @@ Auditing both codebases revealed non-trivial behavioral drift between the pure-P
 ### 2.3.1 Deterministic `pivot_table(..., aggfunc="first")` & Missing-Data Interpolation
 
 #### Code Implementation
-- [`morphometrics.py:178-191`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/morphometrics.py#L178-L191):
+- [`morphometrics.py:178-191`](../../../src/river_analysis/morphometrics.py#L178-L191):
   - Projects intersection points onto transect ray `(ux, uy)`: `dist = (pt.x - ox)*ux + (pt.y - oy)*uy` (`line 159`).
   - Sorts Left hits descending by `Dist` (`ascending=[True, True, False]`) and Right hits ascending by `Dist` (`ascending=[True, True, True]`), then applies `pivot_table(..., aggfunc="first")`.
   - Applies linear spatial interpolation along `TransectID` (`axis=0`) followed by `ffill`/`bfill` along `Year` (`axis=1`), and computes `p_center = (p_left + p_right)/2.0`, `p_width = (p_left - p_right).abs()`.
@@ -233,7 +233,7 @@ Auditing both codebases revealed non-trivial behavioral drift between the pure-P
 
 ### 2.3.2 Audit of All 29 Morphometric Fields Across 7 Physical Families
 
-Below is the complete field-by-field audit of [`MORPHOMETRIC_FIELDS`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/morphometrics.py#L22-L52):
+Below is the complete field-by-field audit of [`MORPHOMETRIC_FIELDS`](../../../src/river_analysis/morphometrics.py#L22-L52):
 
 #### Family 1 & 7 (Kinematics, Temporal Derivatives & Regression — 10 Fields)
 | Field | Implementation (`morphometrics.py`) | Literature / Critiques / Alternatives | Verdict |
@@ -293,11 +293,11 @@ Below is the complete field-by-field audit of [`MORPHOMETRIC_FIELDS`](file:///c:
 ### 2.4.1 Sample-Dependent `stable_threshold` and Standard-Deviation `Degree` Bins
 
 #### Code Implementation
-- [`dynamics.py:398-401`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/dynamics.py#L398-L401) (parity: [`ChannelDynamicsCalculator.py:499-513`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/ChannelDynamicsCalculator.py#L499-L513)):
+- [`dynamics.py:398-401`](../../../src/river_analysis/dynamics.py#L398-L401) (parity: [`ChannelDynamicsCalculator.py:499-513`](../../../scripts/arcpy_engines/ChannelDynamicsCalculator.py#L499-L513)):
   - Collects non-zero NBM values (`if nl != 0.0: nbm_vals.append(nl)`), computes `nbm_sd = np.std(nbm_vals)`, and sets:
     $$\text{stable\_threshold} = 0.25 \cdot \sigma_{\text{NBM}}$$
-  - `get_bank_state`: `"Stable"` if $|\text{NBM}| < 0.25\,\sigma_{\text{NBM}}$, else `"Accreting"` ($\text{NBM} > 0$) or `"Eroding"` ($\text{NBM} < 0$) ([`dynamics.py:80-83`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/dynamics.py#L80-L83)).
-  - `get_degree`: `"Slight"` ($< 1\sigma$), `"Moderate"` ($< 2\sigma$), `"High"` ($\ge 2\sigma$) ([`dynamics.py:69-77`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/dynamics.py#L69-L77)).
+  - `get_bank_state`: `"Stable"` if $|\text{NBM}| < 0.25\,\sigma_{\text{NBM}}$, else `"Accreting"` ($\text{NBM} > 0$) or `"Eroding"` ($\text{NBM} < 0$) ([`dynamics.py:80-83`](../../../src/river_analysis/dynamics.py#L80-L83)).
+  - `get_degree`: `"Slight"` ($< 1\sigma$), `"Moderate"` ($< 2\sigma$), `"High"` ($\ge 2\sigma$) ([`dynamics.py:69-77`](../../../src/river_analysis/dynamics.py#L69-L77)).
 
 #### Literature & Competing Alternatives
 - Planform change detection literature [Donovan et al., 2019; Himmelstoss et al., 2021] establishes that a bank is statistically `"Stable"` when displacement lies within the **propagated Level of Detection (LoD) / measurement uncertainty** ($\text{LoD} = \sqrt{\sigma_{t_1}^2 + \sigma_{t_2}^2}$, or $1.96\sqrt{\sigma_{t_1}^2 + \sigma_{t_2}^2}$ at $95\%$ confidence).
@@ -318,7 +318,7 @@ Below is the complete field-by-field audit of [`MORPHOMETRIC_FIELDS`](file:///c:
 ### 2.4.2 Hickin–Nanson `Rc/W`, Cutoff Ratios, Dimensional Thresholds, and the 14 Fluvial Regimes
 
 #### Code Implementation
-- [`classify_fluvial_regime`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/dynamics.py#L111-L179) (parity: [`ChannelDynamicsCalculator.py:215-284`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/ChannelDynamicsCalculator.py#L215-L284)) evaluates an ordered `if/return` waterfall across 14 named fluvial regimes (+ equilibrium + generic fallback):
+- [`classify_fluvial_regime`](../../../src/river_analysis/dynamics.py#L111-L179) (parity: [`ChannelDynamicsCalculator.py:215-284`](../../../scripts/arcpy_engines/ChannelDynamicsCalculator.py#L215-L284)) evaluates an ordered `if/return` waterfall across 14 named fluvial regimes (+ equilibrium + generic fallback):
   1. **Cut-off / Chute threats (`L126-132`):** `neck_w_ratio < 1.2` (`Moderate`/`High` migration or `High` width change); `neck_w_ratio < 2.0` (`Moderate`/`High` migration); `neck_w_ratio < 3.5` and `width_change > 15.0` and `deg_m in (Moderate, High)`.
   2. **Acceleration (`L134-136`):** `accel_c > 2.0` and `deg_m in (Moderate, High)`.
   3. **Hickin–Nanson (`L138-148`):** `2.0 <= hickin_rc_w <= 3.2` and `deg_m in (Slight, Moderate, High)` $\rightarrow$ `"Active Bend Migration (Hickin-Nanson Peak Erosion)"`; `hickin_rc_w < 2.0 and |curv| > 0.00015` $\rightarrow$ `"Tight Bend Retardation (Flow Separation & Eddy Damping)"`; `hickin_rc_w > 3.2 and |curv| > 0.0001` (split at `|migration| > 25.0`).
@@ -355,7 +355,7 @@ Below is the complete field-by-field audit of [`MORPHOMETRIC_FIELDS`](file:///c:
 ### 2.4.3 Additive 5-Tier Stability Hazard Scoring (`+4/+3/+2/+1`)
 
 #### Code Implementation
-- [`classify_stability_hazard`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/src/river_analysis/dynamics.py#L182-L214) (parity: [`ChannelDynamicsCalculator.py:286-320`](file:///c:/Attic/Projects/Spatial/RiverAnalysisTool/scripts/ChannelDynamicsCalculator.py#L286-L320)):
+- [`classify_stability_hazard`](../../../src/river_analysis/dynamics.py#L182-L214) (parity: [`ChannelDynamicsCalculator.py:286-320`](../../../scripts/arcpy_engines/ChannelDynamicsCalculator.py#L286-L320)):
   - Additive integer points: `deg_m` (`High +3`, `Moderate +2`, `Slight +1`) + `deg_w` (`High +3`, `Moderate +2`, `Slight +1`) + `neck_w_ratio` (`<1.2: +4`, `<2.0: +2`) + `accel_c` (`>5.0: +2`, `>1.0: +1`) + `hickin_rc_w` (`in [2.0, 3.2]: +1`).
   - Tiers: `>= 6` Critical, `>= 4` High, `>= 2` Moderate, `1` Low, `0` Stable.
 

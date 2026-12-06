@@ -13,6 +13,7 @@
 - `src/river_analysis/` — Zero-ArcPy open-source library and `river-analysis` CLI (`pyproject.toml` holds the authoritative version).
 - `toolbox/` — ArcGIS Pro Python Toolbox (`RiverAnalysisTools.pyt`) and synchronized `.pyt.xml` help files.
 - `scripts/` — Setup/CLI helpers at root; ArcPy fallback engines (`arcpy_engines/`), corridor runners (`pipelines/`), and docs/packaging/test tooling (`dev/`).
+- `docs/` — Agent guides in `docs/agents/`, ADRs in `docs/adr/`, site benchmarks/figures in `docs/benchmarks/` and `docs/figures/`; treat `docs/research/` as manuscript/historical archive rather than runtime instructions.
 - `tests/` — Pytest suite (`python scripts/dev/run_tests.py --affected` or `--group fast` while iterating).
 
 ## Core Boundary

@@ -1,6 +1,6 @@
 # Empirical Step-by-Step Case Study Atlas: Good, Challenging/Bad, and Edge Cases Across Parts 1–3
 
-> **Verification Basis & Provenance.** Every count, area, length, quantile, coordinate window, and benchmark metric in Sections 1–6 of this atlas documents the **pre-hardening (`70b18a1`) baseline** extracted directly from on-disk 24-layer FileGDBs (`outputs/brahmaputra_jamuna/2022/Brahmaputra_2022_NoGEE.gdb`, `Brahmaputra_2022_GEE.gdb`, `outputs/yangtze/2022/Yangtze_2022_NoGEE.gdb`, `outputs/ucayali/2022/Ucayali_2022_NoGEE.gdb`), companion QA reports (`outputs/*/2022/tables/nogee_9step_qa_report.json`), and a baseline `RiverPipeline` execution on `sample_data/` (`scripts/maintenance/generate_step_case_studies.py`, zero ArcPy). The specific scale-distortion, snap-cap, `100 m` width-floor, and horizon-saturation edge cases surfaced by this atlas were subsequently **fixed and verified Before vs. After in Version 1 (Beta)** (`c51e51b` — see [`MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md`](./MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md), [`v1_before_after_part1_extraction.csv`](../benchmarks/v1_before_after_part1_extraction.csv), [`v1_before_after_part2_morphometrics.csv`](../benchmarks/v1_before_after_part2_morphometrics.csv), [`v1_before_after_part3_forecasting.csv`](../benchmarks/v1_before_after_part3_forecasting.csv), and [`v1_before_after_part1_extraction.png`](../figures/audit/v1_before_after_part1_extraction.png)).
+> **Verification Basis & Provenance.** Every count, area, length, quantile, coordinate window, and benchmark metric in Sections 1–6 of this atlas documents the **pre-hardening (`70b18a1`) baseline** extracted directly from on-disk 24-layer FileGDBs (`outputs/brahmaputra_jamuna/2022/Brahmaputra_2022_NoGEE.gdb`, `Brahmaputra_2022_GEE.gdb`, `outputs/yangtze/2022/Yangtze_2022_NoGEE.gdb`, `outputs/ucayali/2022/Ucayali_2022_NoGEE.gdb`), companion QA reports (`outputs/*/2022/tables/nogee_9step_qa_report.json`), and a baseline `RiverPipeline` execution on `sample_data/` (`scripts/maintenance/generate_step_case_studies.py`, zero ArcPy). The specific scale-distortion, snap-cap, `100 m` width-floor, and horizon-saturation edge cases surfaced by this atlas were subsequently **fixed and verified Before vs. After in Version 1 (Beta)** (`c51e51b` — see [`MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md`](./MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md), [`v1_before_after_part1_extraction.csv`](../../benchmarks/v1_before_after_part1_extraction.csv), [`v1_before_after_part2_morphometrics.csv`](../../benchmarks/v1_before_after_part2_morphometrics.csv), [`v1_before_after_part3_forecasting.csv`](../../benchmarks/v1_before_after_part3_forecasting.csv), and [`v1_before_after_part1_extraction.png`](../../figures/audit/v1_before_after_part1_extraction.png)).
 
 ---
 
@@ -37,7 +37,7 @@ The four executed 2022 continental FileGDBs span three contrasting fluvial arche
 
 ## 2. Part 1 — Steps 1 & 2: Raw Water Vectorization & Corridor-Seeded Reach-Span Filtering
 
-![Empirical Case Study 1 — Steps 1–2](../figures/audit/audit_fig01_step1_step2_ponds_good_vs_edge.png)
+![Empirical Case Study 1 — Steps 1–2](../../figures/audit/audit_fig01_step1_step2_ponds_good_vs_edge.png)
 *Figure 1. Steps 1–2 empirical audit on `Yangtze_2022_NoGEE.gdb`. **Left (Good Case):** Jiayu/Honghu floodplain (`113.78°–114.02°E, 29.98°–30.18°N`, UTM 49N) showing `844` rejected ponds/lakes (`114.15 km²`) cleanly separated from `69` retained mainstem polygons (`217.21 km²`). **Right (Edge Case):** Jiujiang near-corridor floodplain pocket (`115.88°–115.99°E, 29.63°–29.74°N`, UTM 50N) where an `11.17 km²` pocket (`Span = 2,417.4 m`) clears the `>= 300 m` threshold and survives into `Step 2`. **Bottom:** Full-corridor Yangtze Step 1 -> Step 2 water area accounting.*
 
 ### What Worked Well (Good Case)
@@ -56,7 +56,7 @@ The four executed 2022 continental FileGDBs span three contrasting fluvial arche
 
 ## 3. Part 1 — Steps 3 & 4: Morphological Island Infill, Topographic Barriers & Corridor Bridging
 
-![Empirical Case Study 2 — Steps 3–4](../figures/audit/audit_fig02_step3_step4_islands_bridges_dam_weld.png)
+![Empirical Case Study 2 — Steps 3–4](../../figures/audit/audit_fig02_step3_step4_islands_bridges_dam_weld.png)
 *Figure 2. Steps 3–4 empirical audit. **Left (Good / Braided Complexity):** Brahmaputra–Jamuna around Majuli Island (`93.92°–94.52°E, 26.76°–27.14°N`, UTM 46N), where `108` window sandbars (`172.1 km²`, max `22.05 km²`) are filled in `Diff2` while large multi-km island holes (`40.6 & 32.0 km²`) and the `460.15 km²` Majuli negative-control dry landmass (`0` violations) remain preserved. **Right (Landmark Engineering Case):** Yangtze Gezhouba Dam (`111.23°–111.315°E, 30.695°–30.765°N`, UTM 49N), where `Diff3` bridges `12.6 m` and `79.7 m` spillway gaps into a single `Step4` envelope bounded by `Step4b` gorge walls, contrasted with `6,502.5 m` wide anabranch bridging near Nanjing (bottom inset).*
 
 ### What Worked Well (Good & Landmark Engineering Cases)
@@ -73,7 +73,7 @@ The four executed 2022 continental FileGDBs span three contrasting fluvial arche
 
 ## 4. Part 1 — Steps 5, 6, 7 & 8: Belt Closing, Skeletonization, Confluence Resection & Hairpin Pruning
 
-![Empirical Case Study 3 — Steps 5–8](../figures/audit/audit_fig03_step5_step6_step8_loop_pruning.png)
+![Empirical Case Study 3 — Steps 5–8](../../figures/audit/audit_fig03_step5_step6_step8_loop_pruning.png)
 *Figure 3. Steps 5–8 empirical audit. **Left (Good Case):** Yangtze Wuhan–Han River confluence (`114.16°–114.32°E, 30.35°–30.50°N`, UTM 50N), where `Diff4` trims `63` lateral stubs, `Step4c` isolates `4` tributary canals, and `Diff8` cleanly severs a `49.83 km` tributary loop across its `305.7 m` mouth ($\xi = 0.006, \eta = 0.005$). **Right (Edge Case):** Ucayali high-sinuosity oxbow/chute belt (`-74.85° to -74.74°W, -6.06° to -5.96°S`, UTM 18S), where `56` `Diff4` stubs, `3` `Diff8` loops, and `5` `Diff6` snips (including a `10.50 km` `Macro_Paleochannel`) all fire in a single 11 km reach.*
 
 ### What Worked Well (Good Case)
@@ -89,7 +89,7 @@ The four executed 2022 continental FileGDBs span three contrasting fluvial arche
 
 ## 5. Part 1 — Step 9: Final Wet-Edge Snapping & Dual-Track (NoGEE vs. GEE) Fidelity
 
-![Empirical Case Study 4 — Step 9](../figures/audit/audit_fig04_step9_wet_edge_good_vs_bad.png)
+![Empirical Case Study 4 — Step 9](../../figures/audit/audit_fig04_step9_wet_edge_good_vs_bad.png)
 *Figure 4. Step 9 wet-edge alignment and dual-track parity audit. **Top-Left (Good Case):** Ucayali (`-75.20° to -75.09°W, -6.97° to -6.84°S`, UTM 18S), where Step 9 banks hug `Step2` active water with `P50 = 11.54 m` (LB) / `11.60 m` (RB) and `93.6% / 92.7% <= 50 m`. **Top-Right (Challenging Case):** Brahmaputra Goalpara (`90.84°–91.05°E, 26.06°–26.17°N`, UTM 46N), where a `31.06 km` `Diff6` macro-paleochannel chord pushes LB `3,115.6 m` (NoGEE) / `3,165.9 m` (GEE) off active water. **Bottom-Left (Bad / Track Divergence):** Bangladesh Jamuna (`89.64°–89.84°E, 24.96°–25.11°N`, UTM 45N), where NoGEE and GEE select different outer anabranches (`6,093.2 m` divergence). **Bottom-Right:** Cross-river ground wet-edge quantiles.*
 
 ### What Worked Well (Good Case)
@@ -109,7 +109,7 @@ The four executed 2022 continental FileGDBs span three contrasting fluvial arche
 
 ## 6. Parts 2 & 3 — Executed Analytics & Coupled Forecasting on `sample_data/` (4-Epoch Yamuna)
 
-![Empirical Case Study 5 — Parts 2–3](../figures/audit/audit_fig05_part2_part3_transects_regimes_forecast.png)
+![Empirical Case Study 5 — Parts 2–3](../../figures/audit/audit_fig05_part2_part3_transects_regimes_forecast.png)
 *Figure 5. Live `RiverPipeline` Part 2 -> Part 3 execution on `sample_data/` (4-epoch Yamuna north of Delhi, `EPSG:32643`, `2013–2022`). **Top-Left (Edge Case):** Non-crossing transects around `TransectID 155–205` (`710.0–713.3 km E, 3210.0–3213.1 km N`), highlighting greedy pruning ray-fan gaps (`167.0 m` at `TID 174`) and tight bend retardation (`TID 196`, `Rc/W = 0.39`). **Top-Right (Good / Insight):** Along-reach `Hickin_Rc_W` and migration trace across all `442` transects (`41` Critical, `196` High, `205` Moderate Hazard). **Bottom-Left (Edge / Limitation):** Coupled $C \pm W/2$ `Forecast_Banklines` and `95% CI` corridors (`2026–2050`), illustrating HistGBR horizon saturation (`2030 = 2035 = 2040 = 2050`) and 1D ray fanning. **Bottom-Right (Good vs. Bad):** 6-model holdout benchmark showing strong centerline skill (`Ridge R² = 0.755`, `HistGBR R² = 0.672`) vs. negative width skill (`Width R² = -1.76 to -2.01`) on a 4-epoch series.*
 
 ### Input Schema Observation (`sample_data/`)
