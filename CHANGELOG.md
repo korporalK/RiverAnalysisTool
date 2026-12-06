@@ -1,12 +1,15 @@
 # Changelog
 
-All notable changes to **RiverAnalysisTool** (`RiverAnalysisTools.pyt`, `river_analysis`, and `river-analysis` CLI) are documented in this file.
+All notable changes to **RiverAnalysisTool** (`toolbox/RiverAnalysisTools.pyt`, `river_analysis`, and `river-analysis` CLI) are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) under the pre-1.0 alpha policy defined in [`docs/VERSIONING.md`](docs/VERSIONING.md).
 
 ## [Unreleased]
 
 ### Added
+- **Agent Operations & Plain-Language Policy:** Added concise agent runbook (`docs/agents/operations.md`), streamlined `AGENTS.md` / `CLAUDE.md` routers, and enforced plain-language documentation rules in `CODING_STANDARDS.md`.
+- **Co-Author Attribution:** Attributed **Aadil Hamid Ganie** alongside **Raihan Ahmad Khan** across `CITATION.cff`, `pyproject.toml`, `NOTICE`, `LICENSE-DATA`, `README.md`, toolbox metadata, and docs site.
+- **Directory Organization:** Moved ArcGIS Pro toolbox files into `toolbox/` and organized `scripts/` into `arcpy_engines/`, `pipelines/`, and `dev/` while keeping `src/river_analysis/` zero-ArcPy.
 - **Tooling & Contributor Docs:** Added `CONTEXT.md`, `CODING_STANDARDS.md`, `docs/agents/` GitHub issue-tracking guides, and updated `CLAUDE.md`/`AGENTS.md`.
 - **Alpha Versioning Policy (`docs/VERSIONING.md`):** Synced all manifests, metadata, and generated docs dynamically to `0.1.0` Alpha.
 - **Docs Icons, Favicon, Readability & Diagrams:** Fixed all 28 SVG icons in `docs_site/content/icons.json`, added `favicon.svg`, improved WCAG 2.1 AA accessibility, pinned code-block copy buttons, refined typography and wrapping, removed jargon across docs and tooltips, and redesigned all workflow diagrams.
@@ -19,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 Initial unified alpha release delivering **100% mathematical and schema parity** across the ArcGIS Pro Python Toolbox (`RiverAnalysisTools.pyt`), zero-ArcPy open-source Python library (`river_analysis`), headless CLI (`river-analysis`), and cross-agent AI Skills package.
 
 ### Added
-- **3-Part / 7-Tool Unified Fluvial Geomorphology Platform:**
+- **End-to-End River Analysis Workflow (`RiverBodyExtractor` through `RiverSummaryStatistics`):**
   - **Part 1 — Bankline, Polygon & Centerline Extraction (`Tool 1.1: RiverBodyExtractor`):** Metric-projected (`dynamic_utm`) 9-Step Polygon-First Corridor Engine extracting annual River Polygons (preserving large islands), non-crossing Left/Right Banklines, and medial-axis Centerlines (`is_simple == True`, `0` cross-bank intersections), with optional Copernicus GLO-30 flow-conditioned HAND topographic valley-wall barriers (`use_dem_barrier=False` by default).
   - **Part 2 — Historical Change & Morphometric Analysis (`Tools 2.1–2.4`):**
     - `2.1 RiverBankChangeAnalysis`: Automatic `EPSG:3857 -> UTM` reprojection, complementary L/R epoch pairing, scale-invariant width-scaled baselines, strictly non-crossing orthogonal transects, and bankline migration statistics (`NBM`, `EPR`, `LRR`, `WLR` with true `m/yr` weighted standard errors).
@@ -32,17 +35,17 @@ Initial unified alpha release delivering **100% mathematical and schema parity**
 - **Zero-ArcPy Open-Source Python Library (`src/river_analysis/`) & Headless CLI (`river-analysis`):**
   - Pure open-source geospatial stack (`osgeo.ogr`/`osr`, `shapely`, `pyproj`, `scipy`, `pandas`, `scikit-learn`, `matplotlib`, `click`) reading and writing GeoPackage (`.gpkg`), OpenFileGDB (`.gdb`), Shapefile, GeoJSON, and CSV.
   - High-level `RiverPipeline` orchestrator (`extract`, `analyze_change`, `custom_period_change`, `morphometrics`, `dynamics`, `forecast`, `summarize`, `run_post_extraction_suite`).
-  - Grouped Click CLI (`river-analysis`) covering all 7 tools plus `doctor` and `check-credentials`.
+  - Grouped Click CLI (`river-analysis`) covering every extraction, analysis, and forecasting command plus `doctor` and `check-credentials`.
 - **Zero-Login Cloud STAC Imagery Streaming:**
   - Default `Cloud STAC (Sentinel-2 & Landsat)` backend streaming 10 m Sentinel-2 L2A COGs from Element 84 Earth Search (AWS Open Data) with automatic 30 m Landsat-8/9 C2 L2 cloud/void infill from Microsoft Planetary Computer via anonymous SAS tokens.
   - Alternative `Direct Download (Copernicus CDSE + USGS M2M)` and 100% offline `Local Imagery Folder` modes with hierarchical credential resolution and `GPStringHidden` / `***REDACTED***` secret masking.
 - **Native River Configuration (No YAML Required + Optional Reusable YAML):**
   - First-class seasonal window (`season_start`, `season_end`), `max_cloud_cover_pct`, adaptive Otsu rails (`otsu_rail_min`, `otsu_rail_max`), `exclusion_polygons`, and `min_channel_clearance_m` controls across ArcGIS Pro GUI, CLI, and Python API, plus one-step `export_config_yaml` export and YAML reload with inline override precedence.
 - **Expanded-by-Default ArcGIS Pro GUI & Synchronized Metadata:**
-  - All essential parameters promoted to top-level (`category=None`) across all 7 tools (119 total parameters); optional/expert groups (`River Configuration (Optional)`, `Advanced Options`, `API Credentials (Optional)`) cleanly collapsed by default.
+  - All essential parameters promoted to top-level (`category=None`) across all tools; optional/expert groups (`River Configuration (Optional)`, `Advanced Options`, `API Credentials (Optional)`) cleanly collapsed by default.
   - 8 synchronized `RiverAnalysisTools*.pyt.xml` metadata files with full HTML tooltips, explicit ValueList option explanations, valid ranges, defaults, and examples.
 - **ArcGIS Pro Environments Support:**
-  - All 7 tools honor `workspace` and `scratchGDB`; vector-writing tools honor `overwriteOutput` and `outputCoordinateSystem`; Tool `1.1` honors `parallelProcessingFactor` when CPU Cores is `-1`; raster/extent environments (`extent`, `mask`, `cellSize`, `snapRaster`) are explicitly documented as ignored because corridor extent and native sensor resolution are managed automatically.
+  - Tools honor `workspace` and `scratchGDB`; vector-writing tools honor `overwriteOutput` and `outputCoordinateSystem`; Tool `1.1` honors `parallelProcessingFactor` when CPU Cores is `-1`; raster/extent environments (`extent`, `mask`, `cellSize`, `snapRaster`) are explicitly documented as ignored because corridor extent and native sensor resolution are managed automatically.
 - **Structured Logging & Pre-Flight Diagnostics (`river-analysis doctor`):**
   - Centralized `river_analysis` logger with `--log-level`, `--log-file`, automatic per-run `GpMessages/<ToolName>_*.log` trace logs in ArcGIS Pro, and `river-analysis doctor [--check-network] [--json]` pre-flight verification.
 - **AI Coding Agent Skills:**

@@ -4,8 +4,8 @@
 
 | Version | Supported | Notes |
 | :--- | :--- | :--- |
-| `1.x` (`main`) | Yes | Active maintenance and security updates |
-| `< 1.0` | No | Pre-V1 legacy branches are no longer maintained |
+| `0.1.x` (`main`, Alpha) | Yes | Active maintenance and security updates |
+| Legacy pre-refactor archive | No | Unreleased legacy code is not maintained |
 
 ---
 
@@ -19,7 +19,7 @@ Instead, please report them privately using one of these channels:
    Open a private advisory directly at:
    <https://github.com/korporalK/RiverAnalysisTool/security/advisories/new>
 2. **Direct Email:**
-   Send an encrypted or plain-text report to **Raihan Ahmad Khan** at `raihanahmadkhan@gmail.com` with the subject `[SECURITY] RiverAnalysisTool: <short summary>`.
+   Send an encrypted or plain-text report to **Aadil Hamid Ganie** (`aadilhamid3079@gmail.com`) and **Raihan Ahmad Khan** (`raihanahmadkhan@gmail.com`) with the subject `[SECURITY] RiverAnalysisTool: <short summary>`.
 
 Please include:
 - A clear description of the vulnerability and potential impact.

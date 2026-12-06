@@ -1,22 +1,20 @@
-# River Analysis Toolset — Agent Instructions
+# RiverAnalysisTool Agent Guide
 
-## Canonical Skill
+## Route by Task
 
-For running or troubleshooting the 3-part River Analysis suite (`river-analysis` CLI, `river_analysis` Python library, or `RiverAnalysisTools.pyt` ArcGIS Pro toolbox — bankline extraction, bankline change analysis, morphometrics, fluvial dynamics, migration forecasting, summary reporting, or diagnostics), read [`.agents/skills/river-analysis/SKILL.md`](.agents/skills/river-analysis/SKILL.md) first and load its `references/` on demand.
+- **Run or troubleshoot the suite** (extraction, bank change, morphometrics, dynamics, forecasting, reporting, `doctor`): read [`.agents/skills/river-analysis/SKILL.md`](.agents/skills/river-analysis/SKILL.md).
+- **Plan, verify, update toolbox/docs, open PRs, or publish releases**: read [`docs/agents/operations.md`](docs/agents/operations.md).
+- **Code, plain-language docs, versioning, and test markers**: read [`CODING_STANDARDS.md`](CODING_STANDARDS.md).
+- **Domain glossary and canonical field names**: read [`CONTEXT.md`](CONTEXT.md).
+- **GitHub issues and triage labels**: read [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md) and [`docs/agents/triage-labels.md`](docs/agents/triage-labels.md).
 
-## Repository Map & Domain Context
+## Workspace Map
 
-- **`CONTEXT.md`** — Domain glossary (read vocabulary before naming concepts or tickets).
-- **`CODING_STANDARDS.md`** — Standards for code review, versioning (`docs/VERSIONING.md`), and testing.
-- **`src/river_analysis/`** — Zero-ArcPy open-source library (`extraction.py`, `change.py`, `morphometrics.py`, `dynamics.py`, `forecasting.py`, `reporting.py`, `pipeline.py`, `config.py`, `credentials.py`, `io.py`, `cli.py`).
-- **`toolbox/RiverAnalysisTools.pyt` + `toolbox/RiverAnalysisTools*.pyt.xml`** — ArcGIS Pro Python Toolbox wrapping `river_analysis` (Tools 1.1–3.2).
-- **`scripts/`** — User helpers at root (`setup_env.bat`, `setup_environment.py`, `run_toolbox_cli.py`), ArcPy engine fallbacks in `scripts/arcpy_engines/`, multi-reach pipelines in `scripts/pipelines/`, and build/test/release tools in `scripts/dev/`.
-- **`tests/`** — Categorized pytest suite (`python scripts/dev/run_tests.py --affected` or `--group fast` during local development; full parallel `ci` suite runs on PRs in GitHub Actions).
-- **`GpMessages/`** — Per-run ArcGIS Pro execution debug logs (generated at runtime; do not commit).
+- `src/river_analysis/` — Zero-ArcPy open-source library and `river-analysis` CLI (`pyproject.toml` holds the authoritative version).
+- `toolbox/` — ArcGIS Pro Python Toolbox (`RiverAnalysisTools.pyt`) and synchronized `.pyt.xml` help files.
+- `scripts/` — Setup/CLI helpers at root; ArcPy fallback engines (`arcpy_engines/`), corridor runners (`pipelines/`), and docs/packaging/test tooling (`dev/`).
+- `tests/` — Pytest suite (`python scripts/dev/run_tests.py --affected` or `--group fast` while iterating).
 
-## Conventions
+## Core Boundary
 
-- Keep `src/river_analysis/` strictly zero-ArcPy; ArcPy-specific glue belongs in `toolbox/RiverAnalysisTools.pyt` and `scripts/arcpy_engines/`.
-- Run `river-analysis doctor` to validate dependencies and GDAL/OGR drivers before debugging runtime errors.
-- During iteration, run only affected/fast tests (`python scripts/dev/run_tests.py --affected` or `--group fast`); reserve the full suite (`--group ci`) for final pre-PR checks and CI.
-- Track issues on GitHub (`docs/agents/issue-tracker.md`) using `docs/agents/triage-labels.md` and `docs/agents/domain.md`.
+Keep `src/river_analysis/` strictly free of `arcpy` imports; place ArcGIS Pro GUI adapters and ArcPy code in `toolbox/RiverAnalysisTools.pyt` and `scripts/arcpy_engines/`.

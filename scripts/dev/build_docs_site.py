@@ -440,7 +440,7 @@ def render_sidebar(active_url: str, tools: Sequence[Dict[str, Any]], site_root: 
       <div class="nav-section">
         <div class="nav-section-title">ArcGIS Pro Tool Reference</div>
         <ul class="nav-list">
-          {link("tools/index.html", "All 7 Tools", icon_name="wrench")}
+          {link("tools/index.html", "All Tools", icon_name="wrench")}
         </ul>
         {"".join(groups_html)}
       </div>
@@ -585,9 +585,9 @@ def render_page(
 def build_index_page(tb: Dict[str, Any]) -> Tuple[str, List[Tuple[str, str, int]]]:
     toc = [
         ("start-where-you-are", "Choose Your Setup", 2),
-        ("pipeline-flow", "How the 3 Parts Connect", 2),
-        ("three-parts", "What Each Part Does", 2),
-        ("toolbox-matrix", "All 7 Tools at a Glance", 2),
+        ("pipeline-flow", "How the Workflow Connects", 2),
+        ("three-parts", "Workflow Stages", 2),
+        ("toolbox-matrix", "Tools at a Glance", 2),
     ]
     tool_rows = []
     for t in tb["tools"]:
@@ -601,7 +601,7 @@ def build_index_page(tb: Dict[str, Any]) -> Tuple[str, List[Tuple[str, str, int]
         )
 
     pipeline_mermaid = _mermaid_card(
-        "How the 3-Part Workflow Connects",
+        "How the Workflow Connects",
         """
 flowchart TB
     IN["Guide Polyline (UTM)<br/>+ Target Years"]:::input
@@ -618,8 +618,8 @@ flowchart TB
       direction LR
       T21["Tool 2.1: Bank Change<br/>Baseline · Transects · Rates"]:::part2
       T22["Tool 2.2: Custom Periods<br/>(Optional Sub-Intervals)"]:::part2
-      T23["Tool 2.3: Morphometrics<br/>29 Shape &amp; Curvature Fields"]:::part2
-      T24["Tool 2.4: Channel Dynamics<br/>14 Regimes · 5 Hazard Levels"]:::part2
+      T23["Tool 2.3: Morphometrics<br/>Shape &amp; Curvature Metrics"]:::part2
+      T24["Tool 2.4: Channel Dynamics<br/>Channel Regimes · Stability Hazard"]:::part2
       T21 --> T22
       T21 --> T23 --> T24
     end
@@ -627,7 +627,7 @@ flowchart TB
     subgraph P3 ["Part 3 — Forecast &amp; Report"]
       direction LR
       T31["Tool 3.1: Migration Forecaster<br/>Future Banks · 68%/95% Corridors"]:::part3
-      T32["Tool 3.2: Summary &amp; Insights<br/>5 Summary Tables · 8 Charts"]:::part3
+      T32["Tool 3.2: Summary &amp; Insights<br/>Summary Tables · Diagnostic Charts"]:::part3
       T31 --> T32
     end
 
@@ -653,11 +653,11 @@ flowchart TB
       <div class="hero-inner">
         <span class="hero-eyebrow">River Bankline Extraction, Change Analysis &amp; Migration Forecasting</span>
         <h1>RiverAnalysisTool Documentation</h1>
-        <p>Extract annual river banklines from free Sentinel-2 and Landsat imagery, measure historical bank erosion and 29 channel shape metrics, and forecast future river migration with calibrated uncertainty corridors—using the same math in <strong>ArcGIS Pro</strong> and standalone <strong>Python / CLI</strong>.</p>
+        <p>Extract annual river banklines from free Sentinel-2 and Landsat imagery, measure historical bank erosion and channel shape metrics, and forecast future river migration with calibrated uncertainty corridors—using the same math in <strong>ArcGIS Pro</strong> and standalone <strong>Python / CLI</strong>.</p>
         <div class="hero-actions">
           <a class="btn-primary" href="getting-started.html">{_icon("compass", size=15)} Getting Started</a>
           <a class="btn-secondary" href="workflow.html">{_icon("workflow-diagram", size=15)} How It Works</a>
-          <a class="btn-secondary" href="tools/index.html">{_icon("wrench", size=15)} All 7 Tools</a>
+          <a class="btn-secondary" href="tools/index.html">{_icon("wrench", size=15)} Tool Reference</a>
           <a class="btn-secondary" href="examples-and-benchmarks.html">{_icon("graph-time-series", size=15)} Benchmarks</a>
           <a class="btn-secondary" href="support-and-issues.html">{_icon("debug", size=15)} Report an Issue</a>
         </div>
@@ -665,10 +665,10 @@ flowchart TB
     </section>
 
     <div class="stat-grid">
-      <div class="stat-card"><div class="stat-value">3 Parts / 7 Tools</div><div class="stat-label">Extract, Measure, and Forecast</div></div>
-      <div class="stat-card"><div class="stat-value">{tb['total_params']} Parameters</div><div class="stat-label">Synced 1:1 with .pyt &amp; 8 .pyt.xml files</div></div>
+      <div class="stat-card"><div class="stat-value">ArcGIS Pro + Python</div><div class="stat-label">Same math in desktop GUI, CLI, and Python</div></div>
       <div class="stat-card"><div class="stat-value">No Login Needed</div><div class="stat-label">Free Sentinel-2 (10 m) &amp; Landsat (30 m) STAC</div></div>
-      <div class="stat-card"><div class="stat-value">0.0% CRS Bias</div><div class="stat-label">Automatic local metric UTM projection</div></div>
+      <div class="stat-card"><div class="stat-value">Local Metric UTM</div><div class="stat-label">Automatic projection prevents latitude distortion</div></div>
+      <div class="stat-card"><div class="stat-value">Wide Format Support</div><div class="stat-label">GeoPackage, FileGDB, Shapefile, GeoJSON, FlatGeobuf, CSV/Excel</div></div>
     </div>
 
     <h2 id="start-where-you-are">Choose Your Setup</h2>
@@ -714,11 +714,11 @@ pipe.run_post_extraction_suite(
       </div>
     </div>
 
-    <h2 id="pipeline-flow">How the 3 Parts Connect</h2>
+    <h2 id="pipeline-flow">How the Workflow Connects</h2>
     <p>Each stage creates structured vector or table outputs used directly by the next tool. See the <a href="workflow.html">Workflow &amp; Architecture</a> page for step-by-step details of what happens inside each stage.</p>
     {pipeline_mermaid}
 
-    <h2 id="three-parts">What Each Part Does</h2>
+    <h2 id="three-parts">Workflow Stages</h2>
     <div class="card-grid">
       <div class="calcite-card">
         <h3>{_icon("satellite-2", size=17)} Part 1 — Extract (Tool 1.1)</h3>
@@ -727,17 +727,17 @@ pipe.run_post_extraction_suite(
       </div>
       <div class="calcite-card teal">
         <h3>{_icon("layers", size=17)} Part 2 — Measure (Tools 2.1–2.4)</h3>
-        <p>Creates a width-scaled baseline and non-crossing transects, computes bank movement rates (<code>NBM</code>, <code>EPR</code>, <code>LRR</code>, <code>WLR</code>), custom intervals, 29 shape metrics (<code>Normal_Width_m</code>, <code>Rc/W</code>), and 14 channel regimes.</p>
+        <p>Creates a width-scaled baseline and non-crossing transects, computes bank movement rates (<code>NBM</code>, <code>EPR</code>, <code>LRR</code>, <code>WLR</code>), custom intervals, channel shape metrics (<code>Normal_Width_m</code>, <code>Rc/W</code>), and fluvial regimes.</p>
         <a href="tools/2-1-river-bank-change-analysis.html">Tool 2.1 Reference &rarr;</a>
       </div>
       <div class="calcite-card">
         <h3>{_icon("graph-time-series", size=17)} Part 3 — Forecast &amp; Report (Tools 3.1–3.2)</h3>
-        <p>Predicts future banklines, centerlines, and channel polygons using coupled <code>C &plusmn; W/2</code> models, calibrated <strong>CQR</strong> 68%/95% setback corridors, 3-level risk zones, 5 summary tables, and 8 diagnostic charts (300 DPI).</p>
+        <p>Predicts future banklines, centerlines, and channel polygons using coupled <code>C &plusmn; W/2</code> models, calibrated <strong>CQR</strong> 68%/95% setback corridors, risk zones, summary tables, and 300 DPI charts.</p>
         <a href="tools/3-1-river-migration-forecaster.html">Tool 3.1 Reference &rarr;</a>
       </div>
     </div>
 
-    <h2 id="toolbox-matrix">All 7 Tools at a Glance</h2>
+    <h2 id="toolbox-matrix">Tools at a Glance</h2>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Tool</th><th>ArcGIS Pro Tool Name</th><th>CLI Command</th><th>Parameters</th></tr></thead>
@@ -894,7 +894,7 @@ def build_workflow_page() -> Tuple[str, List[Tuple[str, str, int]]]:
     ]
 
     architecture_mermaid = _mermaid_card(
-        "End-to-End Data & Layer Flow Across All 7 Tools",
+        "End-to-End Data & Layer Flow",
         """
 flowchart TB
     G["Guide Polyline (UTM)<br/>+ Target Years"]:::input --> T1["Tool 1.1: Extract<br/>Cloud STAC / Local Rasters"]:::part1
@@ -904,13 +904,13 @@ flowchart TB
     L1 --> T21["Tool 2.1: Bank Change<br/>Baseline · Transects · Rates"]:::part2
     T21 --> BTI["Baseline · Transects · Intersects"]:::output
     BTI --> T22["Tool 2.2: Custom Periods<br/>Adds Sub-Period NBM / EPR"]:::part2
-    BTI --> T23["Tool 2.3: Morphometrics<br/>Adds 29 Shape &amp; Curvature Fields"]:::part2
-    T23 --> T24["Tool 2.4: Channel Dynamics<br/>Adds 14 Regimes &amp; 5 Hazard Levels"]:::part2
+    BTI --> T23["Tool 2.3: Morphometrics<br/>Adds Shape &amp; Curvature Fields"]:::part2
+    T23 --> T24["Tool 2.4: Channel Dynamics<br/>Adds Regimes &amp; Hazard Ratings"]:::part2
 
     T23 --> T31["Tool 3.1: Migration Forecaster<br/>Coupled C +/- W/2 + CQR Corridors"]:::part3
     T24 --> T31
     T31 --> FC["Forecast Banklines · Centerlines<br/>Polygons · 68%/95% Hazard Corridors"]:::output
-    T24 --> T32["Tool 3.2: Summary &amp; Insights<br/>5 Summary Tables · 8 Charts (300 DPI)"]:::part3
+    T24 --> T32["Tool 3.2: Summary &amp; Insights<br/>Summary Tables · 300 DPI Charts"]:::part3
     T31 --> T32
 """,
         subtitle="Tools 2.2, 2.3, and 2.4 add new fields directly to the Transects layer created by Tool 2.1.",
@@ -1043,8 +1043,8 @@ flowchart TB
         <tbody>
           <tr><td><strong>2.1 Bank Change Analysis</strong></td><td>Width-scaled baseline, non-crossing transects, <code>NBM</code>, <code>EPR</code>, <code>LRR</code>, <code>WLR</code> (with m/yr SE)</td><td>Fixed-width baselines self-intersect on sharp bends; width-scaled baselines work cleanly from 40 m creeks to 10 km braided rivers.</td></tr>
           <tr><td><strong>2.2 Custom Period Change</strong><br/><em>(Optional)</em></td><td>Sub-period <code>NBM</code>, <code>EPR</code>, and Level-of-Detection (<code>LoD</code>) flags</td><td>Isolates abrupt shifts before vs. after dam closure, barrage construction, or a major flood.</td></tr>
-          <tr><td><strong>2.3 Morphometrics</strong></td><td>29 fields: <code>Normal_Width_m</code>, curvature, Hickin–Nanson <code>Rc/W</code>, sinuosity, <code>Asymmetry_Ratio</code>, speed, acceleration, upstream lags</td><td>Separates symmetrical widening from true lateral shift and flags bends in the active outer-bank erosion zone (<code>2.0 &lt;= Rc/W &lt;= 3.2</code>).</td></tr>
-          <tr><td><strong>2.4 Channel Dynamics</strong></td><td>14 channel regimes + 5-level Bank Stability Hazard rating using <code>LoD = hypot(u1, u2)</code></td><td>Prevents sub-pixel sensor noise from being flagged as real erosion or narrowing.</td></tr>
+          <tr><td><strong>2.3 Morphometrics</strong></td><td>Planform shape &amp; kinematics: <code>Normal_Width_m</code>, curvature, Hickin–Nanson <code>Rc/W</code>, sinuosity, <code>Asymmetry_Ratio</code>, speed, acceleration, upstream lags</td><td>Separates symmetrical widening from true lateral shift and flags bends in the active outer-bank erosion zone (<code>2.0 &lt;= Rc/W &lt;= 3.2</code>).</td></tr>
+          <tr><td><strong>2.4 Channel Dynamics</strong></td><td>Fluvial regime classification + Bank Stability Hazard rating using <code>LoD = hypot(u1, u2)</code></td><td>Prevents sub-pixel sensor noise from being flagged as real erosion or narrowing.</td></tr>
         </tbody>
       </table>
     </div>
@@ -1052,7 +1052,7 @@ flowchart TB
     <h2 id="part3-forecasting">Part 3: Forecasting &amp; Reporting (Tools 3.1–3.2)</h2>
     <ol>
       <li><strong>Tool 3.1 (Migration Forecaster):</strong> Trains coupled Centerline + Log-Width models (<code>Persistence</code>, <code>Ridge</code>, <code>Random Forest</code>, <code>HistGBR</code>, <code>Kinematic Kalman Filter</code>, <code>MLP</code>) using 5-fold spatial cross-validation. Outputs future banklines, centerlines, channel polygons, 68%/95% <strong>Conformalized Quantile Regression (CQR)</strong> setback corridors, and 3-level risk zones.</li>
-      <li><strong>Tool 3.2 (Summary &amp; Visual Insights):</strong> Compiles 5 summary tables and up to 8 diagnostic charts (300 DPI) ready for reports or papers.</li>
+      <li><strong>Tool 3.2 (Summary &amp; Visual Insights):</strong> Compiles summary tables and 300 DPI diagnostic charts ready for reports or papers.</li>
     </ol>
 
     <h2 id="troubleshooting">Common Issues &amp; Fixes</h2>
@@ -1197,7 +1197,7 @@ def build_tools_index_page(tb: Dict[str, Any]) -> Tuple[str, List[Tuple[str, str
 
     body = f"""
     <h1 class="page-title">ArcGIS Pro Geoprocessing Tool Reference</h1>
-    <p class="page-lead">Auto-generated directly from <code>toolbox/RiverAnalysisTools.pyt</code> and all 8 synchronized <code>toolbox/RiverAnalysisTools*.pyt.xml</code> files ({len(tb['tools'])} tools, {tb['total_params']} total parameters).</p>
+    <p class="page-lead">Parameter reference generated directly from <code>toolbox/RiverAnalysisTools.pyt</code> and its synchronized <code>toolbox/RiverAnalysisTools*.pyt.xml</code> help files.</p>
 
     <h2 id="toolset-overview">ArcGIS Pro Toolset Organization</h2>
     <div class="card-grid">
@@ -1207,7 +1207,7 @@ def build_tools_index_page(tb: Dict[str, Any]) -> Tuple[str, List[Tuple[str, str
     <h2 id="arcgis-help-behavior">How ArcGIS Pro Tool Help Connects Here</h2>
     <div class="calcite-notice">
       <div class="calcite-notice-title">{_icon("information", size=16)} Local Tooltips + Anchored Online Deep Links</div>
-      In ArcGIS Pro, clicking the <strong>?</strong> help button on any custom Python toolbox (<code>.pyt</code>) opens ArcGIS Pro's built-in local HTML rendering of the companion <code>.pyt.xml</code> metadata (ArcGIS Pro reserves direct external URL redirection for Esri system tools). RiverAnalysisTool pairs full offline <code>.pyt.xml</code> tooltips with direct anchored links in every tool summary and all 119 parameter tooltips that jump straight to the matching section on this site.
+      In ArcGIS Pro, clicking the <strong>?</strong> help button on any custom Python toolbox (<code>.pyt</code>) opens ArcGIS Pro's built-in local HTML rendering of the companion <code>.pyt.xml</code> metadata (ArcGIS Pro reserves direct external URL redirection for Esri system tools). RiverAnalysisTool pairs offline <code>.pyt.xml</code> tooltips with direct links in each tool summary and parameter tooltip that jump to the matching section on this site.
     </div>
 
     <h2 id="gui-design">Expanded-by-Default GUI Design</h2>
@@ -1439,10 +1439,10 @@ def build_cli_and_python_page() -> Tuple[str, List[Tuple[str, str, int]]]:
           <tr><td>Part 1</td><td><code>river-analysis extract</code></td><td>Tool 1.1</td><td>9-Step Polygon-First river extraction via Cloud STAC, Direct Download, or Local Tiles</td></tr>
           <tr><td>Part 2</td><td><code>river-analysis change</code></td><td>Tool 2.1</td><td>Scale-invariant baseline, non-crossing transects &amp; migration rates</td></tr>
           <tr><td>Part 2</td><td><code>river-analysis custom-period</code></td><td>Tool 2.2</td><td>Pairwise &amp; event-driven sub-period NBM/EPR/LoD change</td></tr>
-          <tr><td>Part 2</td><td><code>river-analysis morphometrics</code></td><td>Tool 2.3</td><td>29 planform morphodynamic &amp; kinematic fields (Rc/W, Normal_Width_m)</td></tr>
-          <tr><td>Part 2</td><td><code>river-analysis dynamics</code></td><td>Tool 2.4</td><td>Physical-LoD 14-regime classification &amp; 5-tier stability hazards</td></tr>
+          <tr><td>Part 2</td><td><code>river-analysis morphometrics</code></td><td>Tool 2.3</td><td>Planform morphodynamic &amp; kinematic fields (Rc/W, Normal_Width_m)</td></tr>
+          <tr><td>Part 2</td><td><code>river-analysis dynamics</code></td><td>Tool 2.4</td><td>Physical-LoD fluvial regime classification &amp; stability hazards</td></tr>
           <tr><td>Part 3</td><td><code>river-analysis forecast</code></td><td>Tool 3.1</td><td>Strictly causal coupled C&plusmn;W/2 ML/KF forecasting &amp; CQR corridors</td></tr>
-          <tr><td>Part 3</td><td><code>river-analysis summarize</code></td><td>Tool 3.2</td><td>5 summary tables &amp; 8 diagnostic charts (300 DPI)</td></tr>
+          <tr><td>Part 3</td><td><code>river-analysis summarize</code></td><td>Tool 3.2</td><td>Summary tables &amp; 300 DPI diagnostic charts</td></tr>
           <tr><td>Diagnostics</td><td><code>river-analysis doctor</code></td><td>—</td><td>Pre-flight package, GDAL driver, write-access &amp; STAC network checks</td></tr>
           <tr><td>Diagnostics</td><td><code>river-analysis check-credentials</code></td><td>—</td><td>Inspects resolved CDSE/USGS/Planetary Computer credentials (redacted)</td></tr>
         </tbody>
@@ -1450,7 +1450,7 @@ def build_cli_and_python_page() -> Tuple[str, List[Tuple[str, str, int]]]:
     </div>
 
     <h2 id="python-pipeline"><code>RiverPipeline</code> Python API (Zero ArcPy)</h2>
-    <p><code>RiverPipeline</code> orchestrates all 7 tools seamlessly into a GeoPackage (<code>.gpkg</code>) or OpenFileGDB (<code>.gdb</code>):</p>
+    <p><code>RiverPipeline</code> runs the full workflow into a GeoPackage (<code>.gpkg</code>) or OpenFileGDB (<code>.gdb</code>):</p>
     <div class="code-tabs-box">
       <div class="code-tabs-header" role="tablist">
         <button type="button" class="code-tab-btn active" data-tab-target="py-suite" role="tab" aria-selected="true">One-Call Suite (Parts 2–3)</button>
@@ -1600,7 +1600,7 @@ cp -r .agents/skills/river-analysis ~/.claude/skills/</code></pre>
     <p>Topic-specific guides live under <code>.agents/skills/river-analysis/references/</code>:</p>
     <div class="card-grid">
       <div class="calcite-card"><h3><code>extraction.md</code></h3><p>Part 1 Cloud STAC, Direct Download, Local Tiles, River Config, and corridor tiling.</p></div>
-      <div class="calcite-card teal"><h3><code>analysis.md</code></h3><p>Part 2 bank change, custom periods, 29 shape metrics, LoD, and 14 channel regimes.</p></div>
+      <div class="calcite-card teal"><h3><code>analysis.md</code></h3><p>Part 2 bank change, custom periods, morphometrics, LoD, and channel regimes.</p></div>
       <div class="calcite-card"><h3><code>forecasting.md</code></h3><p>Part 3 coupled ML/Kalman forecasting, CQR corridors, summary tables, and charts.</p></div>
       <div class="calcite-card teal"><h3><code>troubleshooting.md</code></h3><p><code>river-analysis doctor</code>, credentials, GeoPackage layer names, and <code>GpMessages/</code> logs.</p></div>
     </div>
@@ -1918,9 +1918,9 @@ def build_attribution_and_license_page() -> Tuple[str, List[Tuple[str, str, int]
         <thead><tr><th>Component</th><th>Official Identifier</th><th>Notes</th></tr></thead>
         <tbody>
           <tr><td><strong>Platform &amp; Brand</strong></td><td><strong>RiverAnalysisTool</strong></td><td>Use the full name in prose, papers, and UI references (avoid informal acronyms).</td></tr>
-          <tr><td><strong>ArcGIS Pro Toolbox</strong></td><td><code>toolbox/RiverAnalysisTools.pyt</code></td><td>Toolbox alias <code>RiverAnalysisTools</code> across Parts 1–3 (7 tools).</td></tr>
+          <tr><td><strong>ArcGIS Pro Toolbox</strong></td><td><code>toolbox/RiverAnalysisTools.pyt</code></td><td>Toolbox alias <code>RiverAnalysisTools</code> for ArcGIS Pro 3.x+.</td></tr>
           <tr><td><strong>Python Library &amp; CLI</strong></td><td><code>river_analysis</code> / <code>river-analysis</code></td><td>PyPI / PEP 621 package name <code>river-analysis</code> (zero ArcPy).</td></tr>
-          <tr><td><strong>Author</strong></td><td>Raihan Ahmad Khan</td><td>Contact: <code>raihanahmadkhan@gmail.com</code></td></tr>
+          <tr><td><strong>Authors</strong></td><td>Aadil Hamid Ganie<br/>Raihan Ahmad Khan</td><td>Contacts: <code>aadilhamid3079@gmail.com</code><br/><code>raihanahmadkhan@gmail.com</code></td></tr>
         </tbody>
       </table>
     </div>
@@ -1940,7 +1940,7 @@ def build_attribution_and_license_page() -> Tuple[str, List[Tuple[str, str, int]
             <td><strong>Datasets, Docs, Figures &amp; Benchmarks</strong><br/>(<code>sample_data/</code>, <code>rivers/</code>, <code>docs/</code>, <code>docs_site/</code>, <code>outputs/</code>)</td>
             <td><a href="{GITHUB_REPO_URL}/blob/main/LICENSE-DATA" target="_blank" rel="noopener"><strong>CC BY-SA 4.0</strong></a></td>
             <td><strong>Allowed</strong></td>
-            <td>Credit Raihan Ahmad Khan &amp; RiverAnalysisTool, link to CC BY-SA 4.0, indicate any changes made, and distribute adapted data/docs under CC BY-SA 4.0.</td>
+            <td>Credit Aadil Hamid Ganie, Raihan Ahmad Khan, and RiverAnalysisTool, link to CC BY-SA 4.0, indicate any changes made, and distribute adapted data/docs under CC BY-SA 4.0.</td>
           </tr>
         </tbody>
       </table>
@@ -1950,7 +1950,7 @@ def build_attribution_and_license_page() -> Tuple[str, List[Tuple[str, str, int]
     <div class="calcite-notice success">
       <div class="calcite-notice-title">{_icon("check-circle", size=16)} What You Must Do When Using or Modifying RiverAnalysisTool</div>
       <ol style="margin:6px 0 0;padding-left:20px;">
-        <li><strong>Attribute Both Tool and Data:</strong> Cite <strong>Raihan Ahmad Khan</strong>, <strong>RiverAnalysisTool</strong>, and the repository URL (<code>{GITHUB_REPO_URL}</code>) in publications, commercial deliverables, maps, and web services.</li>
+        <li><strong>Attribute Both Tool and Data:</strong> Cite <strong>Aadil Hamid Ganie</strong>, <strong>Raihan Ahmad Khan</strong>, <strong>RiverAnalysisTool</strong>, and the repository URL (<code>{GITHUB_REPO_URL}</code>) in publications, commercial deliverables, maps, and web services.</li>
         <li><strong>Disclose Modifications Clearly:</strong> State prominently that you modified the software or datasets, including the date and summary of changes (see <a href="{GITHUB_REPO_URL}/blob/main/NOTICE" target="_blank" rel="noopener"><code>NOTICE</code></a>).</li>
         <li><strong>Share Derivatives &amp; Report Changes Upstream:</strong> Make modified source code (AGPL-3.0) and adapted datasets/docs (CC BY-SA 4.0) available under the same licenses, and notify the maintainers by opening a Pull Request or submitting the <a href="{GITHUB_REPO_URL}/issues/new?template=downstream_modification.yml" target="_blank" rel="noopener">Report Downstream Modification</a> form.</li>
       </ol>
@@ -1960,11 +1960,11 @@ def build_attribution_and_license_page() -> Tuple[str, List[Tuple[str, str, int]
     <p>GitHub also exposes these details directly via the repository's <a href="{GITHUB_REPO_URL}/blob/main/CITATION.cff" target="_blank" rel="noopener"><code>CITATION.cff</code></a> ("Cite this repository").</p>
 
     <h3>APA / Plain Text Citation</h3>
-    <pre class="wrap-pre" data-lang="Citation"><code id="cite-apa-text">Khan, R. A. (2026). RiverAnalysisTool: River Bankline Extraction, Morphometric Analysis, and Migration Forecasting (Version {html.escape(_read_package_version())}) [Software and Datasets]. GitHub. https://github.com/korporalK/RiverAnalysisTool</code></pre>
+    <pre class="wrap-pre" data-lang="Citation"><code id="cite-apa-text">Ganie, A. H., &amp; Khan, R. A. (2026). RiverAnalysisTool: River Bankline Extraction, Morphometric Analysis, and Migration Forecasting (Version {html.escape(_read_package_version())}) [Software and Datasets]. GitHub. https://github.com/korporalK/RiverAnalysisTool</code></pre>
 
     <h3>BibTeX</h3>
-    <pre data-lang="BibTeX"><code class="language-bibtex">@software{{khan2026riveranalysistool,
-  author       = {{Khan, Raihan Ahmad}},
+    <pre data-lang="BibTeX"><code class="language-bibtex">@software{{ganie2026riveranalysistool,
+  author       = {{Ganie, Aadil Hamid and Khan, Raihan Ahmad}},
   title        = {{RiverAnalysisTool: River Bankline Extraction, Morphometric Analysis, and Migration Forecasting}},
   version      = {{{html.escape(_read_package_version())}}},
   year         = {{2026}},
@@ -2202,7 +2202,7 @@ def build_site(out_dir: Path, repo_root: Path = REPO_ROOT) -> Dict[str, Any]:
 
     # Tool Reference index & 7 tool pages
     ti_body, ti_toc = build_tools_index_page(tb)
-    write_page("tools/index.html", "ArcGIS Pro Tool Reference", "Overview of all 7 ArcGIS Pro geoprocessing tools and 119 parameters across 3 Parts.", [("Home", "index.html"), ("Tool Reference", None)], ti_body, ti_toc, "Toolset")
+    write_page("tools/index.html", "ArcGIS Pro Tool Reference", "Reference for all ArcGIS Pro geoprocessing tools and their parameters.", [("Home", "index.html"), ("Tool Reference", None)], ti_body, ti_toc, "Toolset")
 
     for i, tool in enumerate(tools):
         prev_tool = tools[i - 1] if i > 0 else None

@@ -1,8 +1,8 @@
 Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
 ===========================================================================
 
-Copyright (c) 2024-2026 Raihan Ahmad Khan (raihanahmadkhan@gmail.com)
-Project: RiverAnalysisTool (`river_analysis` / `RiverAnalysisTools.pyt`)
+Copyright (c) 2024-2026 Aadil Hamid Ganie (aadilhamid3079@gmail.com), Raihan Ahmad Khan (raihanahmadkhan@gmail.com)
+Project: RiverAnalysisTool (`river_analysis` / `toolbox/RiverAnalysisTools.pyt`)
 Repository: https://github.com/korporalK/RiverAnalysisTool
 Documentation: https://korporalk.github.io/RiverAnalysisTool/
 
@@ -34,8 +34,8 @@ You are free to:
      purpose, even commercially.
 
 Under the following terms:
-  1. **Attribution** — You must give appropriate credit to Raihan Ahmad Khan
-     and RiverAnalysisTool (see `CITATION.cff` and `NOTICE`), provide a link
+  1. **Attribution** — You must give appropriate credit to Aadil Hamid Ganie,
+     Raihan Ahmad Khan, and RiverAnalysisTool (see `CITATION.cff` and `NOTICE`), provide a link
      to the license (`https://creativecommons.org/licenses/by-sa/4.0/`), and
      indicate if changes were made. You may do so in any reasonable manner,
      but not in any way that suggests the licensor endorses you or your use.

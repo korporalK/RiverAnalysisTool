@@ -2,15 +2,15 @@ NOTICE
 ======
 
 RiverAnalysisTool (`river_analysis` Python library, `river-analysis` CLI,
-and `RiverAnalysisTools.pyt` ArcGIS Pro Python Toolbox)
-Copyright (C) 2024-2026 Raihan Ahmad Khan (raihanahmadkhan@gmail.com)
+and `toolbox/RiverAnalysisTools.pyt` ArcGIS Pro Python Toolbox)
+Copyright (C) 2024-2026 Aadil Hamid Ganie (aadilhamid3079@gmail.com), Raihan Ahmad Khan (raihanahmadkhan@gmail.com)
 Repository: https://github.com/korporalK/RiverAnalysisTool
 Documentation: https://korporalk.github.io/RiverAnalysisTool/
 
 1. Dual Licensing Structure
 ---------------------------
-- **Software & Source Code** (`src/`, `scripts/`, `RiverAnalysisTools.pyt`,
-  `tests/`, build/CI scripts): Licensed under the **GNU Affero General
+- **Software & Source Code** (`src/`, `scripts/`, `toolbox/`,
+  `tests/`): Licensed under the **GNU Affero General
   Public License v3.0 (`AGPL-3.0-only`)**. See `LICENSE`.
 - **Datasets, Documentation, Figures & Benchmarks** (`sample_data/`,
   `rivers/`, `docs/`, `docs_site/`, `outputs/`): Licensed under **Creative
@@ -26,8 +26,8 @@ Any publication, report, product, web service, or derivative work that uses
 RiverAnalysisTool, its outputs, or its bundled datasets MUST include clear
 attribution to:
 
-  - **Author**: Raihan Ahmad Khan (`raihanahmadkhan@gmail.com`)
-  - **Software & Data**: RiverAnalysisTool (Version 1.0.0)
+  - **Authors**: Aadil Hamid Ganie (`aadilhamid3079@gmail.com`), Raihan Ahmad Khan (`raihanahmadkhan@gmail.com`)
+  - **Software & Data**: RiverAnalysisTool (see `CITATION.cff` and `pyproject.toml` for the current version)
   - **Repository / Docs**: https://github.com/korporalK/RiverAnalysisTool
     and https://korporalk.github.io/RiverAnalysisTool/
   - **Citation**: See `CITATION.cff` for formatted metadata and BibTeX.

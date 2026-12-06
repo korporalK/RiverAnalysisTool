@@ -10,7 +10,7 @@
 **RiverAnalysisTool** extracts annual river banklines from satellite imagery, measures historical bank erosion and channel shape changes, and forecasts future river migration.
 
 It runs with the same math and outputs in two ways:
-- **ArcGIS Pro Toolbox (`toolbox/RiverAnalysisTools.pyt`)** — 7 geoprocessing tools with built-in help and dialogs.
+- **ArcGIS Pro Toolbox (`toolbox/RiverAnalysisTools.pyt`)** — geoprocessing tools with built-in help and dialogs.
 - **Standalone Python Library & CLI (`river_analysis` / `river-analysis`)** — zero ArcPy required, powered by GDAL, Shapely, scikit-learn, and Matplotlib.
 
 **[Read the Full Documentation →](https://korporalk.github.io/RiverAnalysisTool/)** · **[How the Workflow Works →](https://korporalk.github.io/RiverAnalysisTool/workflow.html)** · **[Report an Issue →](https://github.com/korporalK/RiverAnalysisTool/issues/new/choose)**
@@ -19,13 +19,13 @@ It runs with the same math and outputs in two ways:
 
 ## What It Does
 
-RiverAnalysisTool is organized into **3 Parts (7 Tools)**. You can run the full chain from a single river guide line, or start directly at Part 2 if you already have banklines.
+Run the full workflow starting from a single river guide line, or start directly at historical change analysis if you already have banklines.
 
 | Part | Tools | Inputs | Outputs |
 | :--- | :--- | :--- | :--- |
 | **Part 1: Extract** | **1.1** Automated River Extractor | Guide polyline + years | Annual River Polygons (with islands), Left & Right Banklines, Centerlines |
-| **Part 2: Measure** | **2.1** Bank Change Analysis<br>**2.2** Custom Period Change<br>**2.3** Bankline Morphometrics<br>**2.4** Fluvial Regime & Dynamics | Multi-year Left & Right banklines | Non-crossing transects with NBM, EPR, LRR, WLR, channel widths, 29 shape/curvature metrics (`Rc/W`), 14 channel regimes, and 5-level stability hazard |
-| **Part 3: Forecast & Report** | **3.1** Migration Forecaster<br>**3.2** Summary & Visual Insights | Enriched transects + intersects + baseline | Future banklines, centerlines, channel polygons, 68%/95% uncertainty corridors, 5 summary tables, and 8 charts (300 DPI) |
+| **Part 2: Measure** | **2.1** Bank Change Analysis<br>**2.2** Custom Period Change<br>**2.3** Bankline Morphometrics<br>**2.4** Fluvial Regime & Dynamics | Multi-year Left & Right banklines | Non-crossing transects with NBM, EPR, LRR, WLR, channel widths, shape and curvature metrics (`Rc/W`), fluvial regimes, and stability hazard ratings |
+| **Part 3: Forecast & Report** | **3.1** Migration Forecaster<br>**3.2** Summary & Visual Insights | Enriched transects + intersects + baseline | Future banklines, centerlines, channel polygons, 68%/95% uncertainty corridors, summary tables, and 300 DPI charts |
 
 ---
 
@@ -109,7 +109,7 @@ Full agent setup and task prompts: [AI Coding Agents Guide](https://korporalk.gi
 
 | Resource | What It Covers |
 | :--- | :--- |
-| [Live Documentation Website](https://korporalk.github.io/RiverAnalysisTool/) | Interactive guides, workflow diagrams, and searchable reference for all 7 tools (119 parameters) |
+| [Live Documentation Website](https://korporalk.github.io/RiverAnalysisTool/) | Interactive guides, workflow diagrams, and searchable reference for every tool and parameter |
 | [Getting Started & Compatibility](https://korporalk.github.io/RiverAnalysisTool/getting-started.html) | Install steps, supported file formats, Cloud STAC setup, and optional credentials |
 | [How the Workflow Works](https://korporalk.github.io/RiverAnalysisTool/workflow.html) | Step-by-step data flow, the 9-step extraction process, and troubleshooting |
 | [Benchmarks & Known Limitations](https://korporalk.github.io/RiverAnalysisTool/examples-and-benchmarks.html) | Accuracy numbers, river case studies, and physical limits of optical extraction and 1D forecasting |
@@ -137,13 +137,13 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), [CODING_STANDARDS.md](CODING_STANDARDS.m
 - **Datasets, Docs & Figures (`sample_data/`, `rivers/`, `docs/`, `docs_site/`, `outputs/`):** [CC BY-SA 4.0](LICENSE-DATA)
 
 **Requirements when using or modifying RiverAnalysisTool:**
-1. **Credit both the tool and data:** Cite **Raihan Ahmad Khan** and **RiverAnalysisTool** (`https://github.com/korporalK/RiverAnalysisTool`). See [NOTICE](NOTICE) for satellite/DEM data credits.
+1. **Credit both the tool and data:** Cite **Aadil Hamid Ganie**, **Raihan Ahmad Khan**, and **RiverAnalysisTool** (`https://github.com/korporalK/RiverAnalysisTool`). See [NOTICE](NOTICE) for satellite/DEM data credits.
 2. **Share modifications:** Under AGPL-3.0 (including hosted/network services) and CC BY-SA 4.0, mark your changes clearly and share modified code/data under the same licenses.
 3. **Report changes upstream:** Open a Pull Request or use the [Downstream Modification Form](https://github.com/korporalK/RiverAnalysisTool/issues/new?template=downstream_modification.yml).
 
 ```bibtex
-@software{khan2026riveranalysistool,
-  author       = {Khan, Raihan Ahmad},
+@software{ganie2026riveranalysistool,
+  author       = {Ganie, Aadil Hamid and Khan, Raihan Ahmad},
   title        = {RiverAnalysisTool: River Bankline Extraction, Morphometric Analysis, and Migration Forecasting},
   version      = {0.1.0},
   year         = {2026},

@@ -15,10 +15,10 @@
   </toolbox>
   <dataIdInfo>
     <idCitation>
-      <resTitle>RiverAnalysisTools: 3-Part River Extraction, Morphometric Analysis &amp; Migration Forecasting Toolbox</resTitle>
+      <resTitle>RiverAnalysisTools: River Extraction, Morphometric Analysis &amp; Migration Forecasting Toolbox</resTitle>
     </idCitation>
-    <idPurp>ArcGIS Pro 3.x+ toolbox, CLI, and standalone Python library (`river_analysis`) organized into 3 Parts and 7 Tools: Part 1 extracts river polygons, banklines, and centerlines from free Sentinel-2 and Landsat imagery; Part 2 measures historical bank erosion, 29 shape metrics, and 14 channel regimes; Part 3 forecasts future migration and outputs summary tables and charts.</idPurp>
-    <idAbs>RiverAnalysisTools contains 7 geoprocessing tools organized into 3 Parts:
+    <idPurp>ArcGIS Pro 3.x+ toolbox, CLI, and standalone Python library (`river_analysis`): Part 1 extracts river polygons, banklines, and centerlines from free Sentinel-2 and Landsat imagery; Part 2 measures historical bank erosion, channel shape metrics, and fluvial regimes; Part 3 forecasts future migration and outputs summary tables and charts.</idPurp>
+    <idAbs>RiverAnalysisTools organizes geoprocessing tools into sequential workflow stages:
 Part 1 - River Bankline &amp; Polygon Extraction:
    - 1.1 Automated River Bankline, Polygon &amp; Centerline Extractor (RiverBodyExtractor)
 Part 2 - Historical Change &amp; Morphometric Analysis:
@@ -34,7 +34,7 @@ Online Documentation: https://korporalk.github.io/RiverAnalysisTool/
 Report an Issue / Feature Request: https://github.com/korporalK/RiverAnalysisTool/issues/new/choose
 Support &amp; Proofs Guide: https://korporalk.github.io/RiverAnalysisTool/support-and-issues.html
 License &amp; Attribution: Code under GNU AGPL-3.0 (LICENSE); bundled datasets &amp; docs under CC BY-SA 4.0 (LICENSE-DATA).
-Author: Raihan Ahmad Khan (raihanahmadkhan@gmail.com)</idAbs>
+Authors: Aadil Hamid Ganie (aadilhamid3079@gmail.com), Raihan Ahmad Khan (raihanahmadkhan@gmail.com)</idAbs>
     <searchKeys>
       <keyword>River Migration</keyword>
       <keyword>Geomorphology</keyword>
