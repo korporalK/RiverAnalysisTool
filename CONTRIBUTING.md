@@ -45,24 +45,20 @@ If you fix a bug, tune a river configuration, add a regional benchmark, or modif
    - Never commit secrets (`scripts/api_credentials.json`, API keys, tokens) or large local GIS artifacts (`.gdb/`, `*.aprx`, `data/`, `DEM_Cache/`).
 
 4. **Run Automated Tests & Verify Documentation Build**
+   - Review [`CODING_STANDARDS.md`](CODING_STANDARDS.md), [`CONTEXT.md`](CONTEXT.md), and [`docs/VERSIONING.md`](docs/VERSIONING.md).
+   - During development, run only the affected or fast tests locally (`python scripts/run_tests.py --affected` or `python scripts/run_tests.py --group fast`). Pull requests run the full parallel non-`local_data` test matrix automatically in GitHub Actions.
    ```bash
-   # Core zero-ArcPy library, native config, toolbox metadata, and parity tests
-   pytest -v \
-     tests/test_pylib_zero_arcpy.py \
-     tests/test_native_config_and_ux.py \
-     tests/test_toolbox_metadata_and_validation.py \
-     tests/test_pylib_vs_toolbox_parity.py
+   # Fast affected tests while developing
+   python scripts/run_tests.py --affected
 
-   # Unit, config, CRS, STAC, and logging tests
-   pytest -v \
-     tests/test_utils_config.py \
-     tests/test_utils_crs.py \
-     tests/test_nogee_pipeline.py \
-     tests/test_runtime_and_logging.py
+   # Fast core checks explicitly
+   python scripts/run_tests.py --group fast
 
-   # Documentation site build & zero-broken-link check
+   # Full CI non-local suite in parallel (requires GDAL)
+   python scripts/run_tests.py --group ci
+
+   # Documentation site build check
    python scripts/build_docs_site.py --out _site
-   pytest -v tests/test_docs_site_build.py
    ```
 
 5. **Open a Pull Request**

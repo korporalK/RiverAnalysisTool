@@ -149,6 +149,13 @@
   const mobileSearchBtn = document.getElementById("mobile-search-btn");
   const searchInput = document.getElementById("site-search-input");
   const searchResults = document.getElementById("site-search-results");
+  const srLiveRegion = document.getElementById("sr-live-region");
+
+  function announce(msg) {
+    if (srLiveRegion) {
+      srLiveRegion.textContent = msg;
+    }
+  }
 
   if (mobileSearchBtn && header && searchInput) {
     mobileSearchBtn.addEventListener("click", function () {
@@ -197,10 +204,29 @@
     });
   }
 
-  /* 5. Interactive Pathway Selector & Tabbed Code/Interface Blocks */
+  /* 5. Interactive Pathway Selector & Tabbed Code/Interface Blocks (+ Keyboard Arrows) */
+  function attachTabKeyboardNav(tabBtns) {
+    const arr = Array.from(tabBtns);
+    arr.forEach(function (btn, idx) {
+      btn.addEventListener("keydown", function (e) {
+        let nextIdx = -1;
+        if (e.key === "ArrowRight") nextIdx = (idx + 1) % arr.length;
+        else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + arr.length) % arr.length;
+        else if (e.key === "Home") nextIdx = 0;
+        else if (e.key === "End") nextIdx = arr.length - 1;
+        if (nextIdx >= 0) {
+          e.preventDefault();
+          arr[nextIdx].focus();
+          arr[nextIdx].click();
+        }
+      });
+    });
+  }
+
   document.querySelectorAll(".pathway-box").forEach(function (box) {
     const btns = box.querySelectorAll(".pathway-btn[data-pathway]");
     const panels = box.querySelectorAll(".pathway-panel[data-pathway]");
+    attachTabKeyboardNav(btns);
     btns.forEach(function (btn) {
       btn.addEventListener("click", function () {
         const target = btn.getAttribute("data-pathway");
@@ -218,6 +244,7 @@
   document.querySelectorAll(".code-tabs-box").forEach(function (box) {
     const btns = box.querySelectorAll(".code-tab-btn[data-tab-target]");
     const panels = box.querySelectorAll(".code-tab-panel[data-tab-id]");
+    attachTabKeyboardNav(btns);
     btns.forEach(function (btn) {
       btn.addEventListener("click", function () {
         const target = btn.getAttribute("data-tab-target");
@@ -310,6 +337,7 @@
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(function () {
           btn.textContent = "Copied";
+          announce("Copied to clipboard");
           setTimeout(function () {
             btn.textContent = defaultLabel;
           }, 1500);
@@ -446,11 +474,13 @@
     if (!query) {
       searchResults.classList.remove("open");
       searchResults.innerHTML = "";
+      if (searchInput) searchInput.setAttribute("aria-expanded", "false");
       return;
     }
     if (searchIndex === null) {
       searchResults.innerHTML = '<div class="search-empty">Loading search index...</div>';
       searchResults.classList.add("open");
+      if (searchInput) searchInput.setAttribute("aria-expanded", "true");
       loadSearchIndex();
       return;
     }
@@ -469,6 +499,8 @@
       searchResults.innerHTML =
         '<div class="search-empty">No matches for "' + escapeHtml(query) + '".</div>';
       searchResults.classList.add("open");
+      if (searchInput) searchInput.setAttribute("aria-expanded", "true");
+      announce("0 search results");
       return;
     }
     searchResults.innerHTML = top
@@ -499,6 +531,8 @@
       })
       .join("");
     searchResults.classList.add("open");
+    if (searchInput) searchInput.setAttribute("aria-expanded", "true");
+    announce(top.length + " search results shown");
   }
 
   if (searchInput && searchResults) {
@@ -517,6 +551,7 @@
         searchInput.focus();
       } else if (e.key === "Escape") {
         searchResults.classList.remove("open");
+        searchInput.setAttribute("aria-expanded", "false");
         if (header) header.classList.remove("header-search-open");
         searchInput.blur();
         closeDrawer();
@@ -525,6 +560,7 @@
     document.addEventListener("click", function (e) {
       if (!searchInput.contains(e.target) && !searchResults.contains(e.target)) {
         searchResults.classList.remove("open");
+        searchInput.setAttribute("aria-expanded", "false");
         if (
           header &&
           header.classList.contains("header-search-open") &&

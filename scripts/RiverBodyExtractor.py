@@ -23,6 +23,8 @@ Features:
 Author: Raihan Ahmad Khan / Antigravity
 """
 
+from __future__ import annotations
+
 import os
 import sys
 import re
@@ -44,6 +46,7 @@ try:
     import arcpy
     ARCPY_AVAILABLE = True
 except (ImportError, RuntimeError):
+    arcpy = None
     ARCPY_AVAILABLE = False
 
 try:
