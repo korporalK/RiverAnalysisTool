@@ -28,6 +28,16 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PYT_PATH = os.path.join(REPO_ROOT, "RiverAnalysisTools.pyt")
+DOCS_BASE_URL = "https://korporalk.github.io/RiverAnalysisTool"
+TOOL_DOC_SLUGS: Dict[str, str] = {
+    "RiverBodyExtractor": "1-1-river-body-extractor",
+    "RiverBankChangeAnalysis": "2-1-river-bank-change-analysis",
+    "CustomPeriodChangeCalculator": "2-2-custom-period-change-calculator",
+    "BanklineMorphometricsCalculator": "2-3-bankline-morphometrics-calculator",
+    "ChannelDynamicsCalculator": "2-4-channel-dynamics-calculator",
+    "RiverMigrationForecaster": "3-1-river-migration-forecaster",
+    "RiverSummaryStatistics": "3-2-river-summary-statistics",
+}
 
 
 def _load_pyt_module(pyt_path: str = PYT_PATH) -> Any:
@@ -1301,6 +1311,8 @@ def build_master_toolbox_xml(tool_count: int = 7) -> str:
         "Part 3 - Channel Migration Forecasting & Reporting:\n"
         "   - 3.1 River Channel Migration Forecaster (RiverMigrationForecaster)\n"
         "   - 3.2 Summary Statistics & Visual Insights (RiverSummaryStatistics)\n\n"
+        f"Online Documentation: {DOCS_BASE_URL}/\n"
+        "License & Attribution: Code under GNU AGPL-3.0 (LICENSE); bundled datasets & docs under CC BY-SA 4.0 (LICENSE-DATA).\n"
         "Author: Raihan Ahmad Khan (raihanahmadkhan@gmail.com)"
     )
 
@@ -1366,7 +1378,19 @@ def build_tool_xml_from_instance(tool_cls: Any) -> str:
         "tool",
         {"name": tool_name, "displayname": display_name, "toolboxalias": "RiverAnalysisTools"},
     )
-    ET.SubElement(tool_elem, "summary").text = TOOL_SUMMARIES[tool_name]
+    slug = TOOL_DOC_SLUGS[tool_name]
+    tool_url = f"{DOCS_BASE_URL}/tools/{slug}.html"
+    summary_online_block = (
+        '<p class="rat-online-doc"><b>Online Documentation:</b> '
+        f'<a href="{html.escape(tool_url)}" target="_blank">Open full {html.escape(display_name)} reference, workflow diagrams &amp; examples</a> '
+        f'&middot; <a href="{html.escape(DOCS_BASE_URL)}/workflow.html" target="_blank">End-to-End Workflow Guide</a></p>'
+    )
+    summary_html = TOOL_SUMMARIES[tool_name]
+    if summary_html.endswith("</div>"):
+        summary_html = summary_html[:-6] + summary_online_block + "</div>"
+    else:
+        summary_html = summary_html + summary_online_block
+    ET.SubElement(tool_elem, "summary").text = summary_html
 
     params_elem = ET.SubElement(tool_elem, "parameters")
     for p in params:
@@ -1382,8 +1406,20 @@ def build_tool_xml_from_instance(tool_cls: Any) -> str:
                 "datatype": _format_datatype(p.datatype),
             },
         )
-        ET.SubElement(p_elem, "dialogReference").text = p_doc["dialogReference"]
-        ET.SubElement(p_elem, "commandReference").text = p_doc["commandReference"]
+        param_url = f"{tool_url}#param-{p.name}"
+        param_online_block = (
+            f'<p class="rat-online-doc"><a href="{html.escape(param_url)}" target="_blank">'
+            f"Open {html.escape(p.displayName)} in Online Documentation</a></p>"
+        )
+        dialog_ref = p_doc["dialogReference"]
+        if dialog_ref.endswith("</div>"):
+            dialog_ref = dialog_ref[:-6] + param_online_block + "</div>"
+        else:
+            dialog_ref = dialog_ref + param_online_block
+        ET.SubElement(p_elem, "dialogReference").text = dialog_ref
+        ET.SubElement(p_elem, "commandReference").text = (
+            f"{p_doc['commandReference']} Online documentation: {param_url}"
+        )
 
     _indent_xml(root)
     xml_path = os.path.join(REPO_ROOT, f"RiverAnalysisTools.{tool_name}.pyt.xml")

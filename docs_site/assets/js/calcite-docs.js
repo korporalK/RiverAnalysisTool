@@ -1,11 +1,12 @@
 /* ==========================================================================
    RiverAnalysisTool Documentation — Interactive Calcite UI Behavior
    - Instant client-side search across all pages & 119 parameters
-   - Light / Dark theme persistence
-   - Collapsible ArcGIS Pro toolset sidebar + mobile drawer
-   - Sticky right-hand "On this page" TOC scroll-spy
-   - ArcGIS Pro Dialog / Python Parameters tab toggle + parameter filter
-   - One-click code block copy
+   - Light / Dark theme persistence + Mermaid diagram theme sync
+   - Reading-progress river bar
+   - Collapsible ArcGIS Pro toolset sidebar + mobile drawer + mobile search
+   - Interactive pathway & tabbed interface switchers
+   - Parameter dialog/python toggle, live filter & #param-* hash auto-expand
+   - Click-to-zoom figure lightbox & one-click copy buttons
    ========================================================================== */
 
 (function () {
@@ -14,7 +15,49 @@
   const root = document.documentElement;
   const siteRoot = document.body.getAttribute("data-site-root") || "./";
 
-  /* 1. Light / Dark Mode Toggle */
+  /* 1. Mermaid Render Helper + Light / Dark Mode Toggle */
+  function renderMermaidDiagrams(theme) {
+    if (!window.mermaid) return;
+    const nodes = document.querySelectorAll(".mermaid[data-mermaid-src]");
+    if (nodes.length === 0) return;
+
+    const isDark = theme === "dark";
+    window.mermaid.initialize({
+      startOnLoad: false,
+      theme: "base",
+      themeVariables: isDark
+        ? {
+            background: "#151c24",
+            primaryColor: "#0c2d42",
+            primaryTextColor: "#f1f5f9",
+            primaryBorderColor: "#38bdf8",
+            lineColor: "#2dd4bf",
+            secondaryColor: "#0f2f2e",
+            tertiaryColor: "#1b242e",
+            fontFamily: "Avenir Next, Segoe UI, sans-serif",
+          }
+        : {
+            background: "#f4f7f9",
+            primaryColor: "#e4f4f9",
+            primaryTextColor: "#0f172a",
+            primaryBorderColor: "#006d9c",
+            lineColor: "#0f766e",
+            secondaryColor: "#e6f7f5",
+            tertiaryColor: "#ffffff",
+            fontFamily: "Avenir Next, Segoe UI, sans-serif",
+          },
+    });
+
+    nodes.forEach(function (node) {
+      node.removeAttribute("data-processed");
+      node.textContent = node.getAttribute("data-mermaid-src") || "";
+    });
+
+    if (typeof window.mermaid.run === "function") {
+      window.mermaid.run({ nodes: nodes }).catch(function () {});
+    }
+  }
+
   const THEME_KEY = "river-analysis-docs-theme";
   const themeBtn = document.getElementById("theme-toggle-btn");
 
@@ -24,12 +67,18 @@
       themeBtn.textContent = theme === "dark" ? "Light Mode" : "Dark Mode";
       themeBtn.setAttribute("aria-pressed", theme === "dark" ? "true" : "false");
     }
+    renderMermaidDiagrams(theme);
   }
 
   const savedTheme = localStorage.getItem(THEME_KEY);
   const prefersDark =
     window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  applyTheme(savedTheme || (prefersDark ? "dark" : "light"));
+  const initialTheme = savedTheme || (prefersDark ? "dark" : "light");
+  applyTheme(initialTheme);
+
+  window.addEventListener("load", function () {
+    renderMermaidDiagrams(root.getAttribute("data-theme") || initialTheme);
+  });
 
   if (themeBtn) {
     themeBtn.addEventListener("click", function () {
@@ -39,21 +88,66 @@
     });
   }
 
-  /* 2. Mobile Sidebar Drawer & Collapsible Toolset Groups */
+  /* 2. Reading Progress River Bar */
+  const progressBar = document.getElementById("scroll-progress-bar");
+  if (progressBar) {
+    let ticking = false;
+    function updateProgress() {
+      const docEl = document.documentElement;
+      const maxScroll = docEl.scrollHeight - window.innerHeight;
+      const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (window.scrollY / maxScroll) * 100)) : 0;
+      progressBar.style.width = pct.toFixed(1) + "%";
+      ticking = false;
+    }
+    window.addEventListener(
+      "scroll",
+      function () {
+        if (!ticking) {
+          window.requestAnimationFrame(updateProgress);
+          ticking = true;
+        }
+      },
+      { passive: true }
+    );
+    updateProgress();
+  }
+
+  /* 3. Mobile Sidebar Drawer, Backdrop & Mobile Search Toggle */
   const menuBtn = document.getElementById("mobile-menu-btn");
   const sidebar = document.getElementById("docs-sidebar");
+  const backdrop = document.getElementById("sidebar-backdrop");
+
+  function closeDrawer() {
+    if (sidebar) sidebar.classList.remove("open");
+    if (backdrop) backdrop.classList.remove("open");
+    if (menuBtn) menuBtn.setAttribute("aria-expanded", "false");
+  }
+
   if (menuBtn && sidebar) {
     menuBtn.addEventListener("click", function () {
-      sidebar.classList.toggle("open");
+      const isOpen = sidebar.classList.toggle("open");
+      if (backdrop) backdrop.classList.toggle("open", isOpen);
+      menuBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
     });
-    document.addEventListener("click", function (e) {
-      if (
-        sidebar.classList.contains("open") &&
-        !sidebar.contains(e.target) &&
-        !menuBtn.contains(e.target)
-      ) {
-        sidebar.classList.remove("open");
-      }
+    if (backdrop) {
+      backdrop.addEventListener("click", closeDrawer);
+    }
+    sidebar.querySelectorAll("a.nav-link").forEach(function (link) {
+      link.addEventListener("click", function () {
+        if (window.innerWidth <= 860) closeDrawer();
+      });
+    });
+  }
+
+  const header = document.querySelector(".calcite-header");
+  const mobileSearchBtn = document.getElementById("mobile-search-btn");
+  const searchInput = document.getElementById("site-search-input");
+  const searchResults = document.getElementById("site-search-results");
+
+  if (mobileSearchBtn && header && searchInput) {
+    mobileSearchBtn.addEventListener("click", function () {
+      header.classList.add("header-search-open");
+      searchInput.focus();
     });
   }
 
@@ -67,7 +161,7 @@
     });
   });
 
-  /* 3. Right-hand Sticky "On this page" TOC Scroll-Spy */
+  /* 4. Right-hand Sticky "On this page" TOC Scroll-Spy */
   const tocLinks = Array.from(document.querySelectorAll(".docs-toc .toc-link"));
   if (tocLinks.length > 0 && "IntersectionObserver" in window) {
     const headingMap = new Map();
@@ -97,7 +191,42 @@
     });
   }
 
-  /* 4. ArcGIS Pro Dialog / Python Parameter Tabs + Live Parameter Filter */
+  /* 5. Interactive Pathway Selector & Tabbed Code/Interface Blocks */
+  document.querySelectorAll(".pathway-box").forEach(function (box) {
+    const btns = box.querySelectorAll(".pathway-btn[data-pathway]");
+    const panels = box.querySelectorAll(".pathway-panel[data-pathway]");
+    btns.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const target = btn.getAttribute("data-pathway");
+        btns.forEach(function (b) {
+          b.classList.toggle("active", b === btn);
+          b.setAttribute("aria-selected", b === btn ? "true" : "false");
+        });
+        panels.forEach(function (p) {
+          p.classList.toggle("active", p.getAttribute("data-pathway") === target);
+        });
+      });
+    });
+  });
+
+  document.querySelectorAll(".code-tabs-box").forEach(function (box) {
+    const btns = box.querySelectorAll(".code-tab-btn[data-tab-target]");
+    const panels = box.querySelectorAll(".code-tab-panel[data-tab-id]");
+    btns.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const target = btn.getAttribute("data-tab-target");
+        btns.forEach(function (b) {
+          b.classList.toggle("active", b === btn);
+          b.setAttribute("aria-selected", b === btn ? "true" : "false");
+        });
+        panels.forEach(function (p) {
+          p.classList.toggle("active", p.getAttribute("data-tab-id") === target);
+        });
+      });
+    });
+  });
+
+  /* 6. ArcGIS Pro Dialog / Python Parameter Tabs + Live Filter + Hash Auto-Expand */
   const paramSection = document.getElementById("parameters-section");
   if (paramSection) {
     const tabBtns = paramSection.querySelectorAll(".tab-btn[data-param-view]");
@@ -113,42 +242,152 @@
     });
 
     const filterInput = document.getElementById("param-filter-input");
+    const filterCount = document.getElementById("param-filter-count");
+    const paramGroups = Array.from(paramSection.querySelectorAll("details.param-group"));
+    const allRows = Array.from(paramSection.querySelectorAll("tr.param-row"));
+
     if (filterInput) {
       filterInput.addEventListener("input", function () {
         const q = filterInput.value.trim().toLowerCase();
-        paramSection.querySelectorAll("tr.param-row").forEach(function (row) {
-          const text = (row.getAttribute("data-search") || row.textContent || "").toLowerCase();
-          row.style.display = !q || text.includes(q) ? "" : "none";
+        let shown = 0;
+
+        paramGroups.forEach(function (grp) {
+          let grpShown = 0;
+          grp.querySelectorAll("tr.param-row").forEach(function (row) {
+            const text = (row.getAttribute("data-search") || row.textContent || "").toLowerCase();
+            const match = !q || text.includes(q);
+            row.style.display = match ? "" : "none";
+            if (match) {
+              grpShown += 1;
+              shown += 1;
+            }
+          });
+          if (q) {
+            grp.style.display = grpShown > 0 ? "" : "none";
+            if (grpShown > 0) grp.open = true;
+          } else {
+            grp.style.display = "";
+            grp.open = grp.getAttribute("data-default-open") === "true";
+          }
         });
+
+        if (filterCount) {
+          filterCount.textContent = q ? shown + " of " + allRows.length + " shown" : "";
+        }
       });
     }
+
+    function revealParamHash() {
+      const hash = window.location.hash;
+      if (!hash || !hash.startsWith("#param-")) return;
+      const targetRow = document.getElementById(hash.slice(1));
+      if (!targetRow) return;
+      const parentGroup = targetRow.closest("details.param-group");
+      if (parentGroup) parentGroup.open = true;
+      allRows.forEach(function (r) {
+        r.classList.remove("param-highlight");
+      });
+      targetRow.classList.add("param-highlight");
+      setTimeout(function () {
+        targetRow.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 60);
+    }
+
+    revealParamHash();
+    window.addEventListener("hashchange", revealParamHash);
   }
 
-  /* 5. One-Click Copy Buttons on Code Blocks */
+  /* 7. One-Click Copy Buttons on Code & Citation Blocks */
+  function attachCopyHandler(btn, getTextFn, defaultLabel) {
+    btn.addEventListener("click", function () {
+      const text = getTextFn();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          btn.textContent = "Copied";
+          setTimeout(function () {
+            btn.textContent = defaultLabel;
+          }, 1500);
+        });
+      }
+    });
+  }
+
   document.querySelectorAll("pre").forEach(function (pre) {
     if (pre.querySelector(".copy-code-btn")) return;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "copy-code-btn";
     btn.textContent = "Copy";
-    btn.addEventListener("click", function () {
-      const code = pre.querySelector("code");
-      const text = code ? code.textContent : pre.textContent;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () {
-          btn.textContent = "Copied!";
-          setTimeout(function () {
-            btn.textContent = "Copy";
-          }, 1500);
-        });
-      }
-    });
+    attachCopyHandler(
+      btn,
+      function () {
+        const code = pre.querySelector("code");
+        return code ? code.textContent : pre.textContent;
+      },
+      "Copy"
+    );
     pre.appendChild(btn);
   });
 
-  /* 6. Instant Client-Side Search across All Pages & 119 Parameters */
-  const searchInput = document.getElementById("site-search-input");
-  const searchResults = document.getElementById("site-search-results");
+  document.querySelectorAll(".copy-text-btn[data-copy-target]").forEach(function (btn) {
+    const targetId = btn.getAttribute("data-copy-target");
+    const targetEl = document.getElementById(targetId);
+    if (targetEl) {
+      attachCopyHandler(
+        btn,
+        function () {
+          return targetEl.textContent || "";
+        },
+        btn.textContent || "Copy"
+      );
+    }
+  });
+
+  /* 8. Click-to-Zoom Figure Lightbox */
+  const figures = document.querySelectorAll("figure.doc-figure img");
+  if (figures.length > 0) {
+    const lb = document.createElement("div");
+    lb.className = "lightbox-backdrop";
+    lb.setAttribute("role", "dialog");
+    lb.setAttribute("aria-modal", "true");
+    lb.setAttribute("aria-label", "Figure Preview");
+    lb.innerHTML =
+      '<div class="lightbox-dialog">' +
+      '<div class="lightbox-header"><button type="button" class="lightbox-close">Close</button></div>' +
+      '<img class="lightbox-img" src="" alt="" />' +
+      '<div class="lightbox-caption"></div>' +
+      "</div>";
+    document.body.appendChild(lb);
+
+    const lbImg = lb.querySelector(".lightbox-img");
+    const lbCap = lb.querySelector(".lightbox-caption");
+    const lbClose = lb.querySelector(".lightbox-close");
+
+    function closeLightbox() {
+      lb.classList.remove("open");
+    }
+
+    figures.forEach(function (img) {
+      img.addEventListener("click", function () {
+        lbImg.src = img.src;
+        lbImg.alt = img.alt || "";
+        const fig = img.closest("figure");
+        const cap = fig ? fig.querySelector("figcaption") : null;
+        lbCap.innerHTML = cap ? cap.innerHTML : img.alt || "";
+        lb.classList.add("open");
+      });
+    });
+
+    lbClose.addEventListener("click", closeLightbox);
+    lb.addEventListener("click", function (e) {
+      if (e.target === lb) closeLightbox();
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && lb.classList.contains("open")) closeLightbox();
+    });
+  }
+
+  /* 9. Instant Client-Side Search across All Pages & 119 Parameters */
   let searchIndex = null;
   let indexLoading = false;
 
@@ -229,7 +468,8 @@
     searchResults.innerHTML = top
       .map(function (m) {
         const it = m.item;
-        const badgeClass = it.kind === "parameter" ? "search-result-badge param" : "search-result-badge";
+        const badgeClass =
+          it.kind === "parameter" ? "search-result-badge param" : "search-result-badge";
         const href = siteRoot + it.url;
         return (
           '<a class="search-result-item" href="' +
@@ -267,15 +507,25 @@
         !/INPUT|TEXTAREA/.test((document.activeElement || {}).tagName || "")
       ) {
         e.preventDefault();
+        if (header) header.classList.add("header-search-open");
         searchInput.focus();
       } else if (e.key === "Escape") {
         searchResults.classList.remove("open");
+        if (header) header.classList.remove("header-search-open");
         searchInput.blur();
+        closeDrawer();
       }
     });
     document.addEventListener("click", function (e) {
       if (!searchInput.contains(e.target) && !searchResults.contains(e.target)) {
         searchResults.classList.remove("open");
+        if (
+          header &&
+          header.classList.contains("header-search-open") &&
+          (!mobileSearchBtn || !mobileSearchBtn.contains(e.target))
+        ) {
+          header.classList.remove("header-search-open");
+        }
       }
     });
   }
