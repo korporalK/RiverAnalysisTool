@@ -250,8 +250,10 @@ pwsh -NoProfile -File scripts/maintenance/organize_local_assets.ps1 -Execute   #
 2. **Disclose & Share Modifications:** Under **AGPL-3.0** (including network/SaaS usage) and **CC BY-SA 4.0**, if you modify the tool or data you must clearly indicate your modifications and share the modified source/data under the same licenses.
 3. **Report Changes Upstream:** Please open a Pull Request or submit the [**Report Downstream Modification**](https://github.com/korporalK/RiverAnalysisTool/issues/new?template=downstream_modification.yml) form so improvements can be reviewed and integrated upstream.
 
-### Governance & Community
+### Governance, Support & Community
 
+- **Report an Issue or Request a Feature:** [Open Issue Chooser](https://github.com/korporalK/RiverAnalysisTool/issues/new/choose) ([Bug Report](https://github.com/korporalK/RiverAnalysisTool/issues/new?template=bug_report.yml) · [Feature Request](https://github.com/korporalK/RiverAnalysisTool/issues/new?template=feature_request.yml) · [Docs / Dataset Issue](https://github.com/korporalK/RiverAnalysisTool/issues/new?template=documentation_or_data_issue.yml) · [Methodology Question](https://github.com/korporalK/RiverAnalysisTool/issues/new?template=scientific_question.yml) · [Report Downstream Modification](https://github.com/korporalK/RiverAnalysisTool/issues/new?template=downstream_modification.yml))
+- **What Proofs to Attach:** See the [Issue Reporting & Proofs Guide](https://korporalk.github.io/RiverAnalysisTool/support-and-issues.html) (attach redacted `GpMessages/*.log`, `river-analysis doctor` output, screenshots, and minimal configuration).
 - **Contributing:** [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - **Security Policy:** [`SECURITY.md`](SECURITY.md) (report vulnerabilities privately—never via public issues)
 - **Code of Conduct:** [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)

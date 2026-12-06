@@ -29,6 +29,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PYT_PATH = os.path.join(REPO_ROOT, "RiverAnalysisTools.pyt")
 DOCS_BASE_URL = "https://korporalk.github.io/RiverAnalysisTool"
+GITHUB_ISSUES_BASE = "https://github.com/korporalK/RiverAnalysisTool/issues/new"
+SUPPORT_DOCS_URL = f"{DOCS_BASE_URL}/support-and-issues.html"
 TOOL_DOC_SLUGS: Dict[str, str] = {
     "RiverBodyExtractor": "1-1-river-body-extractor",
     "RiverBankChangeAnalysis": "2-1-river-bank-change-analysis",
@@ -1312,6 +1314,8 @@ def build_master_toolbox_xml(tool_count: int = 7) -> str:
         "   - 3.1 River Channel Migration Forecaster (RiverMigrationForecaster)\n"
         "   - 3.2 Summary Statistics & Visual Insights (RiverSummaryStatistics)\n\n"
         f"Online Documentation: {DOCS_BASE_URL}/\n"
+        f"Report an Issue / Feature Request: {GITHUB_ISSUES_BASE}/choose\n"
+        f"Support & Proofs Guide: {SUPPORT_DOCS_URL}\n"
         "License & Attribution: Code under GNU AGPL-3.0 (LICENSE); bundled datasets & docs under CC BY-SA 4.0 (LICENSE-DATA).\n"
         "Author: Raihan Ahmad Khan (raihanahmadkhan@gmail.com)"
     )
@@ -1380,10 +1384,13 @@ def build_tool_xml_from_instance(tool_cls: Any) -> str:
     )
     slug = TOOL_DOC_SLUGS[tool_name]
     tool_url = f"{DOCS_BASE_URL}/tools/{slug}.html"
+    issue_url = f"{GITHUB_ISSUES_BASE}?template=bug_report.yml&title=[Bug]%20{tool_name}:%20"
     summary_online_block = (
-        '<p class="rat-online-doc"><b>Online Documentation:</b> '
+        '<p class="rat-online-doc"><b>Online Documentation &amp; Support:</b> '
         f'<a href="{html.escape(tool_url)}" target="_blank">Open full {html.escape(display_name)} reference, workflow diagrams &amp; examples</a> '
-        f'&middot; <a href="{html.escape(DOCS_BASE_URL)}/workflow.html" target="_blank">End-to-End Workflow Guide</a></p>'
+        f'&middot; <a href="{html.escape(DOCS_BASE_URL)}/workflow.html" target="_blank">End-to-End Workflow Guide</a> '
+        f'&middot; <a href="{html.escape(issue_url)}" target="_blank">Report an Issue for this Tool</a> '
+        f'&middot; <a href="{html.escape(SUPPORT_DOCS_URL)}" target="_blank">Issue &amp; Proofs Guide</a></p>'
     )
     summary_html = TOOL_SUMMARIES[tool_name]
     if summary_html.endswith("</div>"):

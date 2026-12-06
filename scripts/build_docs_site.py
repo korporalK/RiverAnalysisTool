@@ -34,7 +34,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DOCS_SITE_DIR = REPO_ROOT / "docs_site"
 GITHUB_REPO_URL = "https://github.com/korporalk/RiverAnalysisTool"
+GITHUB_ISSUES_URL = f"{GITHUB_REPO_URL}/issues/new"
 DOCS_LIVE_URL = "https://korporalk.github.io/RiverAnalysisTool/"
+_ICONS_CACHE: Optional[Dict[str, str]] = None
 
 CURATED_IMAGES: Dict[str, Path] = {
     "doc_00_3part_2article_architecture.png": REPO_ROOT / "docs/figures/doc_00_3part_2article_architecture.png",
@@ -49,26 +51,12 @@ CURATED_IMAGES: Dict[str, Path] = {
     "audit_fig05_part2_part3_transects_regimes_forecast.png": REPO_ROOT / "docs/figures/audit/audit_fig05_part2_part3_transects_regimes_forecast.png",
 }
 
-# Crisp inline Calcite-style SVG UI icons (zero emojis)
+# Custom River-Meander brand emblem & hero contour backdrop
 BRAND_RIVER_SVG = (
     '<svg class="brand-svg" viewBox="0 0 28 28" fill="none" aria-hidden="true">'
     '<path d="M4 22C4 16 14 16 14 11C14 6 24 6 24 2" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>'
     '<path d="M4 16C7 13 10 13 11 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.65"/>'
     '<path d="M17 17C18 14 21 14 24 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.65"/>'
-    '</svg>'
-)
-
-MENU_SVG = (
-    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-    'stroke-width="2" stroke-linecap="round" aria-hidden="true">'
-    '<line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>'
-    '</svg>'
-)
-
-SEARCH_SVG = (
-    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-    'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-    '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>'
     '</svg>'
 )
 
@@ -89,6 +77,28 @@ HERO_RIVER_SVG = (
 # =============================================================================
 # 1. SINGLE SOURCE OF TRUTH PARSERS (.pyt + 8 .pyt.xml + CSV/JSON + CHANGELOG)
 # =============================================================================
+
+def _load_icons() -> Dict[str, str]:
+    global _ICONS_CACHE
+    if _ICONS_CACHE is None:
+        icons_path = DOCS_SITE_DIR / "content/icons.json"
+        _ICONS_CACHE = json.loads(icons_path.read_text(encoding="utf-8"))
+    return _ICONS_CACHE
+
+
+def _icon(name: str, cls: str = "", size: int = 16) -> str:
+    """Renders an official bundled Esri Calcite UI (or GitHub) 16px SVG icon."""
+    icons = _load_icons()
+    inner = icons.get(name)
+    if not inner:
+        raise KeyError(f"Unknown bundled icon '{name}' in docs_site/content/icons.json")
+    classes = f"calcite-svg-icon {cls}".strip()
+    return (
+        f'<svg class="{html.escape(classes)}" data-icon="{html.escape(name)}" '
+        f'width="{size}" height="{size}" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">'
+        f"{inner}</svg>"
+    )
+
 
 def _strip_html(raw: str) -> str:
     text = re.sub(r"<[^>]+>", " ", raw or "")
@@ -355,10 +365,11 @@ def render_markdown_to_html(md_text: str) -> Tuple[str, List[Tuple[str, str, int
 # =============================================================================
 
 def render_sidebar(active_url: str, tools: Sequence[Dict[str, Any]], site_root: str) -> str:
-    def link(url: str, label: str, badge: str = "") -> str:
+    def link(url: str, label: str, badge: str = "", icon_name: str = "") -> str:
         cls = "nav-link active" if url == active_url else "nav-link"
         bhtml = f'<span class="tool-num-badge">{html.escape(badge)}</span>' if badge else ""
-        return f'<li><a class="{cls}" href="{site_root}{url}">{bhtml}<span>{html.escape(label)}</span></a></li>'
+        ihtml = _icon(icon_name, size=15) if icon_name else ""
+        return f'<li><a class="{cls}" href="{site_root}{url}">{ihtml}{bhtml}<span>{html.escape(label)}</span></a></li>'
 
     part_groups = [
         ("Part 1: Extraction", [t for t in tools if t["number"].startswith("1.")]),
@@ -383,33 +394,34 @@ def render_sidebar(active_url: str, tools: Sequence[Dict[str, Any]], site_root: 
       <div class="nav-section">
         <div class="nav-section-title">Start Here</div>
         <ul class="nav-list">
-          {link("index.html", "Overview & Quick Entry")}
-          {link("getting-started.html", "Quick Start & Imagery Setup")}
-          {link("workflow.html", "End-to-End Workflow & Rationale")}
-          {link("river-config.html", "River Configuration & Tuning")}
+          {link("index.html", "Overview & Quick Entry", icon_name="home")}
+          {link("getting-started.html", "Quick Start & Imagery Setup", icon_name="compass")}
+          {link("workflow.html", "End-to-End Workflow & Rationale", icon_name="workflow-diagram")}
+          {link("river-config.html", "River Configuration & Tuning", icon_name="sliders-horizontal")}
         </ul>
       </div>
       <div class="nav-section">
         <div class="nav-section-title">ArcGIS Pro Tool Reference</div>
         <ul class="nav-list">
-          {link("tools/index.html", "All 7 Tools Overview")}
+          {link("tools/index.html", "All 7 Tools Overview", icon_name="wrench")}
         </ul>
         {"".join(groups_html)}
       </div>
       <div class="nav-section">
         <div class="nav-section-title">Automation &amp; AI</div>
         <ul class="nav-list">
-          {link("cli-and-python.html", "CLI & Python API")}
-          {link("ai-agents.html", "AI Coding Agents")}
+          {link("cli-and-python.html", "CLI & Python API", icon_name="terminal")}
+          {link("ai-agents.html", "AI Coding Agents", icon_name="lightbulb")}
         </ul>
       </div>
       <div class="nav-section">
         <div class="nav-section-title">Validation &amp; Governance</div>
         <ul class="nav-list">
-          {link("examples-and-benchmarks.html", "Benchmarks, Atlas & Limits")}
-          {link("roadmap.html", "Roadmap & River Corpus")}
-          {link("changelog.html", "Changelog (v1.0.0)")}
-          {link("attribution-and-license.html", "Attribution & Licensing")}
+          {link("examples-and-benchmarks.html", "Benchmarks, Atlas & Limits", icon_name="graph-time-series")}
+          {link("roadmap.html", "Roadmap & River Corpus", icon_name="data-check")}
+          {link("changelog.html", "Changelog (v1.0.0)", icon_name="file-text")}
+          {link("attribution-and-license.html", "Attribution & Licensing", icon_name="license")}
+          {link("support-and-issues.html", "Report an Issue & Support", icon_name="debug")}
         </ul>
       </div>
     </aside>
@@ -468,7 +480,7 @@ def render_page(
 <body data-site-root="{site_root}">
   <header class="calcite-header">
     <div class="header-left">
-      <button id="mobile-menu-btn" class="mobile-menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false">{MENU_SVG}</button>
+      <button id="mobile-menu-btn" class="mobile-menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false">{_icon("hamburger", size=18)}</button>
       <a class="brand-link" href="{site_root}index.html">
         {BRAND_RIVER_SVG}
         <span>RiverAnalysisTool</span>
@@ -478,14 +490,15 @@ def render_page(
     </div>
     <div class="header-right">
       <div class="search-container">
-        <span class="search-icon" aria-hidden="true">{SEARCH_SVG}</span>
+        <span class="search-icon" aria-hidden="true">{_icon("search", size=14)}</span>
         <input id="site-search-input" class="search-input" type="search" placeholder="Search docs &amp; 119 parameters..." autocomplete="off" aria-label="Search documentation" />
         <span class="search-kbd">/</span>
         <div id="site-search-results" class="search-results" role="listbox"></div>
       </div>
-      <button id="mobile-search-btn" class="mobile-search-btn" type="button" aria-label="Open search">{SEARCH_SVG}</button>
-      <button id="theme-toggle-btn" class="header-btn" type="button" aria-pressed="false">Dark Mode</button>
-      <a class="header-btn header-github-link" href="{GITHUB_REPO_URL}" target="_blank" rel="noopener">GitHub</a>
+      <button id="mobile-search-btn" class="mobile-search-btn" type="button" aria-label="Open search">{_icon("search", size=15)}</button>
+      <a class="header-btn header-issue-btn" href="{site_root}support-and-issues.html" title="Report an issue or request a feature">{_icon("debug", size=15)}<span>Report Issue</span></a>
+      <button id="theme-toggle-btn" class="header-btn" type="button" aria-pressed="false" title="Toggle Light / Dark theme"><span class="theme-icon-dark">{_icon("moon", size=15)}</span><span class="theme-icon-light">{_icon("brightness", size=15)}</span><span class="theme-label">Dark Mode</span></button>
+      <a class="header-btn header-github-link" href="{GITHUB_REPO_URL}" target="_blank" rel="noopener" title="View repository on GitHub">{_icon("github", size=15)}<span>GitHub</span></a>
     </div>
     <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
   </header>
@@ -503,7 +516,7 @@ def render_page(
         {body_html}
         <footer class="docs-footer">
           <span><strong>RiverAnalysisTool v1.0.0</strong> &middot; Code: <a href="{site_root}attribution-and-license.html">AGPL-3.0</a> &middot; Data &amp; Docs: <a href="{site_root}attribution-and-license.html#data-license">CC BY-SA 4.0</a> &middot; <a href="{site_root}attribution-and-license.html#how-to-cite">Cite</a></span>
-          <span><a href="{site_root}workflow.html">Workflow</a> &middot; <a href="{site_root}changelog.html">Changelog</a> &middot; <a href="{site_root}roadmap.html">Roadmap</a> &middot; <a href="{GITHUB_REPO_URL}/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a> &middot; <a href="{GITHUB_REPO_URL}/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a></span>
+          <span><a href="{site_root}support-and-issues.html">Report Issue</a> &middot; <a href="{site_root}workflow.html">Workflow</a> &middot; <a href="{site_root}changelog.html">Changelog</a> &middot; <a href="{site_root}roadmap.html">Roadmap</a> &middot; <a href="{GITHUB_REPO_URL}/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a> &middot; <a href="{GITHUB_REPO_URL}/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a></span>
         </footer>
       </article>
     </main>
@@ -568,10 +581,11 @@ flowchart LR
         <h1>RiverAnalysisTool Documentation</h1>
         <p>Extract multi-year river banklines from free Sentinel-2 and Landsat imagery, quantify historical channel change and 29 planform morphometrics, and forecast future migration with calibrated uncertainty corridors—using the same math in <strong>ArcGIS Pro</strong> and zero-ArcPy <strong>Python / CLI</strong>.</p>
         <div class="hero-actions">
-          <a class="btn-primary" href="getting-started.html">Quick Start (5 Min)</a>
-          <a class="btn-secondary" href="workflow.html">Understand the Workflow</a>
-          <a class="btn-secondary" href="tools/index.html">Browse All 7 Tools</a>
-          <a class="btn-secondary" href="examples-and-benchmarks.html">Verified Benchmarks</a>
+          <a class="btn-primary" href="getting-started.html">{_icon("compass", size=15)} Quick Start (5 Min)</a>
+          <a class="btn-secondary" href="workflow.html">{_icon("workflow-diagram", size=15)} Understand the Workflow</a>
+          <a class="btn-secondary" href="tools/index.html">{_icon("wrench", size=15)} Browse All 7 Tools</a>
+          <a class="btn-secondary" href="examples-and-benchmarks.html">{_icon("graph-time-series", size=15)} Verified Benchmarks</a>
+          <a class="btn-secondary" href="support-and-issues.html">{_icon("debug", size=15)} Report an Issue</a>
         </div>
       </div>
     </section>
@@ -620,17 +634,17 @@ pipe.run_post_extraction_suite('sample_data/left_bank.shp', 'sample_data/right_b
     <h2 id="three-parts">What Each Part Does</h2>
     <div class="card-grid">
       <div class="calcite-card">
-        <h3>Part 1 — Extraction (Tool 1.1)</h3>
+        <h3>{_icon("satellite-2", size=17)} Part 1 — Extraction (Tool 1.1)</h3>
         <p>Delivers clean annual <strong>River Polygons</strong> (preserving large islands), non-crossing <strong>Left/Right Banklines</strong>, and medial-axis <strong>Centerlines</strong> from free public Sentinel-2 (10 m) and Landsat (30 m) imagery in continuous metric UTM.</p>
         <a href="tools/1-1-river-body-extractor.html">Tool 1.1 Reference &rarr;</a>
       </div>
       <div class="calcite-card teal">
-        <h3>Part 2 — Change &amp; Morphometrics (Tools 2.1–2.4)</h3>
+        <h3>{_icon("layers", size=17)} Part 2 — Change &amp; Morphometrics (Tools 2.1–2.4)</h3>
         <p>Builds a width-scaled baseline and strictly non-crossing orthogonal transects, computes DSAS rates (<code>NBM</code>, <code>EPR</code>, <code>LRR</code>, <code>WLR</code>), custom flood/dam intervals, 29 morphodynamic fields (<code>Normal_Width_m</code>, <code>Rc/W</code>), and 14 physical-<code>LoD</code> regimes.</p>
         <a href="tools/2-1-river-bank-change-analysis.html">Tool 2.1 Reference &rarr;</a>
       </div>
       <div class="calcite-card">
-        <h3>Part 3 — Forecasting &amp; Insights (Tools 3.1–3.2)</h3>
+        <h3>{_icon("graph-time-series", size=17)} Part 3 — Forecasting &amp; Insights (Tools 3.1–3.2)</h3>
         <p>Predicts future banklines, centerlines, and wetted polygons using strictly causal coupled <code>C &plusmn; W/2</code> ML &amp; Kalman models, calibrated <strong>CQR</strong> 95% setback corridors, 3-tier risk zones, 5 summary tables, and 8 300-DPI diagnostic figures.</p>
         <a href="tools/3-1-river-migration-forecaster.html">Tool 3.1 Reference &rarr;</a>
       </div>
@@ -853,7 +867,7 @@ flowchart LR
 
     <h2 id="no-yaml">Native River Configuration (No YAML Required)</h2>
     <div class="calcite-notice">
-      <div class="calcite-notice-title">Works Out of the Box</div>
+      <div class="calcite-notice-title">{_icon("information", size=16)} Works Out of the Box</div>
       You only need a projected guide polyline to run Tool 1.1. Every river-specific tuning parameter is exposed natively in the ArcGIS Pro dialog under <strong>River Configuration (Optional)</strong>, as a CLI flag, and as a Python keyword argument.
     </div>
 
@@ -962,7 +976,7 @@ def build_tools_index_page(tb: Dict[str, Any]) -> Tuple[str, List[Tuple[str, str
 
     <h2 id="arcgis-help-behavior">How ArcGIS Pro Tool Help Connects Here</h2>
     <div class="calcite-notice">
-      <div class="calcite-notice-title">Local Tooltips + Anchored Online Deep Links</div>
+      <div class="calcite-notice-title">{_icon("information", size=16)} Local Tooltips + Anchored Online Deep Links</div>
       In ArcGIS Pro, clicking the <strong>?</strong> help button on any custom Python toolbox (<code>.pyt</code>) opens ArcGIS Pro's built-in local HTML rendering of the companion <code>.pyt.xml</code> metadata (ArcGIS Pro reserves direct external URL redirection for Esri system tools). RiverAnalysisTool pairs full offline <code>.pyt.xml</code> tooltips with direct anchored links in every tool summary and all 119 parameter tooltips that jump straight to the matching section on this site.
     </div>
 
@@ -1158,6 +1172,19 @@ def build_tool_page(
 
     <h2 id="code-samples">Code Samples</h2>
     {samples_html}
+
+    <div class="issue-banner">
+      <div class="issue-banner-text">
+        <h3>{_icon("debug", size=16)} Found a Bug or Need a Feature in Tool {html.escape(tool['number'])}?</h3>
+        <p>Attach your redacted <code>GpMessages/{html.escape(tool['class_name'])}_*.log</code>, <code>river-analysis doctor</code> output, and screenshots so we can reproduce it quickly.</p>
+      </div>
+      <div class="issue-banner-actions">
+        <a class="btn-outline" href="{GITHUB_ISSUES_URL}?template=bug_report.yml&amp;title=[Bug]%20{html.escape(tool['class_name'])}:%20" target="_blank" rel="noopener">{_icon("debug", size=14)} Report Bug for {html.escape(tool['class_name'])}</a>
+        <a class="btn-outline" href="{GITHUB_ISSUES_URL}?template=feature_request.yml" target="_blank" rel="noopener">{_icon("lightbulb", size=14)} Request Feature</a>
+        <a class="btn-outline" href="../support-and-issues.html">{_icon("file-text", size=14)} Proofs Guide</a>
+      </div>
+    </div>
+
     {pager_html}
     """
     return body, toc
@@ -1489,7 +1516,7 @@ def build_examples_and_benchmarks_page(bm: Dict[str, Any]) -> Tuple[str, List[Tu
 
     <h2 id="limitations">Honest Known Limitations &amp; Physical Scope</h2>
     <div class="calcite-notice warning">
-      <div class="calcite-notice-title">Documented Physical Scope (Version 1.0.0)</div>
+      <div class="calcite-notice-title">{_icon("exclamation-mark-triangle", size=16)} Documented Physical Scope (Version 1.0.0)</div>
       RiverAnalysisTool is transparent about where optical remote sensing and 1D transect-based forecasting reach their physical boundaries:
     </div>
     <ul>
@@ -1529,7 +1556,7 @@ flowchart LR
 
     <h2 id="river-corpus">Next Major Release: Shared Global River Corpus Server</h2>
     <div class="calcite-notice">
-      <div class="calcite-notice-title">Vision: Extract Once, Analyze Everywhere</div>
+      <div class="calcite-notice-title">{_icon("information", size=16)} Vision: Extract Once, Analyze Everywhere</div>
       Today, two researchers studying the same reach of the Ganga, Brahmaputra, Yangtze, or Mississippi for 2016–2024 each stream and process the exact same Sentinel-2 &amp; Landsat tiles independently. The <strong>Shared Global River Corpus Server</strong> solves this permanently.
     </div>
     <p>The Shared Global River Corpus Server is a central spatial catalog and vector service storing verified, version-stamped annual <strong>River Polygons</strong>, <strong>Left Banklines</strong>, <strong>Right Banklines</strong>, and <strong>Centerlines</strong> indexed by <strong>river identifier, reach geometry, and calendar year</strong>.</p>
@@ -1629,7 +1656,7 @@ def build_attribution_and_license_page() -> Tuple[str, List[Tuple[str, str, int]
 
     <h2 id="data-license">Attribution &amp; Modification Obligations</h2>
     <div class="calcite-notice success">
-      <div class="calcite-notice-title">What You Must Do When Using or Modifying RiverAnalysisTool</div>
+      <div class="calcite-notice-title">{_icon("check-circle", size=16)} What You Must Do When Using or Modifying RiverAnalysisTool</div>
       <ol style="margin:6px 0 0;padding-left:20px;">
         <li><strong>Attribute Both Tool and Data:</strong> Cite <strong>Raihan Ahmad Khan</strong>, <strong>RiverAnalysisTool</strong>, and the repository URL (<code>{GITHUB_REPO_URL}</code>) in publications, commercial deliverables, maps, and web services.</li>
         <li><strong>Disclose Modifications Clearly:</strong> State prominently that you modified the software or datasets, including the date and summary of changes (see <a href="{GITHUB_REPO_URL}/blob/main/NOTICE" target="_blank" rel="noopener"><code>NOTICE</code></a>).</li>
@@ -1666,6 +1693,130 @@ def build_attribution_and_license_page() -> Tuple[str, List[Tuple[str, str, int]
       <li><strong>Report Downstream Modifications:</strong> <a href="{GITHUB_REPO_URL}/issues/new?template=downstream_modification.yml" target="_blank" rel="noopener">Downstream Modification Issue Form</a></li>
       <li><strong>Security Policy (Private Reporting):</strong> <a href="{GITHUB_REPO_URL}/blob/main/SECURITY.md" target="_blank" rel="noopener"><code>SECURITY.md</code></a> — never open public issues for vulnerabilities.</li>
       <li><strong>Code of Conduct:</strong> <a href="{GITHUB_REPO_URL}/blob/main/CODE_OF_CONDUCT.md" target="_blank" rel="noopener"><code>CODE_OF_CONDUCT.md</code></a></li>
+    </ul>
+    """
+    return body, toc
+
+
+def build_support_and_issues_page() -> Tuple[str, List[Tuple[str, str, int]]]:
+    toc = [
+        ("issue-categories", "Choose the Right Issue Category", 2),
+        ("issue-flowchart", "Which Issue Form Should I Open?", 2),
+        ("proofs-checklist", "What Proofs & Evidence to Attach", 2),
+        ("from-arcgis-pro", "Reporting Issues Directly from ArcGIS Pro", 2),
+    ]
+
+    issue_mermaid = _mermaid_card(
+        "Issue Triage & Security Routing",
+        """
+flowchart TD
+    Q{"What are you reporting?"}
+    Q -- "Security vulnerability<br/>or credential leak" --> SEC["Open PRIVATE Security Advisory<br/>(Never post publicly!)"]
+    Q -- "Tool crash, wrong bankline,<br/>or CLI error" --> BUG["Bug Report (bug_report.yml)<br/>Attach GpMessages/*.log + doctor + screenshot"]
+    Q -- "New feature, metric,<br/>or sensor support" --> FEAT["Feature Request (feature_request.yml)"]
+    Q -- "Broken link, tooltip typo,<br/>or sample_data issue" --> DOC["Docs / Dataset Issue (documentation_or_data_issue.yml)"]
+    Q -- "Otsu rails, LoD, or<br/>methodology question" --> SCI["Methodology / Tuning Question (scientific_question.yml)"]
+    Q -- "Sharing downstream edits<br/>under AGPL-3.0 / CC BY-SA" --> MOD["Downstream Modification (downstream_modification.yml)"]
+""",
+    )
+
+    body = f"""
+    <h1 class="page-title">Report an Issue &amp; Support Guide</h1>
+    <p class="page-lead">Help us fix bugs and improve <strong>RiverAnalysisTool</strong> quickly by picking the right issue category and attaching reproducible proofs (redacted logs, screenshots, and minimal parameters).</p>
+
+    <div class="calcite-notice warning">
+      <div class="calcite-notice-title">{_icon("security", size=16)} Never Share API Credentials or Private Tokens in Public Issues</div>
+      Before pasting logs or screenshots, verify that <code>api_credentials.json</code> contents, Copernicus CDSE passwords, USGS M2M tokens, and Planetary Computer keys are excluded. For security vulnerabilities, always use <a href="{GITHUB_REPO_URL}/security/advisories/new" target="_blank" rel="noopener">GitHub Private Vulnerability Reporting</a>.
+    </div>
+
+    <h2 id="issue-categories">Choose the Right Issue Category</h2>
+    <div class="card-grid">
+      <div class="calcite-card">
+        <h3>{_icon("debug", size=17)} Bug Report</h3>
+        <p>Tool failures, crashes, incorrect bankline geometry, CRS errors, or unexpected CLI/Python behavior.</p>
+        <div class="issue-card-actions">
+          <a class="btn-outline" href="{GITHUB_ISSUES_URL}?template=bug_report.yml" target="_blank" rel="noopener">{_icon("launch", size=14)} Open Bug Report</a>
+        </div>
+      </div>
+      <div class="calcite-card teal">
+        <h3>{_icon("lightbulb", size=17)} Feature Request</h3>
+        <p>Propose new geomorphic metrics, forecasting models, satellite sensors, or ArcGIS Pro UX improvements.</p>
+        <div class="issue-card-actions">
+          <a class="btn-outline" href="{GITHUB_ISSUES_URL}?template=feature_request.yml" target="_blank" rel="noopener">{_icon("launch", size=14)} Request Feature</a>
+        </div>
+      </div>
+      <div class="calcite-card">
+        <h3>{_icon("book", size=17)} Documentation / Dataset Issue</h3>
+        <p>Report unclear instructions, broken anchors, parameter tooltip mismatches, or issues in <code>sample_data/</code> or <code>rivers/</code>.</p>
+        <div class="issue-card-actions">
+          <a class="btn-outline" href="{GITHUB_ISSUES_URL}?template=documentation_or_data_issue.yml" target="_blank" rel="noopener">{_icon("launch", size=14)} Report Docs / Data Issue</a>
+        </div>
+      </div>
+      <div class="calcite-card teal">
+        <h3>{_icon("question", size=17)} Methodology / Tuning Question</h3>
+        <p>Ask how to tune seasonal windows, Otsu rails, <code>min_channel_clearance_m</code>, physical <code>LoD</code>, or forecast horizons.</p>
+        <div class="issue-card-actions">
+          <a class="btn-outline" href="{GITHUB_ISSUES_URL}?template=scientific_question.yml" target="_blank" rel="noopener">{_icon("launch", size=14)} Ask a Question</a>
+        </div>
+      </div>
+      <div class="calcite-card">
+        <h3>{_icon("code", size=17)} Report Downstream Modification</h3>
+        <p>Disclose modifications made under <strong>AGPL-3.0</strong> / <strong>CC BY-SA 4.0</strong> and link your fork, dataset adaptation, or Pull Request.</p>
+        <div class="issue-card-actions">
+          <a class="btn-outline" href="{GITHUB_ISSUES_URL}?template=downstream_modification.yml" target="_blank" rel="noopener">{_icon("launch", size=14)} Report Modification</a>
+        </div>
+      </div>
+      <div class="calcite-card teal">
+        <h3>{_icon("security", size=17)} Security Vulnerability (Private)</h3>
+        <p>Report credential leaks, path traversal, or dependency vulnerabilities privately without exposing users.</p>
+        <div class="issue-card-actions">
+          <a class="btn-outline" href="{GITHUB_REPO_URL}/security/advisories/new" target="_blank" rel="noopener">{_icon("launch", size=14)} Private Advisory</a>
+        </div>
+      </div>
+    </div>
+
+    <h2 id="issue-flowchart">Which Issue Form Should I Open?</h2>
+    {issue_mermaid}
+
+    <h2 id="proofs-checklist">What Proofs &amp; Evidence to Attach</h2>
+    <p>Issues with concrete evidence are resolved far faster than descriptions alone. Attach the items below that apply to your environment:</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Proof Item</th><th>How to Capture in ArcGIS Pro</th><th>How to Capture in CLI / Python</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>1. Execution Trace Log</strong></td>
+            <td>Open <code>GpMessages/&lt;ToolName&gt;_&lt;timestamp&gt;.log</code> (path is printed at the start and end of Geoprocessing Messages).</td>
+            <td>Run with <code>river-analysis --log-level DEBUG --log-file debug.log ...</code> and attach <code>debug.log</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>2. Environment Diagnostics</strong></td>
+            <td>Note ArcGIS Pro version, active Conda environment, and the <code>Python:</code> line printed in Geoprocessing Messages.</td>
+            <td>Run <code>river-analysis doctor --check-network</code> (or <code>river-analysis doctor --json</code>) and paste the output.</td>
+          </tr>
+          <tr>
+            <td><strong>3. Visual Screenshots</strong></td>
+            <td>Screenshot the Geoprocessing tool pane parameters, the History error banner, and map overlay of the output vs. imagery/guide line.</td>
+            <td>Attach PNG plots from <code>summarize</code> or a GIS screenshot showing the unexpected bankline/polygon geometry.</td>
+          </tr>
+          <tr>
+            <td><strong>4. Reproducible Config &amp; CRS</strong></td>
+            <td>Use <code>export_config_yaml</code> (in Tool 1.1) or copy the Python snippet from Geoprocessing History &rarr; <em>Copy Python Command</em>, plus input CRS (e.g., <code>EPSG:32643</code>).</td>
+            <td>Paste the exact CLI command / Python call, <code>river_config.yaml</code>, and input geometry CRS + date field type.</td>
+          </tr>
+          <tr>
+            <td><strong>5. Secret Redaction Check</strong></td>
+            <td>Ensure <code>GPStringHidden</code> fields were not manually typed into screenshots.</td>
+            <td>Verify no raw tokens or <code>api_credentials.json</code> contents appear before submitting.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="from-arcgis-pro">Reporting Issues Directly from ArcGIS Pro</h2>
+    <ul>
+      <li><strong>From Any Tool Help (<code>?</code>):</strong> Click the <strong>?</strong> icon at the top of any tool dialog in <code>RiverAnalysisTools.pyt</code> and click <em>Report an Issue for this Tool</em> in the summary footer to open a pre-filled Bug Report for that exact tool.</li>
+      <li><strong>From Geoprocessing Messages on Failure:</strong> Whenever a tool raises an error, <code>RiverAnalysisTools.pyt</code> automatically prints the saved <code>GpMessages/&lt;ToolName&gt;_*.log</code> path, a pre-filled GitHub Bug Report URL, and a link back to this proofs guide directly inside ArcGIS Pro's Messages pane.</li>
     </ul>
     """
     return body, toc
@@ -1799,6 +1950,9 @@ def build_site(out_dir: Path, repo_root: Path = REPO_ROOT) -> Dict[str, Any]:
 
     al_body, al_toc = build_attribution_and_license_page()
     write_page("attribution-and-license.html", "Attribution & Licensing", "Official RiverAnalysisTool branding, AGPL-3.0 code license, CC BY-SA 4.0 data license, citations, and modification disclosure guide.", [("Home", "index.html"), ("Attribution & Licensing", None)], al_body, al_toc, "Governance")
+
+    sup_body, sup_toc = build_support_and_issues_page()
+    write_page("support-and-issues.html", "Report an Issue & Support Guide", "How to report bugs, request features, ask methodology questions, and attach logs and screenshots for RiverAnalysisTool.", [("Home", "index.html"), ("Report an Issue", None)], sup_body, sup_toc, "Support")
 
     (out_dir / "assets/search-index.json").write_text(
         json.dumps(search_index, indent=2, ensure_ascii=False), encoding="utf-8"

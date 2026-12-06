@@ -47,6 +47,7 @@ EXPECTED_PAGES = [
     "roadmap.html",
     "changelog.html",
     "attribution-and-license.html",
+    "support-and-issues.html",
 ]
 
 
@@ -258,3 +259,35 @@ def test_responsive_full_width_layout_and_new_pages(built_site: Tuple[Path, Dict
     assert "AGPL-3.0" in attr_html
     assert "CC BY-SA 4.0" in attr_html
     assert "Raihan Ahmad Khan" in attr_html
+
+
+def test_calcite_icons_and_issue_reporting_everywhere(built_site: Tuple[Path, Dict]) -> None:
+    out_dir, _ = built_site
+    index_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    for icon_name in ("github", "search", "moon", "brightness", "debug", "hamburger"):
+        assert f'data-icon="{icon_name}"' in index_html, f"Missing {icon_name} SVG icon on index.html"
+
+    sup_html = (out_dir / "support-and-issues.html").read_text(encoding="utf-8")
+    for tpl in (
+        "bug_report.yml",
+        "feature_request.yml",
+        "documentation_or_data_issue.yml",
+        "scientific_question.yml",
+        "downstream_modification.yml",
+    ):
+        assert tpl in sup_html, f"Missing issue template link {tpl} on support-and-issues.html"
+    assert "GpMessages/" in sup_html
+    assert "river-analysis doctor" in sup_html
+
+    for xml_path in sorted(REPO_ROOT.glob("RiverAnalysisTools.*.pyt.xml")):
+        root = ET.parse(xml_path).getroot()
+        tool_el = root.find("tool")
+        assert tool_el is not None
+        cname = tool_el.attrib["name"]
+        summary_txt = tool_el.findtext("summary") or ""
+        assert "issues/new?template=bug_report.yml" in summary_txt, f"Missing issue link in {xml_path.name}"
+
+        matches = [p for p in (out_dir / "tools").glob("*.html") if cname in p.read_text(encoding="utf-8")]
+        assert len(matches) == 1
+        tool_html = matches[0].read_text(encoding="utf-8")
+        assert f"template=bug_report.yml&amp;title=[Bug]%20{cname}" in tool_html, f"Missing pre-filled bug link on {matches[0].name}"

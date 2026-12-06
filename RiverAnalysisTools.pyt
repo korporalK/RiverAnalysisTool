@@ -47,6 +47,8 @@ import numpy as np
 _TOOLBOX_DIR = os.path.dirname(os.path.abspath(__file__))
 _SRC_DIR = os.path.join(_TOOLBOX_DIR, "src")
 _SCRIPTS_DIR = os.path.join(_TOOLBOX_DIR, "scripts")
+_GITHUB_ISSUES_URL = "https://github.com/korporalK/RiverAnalysisTool/issues/new"
+_SUPPORT_DOCS_URL = "https://korporalk.github.io/RiverAnalysisTool/support-and-issues.html"
 _LAST_IMPORT_ERROR: Optional[str] = None
 
 
@@ -774,11 +776,20 @@ def _tool_log_context(tool_name: str, summary_inputs: Optional[Dict[str, Any]] =
         tb = traceback.format_exc()
         logger.error("%s FAILED after %.2fs: %s\n%s", tool_name, elapsed, exc, tb)
         arcpy.AddError(f"[{tool_name}] Failed after {elapsed:.2f}s: {exc}. Full trace saved to: {log_path}")
+        issue_url = f"{_GITHUB_ISSUES_URL}?template=bug_report.yml&title=[Bug]%20{tool_name}:%20"
+        arcpy.AddMessage(
+            f"[{tool_name}] Need help or found a bug? Report an issue: {issue_url} "
+            f"| Attach this redacted log ({log_path}) and a screenshot. "
+            f"Proofs guide: {_SUPPORT_DOCS_URL}"
+        )
         raise
     else:
         elapsed = time.perf_counter() - t0
         logger.info("%s completed cleanly in %.2fs", tool_name, elapsed)
-        arcpy.AddMessage(f"[{tool_name}] Completed cleanly in {elapsed:.2f}s (log: {log_path})")
+        arcpy.AddMessage(
+            f"[{tool_name}] Completed cleanly in {elapsed:.2f}s (log: {log_path}) "
+            f"| Docs & Issue Reporting: {_SUPPORT_DOCS_URL}"
+        )
     finally:
         if fallback_fh is not None and logger is not None:
             try:
