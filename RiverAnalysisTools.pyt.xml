@@ -30,6 +30,8 @@ Part 3 - Channel Migration Forecasting &amp; Reporting:
    - 3.1 River Channel Migration Forecaster (RiverMigrationForecaster)
    - 3.2 Summary Statistics &amp; Visual Insights (RiverSummaryStatistics)
 
+Online Documentation: https://korporalk.github.io/RiverAnalysisTool/
+License &amp; Attribution: Code under GNU AGPL-3.0 (LICENSE); bundled datasets &amp; docs under CC BY-SA 4.0 (LICENSE-DATA).
 Author: Raihan Ahmad Khan (raihanahmadkhan@gmail.com)</idAbs>
     <searchKeys>
       <keyword>River Migration</keyword>

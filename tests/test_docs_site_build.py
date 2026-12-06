@@ -31,6 +31,7 @@ import build_docs_site as docs_builder  # noqa: E402
 EXPECTED_PAGES = [
     "index.html",
     "getting-started.html",
+    "workflow.html",
     "river-config.html",
     "tools/index.html",
     "tools/1-1-river-body-extractor.html",
@@ -45,6 +46,7 @@ EXPECTED_PAGES = [
     "examples-and-benchmarks.html",
     "roadmap.html",
     "changelog.html",
+    "attribution-and-license.html",
 ]
 
 
@@ -190,3 +192,69 @@ def test_search_index_valid_and_complete(built_site: Tuple[Path, Dict]) -> None:
         assert e.get("title") and e.get("url")
         url_path = e["url"].split("#", 1)[0]
         assert (out_dir / url_path).is_file(), f"Search index URL missing: {e['url']}"
+
+
+def test_no_emojis_and_no_self_referential_xml_links(built_site: Tuple[Path, Dict]) -> None:
+    out_dir, _ = built_site
+    for html_file in out_dir.rglob("*.html"):
+        text = html_file.read_text(encoding="utf-8")
+        assert "&#128269;" not in text
+        assert "rat-online-doc" not in text
+        for ch in text:
+            cp = ord(ch)
+            assert not (0x1F300 <= cp <= 0x1FAFF), f"Emoji character U+{cp:X} found in {html_file.name}"
+
+
+def test_xml_files_contain_anchored_online_doc_links() -> None:
+    slug_map = {
+        "RiverBodyExtractor": "1-1-river-body-extractor",
+        "RiverBankChangeAnalysis": "2-1-river-bank-change-analysis",
+        "CustomPeriodChangeCalculator": "2-2-custom-period-change-calculator",
+        "BanklineMorphometricsCalculator": "2-3-bankline-morphometrics-calculator",
+        "ChannelDynamicsCalculator": "2-4-channel-dynamics-calculator",
+        "RiverMigrationForecaster": "3-1-river-migration-forecaster",
+        "RiverSummaryStatistics": "3-2-river-summary-statistics",
+    }
+    total_checked = 0
+    for xml_path in sorted(REPO_ROOT.glob("RiverAnalysisTools.*.pyt.xml")):
+        root = ET.parse(xml_path).getroot()
+        tool_el = root.find("tool")
+        assert tool_el is not None
+        cname = tool_el.attrib["name"]
+        expected_url = f"https://korporalk.github.io/RiverAnalysisTool/tools/{slug_map[cname]}.html"
+        summary_txt = tool_el.findtext("summary") or ""
+        assert expected_url in summary_txt, f"Missing summary doc link in {xml_path.name}"
+        for pel in tool_el.findall("./parameters/param"):
+            pname = pel.attrib["name"]
+            expected_anchor = f"{expected_url}#param-{pname}"
+            dref = pel.findtext("dialogReference") or ""
+            cref = pel.findtext("commandReference") or ""
+            assert expected_anchor in dref, f"Missing dialogReference anchor for {cname}.{pname}"
+            assert expected_anchor in cref, f"Missing commandReference anchor for {cname}.{pname}"
+            total_checked += 1
+    assert total_checked == 119
+
+
+def test_responsive_full_width_layout_and_new_pages(built_site: Tuple[Path, Dict]) -> None:
+    out_dir, _ = built_site
+    css_text = (out_dir / "assets/css/calcite-docs.css").read_text(encoding="utf-8")
+    assert "max-width: 1020px" not in css_text
+    assert "@media (max-width: 1180px)" in css_text
+    assert "@media (max-width: 680px)" in css_text
+
+    index_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    assert 'class="brand-svg"' in index_html
+    assert 'class="mobile-toc"' in index_html
+    assert 'class="mermaid"' in index_html
+
+    wf_html = (out_dir / "workflow.html").read_text(encoding="utf-8")
+    assert 'class="mermaid"' in wf_html
+    assert "9-Step Polygon-First Engine" in wf_html
+
+    rm_html = (out_dir / "roadmap.html").read_text(encoding="utf-8")
+    assert 'class="mermaid"' in rm_html
+
+    attr_html = (out_dir / "attribution-and-license.html").read_text(encoding="utf-8")
+    assert "AGPL-3.0" in attr_html
+    assert "CC BY-SA 4.0" in attr_html
+    assert "Raihan Ahmad Khan" in attr_html
