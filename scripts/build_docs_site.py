@@ -128,12 +128,31 @@ def _slugify(text: str) -> str:
     return s or "section"
 
 
-def _mermaid_card(title: str, diagram_src: str) -> str:
+def _mermaid_card(
+    title: str,
+    diagram_src: str,
+    subtitle: str = "",
+    legend: Optional[Sequence[Tuple[str, str]]] = None,
+) -> str:
     escaped = html.escape(diagram_src.strip())
+    sub_html = f'<p class="mermaid-card-subtitle">{html.escape(subtitle)}</p>' if subtitle else ""
+    legend_html = ""
+    if legend:
+        items = "".join(
+            f'<span class="mermaid-legend-item">'
+            f'<span class="legend-swatch {html.escape(cls)}" aria-hidden="true"></span>'
+            f'{html.escape(label)}</span>'
+            for cls, label in legend
+        )
+        legend_html = f'<div class="mermaid-legend">{items}</div>'
     return (
         f'<div class="mermaid-card">'
+        f'<div class="mermaid-card-header">'
         f'<div class="mermaid-card-title">{html.escape(title)}</div>'
+        f'{sub_html}'
+        f'</div>'
         f'<div class="mermaid" data-mermaid-src="{escaped}">{escaped}</div>'
+        f'{legend_html}'
         f'</div>'
     )
 
@@ -411,34 +430,34 @@ def render_sidebar(active_url: str, tools: Sequence[Dict[str, Any]], site_root: 
       <div class="nav-section">
         <div class="nav-section-title">Start Here</div>
         <ul class="nav-list">
-          {link("index.html", "Overview & Quick Entry", icon_name="home")}
-          {link("getting-started.html", "Quick Start & Imagery Setup", icon_name="compass")}
-          {link("workflow.html", "End-to-End Workflow & Rationale", icon_name="workflow-diagram")}
-          {link("river-config.html", "River Configuration & Tuning", icon_name="sliders-horizontal")}
+          {link("index.html", "Overview", icon_name="home")}
+          {link("getting-started.html", "Getting Started", icon_name="compass")}
+          {link("workflow.html", "Workflow & Architecture", icon_name="workflow-diagram")}
+          {link("river-config.html", "River Configuration", icon_name="sliders-horizontal")}
         </ul>
       </div>
       <div class="nav-section">
         <div class="nav-section-title">ArcGIS Pro Tool Reference</div>
         <ul class="nav-list">
-          {link("tools/index.html", "All 7 Tools Overview", icon_name="wrench")}
+          {link("tools/index.html", "All 7 Tools", icon_name="wrench")}
         </ul>
         {"".join(groups_html)}
       </div>
       <div class="nav-section">
-        <div class="nav-section-title">Automation &amp; AI</div>
+        <div class="nav-section-title">CLI, Python &amp; Agents</div>
         <ul class="nav-list">
           {link("cli-and-python.html", "CLI & Python API", icon_name="terminal")}
           {link("ai-agents.html", "AI Coding Agents", icon_name="lightbulb")}
         </ul>
       </div>
       <div class="nav-section">
-        <div class="nav-section-title">Validation &amp; Governance</div>
+        <div class="nav-section-title">Benchmarks &amp; Project</div>
         <ul class="nav-list">
-          {link("examples-and-benchmarks.html", "Benchmarks, Atlas & Limits", icon_name="graph-time-series")}
+          {link("examples-and-benchmarks.html", "Benchmarks & Limits", icon_name="graph-time-series")}
           {link("roadmap.html", "Roadmap & River Corpus", icon_name="data-check")}
           {link("changelog.html", f"Changelog (v{ver})", icon_name="file-text")}
           {link("attribution-and-license.html", "Attribution & Licensing", icon_name="license")}
-          {link("support-and-issues.html", "Report an Issue & Support", icon_name="debug")}
+          {link("support-and-issues.html", "Report an Issue", icon_name="debug")}
         </ul>
       </div>
       </nav>
@@ -514,7 +533,7 @@ def render_page(
     <div class="header-right">
       <div class="search-container">
         <span class="search-icon" aria-hidden="true">{_icon("search", size=14)}</span>
-        <input id="site-search-input" class="search-input" type="search" placeholder="Search docs &amp; 119 parameters..." autocomplete="off" aria-label="Search documentation" aria-expanded="false" aria-controls="site-search-results" aria-autocomplete="list" />
+        <input id="site-search-input" class="search-input" type="search" placeholder="Search docs..." autocomplete="off" aria-label="Search documentation" aria-expanded="false" aria-controls="site-search-results" aria-autocomplete="list" />
         <span class="search-kbd">/</span>
         <div id="site-search-results" class="search-results" role="listbox" aria-label="Search results"></div>
       </div>
@@ -564,10 +583,10 @@ def render_page(
 
 def build_index_page(tb: Dict[str, Any]) -> Tuple[str, List[Tuple[str, str, int]]]:
     toc = [
-        ("start-where-you-are", "Start Where You Are", 2),
-        ("pipeline-flow", "How the 3-Part Pipeline Flows", 2),
+        ("start-where-you-are", "Choose Your Setup", 2),
+        ("pipeline-flow", "How the 3 Parts Connect", 2),
         ("three-parts", "What Each Part Does", 2),
-        ("toolbox-matrix", "Complete 7-Tool Matrix", 2),
+        ("toolbox-matrix", "All 7 Tools at a Glance", 2),
     ]
     tool_rows = []
     for t in tb["tools"]:
@@ -581,47 +600,78 @@ def build_index_page(tb: Dict[str, Any]) -> Tuple[str, List[Tuple[str, str, int]
         )
 
     pipeline_mermaid = _mermaid_card(
-        "End-to-End Fluvial Analysis Flow",
+        "How the 3-Part Workflow Connects",
         """
-flowchart LR
-    IN["Guide Polyline (UTM)<br/>+ Target Years"] --> T1["Part 1: Tool 1.1<br/>RiverBodyExtractor"]
-    T1 --> OUT1["Annual Polygons, Left/Right<br/>Banks &amp; Centerlines"]
-    OUT1 --> T21["Part 2: Tool 2.1<br/>Non-Crossing Transects &amp; Rates"]
-    T21 --> T22["Tool 2.2: Custom Periods"]
-    T21 --> T23["Tool 2.3: 29 Morphometrics"]
-    T23 --> T24["Tool 2.4: 14 Regimes &amp; Hazards"]
-    T23 --> T31["Part 3: Tool 3.1<br/>Coupled C+/-W/2 Forecaster"]
+flowchart TB
+    IN["Guide Polyline (UTM)<br/>+ Target Years"]:::input
+    HAVE["Already Have Multi-Year<br/>Left &amp; Right Banklines?"]:::input
+
+    subgraph P1 ["Part 1 — Extract River Geometry"]
+      direction LR
+      T1["Tool 1.1: RiverBodyExtractor<br/>Free Sentinel-2 (10 m) + Landsat (30 m)"]:::part1
+      OUT1["Annual Polygons (with Islands)<br/>Left &amp; Right Banks · Centerlines"]:::output
+      T1 --> OUT1
+    end
+
+    subgraph P2 ["Part 2 — Measure Change &amp; Channel Shape"]
+      direction LR
+      T21["Tool 2.1: Bank Change<br/>Baseline · Transects · Rates"]:::part2
+      T22["Tool 2.2: Custom Periods<br/>(Optional Sub-Intervals)"]:::part2
+      T23["Tool 2.3: Morphometrics<br/>29 Shape &amp; Curvature Fields"]:::part2
+      T24["Tool 2.4: Channel Dynamics<br/>14 Regimes · 5 Hazard Levels"]:::part2
+      T21 --> T22
+      T21 --> T23 --> T24
+    end
+
+    subgraph P3 ["Part 3 — Forecast &amp; Report"]
+      direction LR
+      T31["Tool 3.1: Migration Forecaster<br/>Future Banks · 68%/95% Corridors"]:::part3
+      T32["Tool 3.2: Summary &amp; Insights<br/>5 Summary Tables · 8 Charts"]:::part3
+      T31 --> T32
+    end
+
+    IN --> T1
+    OUT1 --> T21
+    HAVE -. "Skip Part 1" .-> T21
+    T23 --> T31
     T24 --> T31
-    T31 --> T32["Tool 3.2: 5 Summary Tables<br/>&amp; 8 300-DPI Figures"]
 """,
+        subtitle="Start at Part 1 with a guide polyline, or jump straight into Part 2 with existing banklines.",
+        legend=[
+            ("input", "Starting Inputs"),
+            ("part1", "Part 1: Satellite Extraction"),
+            ("part2", "Part 2: Change & Shape Analysis"),
+            ("part3", "Part 3: Forecasting & Reporting"),
+            ("output", "Intermediate Layers"),
+        ],
     )
 
     body = f"""
     <section class="hero-banner">
       {HERO_RIVER_SVG}
       <div class="hero-inner">
-        <span class="hero-eyebrow">Fluvial Geomorphology &amp; Migration Forecasting Platform</span>
+        <span class="hero-eyebrow">River Bankline Extraction, Change Analysis &amp; Migration Forecasting</span>
         <h1>RiverAnalysisTool Documentation</h1>
-        <p>Extract multi-year river banklines from free Sentinel-2 and Landsat imagery, quantify historical channel change and 29 planform morphometrics, and forecast future migration with calibrated uncertainty corridors—using the same math in <strong>ArcGIS Pro</strong> and zero-ArcPy <strong>Python / CLI</strong>.</p>
+        <p>Extract annual river banklines from free Sentinel-2 and Landsat imagery, measure historical bank erosion and 29 channel shape metrics, and forecast future river migration with calibrated uncertainty corridors—using the same math in <strong>ArcGIS Pro</strong> and standalone <strong>Python / CLI</strong>.</p>
         <div class="hero-actions">
-          <a class="btn-primary" href="getting-started.html">{_icon("compass", size=15)} Quick Start (5 Min)</a>
-          <a class="btn-secondary" href="workflow.html">{_icon("workflow-diagram", size=15)} Understand the Workflow</a>
-          <a class="btn-secondary" href="tools/index.html">{_icon("wrench", size=15)} Browse All 7 Tools</a>
-          <a class="btn-secondary" href="examples-and-benchmarks.html">{_icon("graph-time-series", size=15)} Verified Benchmarks</a>
+          <a class="btn-primary" href="getting-started.html">{_icon("compass", size=15)} Getting Started</a>
+          <a class="btn-secondary" href="workflow.html">{_icon("workflow-diagram", size=15)} How It Works</a>
+          <a class="btn-secondary" href="tools/index.html">{_icon("wrench", size=15)} All 7 Tools</a>
+          <a class="btn-secondary" href="examples-and-benchmarks.html">{_icon("graph-time-series", size=15)} Benchmarks</a>
           <a class="btn-secondary" href="support-and-issues.html">{_icon("debug", size=15)} Report an Issue</a>
         </div>
       </div>
     </section>
 
     <div class="stat-grid">
-      <div class="stat-card"><div class="stat-value">3 Parts / 7 Tools</div><div class="stat-label">Extraction, Change/Morphometrics &amp; Forecasting</div></div>
-      <div class="stat-card"><div class="stat-value">{tb['total_params']} Params</div><div class="stat-label">Synced 1:1 with .pyt &amp; 8 .pyt.xml help files</div></div>
-      <div class="stat-card"><div class="stat-value">Zero Login</div><div class="stat-label">Default Cloud STAC Sentinel-2 (10 m) + Landsat (30 m)</div></div>
-      <div class="stat-card"><div class="stat-value">0.0% CRS Bias</div><div class="stat-label">Metric dynamic_utm execution across 34,200+ km</div></div>
+      <div class="stat-card"><div class="stat-value">3 Parts / 7 Tools</div><div class="stat-label">Extract, Measure, and Forecast</div></div>
+      <div class="stat-card"><div class="stat-value">{tb['total_params']} Parameters</div><div class="stat-label">Synced 1:1 with .pyt &amp; 8 .pyt.xml files</div></div>
+      <div class="stat-card"><div class="stat-value">No Login Needed</div><div class="stat-label">Free Sentinel-2 (10 m) &amp; Landsat (30 m) STAC</div></div>
+      <div class="stat-card"><div class="stat-value">0.0% CRS Bias</div><div class="stat-label">Automatic local metric UTM projection</div></div>
     </div>
 
-    <h2 id="start-where-you-are">Start Where You Are</h2>
-    <p>Pick your starting point below based on the data you already have and the environment you prefer:</p>
+    <h2 id="start-where-you-are">Choose Your Setup</h2>
+    <p>Select the option that matches your tools and starting data:</p>
     <div class="pathway-box">
       <div class="pathway-tabs" role="tablist">
         <button type="button" class="pathway-btn active" data-pathway="arcgis" role="tab" aria-selected="true">I Use ArcGIS Pro</button>
@@ -630,61 +680,66 @@ flowchart LR
         <button type="button" class="pathway-btn" data-pathway="agent" role="tab" aria-selected="false">I Use an AI Agent</button>
       </div>
       <div role="tabpanel" class="pathway-panel active" data-pathway="arcgis">
-        <p><strong>Recommended path:</strong> Download the latest <code>RiverAnalysisTool-ArcGISPro-v*.zip</code> from <a href="https://github.com/korporalK/RiverAnalysisTool/releases" target="_blank" rel="noopener">GitHub Releases</a> (or clone the repo), add <code>RiverAnalysisTools.pyt</code> in ArcGIS Pro Catalog, trace a single upstream-to-downstream guide line in a projected CRS (e.g., UTM), and run <strong>Tool 1.1</strong> with default Cloud STAC (no API login needed). Then chain Tools <strong>2.1 &rarr; 2.3 &rarr; 2.4 &rarr; 3.1 &rarr; 3.2</strong>.</p>
-        <p><a href="getting-started.html">Follow the ArcGIS Pro Setup Guide &rarr;</a> &middot; <a href="tools/1-1-river-body-extractor.html">Open Tool 1.1 Reference &rarr;</a></p>
+        <p>Download <code>RiverAnalysisTool-ArcGISPro-v*.zip</code> from <a href="https://github.com/korporalK/RiverAnalysisTool/releases" target="_blank" rel="noopener">GitHub Releases</a>, add <code>RiverAnalysisTools.pyt</code> in ArcGIS Pro Catalog, draw a single upstream-to-downstream guide line in a projected CRS (such as UTM), and run <strong>Tool 1.1</strong> with default Cloud STAC (no API login needed). Then run Tools <strong>2.1 &rarr; 2.3 &rarr; 2.4 &rarr; 3.1 &rarr; 3.2</strong>.</p>
+        <p><a href="getting-started.html">ArcGIS Pro Setup Guide &rarr;</a> &middot; <a href="tools/1-1-river-body-extractor.html">Tool 1.1 Reference &rarr;</a></p>
       </div>
       <div role="tabpanel" class="pathway-panel" data-pathway="python">
-        <p><strong>Recommended path:</strong> Install <code>river-analysis</code> in Python 3.9–3.13 with GDAL, run <code>river-analysis doctor --check-network</code>, and execute any stage via the Click CLI or <code>RiverPipeline</code> outputting GeoPackage (<code>.gpkg</code>), OpenFileGDB (<code>.gdb</code>), FlatGeobuf (<code>.fgb</code>), GeoJSON, or Shapefile.</p>
-        <pre><code>git clone https://github.com/korporalK/RiverAnalysisTool.git
+        <p>Install <code>river-analysis</code> in Python 3.9–3.13 with GDAL, run <code>river-analysis doctor --check-network</code>, and run any tool from the CLI or Python API (outputs GeoPackage, FileGDB, FlatGeobuf, GeoJSON, or Shapefile):</p>
+        <pre data-lang="Bash"><code class="language-bash">git clone https://github.com/korporalK/RiverAnalysisTool.git
 cd RiverAnalysisTool
-pip install -e ".[ml,dev]"
+pip install -e ".[ml,excel]"
 river-analysis doctor --check-network
-river-analysis extract --guide rivers/yamuna/guide_utm.shp --start-year 2022 --end-year 2023 --out outputs/yamuna.gpkg</code></pre>
+river-analysis extract \\
+  --guide rivers/yamuna/guide_utm.shp \\
+  --start-year 2022 --end-year 2023 \\
+  --out outputs/yamuna.gpkg</code></pre>
       </div>
       <div role="tabpanel" class="pathway-panel" data-pathway="have-banks">
-        <p><strong>Skip Part 1 completely:</strong> If you already have multi-year Left and Right banklines (Shapefile, GeoPackage, GeoJSON, KML, FlatGeobuf, or zipped <code>.shp.zip</code>—even in WGS84 or EPSG:3857), jump straight to <strong>Tool 2.1</strong> or <code>RiverPipeline.run_post_extraction_suite</code>:</p>
-        <pre><code>python -c "from river_analysis import RiverPipeline; \
-pipe = RiverPipeline('./outputs/sample_run', output_format='gpkg'); \
-pipe.run_post_extraction_suite('sample_data/left_bank.shp', 'sample_data/right_bank.shp', transect_spacing=200.0, forecast_horizons='2026;2030;2035')"</code></pre>
+        <p><strong>Skip Part 1:</strong> If you already have multi-year Left and Right banklines (Shapefile, GeoPackage, GeoJSON, KML, FlatGeobuf, or <code>.shp.zip</code>—even in WGS84 or Web Mercator), go straight to <strong>Tool 2.1</strong> or <code>RiverPipeline</code>:</p>
+        <pre data-lang="Python"><code class="language-python">from river_analysis import RiverPipeline
+
+pipe = RiverPipeline("./outputs/sample_run", output_format="gpkg")
+pipe.run_post_extraction_suite(
+    left_bank="sample_data/left_bank.shp",
+    right_bank="sample_data/right_bank.shp",
+    transect_spacing=200.0,
+    forecast_horizons="2026;2030;2035",
+)</code></pre>
       </div>
       <div role="tabpanel" class="pathway-panel" data-pathway="agent">
-        <p><strong>Let an AI agent set up and run it for you:</strong> Paste this prompt into <strong>Antigravity</strong>, <strong>Claude Code</strong>, <strong>OpenAI Codex</strong>, or <strong>Cursor</strong> even in an empty folder:</p>
-        <pre><code>Clone https://github.com/korporalK/RiverAnalysisTool.git into ./RiverAnalysisTool, inspect AGENTS.md and .agents/skills/river-analysis/SKILL.md, install dependencies with Python + GDAL (`pip install -e "./RiverAnalysisTool[ml]"`), run `river-analysis doctor --check-network`, and run the Part 2-3 sample workflow on `sample_data/` to confirm everything works.</code></pre>
-        <p><a href="ai-agents.html">Full AI Agent Setup, CLI Skill Install &amp; Prompt Templates &rarr;</a></p>
+        <p>Paste this prompt into <strong>Antigravity</strong>, <strong>Claude Code</strong>, <strong>OpenAI Codex</strong>, or <strong>Cursor</strong> to clone, install, verify, and run a sample test automatically:</p>
+        <pre class="wrap-pre" data-lang="Prompt"><code class="language-text">Clone https://github.com/korporalK/RiverAnalysisTool.git into ./RiverAnalysisTool, read AGENTS.md and .agents/skills/river-analysis/SKILL.md, set up Python + GDAL (`pip install -e "./RiverAnalysisTool[ml]"`), run `river-analysis doctor --check-network`, and run the Part 2-3 sample workflow on `sample_data/` to confirm everything works.</code></pre>
+        <p><a href="ai-agents.html">Full AI Agent Setup &amp; Task Prompts &rarr;</a></p>
       </div>
     </div>
 
-    <h2 id="pipeline-flow">How the 3-Part Pipeline Flows</h2>
-    <p>Each tool produces structured vector or tabular layers consumed directly by the next stage. Read the <a href="workflow.html">End-to-End Workflow &amp; Rationale</a> guide for the physical reasoning behind every step.</p>
+    <h2 id="pipeline-flow">How the 3 Parts Connect</h2>
+    <p>Each stage creates structured vector or table outputs used directly by the next tool. See the <a href="workflow.html">Workflow &amp; Architecture</a> page for step-by-step details of what happens inside each stage.</p>
     {pipeline_mermaid}
-    <figure class="doc-figure">
-      <img src="assets/img/doc_00_3part_2article_architecture.png" alt="RiverAnalysisTool 3-Part / 7-Tool Architecture Diagram" />
-      <figcaption><strong>Figure 1.</strong> RiverAnalysisTool 3-Part / 7-Tool platform architecture uniting Part 1 satellite bankline extraction, Part 2 historical bankline change &amp; 29-field morphometrics, and Part 3 strictly causal coupled ML/Kalman forecasting.</figcaption>
-    </figure>
 
     <h2 id="three-parts">What Each Part Does</h2>
     <div class="card-grid">
       <div class="calcite-card">
-        <h3>{_icon("satellite-2", size=17)} Part 1 — Extraction (Tool 1.1)</h3>
-        <p>Delivers clean annual <strong>River Polygons</strong> (preserving large islands), non-crossing <strong>Left/Right Banklines</strong>, and medial-axis <strong>Centerlines</strong> from free public Sentinel-2 (10 m) and Landsat (30 m) imagery in continuous metric UTM.</p>
+        <h3>{_icon("satellite-2", size=17)} Part 1 — Extract (Tool 1.1)</h3>
+        <p>Extracts annual <strong>River Polygons</strong> (keeping large islands), non-crossing <strong>Left &amp; Right Banklines</strong>, and <strong>Centerlines</strong> from free Sentinel-2 (10 m) and Landsat (30 m) imagery in metric UTM.</p>
         <a href="tools/1-1-river-body-extractor.html">Tool 1.1 Reference &rarr;</a>
       </div>
       <div class="calcite-card teal">
-        <h3>{_icon("layers", size=17)} Part 2 — Change &amp; Morphometrics (Tools 2.1–2.4)</h3>
-        <p>Builds a width-scaled baseline and strictly non-crossing orthogonal transects, computes transect change rates (<code>NBM</code>, <code>EPR</code>, <code>LRR</code>, <code>WLR</code>), custom flood/dam intervals, 29 morphodynamic fields (<code>Normal_Width_m</code>, <code>Rc/W</code>), and 14 physical-<code>LoD</code> regimes.</p>
+        <h3>{_icon("layers", size=17)} Part 2 — Measure (Tools 2.1–2.4)</h3>
+        <p>Creates a width-scaled baseline and non-crossing transects, computes bank movement rates (<code>NBM</code>, <code>EPR</code>, <code>LRR</code>, <code>WLR</code>), custom intervals, 29 shape metrics (<code>Normal_Width_m</code>, <code>Rc/W</code>), and 14 channel regimes.</p>
         <a href="tools/2-1-river-bank-change-analysis.html">Tool 2.1 Reference &rarr;</a>
       </div>
       <div class="calcite-card">
-        <h3>{_icon("graph-time-series", size=17)} Part 3 — Forecasting &amp; Insights (Tools 3.1–3.2)</h3>
-        <p>Predicts future banklines, centerlines, and wetted polygons using strictly causal coupled <code>C &plusmn; W/2</code> ML &amp; Kalman models, calibrated <strong>CQR</strong> 95% setback corridors, 3-tier risk zones, 5 summary tables, and 8 300-DPI diagnostic figures.</p>
+        <h3>{_icon("graph-time-series", size=17)} Part 3 — Forecast &amp; Report (Tools 3.1–3.2)</h3>
+        <p>Predicts future banklines, centerlines, and channel polygons using coupled <code>C &plusmn; W/2</code> models, calibrated <strong>CQR</strong> 68%/95% setback corridors, 3-level risk zones, 5 summary tables, and 8 diagnostic charts (300 DPI).</p>
         <a href="tools/3-1-river-migration-forecaster.html">Tool 3.1 Reference &rarr;</a>
       </div>
     </div>
 
-    <h2 id="toolbox-matrix">Complete 7-Tool Matrix</h2>
+    <h2 id="toolbox-matrix">All 7 Tools at a Glance</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tool</th><th>ArcGIS Pro Tool Name</th><th>CLI Subcommand</th><th>Parameters</th></tr></thead>
+        <thead><tr><th>Tool</th><th>ArcGIS Pro Tool Name</th><th>CLI Command</th><th>Parameters</th></tr></thead>
         <tbody>{"".join(tool_rows)}</tbody>
       </table>
     </div>
@@ -704,23 +759,34 @@ def build_getting_started_page() -> Tuple[str, List[Tuple[str, str, int]]]:
     ]
 
     stac_mermaid = _mermaid_card(
-        "Tool 1.1 Imagery Acquisition & Void-Infill Decision Flow",
+        "How Tool 1.1 Loads Satellite Imagery",
         """
 flowchart TD
-    S["Start Tool 1.1 (Year Y)"] --> M{"Extraction Mode?"}
-    M -- "Cloud STAC (Default)" --> Y{"Year >= 2016<br/>& Sensor = Auto/S2?"}
-    M -- "Direct Download" --> CD["Query CDSE (S2) &amp; USGS M2M (Landsat)<br/>using your credentials"]
-    M -- "Local Folder" --> LOC["Read local .tif water masks<br/>or multi-band GeoTIFFs"]
-    Y -- "Yes" --> S2["Stream 10 m Sentinel-2 L2A COGs<br/>from Element 84 Earth Search (AWS)"]
-    Y -- "No (Pre-2016 or L8/9)" --> L8["Stream 30 m Landsat C2 L2 COGs<br/>from Planetary Computer (Anon SAS)"]
-    S2 --> GAP{"Corridor cloud/void<br/>coverage >= 2%?"}
-    GAP -- "No (< 2%)" --> EXT["Run 9-Step Metric Polygon Engine"]
-    GAP -- "Yes & Infill = True" --> L8F["Infill gaps only with 30 m Landsat<br/>(Clear 10 m S2 pixels untouched)"]
+    START["Tool 1.1: Year Y"]:::input --> MODE{"Extraction Mode"}:::decision
+
+    MODE -- "Cloud STAC (Default)" --> YR{"Year &gt;= 2016<br/>and Auto/S2?"}:::decision
+    MODE -- "Direct Download" --> AG["CDSE (Sentinel-2) &amp;<br/>USGS M2M (Landsat)"]:::part2
+    MODE -- "Local Folder" --> LOC["Local .tif Water Masks<br/>or Multi-Band Rasters"]:::part2
+
+    YR -- "Yes" --> S2["Stream 10 m Sentinel-2 L2A<br/>(AWS Earth Search, No Login)"]:::part1
+    YR -- "No (Pre-2016 / Landsat)" --> L8["Stream 30 m Landsat 8/9<br/>(Planetary Computer, No Login)"]:::part1
+
+    S2 --> GAP{"Cloud / Void &gt;= 2%?"}:::decision
+    GAP -- "No" --> EXT["9-Step River Extraction<br/>(Metric UTM)"]:::output
+    GAP -- "Yes + Infill On" --> FILL["Fill Cloud Gaps Only with 30 m Landsat<br/>(Clear 10 m S2 Pixels Untouched)"]:::part3
+
+    FILL --> EXT
     L8 --> EXT
-    L8F --> EXT
-    CD --> EXT
+    AG --> EXT
     LOC --> EXT
 """,
+        subtitle="Default Cloud STAC requires zero accounts; Landsat only fills cloudy gaps when Sentinel-2 is clear.",
+        legend=[
+            ("part1", "Free Cloud STAC (Default)"),
+            ("part3", "Automatic Cloud Infill"),
+            ("part2", "Agency Download / Local"),
+            ("output", "Extraction Output"),
+        ],
     )
 
     body = f"""
@@ -817,87 +883,186 @@ river-analysis --log-level DEBUG --log-file gp_debug.log doctor</code></pre>
 
 def build_workflow_page() -> Tuple[str, List[Tuple[str, str, int]]]:
     toc = [
-        ("why-this-order", "Why the Pipeline Runs in This Order", 2),
-        ("part1-extraction", "Part 1: Extracting Clean River Geometry (Tool 1.1)", 2),
-        ("nine-step-diagram", "Inside the 9-Step Polygon-First Engine", 3),
-        ("part2-analysis", "Part 2: Quantifying Change & Morphodynamics (Tools 2.1–2.4)", 2),
+        ("architecture-overview", "How Everything Connects (Data Flow)", 2),
+        ("why-this-order", "Why Steps Run in This Order", 2),
+        ("part1-extraction", "Part 1: Extracting River Geometry (Tool 1.1)", 2),
+        ("nine-step-diagram", "The 9-Step Extraction Workflow", 3),
+        ("part2-analysis", "Part 2: Measuring Change & Shape (Tools 2.1–2.4)", 2),
         ("part3-forecasting", "Part 3: Forecasting & Reporting (Tools 3.1–3.2)", 2),
-        ("troubleshooting", "Common Issues & How to Fix Them", 2),
+        ("troubleshooting", "Common Issues & Fixes", 2),
     ]
 
-    nine_step_mermaid = _mermaid_card(
-        "Part 1: 9-Step Metric Polygon-First Corridor Engine (dynamic_utm)",
+    architecture_mermaid = _mermaid_card(
+        "End-to-End Data & Layer Flow Across All 7 Tools",
         """
-flowchart TD
-    S1["Step 1: Guide-Corridor Mask &amp; Exclusion Polygons<br/>(Remove parallel canals, reservoirs &amp; off-channel ponds)"] --> S2["Step 2: Connected Component Filtering<br/>(Keep mainstem + flood-connected channels; drop isolated pockets)"]
-    S2 --> S3["Step 3: Island Preservation<br/>(Fill tiny noise holes; preserve permanent islands &gt; max_island_area_m2)"]
-    S3 --> S4["Step 4: Bridge &amp; Dam Gap Welding<br/>(Reconnect thin shadow/spillway splits along centerline)"]
-    S4 --> S5["Steps 5-6: Tributary Mouth Resection &amp; Stub Pruning<br/>(Sever side tributaries cleanly at mainstem junction)"]
-    S5 --> S6["Steps 7-8: Macro-Loop Pruning &amp; Clearance Guard<br/>(Enforce min_channel_clearance_m; prevent bank pinching)"]
-    S6 --> S7["Step 9: Exterior Wet-Edge Adherence &amp; Medial Centerline<br/>(Zero cross-bank intersections; is_simple == True)"]
+flowchart TB
+    G["Guide Polyline (UTM)<br/>+ Target Years"]:::input --> T1["Tool 1.1: Extract<br/>Cloud STAC / Local Rasters"]:::part1
+    T1 --> L1["Annual_Left_Banks<br/>Annual_Right_Banks"]:::output
+    T1 --> L1B["Annual_River_Polygons<br/>Annual_Centerlines"]:::output
+
+    L1 --> T21["Tool 2.1: Bank Change<br/>Baseline · Transects · Rates"]:::part2
+    T21 --> BTI["Baseline · Transects · Intersects"]:::output
+    BTI --> T22["Tool 2.2: Custom Periods<br/>Adds Sub-Period NBM / EPR"]:::part2
+    BTI --> T23["Tool 2.3: Morphometrics<br/>Adds 29 Shape &amp; Curvature Fields"]:::part2
+    T23 --> T24["Tool 2.4: Channel Dynamics<br/>Adds 14 Regimes &amp; 5 Hazard Levels"]:::part2
+
+    T23 --> T31["Tool 3.1: Migration Forecaster<br/>Coupled C +/- W/2 + CQR Corridors"]:::part3
+    T24 --> T31
+    T31 --> FC["Forecast Banklines · Centerlines<br/>Polygons · 68%/95% Hazard Corridors"]:::output
+    T24 --> T32["Tool 3.2: Summary &amp; Insights<br/>5 Summary Tables · 8 Charts (300 DPI)"]:::part3
+    T31 --> T32
 """,
+        subtitle="Tools 2.2, 2.3, and 2.4 add new fields directly to the Transects layer created by Tool 2.1.",
+        legend=[
+            ("input", "User Input"),
+            ("part1", "Part 1: Extraction"),
+            ("part2", "Part 2: Measurement"),
+            ("part3", "Part 3: Forecasting & Reporting"),
+            ("output", "Saved GIS Layers"),
+        ],
+    )
+
+    nine_step_mermaid = _mermaid_card(
+        "Part 1: 9-Step Extraction Workflow (Metric UTM)",
+        """
+flowchart TB
+    subgraph PH1 ["Phase 1 — Clean the Water Mask"]
+      direction LR
+      S1["1. Clip Corridor &amp;<br/>Apply Exclusions"]:::part1 --> S2["2. Keep Main Channel<br/>Drop Isolated Ponds"]:::part1
+    end
+
+    subgraph PH2 ["Phase 2 — Shape the Channel Polygon"]
+      direction LR
+      S3["3. Keep Large Islands<br/>Fill Tiny Noise Holes"]:::part2 --> S4["4. Bridge Shadow &amp;<br/>Dam Splits"]:::part2
+      S4 --> S5["5. Cut Tributary<br/>Mouths Cleanly"]:::part2 --> S6["6. Prune Side Stubs<br/>&amp; Spikes"]:::part2
+    end
+
+    subgraph PH3 ["Phase 3 — Extract Banklines &amp; Centerline"]
+      direction LR
+      S7["7. Prune Macro-Loops<br/>at Confluences"]:::part3 --> S8["8. Enforce Min Bank<br/>Clearance"]:::part3
+      S8 --> S9["9. Snap to Wet Edge &amp;<br/>Build Centerline"]:::output
+    end
+
+    PH1 --> PH2 --> PH3
+""",
+        subtitle="Each phase refines the water polygon before splitting it into non-crossing Left and Right banklines.",
+        legend=[
+            ("part1", "Phase 1: Mask Filtering"),
+            ("part2", "Phase 2: Polygon Cleaning"),
+            ("part3", "Phase 3: Topology Guards"),
+            ("output", "Final Vector Output"),
+        ],
+    )
+
+    part23_mermaid = _mermaid_card(
+        "Parts 2 & 3: From Historical Banklines to Future Forecasts",
+        """
+flowchart TB
+    BANKS["Multi-Year Left &amp; Right Banklines"]:::input
+
+    subgraph M2 ["Part 2 — Historical Analysis (Tools 2.1–2.4)"]
+      direction LR
+      T21["2.1 Baseline &amp;<br/>Non-Crossing Transects"]:::part2 --> ENR["2.2 Custom Periods<br/>2.3 29 Shape Metrics<br/>2.4 14 Regimes &amp; Hazard"]:::part2
+    end
+
+    subgraph M3 ["Part 3 — Forecasting &amp; Insights (Tools 3.1–3.2)"]
+      direction LR
+      T31["3.1 Coupled C +/- W/2<br/>Migration Forecast"]:::part3 --> OUT["Future Banklines · 68%/95% Corridors<br/>5 Tables · 8 Charts (300 DPI)"]:::output
+    end
+
+    BANKS --> T21
+    ENR --> T31
+""",
+        subtitle="Because Tool 3.1 predicts centerline shift and channel width together, forecasted banks never cross.",
+        legend=[
+            ("input", "Bankline Input"),
+            ("part2", "Part 2: Measurement"),
+            ("part3", "Part 3: Forecasting"),
+            ("output", "Forecast & Report Outputs"),
+        ],
     )
 
     body = f"""
-    <h1 class="page-title">End-to-End Workflow &amp; Rationale</h1>
-    <p class="page-lead">How to go from raw river reach to calibrated erosion hazard maps and forecasts—what each stage requires, why the order matters, and what layers flow between tools.</p>
+    <h1 class="page-title">Workflow &amp; Architecture</h1>
+    <p class="page-lead">How RiverAnalysisTool moves from raw satellite imagery (or existing banklines) to erosion rates, channel regimes, and calibrated migration forecasts—and what happens at each step.</p>
 
-    <h2 id="why-this-order">Why the Pipeline Runs in This Order</h2>
-    <p>Every downstream calculation depends on clean upstream topology and metric units:</p>
+    <h2 id="architecture-overview">How Everything Connects (Data Flow)</h2>
+    <p>Each tool reads the outputs from the stage before it. If you already have multi-year Left and Right banklines, you can skip Part 1 and begin at Tool 2.1.</p>
+    {architecture_mermaid}
+
+    <h2 id="why-this-order">Why Steps Run in This Order</h2>
     <ul>
-      <li><strong>Polygon-first before banklines (Part 1):</strong> Extracting a closed water polygon before splitting into Left and Right banklines guarantees that banks never cross each other and that large islands stay intact inside the river polygon rather than corrupting outer banklines.</li>
-      <li><strong>Continuous metric UTM everywhere:</strong> Computing areas, widths, and transect rates in Web Mercator (<code>EPSG:3857</code>) inflates distances by up to 41% at mid-latitudes. Both Part 1 and Part 2 automatically project to local metric UTM (<code>dynamic_utm</code>) so measurements represent true ground meters.</li>
-      <li><strong>Causal feature ordering before ML forecasting (Part 3):</strong> Forecasting models predict coupled centerline shift and log-width (<code>C &plusmn; W/2</code>) strictly from past epochs so future banklines cannot invert or leak future information.</li>
+      <li><strong>Closed river polygon before banklines (Part 1):</strong> Cleaning a closed water polygon first keeps permanent islands intact inside the polygon and guarantees Left and Right banklines never cross.</li>
+      <li><strong>Local metric UTM everywhere:</strong> Measuring rivers in Web Mercator (<code>EPSG:3857</code>) inflates distances by up to 41% at mid-latitudes. Parts 1 and 2 automatically project to local metric UTM (<code>dynamic_utm</code>) so widths and erosion rates reflect true ground meters.</li>
+      <li><strong>Past-only features before forecasting (Part 3):</strong> Tool 3.1 predicts centerline position and log-width together (<code>C &plusmn; W/2</code>) using only historical predictors available before each time step, preventing data leakage and bankline crossings.</li>
     </ul>
 
-    <h2 id="part1-extraction">Part 1: Extracting Clean River Geometry (Tool 1.1)</h2>
-    <p><strong>Input:</strong> One polyline digitized roughly upstream-to-downstream in a projected CRS (plus target years). Flow direction defines which side is labeled <strong>Left Bank</strong> vs. <strong>Right Bank</strong> when looking downstream.</p>
-    <p><strong>Rationale:</strong> Dry-season optical compositing minimizes monsoon clouds and keeps river stage comparable across years. Adaptive Otsu water indexing automatically adapts to clear mountain rivers and sediment-laden alluvial plains within safe lower/upper rails (<code>otsu_rail_min</code> / <code>otsu_rail_max</code>).</p>
+    <h2 id="part1-extraction">Part 1: Extracting River Geometry (Tool 1.1)</h2>
+    <p><strong>Input:</strong> One guide polyline traced roughly upstream-to-downstream in a projected CRS (such as UTM), plus your target years. Flow direction sets which side is labeled <strong>Left Bank</strong> vs. <strong>Right Bank</strong> when looking downstream.</p>
+    <p><strong>How water is detected:</strong> Dry-season imagery minimizes clouds and keeps river stage comparable across years. An adaptive Otsu threshold automatically adjusts between clear mountain rivers and sediment-heavy plains while staying inside safe min/max bounds (<code>otsu_rail_min</code> / <code>otsu_rail_max</code>).</p>
 
-    <h3 id="nine-step-diagram">Inside the 9-Step Polygon-First Engine</h3>
+    <h3 id="nine-step-diagram">The 9-Step Extraction Workflow</h3>
     {nine_step_mermaid}
 
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Part 1 Output Layer</th><th>Geometry</th><th>Key Attributes</th><th>Consumed By</th></tr></thead>
+        <thead><tr><th>Step</th><th>What Happens</th><th>Why It Matters</th></tr></thead>
         <tbody>
-          <tr><td><code>Annual_Left_Banks</code></td><td>Polyline</td><td><code>Year</code>, <code>Date</code></td><td>Tool 2.1 (<code>in_left_bank</code>)</td></tr>
-          <tr><td><code>Annual_Right_Banks</code></td><td>Polyline</td><td><code>Year</code>, <code>Date</code></td><td>Tool 2.1 (<code>in_right_bank</code>)</td></tr>
-          <tr><td><code>Annual_River_Polygons</code></td><td>Polygon (with island holes)</td><td><code>Year</code>, <code>Area_km2</code></td><td>Mapping, area budgets &amp; IoU validation</td></tr>
-          <tr><td><code>Annual_Centerlines</code></td><td>Polyline (<code>is_simple=True</code>)</td><td><code>Year</code>, <code>Length_km</code></td><td>QA verification &amp; longitudinal plotting</td></tr>
+          <tr><td><strong>1</strong></td><td>Clip water mask to guide corridor and erase <code>exclusion_polygons</code></td><td>Removes parallel canals, reservoirs, and ponds before vectorizing.</td></tr>
+          <tr><td><strong>2</strong></td><td>Filter connected water components against the guide line</td><td>Keeps the active main channel and connected braids while dropping isolated floodplain ponds.</td></tr>
+          <tr><td><strong>3</strong></td><td>Fill small speckle holes while keeping islands above <code>max_island_area_m2</code></td><td>Produces a clean channel polygon without erasing real permanent river islands.</td></tr>
+          <tr><td><strong>4</strong></td><td>Weld narrow bridge shadows, weir breaks, and dam spillways</td><td>Prevents artificial splits in the main channel polygon.</td></tr>
+          <tr><td><strong>5</strong></td><td>Cut tributary mouths at the mainstem junction</td><td>Stops side rivers from pulling extracted banklines kilometers up a tributary.</td></tr>
+          <tr><td><strong>6</strong></td><td>Prune short side stubs and pixel spikes</td><td>Smooths jagged bank edges caused by drainage ditches or inlets.</td></tr>
+          <tr><td><strong>7</strong></td><td>Prune macro-loops on hyper-sinuous bends and confluences</td><td>Prevents tangled loops in the medial-axis centerline skeleton.</td></tr>
+          <tr><td><strong>8</strong></td><td>Enforce <code>min_channel_clearance_m</code> between Left and Right banks</td><td>Stops banks from pinching together or crossing at narrow constrictions.</td></tr>
+          <tr><td><strong>9</strong></td><td>Snap banklines to the exterior wet water edge and build medial centerline</td><td>Aligns final banklines tightly to the true water boundary with zero self-intersections.</td></tr>
         </tbody>
       </table>
     </div>
 
-    <h2 id="part2-analysis">Part 2: Quantifying Change &amp; Morphodynamics (Tools 2.1–2.4)</h2>
-    <p>Run Tools 2.1 through 2.4 sequentially on the same <code>Transects</code> layer. Each tool enriches the transect table without breaking geometry:</p>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Step &amp; Tool</th><th>What It Computes</th><th>Why It Matters Physically</th></tr></thead>
+        <thead><tr><th>Part 1 Output Layer</th><th>Geometry</th><th>Key Attributes</th><th>Used By</th></tr></thead>
         <tbody>
-          <tr><td><strong>2.1 Bank Change Analysis</strong></td><td>Width-scaled baseline, strictly non-crossing orthogonal transects, <code>NBM</code>, <code>EPR</code>, <code>LRR</code>, <code>WLR</code> (with true m/yr SE)</td><td>Traditional fixed-width baselines self-intersect on tight meanders; width-scaled baselines preserve 1:1 along-stream ordering across narrow 40 m creeks and 10 km braided belts.</td></tr>
-          <tr><td><strong>2.2 Custom Period Change</strong><br/><em>(Optional)</em></td><td>Sub-period <code>NBM</code>, <code>EPR</code>, and physical <code>LoD</code> significance flags</td><td>Isolates abrupt shifts before vs. after dam closure, barrage construction, or an extreme flood year.</td></tr>
-          <tr><td><strong>2.3 Morphometrics</strong></td><td>29 fields: <code>Normal_Width_m</code>, spline curvature, Hickin–Nanson <code>Rc/W</code>, sinuosity, lateral <code>Asymmetry_Ratio</code>, velocity, acceleration, spatial lags</td><td>Separates symmetrical widening/narrowing from true lateral channel migration and flags bends in the active Hickin–Nanson attack zone (<code>2.0 &lt;= Rc/W &lt;= 3.2</code>).</td></tr>
-          <tr><td><strong>2.4 Channel Dynamics</strong></td><td>14 fluvial regimes + 5-tier Bank Stability Hazard Index using physical <code>LoD = hypot(u1, u2)</code></td><td>Prevents sub-pixel sensor noise from being reported as real bank erosion or channel narrowing.</td></tr>
+          <tr><td><code>Annual_Left_Banks</code></td><td>Polyline</td><td><code>Year</code>, <code>Date</code></td><td>Tool 2.1 (<code>in_left_bank</code>)</td></tr>
+          <tr><td><code>Annual_Right_Banks</code></td><td>Polyline</td><td><code>Year</code>, <code>Date</code></td><td>Tool 2.1 (<code>in_right_bank</code>)</td></tr>
+          <tr><td><code>Annual_River_Polygons</code></td><td>Polygon (with island holes)</td><td><code>Year</code>, <code>Area_km2</code></td><td>Mapping, area budgets &amp; IoU checks</td></tr>
+          <tr><td><code>Annual_Centerlines</code></td><td>Polyline (<code>is_simple=True</code>)</td><td><code>Year</code>, <code>Length_km</code></td><td>QA checks &amp; profile plots</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="part2-analysis">Part 2: Measuring Change &amp; Shape (Tools 2.1–2.4)</h2>
+    <p>Run Tools 2.1 through 2.4 in order on the same <code>Transects</code> layer. Tools 2.2, 2.3, and 2.4 append columns directly without regenerating transect geometry:</p>
+    {part23_mermaid}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tool</th><th>What It Computes</th><th>Why It Matters</th></tr></thead>
+        <tbody>
+          <tr><td><strong>2.1 Bank Change Analysis</strong></td><td>Width-scaled baseline, non-crossing transects, <code>NBM</code>, <code>EPR</code>, <code>LRR</code>, <code>WLR</code> (with m/yr SE)</td><td>Fixed-width baselines self-intersect on sharp bends; width-scaled baselines work cleanly from 40 m creeks to 10 km braided rivers.</td></tr>
+          <tr><td><strong>2.2 Custom Period Change</strong><br/><em>(Optional)</em></td><td>Sub-period <code>NBM</code>, <code>EPR</code>, and Level-of-Detection (<code>LoD</code>) flags</td><td>Isolates abrupt shifts before vs. after dam closure, barrage construction, or a major flood.</td></tr>
+          <tr><td><strong>2.3 Morphometrics</strong></td><td>29 fields: <code>Normal_Width_m</code>, curvature, Hickin–Nanson <code>Rc/W</code>, sinuosity, <code>Asymmetry_Ratio</code>, speed, acceleration, upstream lags</td><td>Separates symmetrical widening from true lateral shift and flags bends in the active outer-bank erosion zone (<code>2.0 &lt;= Rc/W &lt;= 3.2</code>).</td></tr>
+          <tr><td><strong>2.4 Channel Dynamics</strong></td><td>14 channel regimes + 5-level Bank Stability Hazard rating using <code>LoD = hypot(u1, u2)</code></td><td>Prevents sub-pixel sensor noise from being flagged as real erosion or narrowing.</td></tr>
         </tbody>
       </table>
     </div>
 
     <h2 id="part3-forecasting">Part 3: Forecasting &amp; Reporting (Tools 3.1–3.2)</h2>
     <ol>
-      <li><strong>Tool 3.1 (Migration Forecaster):</strong> Trains strictly causal coupled Centerline + Log-Width models (<code>Persistence</code>, <code>Ridge</code>, <code>Random Forest</code>, <code>HistGBR</code>, <code>Kinematic Kalman Filter</code>, <code>MLP</code>) evaluated via 5-fold Spatio-Temporal Blocked CV and Polygon IoU. Generates future banklines, centerlines, wetted polygons, 68%/95% <strong>Conformalized Quantile Regression (CQR)</strong> setback corridors, and 3-tier erosion risk zones.</li>
-      <li><strong>Tool 3.2 (Summary &amp; Visual Insights):</strong> Compiles 5 native summary tables and up to 8 zero-mock 300-DPI diagnostic figures ready for reports or journal manuscripts.</li>
+      <li><strong>Tool 3.1 (Migration Forecaster):</strong> Trains coupled Centerline + Log-Width models (<code>Persistence</code>, <code>Ridge</code>, <code>Random Forest</code>, <code>HistGBR</code>, <code>Kinematic Kalman Filter</code>, <code>MLP</code>) using 5-fold spatial cross-validation. Outputs future banklines, centerlines, channel polygons, 68%/95% <strong>Conformalized Quantile Regression (CQR)</strong> setback corridors, and 3-level risk zones.</li>
+      <li><strong>Tool 3.2 (Summary &amp; Visual Insights):</strong> Compiles 5 summary tables and up to 8 diagnostic charts (300 DPI) ready for reports or papers.</li>
     </ol>
 
-    <h2 id="troubleshooting">Common Issues &amp; How to Fix Them</h2>
+    <h2 id="troubleshooting">Common Issues &amp; Fixes</h2>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Symptom</th><th>Likely Cause</th><th>Fix</th></tr></thead>
         <tbody>
-          <tr><td>Off-channel ponds or canals pulled into river polygon</td><td>Monsoon water connection or dark wetland</td><td>Supply <code>exclusion_polygons</code> or raise <code>otsu_rail_min</code> slightly (e.g., <code>-0.08 &rarr; -0.04</code>).</td></tr>
-          <tr><td>Persistent cloud gaps even after Landsat infill</td><td>Monsoon window selected</td><td>Shift <code>season_start</code> / <code>season_end</code> to dry low-flow months and raise <code>max_cloud_cover_pct</code> to 70–80%.</td></tr>
-          <tr><td>Narrow 30 m channel gets pinched or dropped</td><td>Default clearance or sensor resolution</td><td>Reduce <code>min_channel_clearance_m</code> (e.g., <code>10–15 m</code>) and prefer Sentinel-2 (10 m) for 2016+.</td></tr>
-          <tr><td>Tool 1.1 rejects guide polyline</td><td>Guide polyline is in lat/lon (<code>EPSG:4326</code>)</td><td>Reproject the guide polyline to a metric Projected CRS (UTM) before running.</td></tr>
+          <tr><td>Off-channel ponds or canals pulled into the river polygon</td><td>Monsoon connection or dark wetland</td><td>Supply <code>exclusion_polygons</code> or raise <code>otsu_rail_min</code> slightly (e.g., <code>-0.08 &rarr; -0.04</code>).</td></tr>
+          <tr><td>Cloud gaps remain even after Landsat infill</td><td>Monsoon dates selected</td><td>Move <code>season_start</code> / <code>season_end</code> to dry low-flow months and raise <code>max_cloud_cover_pct</code> to 70–80%.</td></tr>
+          <tr><td>Narrow 30 m channel gets pinched or dropped</td><td>Default clearance or 30 m sensor resolution</td><td>Lower <code>min_channel_clearance_m</code> (e.g., <code>10–15 m</code>) and use Sentinel-2 (10 m) for 2016+.</td></tr>
+          <tr><td>Tool 1.1 rejects guide polyline</td><td>Guide polyline is in lat/lon (<code>EPSG:4326</code>)</td><td>Reproject the guide polyline to a metric projected CRS (UTM) before running.</td></tr>
         </tbody>
       </table>
     </div>
@@ -915,13 +1080,14 @@ def build_river_config_page() -> Tuple[str, List[Tuple[str, str, int]]]:
     ]
 
     precedence_mermaid = _mermaid_card(
-        "Configuration Precedence Order",
+        "Settings Precedence Order",
         """
 flowchart LR
-    DEF["Built-in Safe Defaults<br/>(season: 10-15 to 11-30, cloud <= 60%)"] --> YAML["Optional YAML Profile<br/>(--config / river_config_yaml)"]
-    YAML --> INLINE["Inline Dialog / CLI / Python Overrides<br/>(Highest Priority)"]
-    INLINE --> OUT["Optional --export-config-yaml<br/>(Saves exact resolved profile)"]
+    DEF["1. Built-in Defaults<br/>10-15 to 11-30 · Cloud &lt;= 60%"]:::output --> YAML["2. Optional YAML File<br/>--config / river_config_yaml"]:::part2
+    YAML --> INLINE["3. Dialog / CLI / Python<br/>(Highest Priority)"]:::part1
+    INLINE --> OUT["4. Optional YAML Export<br/>--export-config-yaml"]:::part3
 """,
+        subtitle="Later steps override earlier steps; export the final resolved settings anytime for reuse.",
     )
 
     body = f"""
@@ -1144,7 +1310,7 @@ def build_tool_page(
             f'</details>'
         )
 
-    usage_items = "".join(f"<li>{html.escape(u)}</li>" for u in meta["usage"])
+    usage_items = "".join(f"<li>{_render_inline_md(u)}</li>" for u in meta["usage"])
     env_rows = []
     for e in meta["environments"]["honored"]:
         env_rows.append(
@@ -1275,7 +1441,7 @@ def build_cli_and_python_page() -> Tuple[str, List[Tuple[str, str, int]]]:
           <tr><td>Part 2</td><td><code>river-analysis morphometrics</code></td><td>Tool 2.3</td><td>29 planform morphodynamic &amp; kinematic fields (Rc/W, Normal_Width_m)</td></tr>
           <tr><td>Part 2</td><td><code>river-analysis dynamics</code></td><td>Tool 2.4</td><td>Physical-LoD 14-regime classification &amp; 5-tier stability hazards</td></tr>
           <tr><td>Part 3</td><td><code>river-analysis forecast</code></td><td>Tool 3.1</td><td>Strictly causal coupled C&plusmn;W/2 ML/KF forecasting &amp; CQR corridors</td></tr>
-          <tr><td>Part 3</td><td><code>river-analysis summarize</code></td><td>Tool 3.2</td><td>5 native summary tables &amp; 8 zero-mock 300-DPI diagnostic figures</td></tr>
+          <tr><td>Part 3</td><td><code>river-analysis summarize</code></td><td>Tool 3.2</td><td>5 summary tables &amp; 8 diagnostic charts (300 DPI)</td></tr>
           <tr><td>Diagnostics</td><td><code>river-analysis doctor</code></td><td>—</td><td>Pre-flight package, GDAL driver, write-access &amp; STAC network checks</td></tr>
           <tr><td>Diagnostics</td><td><code>river-analysis check-credentials</code></td><td>—</td><td>Inspects resolved CDSE/USGS/Planetary Computer credentials (redacted)</td></tr>
         </tbody>
@@ -1318,13 +1484,15 @@ pipe.summarize(ch.transects_path, forecast_result=fc)</code></pre>
       </div>
     </div>
 
-    <h2 id="logging">Structured Logging &amp; Debugging</h2>
-    <p>Pass global logging flags before any subcommand to capture full execution diagnostics:</p>
-    <pre><code>river-analysis --log-level DEBUG --log-file run_debug.log extract --guide guide_utm.shp --start-year 2022 --out outputs/river.gpkg</code></pre>
+    <h2 id="logging">Logging &amp; Debugging</h2>
+    <p>Pass logging flags before any subcommand to record a full debug trace:</p>
+    <pre data-lang="Bash"><code class="language-bash">river-analysis --log-level DEBUG --log-file run_debug.log \\
+  extract --guide guide_utm.shp \\
+  --start-year 2022 --out outputs/river.gpkg</code></pre>
 
     <h2 id="headless-pyt">Headless Toolbox CLI (<code>scripts/run_toolbox_cli.py</code>)</h2>
-    <p>Run any of the 7 <code>RiverAnalysisTools.pyt</code> tools from PowerShell or Bash without opening the ArcGIS Pro desktop GUI:</p>
-    <pre><code>python scripts/run_toolbox_cli.py --list-tools
+    <p>Run any of the 7 <code>RiverAnalysisTools.pyt</code> tools from PowerShell or Bash without opening ArcGIS Pro:</p>
+    <pre data-lang="Bash"><code class="language-bash">python scripts/run_toolbox_cli.py --list-tools
 python scripts/run_toolbox_cli.py bank-change --use-headless \\
   --in-left-bank sample_data/left_bank.shp \\
   --in-right-bank sample_data/right_bank.shp \\
@@ -1338,100 +1506,102 @@ python scripts/run_toolbox_cli.py bank-change --use-headless \\
 
 def build_ai_agents_page() -> Tuple[str, List[Tuple[str, str, int]]]:
     toc = [
-        ("bootstrap-prompt", "1. Zero-Setup Copy-Paste Bootstrap Prompt", 2),
-        ("cli-skill-setup", "2. CLI Install & Global Skill Registration", 2),
-        ("task-prompts", "3. Ready-to-Copy Task Prompts", 2),
+        ("bootstrap-prompt", "1. Quick-Start Prompt", 2),
+        ("cli-skill-setup", "2. CLI Install & Global Skill Setup", 2),
+        ("task-prompts", "3. Task Prompts", 2),
         ("supported-agents", "4. Supported AI Coding Agents", 2),
-        ("progressive-disclosure", "5. Skill Reference Modules", 2),
+        ("skill-references", "5. Skill Reference Files", 2),
     ]
     body = """
     <h1 class="page-title">Getting Started with AI Coding Agents</h1>
-    <p class="page-lead">Use <strong>Antigravity</strong>, <strong>Claude Code</strong>, <strong>OpenAI Codex</strong>, <strong>Cursor</strong>, or <strong>GitHub Copilot</strong> to install RiverAnalysisTool, verify your geospatial environment, extract satellite banklines, and run full migration forecasts automatically.</p>
+    <p class="page-lead">Use <strong>Antigravity</strong>, <strong>Claude Code</strong>, <strong>OpenAI Codex</strong>, <strong>Cursor</strong>, or <strong>GitHub Copilot</strong> to install RiverAnalysisTool, check your Python/GDAL environment, extract banklines, and run migration forecasts.</p>
 
-    <h2 id="bootstrap-prompt">1. Zero-Setup Copy-Paste Bootstrap Prompt</h2>
-    <p>Because an AI coding agent does not have the repository skills pre-installed on a brand-new machine, paste the prompt below directly into a fresh agent session (even before cloning the repository):</p>
-    <pre><code>Set up and verify RiverAnalysisTool in this workspace:
+    <h2 id="bootstrap-prompt">1. Quick-Start Prompt</h2>
+    <p>On a fresh machine where the repository is not cloned yet, copy and paste this prompt directly into a new agent session:</p>
+    <pre class="wrap-pre" data-lang="Prompt"><code class="language-text">Set up and verify RiverAnalysisTool in this workspace:
 1. Clone https://github.com/korporalK/RiverAnalysisTool.git into ./RiverAnalysisTool (or pull latest origin/main if it already exists).
-2. Read ./RiverAnalysisTool/AGENTS.md and ./RiverAnalysisTool/.agents/skills/river-analysis/SKILL.md completely before running commands.
-3. Inspect the available Python / Conda / ArcGIS Pro Python environments with GDAL (`osgeo.gdal`, `osgeo.ogr`), create or select a compatible Python 3.9-3.13 environment, and install `pip install -e "./RiverAnalysisTool[ml]"` (or `conda env create -f ./RiverAnalysisTool/environment.yml`).
-4. Run `river-analysis doctor --check-network` and report the exact output.
-5. Verify everything end-to-end by running a quick Part 2-3 check on `./RiverAnalysisTool/sample_data/left_bank.shp` and `right_bank.shp` into `./RiverAnalysisTool/outputs/agent_quickstart.gpkg` and summarize the resulting layers, migration rates, and forecast horizons.</code></pre>
+2. Read ./RiverAnalysisTool/AGENTS.md and ./RiverAnalysisTool/.agents/skills/river-analysis/SKILL.md before running commands.
+3. Find or create a Python 3.9-3.13 environment with GDAL (`osgeo.gdal`, `osgeo.ogr`), and install `pip install -e "./RiverAnalysisTool[ml]"` (or `conda env create -f ./RiverAnalysisTool/environment.yml`).
+4. Run `river-analysis doctor --check-network` and report the output.
+5. Run a Part 2-3 test on `./RiverAnalysisTool/sample_data/left_bank.shp` and `right_bank.shp` into `./RiverAnalysisTool/outputs/agent_quickstart.gpkg` and summarize the output layers, migration rates, and forecast horizons.</code></pre>
 
-    <h2 id="cli-skill-setup">2. CLI Install &amp; Global Skill Registration</h2>
-    <p>Once cloned locally, any agent opened inside the repository automatically discovers <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.github/copilot-instructions.md</code>, and <code>.agents/skills/river-analysis/SKILL.md</code>. To make the skill available across <strong>every workspace</strong> on your machine, install the library and register the skill globally:</p>
+    <h2 id="cli-skill-setup">2. CLI Install &amp; Global Skill Setup</h2>
+    <p>Once cloned locally, agents opened inside the repo automatically pick up <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.github/copilot-instructions.md</code>, and <code>.agents/skills/river-analysis/SKILL.md</code>. To make the skill available in <strong>any folder</strong> on your machine, copy it into your global skills directory:</p>
     <div class="code-tabs-box">
       <div class="code-tabs-header" role="tablist">
         <button type="button" class="code-tab-btn active" data-tab-target="agent-cli-win" role="tab" aria-selected="true">Windows (PowerShell)</button>
         <button type="button" class="code-tab-btn" data-tab-target="agent-cli-unix" role="tab" aria-selected="false">Linux / macOS (Bash)</button>
       </div>
       <div role="tabpanel" class="code-tab-panel active" data-tab-id="agent-cli-win">
-        <pre><code>git clone https://github.com/korporalK/RiverAnalysisTool.git
+        <pre data-lang="PowerShell"><code class="language-powershell">git clone https://github.com/korporalK/RiverAnalysisTool.git
 cd RiverAnalysisTool
 pip install -e ".[ml,excel]"
 river-analysis doctor --check-network
 
-# Optional: register skill globally for Antigravity &amp; Claude Code
+# Optional: install skill globally for Antigravity &amp; Claude Code
 New-Item -ItemType Directory -Force "$HOME\\.gemini\\antigravity\\skills" | Out-Null
-Copy-Item -Recurse -Force ".agents\\skills\\river-analysis" "$HOME\\.gemini\\antigravity\\skills\\river-analysis"
+Copy-Item -Recurse -Force ".agents\\skills\\river-analysis" \\
+  "$HOME\\.gemini\\antigravity\\skills\\river-analysis"
 New-Item -ItemType Directory -Force "$HOME\\.claude\\skills" | Out-Null
-Copy-Item -Recurse -Force ".agents\\skills\\river-analysis" "$HOME\\.claude\\skills\\river-analysis"</code></pre>
+Copy-Item -Recurse -Force ".agents\\skills\\river-analysis" \\
+  "$HOME\\.claude\\skills\\river-analysis"</code></pre>
       </div>
       <div role="tabpanel" class="code-tab-panel" data-tab-id="agent-cli-unix">
-        <pre><code>git clone https://github.com/korporalK/RiverAnalysisTool.git
+        <pre data-lang="Bash"><code class="language-bash">git clone https://github.com/korporalK/RiverAnalysisTool.git
 cd RiverAnalysisTool
 pip install -e ".[ml,excel]"
 river-analysis doctor --check-network
 
-# Optional: register skill globally for Antigravity &amp; Claude Code
+# Optional: install skill globally for Antigravity &amp; Claude Code
 mkdir -p ~/.gemini/antigravity/skills ~/.claude/skills
 cp -r .agents/skills/river-analysis ~/.gemini/antigravity/skills/
 cp -r .agents/skills/river-analysis ~/.claude/skills/</code></pre>
       </div>
     </div>
 
-    <h2 id="task-prompts">3. Ready-to-Copy Task Prompts</h2>
-    <p>Select a workflow below and paste the prompt into your agent once the repository is installed:</p>
+    <h2 id="task-prompts">3. Task Prompts</h2>
+    <p>Choose a task below and copy the prompt into your agent once installed:</p>
     <div class="code-tabs-box">
       <div class="code-tabs-header" role="tablist">
-        <button type="button" class="code-tab-btn active" data-tab-target="prompt-setup" role="tab" aria-selected="true">Pre-Flight Check</button>
+        <button type="button" class="code-tab-btn active" data-tab-target="prompt-setup" role="tab" aria-selected="true">Environment Check</button>
         <button type="button" class="code-tab-btn" data-tab-target="prompt-extract" role="tab" aria-selected="false">Extract New River (Part 1)</button>
         <button type="button" class="code-tab-btn" data-tab-target="prompt-forecast" role="tab" aria-selected="false">Analyze &amp; Forecast (Parts 2–3)</button>
-        <button type="button" class="code-tab-btn" data-tab-target="prompt-debug" role="tab" aria-selected="false">Troubleshoot Logs</button>
+        <button type="button" class="code-tab-btn" data-tab-target="prompt-debug" role="tab" aria-selected="false">Debug Logs</button>
       </div>
       <div role="tabpanel" class="code-tab-panel active" data-tab-id="prompt-setup">
-        <pre><code>Read .agents/skills/river-analysis/SKILL.md and references/troubleshooting.md. Run `river-analysis doctor --check-network` and `river-analysis check-credentials`, and tell me whether Cloud STAC and all OGR vector drivers (GPKG, OpenFileGDB, FlatGeobuf, Shapefile, GeoJSON) are ready.</code></pre>
+        <pre class="wrap-pre" data-lang="Prompt"><code class="language-text">Read .agents/skills/river-analysis/SKILL.md and references/troubleshooting.md. Run `river-analysis doctor --check-network` and `river-analysis check-credentials`, and report whether Cloud STAC and OGR vector drivers (GPKG, OpenFileGDB, FlatGeobuf, Shapefile, GeoJSON) are ready.</code></pre>
       </div>
       <div role="tabpanel" class="code-tab-panel" data-tab-id="prompt-extract">
-        <pre><code>Read .agents/skills/river-analysis/references/extraction.md. Run Tool 1.1 (`river-analysis extract`) using my guide line at &lt;path/to/guide.geojson&gt; for years 2019 to 2024 with a dry-season window of 10-15 to 12-15, cloud cap 50%, export the resolved config YAML, and save outputs to outputs/my_river.gpkg. Report QA intersections and year coverage.</code></pre>
+        <pre class="wrap-pre" data-lang="Prompt"><code class="language-text">Read .agents/skills/river-analysis/references/extraction.md. Run Tool 1.1 (`river-analysis extract`) using my guide line at &lt;path/to/guide.geojson&gt; for years 2019 to 2024 with dry-season dates 10-15 to 12-15, cloud cap 50%, export the resolved YAML config, and save outputs to outputs/my_river.gpkg. Report year coverage and bankline checks.</code></pre>
       </div>
       <div role="tabpanel" class="code-tab-panel" data-tab-id="prompt-forecast">
-        <pre><code>Read .agents/skills/river-analysis/references/analysis.md and references/forecasting.md. Run Tools 2.1 through 3.2 on sample_data/left_bank.shp and sample_data/right_bank.shp into outputs/yamuna_run.gpkg with 200 m transects, causal features enabled, CQR corridors for horizons 2026;2030;2035, and summarize the top erosion hazard reaches and model benchmark metrics.</code></pre>
+        <pre class="wrap-pre" data-lang="Prompt"><code class="language-text">Read .agents/skills/river-analysis/references/analysis.md and references/forecasting.md. Run Tools 2.1 through 3.2 on sample_data/left_bank.shp and sample_data/right_bank.shp into outputs/yamuna_run.gpkg with 200 m transects, causal features enabled, and CQR corridors for 2026;2030;2035. Summarize top erosion zones and model accuracy.</code></pre>
       </div>
       <div role="tabpanel" class="code-tab-panel" data-tab-id="prompt-debug">
-        <pre><code>Read .agents/skills/river-analysis/references/troubleshooting.md. Inspect the newest log file in GpMessages/, check `river-analysis doctor --json`, identify the root cause of the failure, and propose the exact fix without guessing parameters.</code></pre>
+        <pre class="wrap-pre" data-lang="Prompt"><code class="language-text">Read .agents/skills/river-analysis/references/troubleshooting.md. Inspect the newest log file in GpMessages/, run `river-analysis doctor --json`, identify the root cause of the error, and suggest the exact fix.</code></pre>
       </div>
     </div>
 
     <h2 id="supported-agents">4. Supported AI Coding Agents</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>AI Coding Agent</th><th>Discovery / Entry File</th><th>Behavior</th></tr></thead>
+        <thead><tr><th>AI Coding Agent</th><th>Entry File</th><th>How It Works</th></tr></thead>
         <tbody>
-          <tr><td><strong>Antigravity</strong></td><td><code>.agents/skills/river-analysis/SKILL.md</code></td><td>Loads the canonical skill and focused <code>references/</code> modules automatically when working inside the repo or when copied to <code>~/.gemini/antigravity/skills/</code>.</td></tr>
-          <tr><td><strong>OpenAI Codex</strong></td><td><code>AGENTS.md</code> &rarr; <code>.agents/skills/river-analysis/SKILL.md</code></td><td>Reads repository instructions in <code>AGENTS.md</code> pointing directly to the canonical skill.</td></tr>
-          <tr><td><strong>Claude Code</strong></td><td><code>CLAUDE.md</code> &amp; <code>.claude/skills/river-analysis/SKILL.md</code></td><td>Discovers the Claude Code pointer shim and delegates to the canonical skill.</td></tr>
-          <tr><td><strong>GitHub Copilot</strong></td><td><code>.github/copilot-instructions.md</code></td><td>Applies repo-wide zero-ArcPy, CLI, and troubleshooting conventions automatically.</td></tr>
+          <tr><td><strong>Antigravity</strong></td><td><code>.agents/skills/river-analysis/SKILL.md</code></td><td>Loads the skill and <code>references/</code> files automatically inside the repo or from <code>~/.gemini/antigravity/skills/</code>.</td></tr>
+          <tr><td><strong>OpenAI Codex</strong></td><td><code>AGENTS.md</code> &rarr; <code>.agents/skills/river-analysis/SKILL.md</code></td><td>Reads <code>AGENTS.md</code>, which points directly to the skill instructions.</td></tr>
+          <tr><td><strong>Claude Code</strong></td><td><code>CLAUDE.md</code> &amp; <code>.claude/skills/river-analysis/SKILL.md</code></td><td>Loads the Claude Code skill link and repository instructions.</td></tr>
+          <tr><td><strong>GitHub Copilot</strong></td><td><code>.github/copilot-instructions.md</code></td><td>Applies CLI, Python library, and troubleshooting rules automatically.</td></tr>
         </tbody>
       </table>
     </div>
 
-    <h2 id="progressive-disclosure">5. Skill Reference Modules</h2>
-    <p>Focused workflow guides live under <code>.agents/skills/river-analysis/references/</code>:</p>
+    <h2 id="skill-references">5. Skill Reference Files</h2>
+    <p>Topic-specific guides live under <code>.agents/skills/river-analysis/references/</code>:</p>
     <div class="card-grid">
-      <div class="calcite-card"><h3><code>extraction.md</code></h3><p>Part 1 Cloud STAC, Direct Download, Local Tiles, native River Config vs. YAML, and corridor tiling.</p></div>
-      <div class="calcite-card teal"><h3><code>analysis.md</code></h3><p>Part 2 bankline change, custom periods, 29-field morphometrics, physical LoD, and 14 fluvial regimes.</p></div>
-      <div class="calcite-card"><h3><code>forecasting.md</code></h3><p>Part 3 strictly causal coupled ML/Kalman forecasting, CQR corridors, summary tables, and 300-DPI figures.</p></div>
-      <div class="calcite-card teal"><h3><code>troubleshooting.md</code></h3><p><code>river-analysis doctor</code>, credential precedence, GeoPackage layer naming, and <code>GpMessages/</code> logs.</p></div>
+      <div class="calcite-card"><h3><code>extraction.md</code></h3><p>Part 1 Cloud STAC, Direct Download, Local Tiles, River Config, and corridor tiling.</p></div>
+      <div class="calcite-card teal"><h3><code>analysis.md</code></h3><p>Part 2 bank change, custom periods, 29 shape metrics, LoD, and 14 channel regimes.</p></div>
+      <div class="calcite-card"><h3><code>forecasting.md</code></h3><p>Part 3 coupled ML/Kalman forecasting, CQR corridors, summary tables, and charts.</p></div>
+      <div class="calcite-card teal"><h3><code>troubleshooting.md</code></h3><p><code>river-analysis doctor</code>, credentials, GeoPackage layer names, and <code>GpMessages/</code> logs.</p></div>
     </div>
     """
     return body, toc
@@ -1439,10 +1609,10 @@ cp -r .agents/skills/river-analysis ~/.claude/skills/</code></pre>
 
 def build_examples_and_benchmarks_page(bm: Dict[str, Any]) -> Tuple[str, List[Tuple[str, str, int]]]:
     toc = [
-        ("v1-proofs", "Version 1 Before vs. After Quantitative Proofs", 2),
-        ("ghaghra-ml", "Strict-Causal 6-Model ML Benchmark (Ghaghra)", 2),
-        ("case-studies", "Good vs. Challenging & Edge-Case Visual Atlas", 2),
-        ("limitations", "Honest Known Limitations & Physical Scope", 2),
+        ("v1-proofs", "Before vs. After Benchmark Results", 2),
+        ("ghaghra-ml", "6-Model Forecast Benchmark (Ghaghra)", 2),
+        ("case-studies", "River Case Studies", 2),
+        ("limitations", "Known Limitations", 2),
     ]
 
     after = bm["after_json"]
@@ -1634,10 +1804,10 @@ def build_examples_and_benchmarks_page(bm: Dict[str, Any]) -> Tuple[str, List[Tu
       <figcaption><strong>Parts 2–3 End-to-End (Yamuna <code>sample_data/</code>):</strong> Non-crossing orthogonal transects, 14-regime hazard classification, and coupled C&plusmn;W/2 forecast corridors.</figcaption>
     </figure>
 
-    <h2 id="limitations">Honest Known Limitations &amp; Physical Scope</h2>
+    <h2 id="limitations">Known Limitations</h2>
     <div class="calcite-notice warning">
-      <div class="calcite-notice-title">{_icon("exclamation-mark-triangle", size=16)} Documented Physical Scope (Version {html.escape(_read_package_version())})</div>
-      RiverAnalysisTool is transparent about where optical remote sensing and 1D transect-based forecasting reach their physical boundaries:
+      <div class="calcite-notice-title">{_icon("exclamation-mark-triangle", size=16)} Scope &amp; Physical Limits (v{html.escape(_read_package_version())})</div>
+      Where optical satellite extraction and 1D transect forecasting have natural boundaries:
     </div>
     <ul>
       <li><strong>Optical Cloud Penetration:</strong> Sentinel-2 and Landsat are passive optical sensors. Persistently cloudy monsoon windows can still leave voids even after Landsat infill; choose dry-season windows (<code>season_start</code>/<code>season_end</code>) or supply pre-classified SAR water masks via Local Imagery Folder mode.</li>
@@ -1658,21 +1828,22 @@ def build_roadmap_page() -> Tuple[str, List[Tuple[str, str, int]]]:
     ]
 
     corpus_mermaid = _mermaid_card(
-        "Shared Global River Corpus Lookup & Contribution Flow",
+        "Shared Global River Corpus Lookup & Sharing Flow",
         """
-flowchart LR
-    REQ["User Requests River X (2016-2024)<br/>in ArcGIS Pro / CLI / Python"] --> Q{"Query Shared Global<br/>River Corpus Server"}
-    Q -- "Cache HIT (e.g., 2016-2022)" --> FETCH["Download Verified Polygons,<br/>LB, RB &amp; Centerlines in Seconds"]
-    Q -- "Cache MISS (e.g., 2023-2024)" --> RUN["Run Tool 1.1 Cloud STAC<br/>9-Step Engine Locally"]
+flowchart TB
+    REQ["User Requests River X (2016–2024)<br/>ArcGIS Pro · CLI · Python"]:::input --> Q{"Query Shared Global<br/>River Corpus Server"}:::decision
+    Q -- "Cache HIT (e.g. 2016–2022)" --> FETCH["Download Verified Polygons,<br/>Banklines &amp; Centerlines in Seconds"]:::part1
+    Q -- "Cache MISS (e.g. 2023–2024)" --> RUN["Run Tool 1.1 Cloud STAC<br/>9-Step Extraction Locally"]:::part2
     RUN -. "Optional Opt-In Upload" .-> Q
-    FETCH --> P23["Seamless Handoff to<br/>Part 2 (Tools 2.1-2.4) &amp; Part 3 (Tools 3.1-3.2)"]
+    FETCH --> P23["Continue Directly to<br/>Part 2 (Tools 2.1–2.4) &amp; Part 3 (Tools 3.1–3.2)"]:::part3
     RUN --> P23
 """,
+        subtitle="Reuse verified river-year vectors when available; only process missing years locally.",
     )
 
     body = f"""
     <h1 class="page-title">Roadmap &amp; Shared Global River Corpus Server</h1>
-    <p class="page-lead">Building on the unified v{html.escape(_read_package_version())} alpha release, our flagship next milestones focus on production hardening and eliminating redundant satellite re-processing worldwide through a community-backed <strong>Shared Global River Corpus Server</strong>.</p>
+    <p class="page-lead">Building on v{html.escape(_read_package_version())} Alpha, upcoming releases focus on v1.0.0 stabilization and avoiding duplicate satellite processing through a community-backed <strong>Shared Global River Corpus Server</strong>.</p>
 
     <h2 id="river-corpus">Next Major Release: Shared Global River Corpus Server</h2>
     <div class="calcite-notice">
@@ -1787,13 +1958,13 @@ def build_attribution_and_license_page() -> Tuple[str, List[Tuple[str, str, int]
     <h2 id="how-to-cite">How to Cite Tool &amp; Data</h2>
     <p>GitHub also exposes these details directly via the repository's <a href="{GITHUB_REPO_URL}/blob/main/CITATION.cff" target="_blank" rel="noopener"><code>CITATION.cff</code></a> ("Cite this repository").</p>
 
-    <h3>APA / Plain Text Citation <button type="button" class="copy-text-btn" data-copy-target="cite-apa-text">Copy APA</button></h3>
-    <pre><code id="cite-apa-text">Khan, R. A. (2026). RiverAnalysisTool: Unified Fluvial Kinematics, Bankline Extraction &amp; Machine Learning Migration Forecasting Platform (Version {html.escape(_read_package_version())}) [Software and Benchmark Datasets]. GitHub. https://github.com/korporalK/RiverAnalysisTool</code></pre>
+    <h3>APA / Plain Text Citation</h3>
+    <pre class="wrap-pre" data-lang="Citation"><code id="cite-apa-text">Khan, R. A. (2026). RiverAnalysisTool: River Bankline Extraction, Morphometric Analysis, and Migration Forecasting (Version {html.escape(_read_package_version())}) [Software and Datasets]. GitHub. https://github.com/korporalK/RiverAnalysisTool</code></pre>
 
     <h3>BibTeX</h3>
-    <pre><code>@software{{khan2026riveranalysistool,
+    <pre data-lang="BibTeX"><code class="language-bibtex">@software{{khan2026riveranalysistool,
   author       = {{Khan, Raihan Ahmad}},
-  title        = {{RiverAnalysisTool: Unified Fluvial Kinematics, Bankline Extraction &amp; Machine Learning Migration Forecasting Platform}},
+  title        = {{RiverAnalysisTool: River Bankline Extraction, Morphometric Analysis, and Migration Forecasting}},
   version      = {{{html.escape(_read_package_version())}}},
   year         = {{2026}},
   url          = {{https://github.com/korporalK/RiverAnalysisTool}},
@@ -1827,17 +1998,18 @@ def build_support_and_issues_page() -> Tuple[str, List[Tuple[str, str, int]]]:
     ]
 
     issue_mermaid = _mermaid_card(
-        "Issue Triage & Security Routing",
+        "Which Issue Form to Choose",
         """
-flowchart TD
-    Q{"What are you reporting?"}
-    Q -- "Security vulnerability<br/>or credential leak" --> SEC["Open PRIVATE Security Advisory<br/>(Never post publicly!)"]
-    Q -- "Tool crash, wrong bankline,<br/>or CLI error" --> BUG["Bug Report (bug_report.yml)<br/>Attach GpMessages/*.log + doctor + screenshot"]
-    Q -- "New feature, metric,<br/>or sensor support" --> FEAT["Feature Request (feature_request.yml)"]
-    Q -- "Broken link, tooltip typo,<br/>or sample_data issue" --> DOC["Docs / Dataset Issue (documentation_or_data_issue.yml)"]
-    Q -- "Otsu rails, LoD, or<br/>methodology question" --> SCI["Methodology / Tuning Question (scientific_question.yml)"]
-    Q -- "Sharing downstream edits<br/>under AGPL-3.0 / CC BY-SA" --> MOD["Downstream Modification (downstream_modification.yml)"]
+flowchart LR
+    Q{"What are you<br/>reporting?"}:::decision
+    Q -- "Security or leak" --> SEC["Private Security Advisory<br/>(Never post publicly)"]:::warn
+    Q -- "Crash or wrong output" --> BUG["Bug Report<br/>Attach log + doctor + screenshot"]:::part2
+    Q -- "New idea or sensor" --> FEAT["Feature Request"]:::part1
+    Q -- "Docs or sample_data" --> DOC["Docs / Dataset Issue"]:::output
+    Q -- "Tuning / methodology" --> SCI["Methodology Question"]:::part3
+    Q -- "Sharing code/data edits" --> MOD["Downstream Modification<br/>(AGPL-3.0 / CC BY-SA)"]:::input
 """,
+        subtitle="Use Private Security Advisories for any credential leak or vulnerability.",
     )
 
     body = f"""
@@ -2065,7 +2237,7 @@ def build_site(out_dir: Path, repo_root: Path = REPO_ROOT) -> Dict[str, Any]:
 
     # Validation, Roadmap & Governance
     ex_body, ex_toc = build_examples_and_benchmarks_page(bm)
-    write_page("examples-and-benchmarks.html", "Examples, Benchmarks & Known Limitations", "Verified Version 1 Before/After metrics, strict-causal ML benchmarks, empirical case studies, and honest known limitations.", [("Home", "index.html"), ("Benchmarks & Limits", None)], ex_body, ex_toc, "Benchmarks")
+    write_page("examples-and-benchmarks.html", "Examples, Benchmarks & Known Limitations", "Before/after benchmark metrics, 6-model forecast accuracy, river case studies, and known limitations.", [("Home", "index.html"), ("Benchmarks & Limits", None)], ex_body, ex_toc, "Benchmarks")
 
     rm_body, rm_toc = build_roadmap_page()
     write_page("roadmap.html", "Roadmap & Shared Global River Corpus Server", "Planned next release featuring the Shared Global River Corpus Server and upcoming milestones.", [("Home", "index.html"), ("Roadmap", None)], rm_body, rm_toc, "Roadmap")

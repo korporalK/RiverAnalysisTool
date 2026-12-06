@@ -112,8 +112,8 @@ html {
 body {
   margin: 0;
   font-family: var(--calcite-font-family);
-  font-size: 15px;
-  line-height: 1.65;
+  font-size: 16px;
+  line-height: 1.7;
   color: var(--calcite-color-text-1);
   background: var(--calcite-color-background);
   -webkit-font-smoothing: antialiased;
@@ -185,26 +185,70 @@ code, pre {
 }
 
 code {
-  font-size: 0.87em;
+  font-size: 0.86em;
   background: var(--calcite-code-bg);
   border: 1px solid var(--calcite-code-border);
-  border-radius: 3px;
-  padding: 0.1em 0.36em;
+  border-radius: 4px;
+  padding: 0.12em 0.4em;
   color: var(--calcite-color-text-1);
-  word-break: break-word;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.code-block-shell {
+  margin: 16px 0 20px;
+  border: 1px solid var(--calcite-code-border);
+  border-left: 3px solid var(--calcite-color-brand);
+  border-radius: 6px;
+  background: var(--calcite-code-bg);
+  overflow: hidden;
+  box-shadow: var(--calcite-shadow-sm);
+}
+
+.code-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  background: var(--calcite-color-foreground-2);
+  border-bottom: 1px solid var(--calcite-code-border);
+}
+
+.code-block-lang {
+  font-family: var(--calcite-font-family);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--calcite-color-text-3);
 }
 
 pre {
   background: var(--calcite-code-bg);
   border: 1px solid var(--calcite-code-border);
   border-left: 3px solid var(--calcite-color-brand);
-  border-radius: 5px;
-  padding: 14px 58px 14px 16px;
+  border-radius: 6px;
+  padding: 14px 18px;
   overflow-x: auto;
-  font-size: 13px;
-  line-height: 1.52;
-  position: relative;
-  margin: 14px 0;
+  font-size: 13.5px;
+  line-height: 1.58;
+  margin: 16px 0;
+  tab-size: 2;
+}
+
+.code-block-shell pre {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  padding: 14px 18px;
+}
+
+pre.wrap-pre {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  overflow-x: visible;
 }
 
 pre code {
@@ -213,6 +257,7 @@ pre code {
   padding: 0;
   font-size: inherit;
   word-break: normal;
+  overflow-wrap: inherit;
 }
 
 /* ==========================================================================
@@ -812,20 +857,20 @@ pre code {
 
 /* Typography */
 .page-title {
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 700;
-  line-height: 1.24;
-  margin: 0 0 8px;
+  line-height: 1.22;
+  margin: 0 0 10px;
   color: var(--calcite-color-text-1);
-  letter-spacing: -0.015em;
+  letter-spacing: -0.018em;
 }
 
 .page-lead {
-  font-size: 16px;
+  font-size: 17px;
   color: var(--calcite-color-text-2);
-  margin: 0 0 20px;
-  line-height: 1.58;
-  max-width: 78ch;
+  margin: 0 0 24px;
+  line-height: 1.62;
+  max-width: 72ch;
 }
 
 .tool-meta-bar {
@@ -863,39 +908,49 @@ pre code {
 }
 
 .docs-content h2 {
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 600;
-  margin: 30px 0 12px;
-  padding-bottom: 6px;
+  margin: 36px 0 14px;
+  padding-bottom: 7px;
   border-bottom: 2px solid var(--calcite-color-border-3);
   color: var(--calcite-color-text-1);
+  letter-spacing: -0.01em;
 }
 
 .docs-content h3 {
-  font-size: 16.5px;
+  font-size: 17px;
   font-weight: 600;
-  margin: 22px 0 8px;
+  margin: 24px 0 10px;
   color: var(--calcite-color-text-1);
 }
 
 .docs-content h4 {
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 600;
-  margin: 16px 0 6px;
+  margin: 18px 0 8px;
   color: var(--calcite-color-text-2);
 }
 
 .docs-content p {
-  margin: 0 0 12px;
+  margin: 0 0 14px;
+}
+
+.docs-content > p,
+.docs-content > ul,
+.docs-content > ol,
+.tool-summary-block p,
+.pathway-panel > p,
+.code-tab-panel > p {
+  max-width: 76ch;
 }
 
 .docs-content ul, .docs-content ol {
-  margin: 0 0 14px;
+  margin: 0 0 16px;
   padding-left: 22px;
 }
 
 .docs-content li {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 /* Right-Hand Sticky TOC */
@@ -1197,9 +1252,14 @@ pre code {
   display: block;
 }
 
+.pathway-panel .code-block-shell,
+.code-tab-panel .code-block-shell {
+  margin: 12px 0 4px;
+}
+
 .pathway-panel pre,
 .code-tab-panel pre {
-  margin: 10px 0 0;
+  margin: 0;
 }
 
 /* Callout Notices */
@@ -1234,34 +1294,116 @@ pre code {
   color: var(--calcite-color-text-1);
 }
 
-/* Mermaid Diagram Card */
+/* Mermaid Diagram Card — River-Themed Visual Architecture */
 .mermaid-card {
   background: var(--calcite-color-foreground-2);
   border: 1px solid var(--calcite-color-border-2);
-  border-radius: 6px;
-  padding: 16px;
-  margin: 16px 0 22px;
+  border-top: 3px solid var(--river-teal);
+  border-radius: 8px;
+  padding: 18px 20px 20px;
+  margin: 18px 0 26px;
   overflow-x: auto;
+  box-shadow: var(--calcite-shadow-sm);
+}
+
+.mermaid-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--calcite-color-border-3);
 }
 
 .mermaid-card-title {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
+  color: var(--calcite-color-text-1);
+  margin: 0;
+}
+
+.mermaid-card-subtitle {
+  font-size: 13px;
   color: var(--calcite-color-text-3);
-  margin-bottom: 10px;
+  margin: 0;
 }
 
 .mermaid {
   text-align: center;
   font-family: var(--calcite-font-family);
+  min-width: 0;
 }
 
 .mermaid svg {
   max-width: 100%;
   height: auto;
+  display: block;
+  margin: 0 auto;
 }
+
+.mermaid .node rect,
+.mermaid .node polygon,
+.mermaid .node circle {
+  rx: 8px;
+  ry: 8px;
+  stroke-width: 1.6px;
+}
+
+.mermaid .cluster rect {
+  rx: 10px;
+  ry: 10px;
+  stroke-width: 1.4px;
+}
+
+.mermaid .cluster-label {
+  font-weight: 700;
+}
+
+.mermaid .edgeLabel {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.mermaid-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--calcite-color-border-3);
+  font-size: 12.5px;
+  color: var(--calcite-color-text-2);
+}
+
+.mermaid-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+  border: 1.5px solid transparent;
+}
+
+.legend-swatch.input { background: #eef6fc; border-color: #0284c7; }
+.legend-swatch.part1 { background: #e6f7f5; border-color: #0f766e; }
+.legend-swatch.part2 { background: #e4f4f9; border-color: #006d9c; }
+.legend-swatch.part3 { background: #fef7e8; border-color: #b45309; }
+.legend-swatch.output { background: #f1f5f9; border-color: #475569; }
+
+[data-theme="dark"] .legend-swatch.input { background: #0c2d42; border-color: #38bdf8; }
+[data-theme="dark"] .legend-swatch.part1 { background: #0f2f2e; border-color: #2dd4bf; }
+[data-theme="dark"] .legend-swatch.part2 { background: #102a3d; border-color: #56ccf2; }
+[data-theme="dark"] .legend-swatch.part3 { background: #2e240c; border-color: #fbbf24; }
+[data-theme="dark"] .legend-swatch.output { background: #1e293b; border-color: #94a3b8; }
 
 /* Visual Horizontal Bar Charts (Benchmarks) */
 .bar-chart-card {
@@ -1336,7 +1478,8 @@ pre code {
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13.5px;
+  font-size: 14px;
+  line-height: 1.55;
 }
 
 thead th {
@@ -1344,15 +1487,16 @@ thead th {
   color: var(--calcite-color-text-1);
   font-weight: 600;
   text-align: left;
-  padding: 10px 12px;
+  padding: 11px 14px;
   border-bottom: 2px solid var(--calcite-color-border-1);
   white-space: nowrap;
 }
 
 tbody td {
-  padding: 10px 12px;
+  padding: 11px 14px;
   border-bottom: 1px solid var(--calcite-color-border-3);
   vertical-align: top;
+  overflow-wrap: break-word;
 }
 
 tbody tr:last-child td {
@@ -1489,9 +1633,42 @@ summary.param-category-header h3 {
   color: var(--calcite-color-text-2);
 }
 
+.param-table table {
+  table-layout: fixed;
+  width: 100%;
+}
+
 .param-name-cell {
-  min-width: 205px;
-  max-width: 260px;
+  width: 25%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.param-tooltip-body {
+  width: 57%;
+  font-size: 14.5px;
+  line-height: 1.62;
+  overflow-wrap: break-word;
+}
+
+.param-table th:last-child,
+.param-table td:last-child {
+  width: 18%;
+  overflow-wrap: anywhere;
+}
+
+.param-table td code {
+  overflow-wrap: anywhere;
+}
+
+.param-meta-line {
+  font-size: 13px;
+  color: var(--calcite-color-text-2);
+  background: var(--calcite-color-foreground-2);
+  border: 1px solid var(--calcite-color-border-3);
+  border-radius: 4px;
+  padding: 6px 10px;
+  margin: 8px 0;
 }
 
 .param-display-name {
@@ -1692,32 +1869,37 @@ figure.doc-figure figcaption {
   max-width: 960px;
 }
 
-/* Copy Buttons */
+/* Copy Buttons (Pinned inside non-scrolling .code-block-header) */
 .copy-code-btn,
 .copy-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-family: var(--calcite-font-family);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
-  padding: 3px 9px;
-  border-radius: 3px;
+  padding: 4px 10px;
+  border-radius: 4px;
   background: var(--calcite-color-foreground-1);
   color: var(--calcite-color-text-2);
   border: 1px solid var(--calcite-color-border-2);
   cursor: pointer;
-}
-
-.copy-code-btn {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  opacity: 0.88;
+  flex-shrink: 0;
+  transition: border-color 0.12s, color 0.12s, background 0.12s;
 }
 
 .copy-code-btn:hover,
 .copy-text-btn:hover {
-  opacity: 1;
   border-color: var(--calcite-color-brand);
   color: var(--calcite-color-brand);
+  background: var(--calcite-color-brand-subtle);
+}
+
+.copy-code-btn.copied,
+.copy-text-btn.copied {
+  border-color: var(--river-teal);
+  color: var(--river-teal);
+  background: var(--river-teal-subtle);
 }
 
 /* Workflow Step Pager */

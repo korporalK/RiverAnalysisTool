@@ -92,18 +92,18 @@ def _make_doc(
         "<div>"
         f"<p>{html.escape(meaning)}</p>"
         f"{opts_html}"
-        f"<p><b>Valid Types / Units / Range:</b> {html.escape(valid_spec)}<br/>"
+        f'<p class="param-meta-line"><b>Accepted:</b> {html.escape(valid_spec)} &middot; '
         f"<b>Default:</b> {html.escape(default_val)}</p>"
-        f"<p><b>What Changes When Adjusted:</b> {html.escape(effect)}</p>"
+        f"<p><b>Effect:</b> {html.escape(effect)}</p>"
         f"<p><b>Example:</b> <code>{html.escape(example)}</code></p>"
         "</div>"
     )
     cmd_ref = (
         f"{meaning}"
         f"{opts_cmd} "
-        f"Valid: {valid_spec}. "
+        f"Accepted: {valid_spec}. "
         f"Default: {default_val}. "
-        f"What changes when adjusted: {effect} "
+        f"Effect: {effect} "
         f"Example: {example}"
     )
     return {"dialogReference": dialog_html, "commandReference": cmd_ref}
@@ -115,71 +115,69 @@ def _make_doc(
 
 TOOL_SUMMARIES: Dict[str, str] = {
     "RiverBodyExtractor": (
-        "<div><p><b>1.1 Automated River Bankline, Polygon &amp; Centerline Extractor</b> delineates clean, "
-        "non-crossing annual River Polygons, Left and Right banklines, and medial-axis centerlines from a "
-        "river guide polyline and satellite imagery using a 9-step polygon-first corridor engine.</p>"
-        "<p><b>Cloud STAC (Default):</b> Streams free public Sentinel-2 L2A Cloud-Optimized GeoTIFFs from "
-        "Element 84 Earth Search (AWS) and fills residual cloud gaps with free public Landsat-8/9 Collection 2 "
-        "Level-2 imagery from Microsoft Planetary Computer. No login or API token is required (supplying an "
-        "optional Planetary Computer subscription key raises rate limits for very large runs). Direct Download "
-        "(Copernicus CDSE + USGS M2M) and Local Imagery Folder modes are also supported.</p>"
-        "<p><b>River Configuration (Optional):</b> Customize seasonal window, cloud cap, adaptive Otsu water "
-        "threshold rails, exclusion polygons, and minimum bank clearance directly in the dialog—no YAML file "
-        "required—or load/export a reusable YAML config for repeat runs.</p>"
+        "<div><p><b>1.1 Automated River Bankline, Polygon &amp; Centerline Extractor</b> extracts annual "
+        "River Polygons (keeping large islands), non-crossing Left and Right Banklines, and Centerlines "
+        "from a river guide line and satellite imagery.</p>"
+        "<p><b>Cloud STAC (Default):</b> Streams free public Sentinel-2 (10 m) imagery from Element 84 Earth Search (AWS) "
+        "and fills cloud gaps with free Landsat 8/9 (30 m) imagery from Microsoft Planetary Computer. "
+        "No login or API key is required. Direct agency download (Copernicus CDSE + USGS M2M) and offline "
+        "Local Imagery Folder modes are also supported.</p>"
+        "<p><b>River Configuration (Optional):</b> Set dry-season dates, cloud limits, Otsu water thresholds, "
+        "exclusion polygons, and minimum bank clearance directly in the dialog—no YAML file needed—or "
+        "load/export a reusable YAML file.</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, "
         "<code>overwriteOutput</code>, <code>parallelProcessingFactor</code> (when CPU Cores is -1), and "
         "<code>outputCoordinateSystem</code>. Ignores <code>extent</code>, <code>mask</code>, "
-        "<code>cellSize</code>, and <code>snapRaster</code> because corridor extent and native sensor "
-        "resolution (10 m / 30 m) are managed automatically.</p></div>"
+        "<code>cellSize</code>, and <code>snapRaster</code> because search corridor extent and native sensor "
+        "resolution (10 m / 30 m) are handled automatically.</p></div>"
     ),
     "RiverBankChangeAnalysis": (
-        "<div><p><b>2.1 River Bank Change Analysis</b> generates automatically sized, strictly non-crossing "
-        "orthogonal transects along your multi-temporal Left and Right river banklines and computes Net Bankline "
-        "Movement (NBM, m), End Point Rate (EPR, m/yr), Linear Regression Rate (LRR, m/yr &amp; R2), "
-        "inverse-variance Weighted Linear Regression (WLR, m/yr, R2 &amp; SE), and annual channel widths.</p>"
+        "<div><p><b>2.1 River Bank Change Analysis</b> creates automatically sized, non-crossing transects "
+        "across multi-year Left and Right banklines and calculates Net Bankline Movement (NBM, m), "
+        "End Point Rate (EPR, m/yr), Linear Regression Rate (LRR, m/yr &amp; R2), Weighted Linear "
+        "Regression (WLR, m/yr, R2 &amp; SE), and annual channel widths.</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, "
         "<code>overwriteOutput</code>, and <code>outputCoordinateSystem</code>. Ignores <code>extent</code>, "
         "<code>mask</code>, and raster environments.</p></div>"
     ),
     "CustomPeriodChangeCalculator": (
         "<div><p><b>2.2 Custom Period Change Calculator</b> computes Net Bankline Movement (NBM, m) and "
-        "End Point Rate (EPR, m/yr) across preset or user-chosen historical epoch pairs (such as pre-dam vs. "
-        "post-dam or flood-year intervals) without regenerating the baseline or transect geometries.</p>"
+        "End Point Rate (EPR, m/yr) for preset or custom time intervals (such as before vs. after a dam "
+        "or flood year) without rebuilding the baseline or transects.</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code> and <code>scratchGDB</code>. "
-        "Appends new fields to the input transects layer in place; ignores <code>extent</code>, "
+        "Adds new fields to the input transects layer in place; ignores <code>extent</code>, "
         "<code>mask</code>, and raster environments.</p></div>"
     ),
     "BanklineMorphometricsCalculator": (
-        "<div><p><b>2.3 Bankline Morphometrics &amp; Kinematics</b> computes 29 physical and kinematic "
-        "descriptors on each transect, including centerline curvature, Hickin-Nanson bend tightness ratio "
-        "(Rc/W), migration velocity, acceleration, upstream spatial lags, local reach sinuosity, bank "
-        "asymmetry, and meander neck-cutoff proximity.</p>"
+        "<div><p><b>2.3 Bankline Morphometrics &amp; Kinematics</b> computes 29 channel shape and movement "
+        "metrics on each transect, including centerline curvature, bend tightness ratio (Rc/W), "
+        "migration speed, acceleration, upstream spatial lags, local sinuosity, bank asymmetry, and "
+        "meander neck-cutoff distance.</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, "
-        "<code>overwriteOutput</code>, and <code>outputCoordinateSystem</code> (when writing to a new "
-        "output feature class). Ignores <code>extent</code>, <code>mask</code>, and raster environments.</p></div>"
+        "<code>overwriteOutput</code>, and <code>outputCoordinateSystem</code> (when writing a new "
+        "output layer). Ignores <code>extent</code>, <code>mask</code>, and raster environments.</p></div>"
     ),
     "ChannelDynamicsCalculator": (
-        "<div><p><b>2.4 Fluvial Regime &amp; Channel Dynamics</b> classifies each transect and period into "
-        "width-normalized channel behaviors, 14 fluvial regimes, 5-tier Bank Stability Hazard levels, "
-        "outer-bank meander attack zones (Rc/W between 2.0 and 3.2), and active neck-cutoff threats.</p>"
+        "<div><p><b>2.4 Fluvial Regime &amp; Channel Dynamics</b> classifies each transect and time period "
+        "into 14 channel behavior regimes and 5 bank stability hazard levels, flagging outer-bank "
+        "erosion zones (Rc/W between 2.0 and 3.2) and active neck-cutoff threats.</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code> and <code>scratchGDB</code>. "
-        "Appends classification fields to the input transects layer in place; ignores <code>extent</code>, "
+        "Adds classification fields to the input transects layer in place; ignores <code>extent</code>, "
         "<code>mask</code>, and raster environments.</p></div>"
     ),
     "RiverMigrationForecaster": (
         "<div><p><b>3.1 River Channel Migration Forecaster</b> predicts future banklines, centerlines, "
-        "active river polygons, and calibrated 68%/95% uncertainty corridors using coupled Centerline + "
-        "log-Width machine-learning models (zero bankline inversions) trained with strict causal predictors "
-        "and spatio-temporal blocked cross-validation.</p>"
+        "channel polygons, and 68%/95% uncertainty corridors using coupled centerline and channel-width "
+        "models (so predicted banks never cross), trained strictly on past data with spatial "
+        "cross-validation.</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, "
         "<code>overwriteOutput</code>, and <code>outputCoordinateSystem</code>. Ignores <code>extent</code>, "
         "<code>mask</code>, and raster environments.</p></div>"
     ),
     "RiverSummaryStatistics": (
         "<div><p><b>3.2 Summary Statistics &amp; Visual Insights</b> compiles 5 reach-level summary tables "
-        "(Historical Rates &amp; Widths, Morphometrics &amp; Kinematics, Regimes &amp; Stability Hazards, "
-        "Multi-Horizon Forecasts, and Master Executive Summary) into a geodatabase or GeoPackage, optionally "
-        "exports CSV spreadsheets, and optionally renders 8 high-resolution 300 DPI analytical charts.</p>"
+        "(Historical Rates, Morphometrics, Channel Regimes, Forecasts, and Reach Overview) in a "
+        "geodatabase or GeoPackage, with optional CSV exports and 8 diagnostic charts (300 DPI).</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, and "
         "<code>overwriteOutput</code>. Ignores <code>extent</code>, <code>mask</code>, and raster "
         "environments.</p></div>"
@@ -190,8 +188,8 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
     "RiverBodyExtractor": {
         "in_guide_polyline": _make_doc(
             "Single polyline roughly tracing the river centerline from upstream to downstream. This is the only spatial input required for a quick run; it defines flow direction (Left vs. Right bank) and centers the satellite search corridor.",
-            "Polyline feature layer in a Projected Coordinate System (metric units, e.g., UTM). Geographic CRS (lat/lon) is rejected. Leave blank only if you supply a Declarative River Config YAML that already defines a centerline.",
-            "None (required unless Declarative River Config YAML is provided)",
+            "Polyline layer in a projected metric CRS (such as UTM). Geographic CRS (lat/lon) is rejected. Leave blank only if you supply a River Config YAML that defines a guide line.",
+            "None (required unless River Config YAML is provided)",
             "Controls which bank is labeled Left vs. Right (looking downstream), centers the search corridor, and filters out disconnected off-channel lakes and ponds.",
             "in_guide_polyline='River.gdb/Guide_Line_UTM'",
         ),
@@ -656,14 +654,14 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
     },
     "RiverBankChangeAnalysis": {
         "in_left_bank": _make_doc(
-            "Multi-temporal Left Bank polyline layer (from Tool 1.1 or manual digitization) containing one feature per survey year/date.",
+            "Multi-year Left Bank polyline layer (from Tool 1.1 or manual digitization) with one feature per survey year or date.",
             "Polyline feature layer in a Projected Coordinate System (metric units) with a date/year attribute field (and optional Uncy positional-uncertainty field in meters).",
             "Required input",
             "Defines the left channel boundary at each survey epoch for Net Bankline Movement (NBM), End Point Rate (EPR), Linear Regression Rate (LRR), Weighted Linear Regression (WLR), and annual channel width calculations.",
             "in_left_bank='River.gdb/Annual_Left_Banks'",
         ),
         "in_right_bank": _make_doc(
-            "Multi-temporal Right Bank polyline layer (from Tool 1.1 or manual digitization) matching the survey years/dates in Input Left Bank.",
+            "Multi-year Right Bank polyline layer (from Tool 1.1 or manual digitization) matching the dates in Input Left Bank.",
             "Polyline feature layer in a Projected Coordinate System (metric units) with a date/year attribute field (and optional Uncy field in meters).",
             "Required input",
             "Defines the right channel boundary and guides automatic placement of the outer reference baseline.",
@@ -705,7 +703,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "out_intersects='River.gdb/intersects'",
         ),
         "show_advanced_options": _make_doc(
-            "Unlocks dimensionless channel-width multipliers for baseline offset/smoothing, transect span, default positional uncertainty, auto-orientation, and multi-hit tie-breaking.",
+            "Unlocks channel-width multipliers for baseline offset and smoothing, transect length, default uncertainty, auto-orientation, and multi-hit crossing rules.",
             "Boolean (Checked = True, Unchecked = False).",
             "False (Unchecked)",
             "Leave unchecked to use width-scaled defaults that adapt automatically from narrow creeks to wide braided rivers.",
@@ -1042,7 +1040,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "in_transects='River.gdb/river_transects_morphometrics'",
         ),
         "in_intersects": _make_doc(
-            "Multi-temporal intersection points feature class produced by Tool 2.1.",
+            "Multi-year bankline intersection points created by Tool 2.1.",
             "Point or Multipoint feature layer with TransectID, Bank_Side, and date attributes.",
             "Required input",
             "Supplies historical centerline and channel-width transitions across epochs for model training and out-of-sample hindcast validation.",
@@ -1070,8 +1068,8 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "forecast_horizons='2026;2030;2040;2050'",
         ),
         "model_family": _make_doc(
-            "Machine-learning or kinematic model architecture used for the final future channel projection (note: all 5 core models plus Persistence are still benchmarked on the historical hindcast regardless of selection).",
-            "Choice list (5 model architectures).",
+            "Model type used for the final future river forecast (all 5 models plus Persistence are still evaluated on the historical test split for comparison).",
+            "Choice list (5 models).",
             "Gradient Boosting (HistGBR)",
             "Controls how historical centerline shift and log-width changes are projected forward to your requested forecast horizons.",
             "model_family='Gradient Boosting (HistGBR)'",
@@ -1244,7 +1242,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "Enriched transects feature class containing historical bank-change rates (Tool 2.1/2.2), morphometrics (Tool 2.3), fluvial regimes (Tool 2.4), and/or forecast fields (Tool 3.1).",
             "Polyline feature layer in a Projected Coordinate System.",
             "Required input",
-            "Supplies all transect-level measurements aggregated into 5 reach-level summary tables (Historical Rates & Widths, Morphometrics & Kinematics, Regimes & Stability Hazards, Multi-Horizon Forecasts, and Master Executive Summary).",
+            "Supplies transect measurements summarized into 5 reach tables (Historical Rates, Morphometrics, Channel Regimes, Forecasts, and Reach Overview).",
             "in_transects='River.gdb/river_transects_morphometrics'",
         ),
         "out_tables_gdb": _make_doc(
@@ -1295,14 +1293,13 @@ def build_master_toolbox_xml(tool_count: int = 7) -> str:
         "RiverAnalysisTools: 3-Part River Extraction, Morphometric Analysis & Migration Forecasting Toolbox"
     )
     ET.SubElement(data_id_info, "idPurp").text = (
-        "Unified ArcGIS Pro 3.x+ toolbox, command-line interface, and zero-ArcPy `river_analysis` Python library "
-        "organized into 3 Parts and 7 Tools: Part 1 extracts river polygons, banklines, and centerlines from free "
-        "public Sentinel-2 & Landsat Cloud STAC imagery; Part 2 quantifies historical bank change, 29-field "
-        "morphometrics, and 14 fluvial regimes; Part 3 forecasts future channel migration and compiles summary "
-        "tables and 300 DPI charts."
+        "ArcGIS Pro 3.x+ toolbox, CLI, and standalone Python library (`river_analysis`) organized into "
+        "3 Parts and 7 Tools: Part 1 extracts river polygons, banklines, and centerlines from free "
+        "Sentinel-2 and Landsat imagery; Part 2 measures historical bank erosion, 29 shape metrics, "
+        "and 14 channel regimes; Part 3 forecasts future migration and outputs summary tables and charts."
     )
     ET.SubElement(data_id_info, "idAbs").text = (
-        f"RiverAnalysisTools comprises {tool_count} interconnected geoprocessing tools organized into 3 Parts:\n"
+        f"RiverAnalysisTools contains {tool_count} geoprocessing tools organized into 3 Parts:\n"
         "Part 1 - River Bankline & Polygon Extraction:\n"
         "   - 1.1 Automated River Bankline, Polygon & Centerline Extractor (RiverBodyExtractor)\n"
         "Part 2 - Historical Change & Morphometric Analysis:\n"

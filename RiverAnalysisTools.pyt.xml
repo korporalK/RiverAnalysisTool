@@ -17,8 +17,8 @@
     <idCitation>
       <resTitle>RiverAnalysisTools: 3-Part River Extraction, Morphometric Analysis &amp; Migration Forecasting Toolbox</resTitle>
     </idCitation>
-    <idPurp>Unified ArcGIS Pro 3.x+ toolbox, command-line interface, and zero-ArcPy `river_analysis` Python library organized into 3 Parts and 7 Tools: Part 1 extracts river polygons, banklines, and centerlines from free public Sentinel-2 &amp; Landsat Cloud STAC imagery; Part 2 quantifies historical bank change, 29-field morphometrics, and 14 fluvial regimes; Part 3 forecasts future channel migration and compiles summary tables and 300 DPI charts.</idPurp>
-    <idAbs>RiverAnalysisTools comprises 7 interconnected geoprocessing tools organized into 3 Parts:
+    <idPurp>ArcGIS Pro 3.x+ toolbox, CLI, and standalone Python library (`river_analysis`) organized into 3 Parts and 7 Tools: Part 1 extracts river polygons, banklines, and centerlines from free Sentinel-2 and Landsat imagery; Part 2 measures historical bank erosion, 29 shape metrics, and 14 channel regimes; Part 3 forecasts future migration and outputs summary tables and charts.</idPurp>
+    <idAbs>RiverAnalysisTools contains 7 geoprocessing tools organized into 3 Parts:
 Part 1 - River Bankline &amp; Polygon Extraction:
    - 1.1 Automated River Bankline, Polygon &amp; Centerline Extractor (RiverBodyExtractor)
 Part 2 - Historical Change &amp; Morphometric Analysis:
