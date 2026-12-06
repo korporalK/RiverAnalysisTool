@@ -1133,3 +1133,68 @@ def test_arcgis_pro_environments_support(monkeypatch: pytest.MonkeyPatch, tmp_pa
     mock_arcpy.env.outputCoordinateSystem = None
     assert pyt._get_env_output_crs() is None
 
+
+def test_every_valuelist_option_and_local_imagery_formats_documented_in_xml(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every static ValueList dropdown option across all 7 tools must be explained in its XML dialogReference,
+    and Local Imagery Folder / imagery_source must clearly document supported local .tif formats."""
+    import html as _html
+
+    _install_mock_arcpy(monkeypatch)
+    pyt = _load_pyt()
+    tb = pyt.Toolbox()
+
+    checked_valuelist_params = []
+    for tool_cls in tb.tools:
+        tool_name = tool_cls.__name__
+        xml_path = os.path.join(REPO_ROOT, f"RiverAnalysisTools.{tool_name}.pyt.xml")
+        root = ET.parse(xml_path).getroot()
+
+        for p in tool_cls().getParameterInfo():
+            flt = getattr(p, "filter", None)
+            if getattr(flt, "type", None) == "ValueList" and getattr(flt, "list", None):
+                checked_valuelist_params.append(f"{tool_name}.{p.name}")
+                xp = root.find(f".//parameters/param[@name='{p.name}']")
+                assert xp is not None, f"Missing XML param node for {tool_name}.{p.name}"
+                dref_raw = xp.findtext("dialogReference") or ""
+                dref = _html.unescape(dref_raw)
+                assert "<ul>" in dref_raw and "<li>" in dref_raw, (
+                    f"{tool_name}.{p.name} dialogReference should list dropdown choices with <ul>/<li>"
+                )
+                for option in flt.list:
+                    assert str(option) in dref, (
+                        f"Dropdown option {option!r} missing from {tool_name}.{p.name} dialogReference"
+                    )
+
+    # Sanity check: all 14 static ValueList parameters across the 7 tools were inspected
+    assert len(checked_valuelist_params) >= 14, (
+        f"Expected at least 14 ValueList parameters across 7 tools, found {checked_valuelist_params}"
+    )
+
+    # Verify Local Imagery Folder and imagery_source clearly document all modes and supported local .tif formats
+    rbe_root = ET.parse(
+        os.path.join(REPO_ROOT, "RiverAnalysisTools.RiverBodyExtractor.pyt.xml")
+    ).getroot()
+    ext_mode_dref = _html.unescape(
+        rbe_root.findtext(".//parameters/param[@name='extraction_mode']/dialogReference") or ""
+    )
+    img_src_dref = _html.unescape(
+        rbe_root.findtext(".//parameters/param[@name='imagery_source']/dialogReference") or ""
+    )
+
+    for text_label, text_val in (("extraction_mode", ext_mode_dref), ("imagery_source", img_src_dref)):
+        assert "Local Imagery Folder" in text_val, f"{text_label} must explain Local Imagery Folder"
+        assert "1-band binary" in text_val and "1 = water" in text_val, (
+            f"{text_label} must explain 1-band binary water mask format (1 = water)"
+        )
+        assert "multi-band optical" in text_val, f"{text_label} must explain multi-band optical GeoTIFFs"
+        assert "*_masks.tif" in text_val and "*_nogee_polys.geojson" in text_val, (
+            f"{text_label} must explain pre-generated *_masks.tif / *_nogee_polys.geojson caches"
+        )
+
+    assert ".tif" in img_src_dref
+    assert "Cloud STAC (Sentinel-2 & Landsat)" in img_src_dref
+    assert "Direct Download (Copernicus CDSE + USGS M2M)" in img_src_dref
+
+
