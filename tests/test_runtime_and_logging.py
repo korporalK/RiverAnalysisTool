@@ -182,10 +182,11 @@ def test_adhoc_corridor_tiling_from_coords():
     assert len(short_tiles) == 1
 
 
-def test_stac_and_extraction_progress_logging(caplog):
+def test_stac_and_extraction_progress_logging(caplog, monkeypatch):
     import logging
     from river_analysis import _stac_ingest, extraction
 
+    monkeypatch.setattr(logging.getLogger("river_analysis"), "propagate", True)
     with caplog.at_level(logging.INFO, logger="river_analysis"):
         _stac_ingest.logger.info("[STAC test_tile 2022] Selected 2 date(s)")
         extraction.logger.info("Tool 1.1 extract_banklines starting: river=test")
