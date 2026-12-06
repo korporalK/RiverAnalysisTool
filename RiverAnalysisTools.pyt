@@ -1861,11 +1861,11 @@ class Toolbox(object):
         self.label = "River Analysis Toolset"
         self.alias = "RiverAnalysisTools"
         self.description = (
-            "Unified 3-Part ArcGIS Pro Python Toolbox and open-source `river_analysis` adapter: "
-            "Part 1 extracts river polygons, left/right banklines, and centerlines from Sentinel-2 & Landsat "
-            "using a user-supplied guide polyline; Part 2 quantifies historical bank change and 29-field "
-            "morphometrics & fluvial regimes; Part 3 performs coupled ML channel migration forecasting "
-            "and publication reporting."
+            "ArcGIS Pro toolbox for river bankline extraction, historical bank change analysis, "
+            "and channel migration forecasting across 3 Parts (7 tools): Part 1 extracts annual "
+            "river polygons, banklines, and centerlines from Sentinel-2 and Landsat imagery; "
+            "Part 2 measures bank erosion, 29 channel shape metrics, and 14 channel regimes; "
+            "Part 3 forecasts future river positions and generates summary tables and charts."
         )
         self.tools = [
             RiverBodyExtractor,
@@ -1888,16 +1888,14 @@ class RiverBodyExtractor(object):
         self.label = "1.1 Automated River Bankline, Polygon & Centerline Extractor"
         self.category = CAT_PART1
         self.description = (
-            "Extracts clean, non-crossing annual River Polygons, Left Banks, Right Banks, and Centerlines "
-            "from a river guide polyline and Sentinel-2 / Landsat satellite imagery using a 9-step polygon-first "
-            "corridor engine. Cloud STAC mode streams free public Sentinel-2 L2A imagery from Element 84 Earth Search "
-            "(AWS) plus free Landsat-8/9 cloud-gap infill from Microsoft Planetary Computer with no login or API token "
-            "required (an optional Planetary Computer subscription key raises rate limits). Customize seasonal window, "
-            "cloud cap, Otsu threshold rails, exclusion polygons, and clearance directly under River Configuration "
-            "(Optional), or load/export a reusable YAML config. Supported ArcGIS Pro Environments: workspace, "
-            "scratchGDB, overwriteOutput, parallelProcessingFactor, and outputCoordinateSystem (raster environments "
-            "such as extent, mask, cellSize, and snapRaster are ignored because native sensor resolution and guide "
-            "corridors are managed automatically)."
+            "Extracts annual River Polygons, Left and Right Banklines, and Centerlines from a river "
+            "guide polyline and Sentinel-2 or Landsat satellite imagery. Default Cloud STAC mode "
+            "streams free public Sentinel-2 (10 m) imagery and fills cloud gaps with free Landsat (30 m) "
+            "imagery with no login required. Adjust seasonal dates, cloud limits, Otsu water thresholds, "
+            "exclusion polygons, and minimum bank clearance under River Configuration (Optional), or "
+            "load/export a YAML file. Environments: honors workspace, scratchGDB, overwriteOutput, "
+            "parallelProcessingFactor (when CPU Cores is -1), and outputCoordinateSystem; ignores "
+            "extent, mask, cellSize, and snapRaster."
         )
         self.canRunInBackground = False
 
@@ -2016,7 +2014,7 @@ class RiverBodyExtractor(object):
 
         # --- River Configuration (Optional, collapsed by default) ---
         p_yaml = arcpy.Parameter(
-            displayName="Declarative River Config YAML (Optional)",
+            displayName="River Config YAML (Optional)",
             name="river_config_yaml",
             datatype="DEFile",
             parameterType="Optional",
@@ -2076,7 +2074,7 @@ class RiverBodyExtractor(object):
         p_otsu_max.value = None
 
         p_excl_polys = arcpy.Parameter(
-            displayName="Exclusion Polygons / Negative-Control Mask (Optional)",
+            displayName="Exclusion Polygons Mask (Optional)",
             name="exclusion_polygons",
             datatype="GPFeatureLayer",
             parameterType="Optional",
@@ -2552,7 +2550,7 @@ class RiverBodyExtractor(object):
 
         if not guide_val and not yaml_val:
             pm["in_guide_polyline"].setErrorMessage(
-                "Provide either an Input River Guide Polyline (quick ad-hoc run) or a Declarative River Config YAML."
+                "Provide either an Input River Guide Polyline or a River Config YAML file."
             )
 
         if guide_val:
@@ -2921,11 +2919,9 @@ class RiverBankChangeAnalysis(object):
         self.label = "2.1 River Bank Change Analysis"
         self.category = CAT_PART2
         self.description = (
-            "Calculates historical riverbank migration rates (Net Bankline Movement, End Point Rate, "
-            "Linear Regression Rate, and Weighted Linear Regression) and annual channel widths using "
-            "automatically sized, strictly non-crossing orthogonal transects. Supported ArcGIS Pro "
-            "Environments: workspace, scratchGDB, overwriteOutput, and outputCoordinateSystem "
-            "(extent, mask, and raster environments are ignored)."
+            "Measures historical bank movement (NBM, EPR, LRR, WLR) and annual channel widths "
+            "using automatically sized, non-crossing transects. Environments: honors workspace, scratchGDB, "
+            "overwriteOutput, and outputCoordinateSystem; ignores extent, mask, and raster environments."
         )
         self.canRunInBackground = False
 
@@ -3072,7 +3068,7 @@ class RiverBankChangeAnalysis(object):
         p_orient.enabled = False
 
         p_hit_pol = arcpy.Parameter(
-            displayName="Multi-Hit Disambiguation Policy",
+            displayName="Multi-Hit Crossing Rule",
             name="multi_hit_policy",
             datatype="GPString",
             parameterType="Optional",
@@ -3310,10 +3306,9 @@ class CustomPeriodChangeCalculator(object):
         self.label = "2.2 Custom Period Change Calculator"
         self.category = CAT_PART2
         self.description = (
-            "Calculates Net Bankline Movement (NBM) and End Point Rate (EPR) across multiple "
-            "user-selected or preset historical sub-periods without regenerating transects. "
-            "Supported ArcGIS Pro Environments: workspace and scratchGDB (updates the input "
-            "transects layer in place; extent, mask, and raster environments are ignored)."
+            "Calculates Net Bankline Movement (NBM) and End Point Rate (EPR) for custom or preset "
+            "historical time intervals without regenerating transects. Environments: honors workspace and scratchGDB; "
+            "updates the input transects layer in place and ignores extent, mask, and raster environments."
         )
         self.canRunInBackground = False
 
@@ -3398,7 +3393,7 @@ class CustomPeriodChangeCalculator(object):
         p_show_adv.value = False
 
         p_hit_pol = arcpy.Parameter(
-            displayName="Multi-Hit Disambiguation Policy",
+            displayName="Multi-Hit Crossing Rule",
             name="multi_hit_policy",
             datatype="GPString",
             parameterType="Optional",
@@ -3673,12 +3668,11 @@ class BanklineMorphometricsCalculator(object):
         self.label = "2.3 Bankline Morphometrics & Kinematics"
         self.category = CAT_PART2
         self.description = (
-            "Calculates 29 physical, hydrodynamic, and kinematic parameters (curvature, "
-            "Hickin-Nanson radius-to-width ratio Rc/W, migration velocity, acceleration, "
-            "upstream spatial lags, local sinuosity, and meander neck proximity) directly on "
-            "transects. Supported ArcGIS Pro Environments: workspace, scratchGDB, "
-            "overwriteOutput, and outputCoordinateSystem when writing a new output layer "
-            "(extent, mask, and raster environments are ignored)."
+            "Calculates 29 channel shape and movement metrics on each transect, including centerline "
+            "curvature, bend tightness ratio (Rc/W), migration speed, acceleration, upstream lags, "
+            "local sinuosity, and meander neck-cutoff distance. Environments: honors workspace, scratchGDB, "
+            "overwriteOutput, and outputCoordinateSystem (when writing a new output layer); "
+            "ignores extent, mask, and raster environments."
         )
         self.canRunInBackground = False
 
@@ -3784,7 +3778,7 @@ class BanklineMorphometricsCalculator(object):
         p_neck_w.enabled = False
 
         p_hit_pol = arcpy.Parameter(
-            displayName="Multi-Hit Disambiguation Policy",
+            displayName="Multi-Hit Crossing Rule",
             name="multi_hit_policy",
             datatype="GPString",
             parameterType="Optional",
@@ -3912,11 +3906,10 @@ class ChannelDynamicsCalculator(object):
         self.label = "2.4 Fluvial Regime & Channel Dynamics"
         self.category = CAT_PART2
         self.description = (
-            "Classifies geomorphic channel dynamics, 5-tier bank stability hazards, and 14 fluvial "
-            "regimes (outer-bank meander attack, neck-cutoff threats, accelerating bend hotspots) "
-            "from multi-period bank-change rates and morphometrics. Supported ArcGIS Pro Environments: "
-            "workspace and scratchGDB (updates the input transects layer in place; extent, mask, and "
-            "raster environments are ignored)."
+            "Classifies each transect and period into 14 channel behavior regimes and 5 bank "
+            "stability hazard levels, highlighting outer-bank erosion zones and neck-cutoff threats. "
+            "Environments: honors workspace and scratchGDB; updates the input transects layer in place and ignores "
+            "extent, mask, and raster environments."
         )
         self.canRunInBackground = False
 
@@ -4137,11 +4130,10 @@ class RiverMigrationForecaster(object):
         self.label = "3.1 River Channel Migration Forecaster"
         self.category = CAT_PART3
         self.description = (
-            "Forecasts future river channel migration, banklines, centerlines, active channel "
-            "polygons, and calibrated 68%/95% uncertainty corridors using coupled Centerline + "
-            "log-Width machine-learning models with zero bankline inversions. Supported ArcGIS Pro "
-            "Environments: workspace, scratchGDB, overwriteOutput, and outputCoordinateSystem "
-            "(extent, mask, and raster environments are ignored)."
+            "Forecasts future river banklines, centerlines, channel polygons, and 68%/95% "
+            "uncertainty corridors using coupled centerline and channel-width models so predicted "
+            "banks never cross. Environments: honors workspace, scratchGDB, overwriteOutput, and "
+            "outputCoordinateSystem; ignores extent, mask, and raster environments."
         )
         self.canRunInBackground = False
 
@@ -4194,7 +4186,7 @@ class RiverMigrationForecaster(object):
         p_horizons.value = "2026;2030;2035;2040;2050"
 
         p_model = arcpy.Parameter(
-            displayName="Predictive Model Architecture",
+            displayName="Forecast Model",
             name="model_family",
             datatype="GPString",
             parameterType="Required",
@@ -4302,7 +4294,7 @@ class RiverMigrationForecaster(object):
         p_min_width_ratio.enabled = False
 
         p_uncertainty = arcpy.Parameter(
-            displayName="Uncertainty Quantification Method",
+            displayName="Uncertainty Method",
             name="uncertainty_method",
             datatype="GPString",
             parameterType="Optional",
@@ -4561,11 +4553,10 @@ class RiverSummaryStatistics(object):
         self.label = "3.2 Summary Statistics & Visual Insights"
         self.category = CAT_PART3
         self.description = (
-            "Generates 5 publication-ready summary statistics tables (Historical Rates & Widths, "
-            "Morphometrics & Kinematics, Regimes & Stability Hazards, Multi-Horizon Forecasts, "
-            "and Master Executive Summary) in a geodatabase or GeoPackage plus optional CSV exports "
-            "and 8 high-resolution 300 DPI charts. Supported ArcGIS Pro Environments: workspace, "
-            "scratchGDB, and overwriteOutput (extent, mask, and raster environments are ignored)."
+            "Builds 5 summary tables (Historical Rates, Morphometrics, Channel Regimes, "
+            "Forecasts, and Reach Overview) in a geodatabase or GeoPackage, with optional CSV "
+            "exports and 8 diagnostic charts (300 DPI). Environments: honors workspace, scratchGDB, and "
+            "overwriteOutput; ignores extent, mask, and raster environments."
         )
         self.canRunInBackground = False
 

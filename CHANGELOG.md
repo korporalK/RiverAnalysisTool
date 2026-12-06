@@ -7,10 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
-- **Matt Pocock Engineering Scaffolding:** Root `CONTEXT.md` domain glossary, `CODING_STANDARDS.md`, `CLAUDE.md`/`AGENTS.md` `## Agent skills` configuration, and `docs/agents/` GitHub issue-tracking guides.
-- **Alpha Versioning Policy (`docs/VERSIONING.md`):** Synchronized all manifests, metadata, and generated documentation dynamically to `0.1.0` alpha prior to `1.0.0` production graduation.
-- **Calcite Docs Icons, Favicon & Accessibility:** Removed bounding-box paths from `docs_site/content/icons.json` so all 28 SVG icons render crisp outlines, added river-meander `favicon.svg`, skip-to-content link, `aria-current="page"`, keyboard arrow tab navigation, `#sr-live-region`, WCAG 2.1 AA contrast ratios, and `prefers-reduced-motion`.
-- **Categorized & Parallelized Test Architecture:** Registered pytest markers (`fast`, `docs`, `toolbox`, `io`, `extraction`, `analysis`, `forecast`, `parity`, `slow`, `local_data`), added `scripts/run_tests.py` (`--group`, `--affected`, `--workers`), and enabled parallel full-suite PR checks in CI.
+- **Tooling & Contributor Docs:** Added `CONTEXT.md`, `CODING_STANDARDS.md`, `docs/agents/` GitHub issue-tracking guides, and updated `CLAUDE.md`/`AGENTS.md`.
+- **Alpha Versioning Policy (`docs/VERSIONING.md`):** Synced all manifests, metadata, and generated docs dynamically to `0.1.0` Alpha.
+- **Docs Icons, Favicon, Readability & Diagrams:** Fixed all 28 SVG icons in `docs_site/content/icons.json`, added `favicon.svg`, improved WCAG 2.1 AA accessibility, pinned code-block copy buttons, refined typography and wrapping, removed jargon across docs and tooltips, and redesigned all workflow diagrams.
+- **Categorized & Parallel Test Suite:** Added pytest markers, `scripts/run_tests.py` (`--group`, `--affected`, `--workers`), and parallel full-suite PR checks in CI.
 
 ---
 
@@ -28,7 +28,7 @@ Initial unified alpha release delivering **100% mathematical and schema parity**
     - `2.4 ChannelDynamicsCalculator`: Physical Level-of-Detection (`LoD`) 14-regime fluvial dynamics classification and 5-tier bank stability hazard scoring.
   - **Part 3 — Channel Migration Forecasting & Visual Insights (`Tools 3.1–3.2`):**
     - `3.1 RiverMigrationForecaster`: Strictly causal (`strict_causal_features=True`) coupled Centerline + Log-Width ($C \pm W/2$) ML & Kinematic Kalman Filter benchmarking (`Persistence`, `Ridge`, `Random Forest`, `HistGBR`, `Kinematic Kalman Filter`, `MLP`), bilateral L+R / Polygon IoU evaluation, 5-fold Spatio-Temporal Blocked Cross-Validation, Conformalized Quantile Regression (`CQR`) anisotropic 95% setback corridors, and 3-tier risk zoning.
-    - `3.2 RiverSummaryStatistics`: 5 native summary tables and 8 zero-mock 300-DPI publication-ready diagnostic figures.
+    - `3.2 RiverSummaryStatistics`: 5 summary tables and 8 diagnostic figures (300 DPI).
 - **Zero-ArcPy Open-Source Python Library (`src/river_analysis/`) & Headless CLI (`river-analysis`):**
   - Pure open-source geospatial stack (`osgeo.ogr`/`osr`, `shapely`, `pyproj`, `scipy`, `pandas`, `scikit-learn`, `matplotlib`, `click`) reading and writing GeoPackage (`.gpkg`), OpenFileGDB (`.gdb`), Shapefile, GeoJSON, and CSV.
   - High-level `RiverPipeline` orchestrator (`extract`, `analyze_change`, `custom_period_change`, `morphometrics`, `dynamics`, `forecast`, `summarize`, `run_post_extraction_suite`).
@@ -45,8 +45,8 @@ Initial unified alpha release delivering **100% mathematical and schema parity**
   - All 7 tools honor `workspace` and `scratchGDB`; vector-writing tools honor `overwriteOutput` and `outputCoordinateSystem`; Tool `1.1` honors `parallelProcessingFactor` when CPU Cores is `-1`; raster/extent environments (`extent`, `mask`, `cellSize`, `snapRaster`) are explicitly documented as ignored because corridor extent and native sensor resolution are managed automatically.
 - **Structured Logging & Pre-Flight Diagnostics (`river-analysis doctor`):**
   - Centralized `river_analysis` logger with `--log-level`, `--log-file`, automatic per-run `GpMessages/<ToolName>_*.log` trace logs in ArcGIS Pro, and `river-analysis doctor [--check-network] [--json]` pre-flight verification.
-- **Cross-Agent AI Skills Package:**
-  - Progressive-disclosure skill package for Antigravity (`.agents/skills/river-analysis/`), OpenAI Codex (`AGENTS.md`), Claude Code (`CLAUDE.md` + `.claude/skills/river-analysis/SKILL.md`), and GitHub Copilot (`.github/copilot-instructions.md`).
+- **AI Coding Agent Skills:**
+  - Skill files for Antigravity (`.agents/skills/river-analysis/`), OpenAI Codex (`AGENTS.md`), Claude Code (`CLAUDE.md` + `.claude/skills/river-analysis/SKILL.md`), and GitHub Copilot (`.github/copilot-instructions.md`).
 - **Centralized Esri Calcite / ArcGIS Pro Documentation Website:**
   - Pure-Python static documentation site generator (`scripts/build_docs_site.py`) auto-parsing `RiverAnalysisTools.pyt` and all 8 `RiverAnalysisTools*.pyt.xml` files with GitHub Pages deployment (`.github/workflows/docs.yml`).
 

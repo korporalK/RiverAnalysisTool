@@ -12,7 +12,7 @@ RiverAnalysisTool is currently in **`0.x.y` Alpha** starting at **`0.1.0`**. Whi
 | :--- | :--- | :--- | :--- |
 | `0.1.0` – `0.9.x` | **Alpha / Early Adopter** | Active feature additions, schema hardening, and I/O expansion. Minor bumps (`0.MINOR.0`) may include controlled breaking refinements documented in `CHANGELOG.md`. Patch bumps (`0.MINOR.PATCH`) fix bugs safely. | `v0.1.0`, `v0.1.0-alpha.1` / `0.1.0a1` |
 | `0.9.x-beta.*` | **Release Candidate / Beta** | Public APIs, CLI flags, and `.pyt` parameter contracts frozen for final validation. Only bug fixes and doc updates allowed. | `v1.0.0-rc.1` / `1.0.0rc1` |
-| `1.0.0` | **First Production Release** | Full API, CLI, and 7-tool ArcGIS Pro contract locked under strict SemVer backward compatibility (requires closing all `v1.0.0` Milestone blockers). | `v1.0.0` / `1.0.0` |
+| `1.0.0` | **Production** | Full API, CLI, and 7-tool ArcGIS Pro contract locked under SemVer backward compatibility (requires closing all `v1.0.0` Milestone blockers). | `v1.0.0` / `1.0.0` |
 | `MAJOR.MINOR.PATCH` (`>= 1.0.0`) | **Production SemVer** | `MAJOR`: incompatible API/schema changes. `MINOR`: backward-compatible new tools, parameters, or formats. `PATCH`: backward-compatible bug fixes. | `v1.1.0`, `v1.1.1`, `v2.0.0` |
 
 ---
@@ -28,7 +28,7 @@ RiverAnalysisTool is currently in **`0.x.y` Alpha** starting at **`0.1.0`**. Whi
 ## 3. Graduation Checklist (`0.x.y` → `1.0.0`)
 
 Before tagging **`v1.0.0`**:
-- All open issues in the **`v1.0.0 — First Production Release`** GitHub Milestone are closed.
+- All open issues in the **`v1.0.0`** GitHub Milestone are closed.
 - The full non-`local_data` test suite passes in CI across Python 3.9–3.12 with GDAL.
 - All public Python function signatures, CLI options, and `.pyt` tool parameters are frozen without deprecated aliases removed mid-cycle.
 - Release artifacts (`ArcGIS Pro .zip`, `.whl`, `.tar.gz`, `SHA256SUMS.txt`) and PyPI Trusted Publishing are verified.

@@ -8,10 +8,10 @@
     "pyt_cli_command": "python scripts/run_toolbox_cli.py extract",
     "python_api": "river_analysis.extract_banklines(...) / RiverPipeline.extract(...)",
     "usage": [
-      "Supply a single projected guide polyline digitized upstream-to-downstream (or a Declarative River Config YAML). Flow direction determines Left vs. Right bank labeling when looking downstream.",
-      "The default Cloud STAC mode streams 10 m Sentinel-2 L2A Cloud-Optimized GeoTIFFs from Element 84 Earth Search (AWS) and automatically fills residual cloud gaps (>= 2% corridor voids) with 30 m Landsat-8/9 Collection 2 Level-2 COGs from Microsoft Planetary Computer. Zero login or API key is required.",
-      "Steps 1–9 run in continuous metric coordinates (`dynamic_utm`) to eliminate Web Mercator area/length distortion, preserve large permanent islands (exceeding `max_island_area_m2`) in `Annual_River_Polygons`, and guarantee `is_simple == True` with zero cross-bank intersections.",
-      "Customize seasonal windows (`season_start`, `season_end`), cloud ceilings, Otsu water-threshold rails, exclusion polygons, and minimum bank clearance directly in the dialog under River Configuration (Optional)—no YAML file is required. Optionally export resolved settings via `export_config_yaml`.",
+      "Supply one projected guide polyline traced upstream to downstream (or a River Config YAML). Flow direction defines which side is Left Bank vs. Right Bank when looking downstream.",
+      "Default Cloud STAC mode streams free 10 m Sentinel-2 L2A imagery (AWS Earth Search) and fills cloud gaps (>= 2% missing corridor pixels) with free 30 m Landsat 8/9 imagery (Microsoft Planetary Computer). No login or API key is needed.",
+      "All 9 extraction steps run in metric UTM coordinates (`dynamic_utm`) to avoid Web Mercator distortion, preserve large permanent islands in `Annual_River_Polygons`, and guarantee clean non-crossing banklines.",
+      "Adjust seasonal dates (`season_start`, `season_end`), cloud limits, Otsu water thresholds, exclusion polygons, and minimum bank clearance directly under River Configuration (Optional)—no YAML file required. Optionally export resolved settings via `export_config_yaml`.",
       "Every ArcGIS Pro execution writes a full diagnostic trace log to `GpMessages/RiverBodyExtractor_<timestamp>.log`."
     ],
     "environments": {
@@ -29,7 +29,7 @@
         {"name": "snapRaster", "note": "Nested UTM 10 m / 30 m corridor grids are constructed deterministically per tile."}
       ]
     },
-    "syntax_cli": "river-analysis extract --guide <guide.shp> --start-year 2020 --end-year 2023 \\\n  [--source-mode nogee_stac|m2m_download|local_tiles] \\\n  [--season-start 10-15 --season-end 11-30 --max-cloud-cover-pct 60] \\\n  [--otsu-rail-min -0.08 --otsu-rail-max 0.15 --exclusion-polygons <mask.gpkg>] \\\n  [--export-config-yaml <config.yaml>] --out <outputs/river.gpkg>",
+    "syntax_cli": "river-analysis extract \\\n  --guide <guide.shp> --start-year 2020 --end-year 2023 \\\n  [--source-mode nogee_stac|m2m_download|local_tiles] \\\n  [--season-start 10-15 --season-end 11-30 --max-cloud-cover-pct 60] \\\n  [--otsu-rail-min -0.08 --otsu-rail-max 0.15] \\\n  [--exclusion-polygons <mask.gpkg>] \\\n  [--export-config-yaml <config.yaml>] \\\n  --out <outputs/river.gpkg>",
     "syntax_python": "from river_analysis import extract_banklines\n\nres = extract_banklines(\n    guide_polyline='guide_utm.shp',\n    start_year=2020, end_year=2023,\n    source_mode='nogee_stac',\n    season_start='11-01', season_end='12-15',\n    max_cloud_cover_pct=45.0,\n    out_path='outputs/river.gpkg',\n)",
     "syntax_arcpy": "arcpy.ImportToolbox('RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.RiverBodyExtractor(\n    in_guide_polyline, extraction_mode, imagery_source, start_year, end_year, sensor_type, ...\n)",
     "code_samples": [
@@ -73,7 +73,7 @@
         {"name": "snapRaster", "note": "Not applicable to vector transects."}
       ]
     },
-    "syntax_cli": "river-analysis change --left-bank <left.shp> --right-bank <right.shp> \\\n  --date-field Date --spacing 200 \\\n  --out-baseline <out.gpkg/Baseline> --out-transects <out.gpkg/Transects> --out-intersects <out.gpkg/Intersects>",
+    "syntax_cli": "river-analysis change \\\n  --left-bank <left.shp> --right-bank <right.shp> \\\n  --date-field Date --spacing 200 \\\n  --out-baseline <out.gpkg/Baseline> \\\n  --out-transects <out.gpkg/Transects> \\\n  --out-intersects <out.gpkg/Intersects>",
     "syntax_python": "from river_analysis import analyze_bank_change\n\nres = analyze_bank_change(\n    left_bank='sample_data/left_bank.shp',\n    right_bank='sample_data/right_bank.shp',\n    date_field='Date',\n    transect_spacing=200.0,\n    out_baseline='outputs/run.gpkg/Baseline',\n    out_transects='outputs/run.gpkg/Transects',\n    out_intersects='outputs/run.gpkg/Intersects',\n)",
     "syntax_arcpy": "arcpy.ImportToolbox('RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.RiverBankChangeAnalysis(\n    in_left_bank, in_right_bank, date_field, transect_spacing, out_baseline, out_transects, out_intersects, ...\n)",
     "code_samples": [
@@ -98,9 +98,9 @@
     "pyt_cli_command": "python scripts/run_toolbox_cli.py custom-period",
     "python_api": "river_analysis.calculate_custom_period_change(...) / RiverPipeline.custom_period_change(...)",
     "usage": [
-      "Appends sub-period Net Bank Movement (`NBM`), End Point Rate (`EPR`), and physical Level-of-Detection (`LoD`) significance flags onto the Transects layer generated by Tool 2.1.",
-      "Supports three period selection modes: All Possible Pairwise Combinations, Consecutive Adjacent Pairs Only, or User-Specified Custom Period Pairs (ideal for isolating pre-dam vs. post-dam or major flood intervals).",
-      "Uses unified multi-hit Omega disambiguation matching Tool 2.1 (0.0 m discrepancy between Tools 2.1 and 2.2) and supports fractional-year dates with zero integer-truncation bias."
+      "Appends sub-period Net Bank Movement (`NBM`), End Point Rate (`EPR`), and Level-of-Detection (`LoD`) significance flags onto the Transects layer from Tool 2.1.",
+      "Supports preset period modes (All Consecutive, All Historical to Most Recent, All Possible Pairs) or Custom Selection for specific events like dam closures or major floods.",
+      "Matches Tool 2.1's multi-hit crossing rule (0.0 m difference) and supports exact fractional dates."
     ],
     "environments": {
       "honored": [
@@ -116,7 +116,7 @@
         {"name": "snapRaster", "note": "Not applicable."}
       ]
     },
-    "syntax_cli": "river-analysis custom-period --transects <out.gpkg/Transects> --intersects <out.gpkg/Intersects> \\\n  --baseline <out.gpkg/Baseline> --date-field Date \\\n  --period-mode 'All Possible Pairwise Combinations'",
+    "syntax_cli": "river-analysis custom-period \\\n  --transects <out.gpkg/Transects> \\\n  --intersects <out.gpkg/Intersects> \\\n  --baseline <out.gpkg/Baseline> \\\n  --date-field Date \\\n  --period-mode 'All Possible Pairwise Combinations'",
     "syntax_python": "from river_analysis import calculate_custom_period_change\n\ncalculate_custom_period_change(\n    transects='outputs/run.gpkg/Transects',\n    intersects='outputs/run.gpkg/Intersects',\n    baseline='outputs/run.gpkg/Baseline',\n    date_field='Date',\n    period_mode='All Possible Pairwise Combinations',\n)",
     "syntax_arcpy": "arcpy.ImportToolbox('RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.CustomPeriodChangeCalculator(\n    in_transects, in_intersects, in_baseline, date_field, period_mode, ...\n)",
     "code_samples": [
@@ -159,7 +159,7 @@
         {"name": "snapRaster", "note": "Not applicable."}
       ]
     },
-    "syntax_cli": "river-analysis morphometrics --transects <out.gpkg/Transects> --intersects <out.gpkg/Intersects> \\\n  --baseline <out.gpkg/Baseline> --date-field Date",
+    "syntax_cli": "river-analysis morphometrics \\\n  --transects <out.gpkg/Transects> \\\n  --intersects <out.gpkg/Intersects> \\\n  --baseline <out.gpkg/Baseline> \\\n  --date-field Date",
     "syntax_python": "from river_analysis import compute_morphometrics\n\ncompute_morphometrics(\n    transects='outputs/run.gpkg/Transects',\n    intersects='outputs/run.gpkg/Intersects',\n    baseline='outputs/run.gpkg/Baseline',\n    date_field='Date',\n)",
     "syntax_arcpy": "arcpy.ImportToolbox('RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.BanklineMorphometricsCalculator(\n    in_transects, in_intersects, in_baseline, date_field, ...\n)",
     "code_samples": [
@@ -184,9 +184,9 @@
     "pyt_cli_command": "python scripts/run_toolbox_cli.py dynamics",
     "python_api": "river_analysis.classify_channel_dynamics(...) / RiverPipeline.dynamics(...)",
     "usage": [
-      "Classifies every transect across each available NBM period into 14 physically grounded fluvial regimes (e.g., Stable, Uniform Lateral Shift Left/Right, Symmetrical Widening, Symmetric Narrowing, Asymmetric Erosion, Compound Reworking) and a 5-tier Bank Stability Hazard Index.",
-      "Incorporates physical Level-of-Detection (`LoD = hypot(u1, u2)`) thresholds so sub-pixel extraction noise is not misclassified as active erosion or narrowing.",
-      "Writes clean regime fields directly onto the Transects layer for immediate cartographic symbology in ArcGIS Pro and downstream consumption by Tools 3.1 and 3.2."
+      "Classifies every transect and NBM period into 14 channel behavior regimes (such as Stable, Uniform Lateral Shift, Widening, Narrowing, Asymmetric Erosion) and a 5-level Bank Stability Hazard rating.",
+      "Uses Level-of-Detection (`LoD = hypot(u1, u2)`) thresholds so minor sub-pixel mapping noise is not labeled as active erosion.",
+      "Adds classification fields directly to the Transects layer for immediate map styling in ArcGIS Pro or QGIS."
     ],
     "environments": {
       "honored": [
@@ -227,10 +227,10 @@
     "pyt_cli_command": "python scripts/run_toolbox_cli.py forecast",
     "python_api": "river_analysis.forecast_migration(...) / RiverPipeline.forecast(...)",
     "usage": [
-      "Forecasts future Left/Right banklines, centerlines, wetted polygons, anisotropic 95% confidence setback corridors, and 3-tier erosion risk zones for any semicolon-delimited target horizon years (e.g., `2026;2030;2035;2040;2050`).",
-      "Enforces coupled Centerline + Log-Width ($C \\pm W/2$) prediction with adaptive `min_width_ratio=0.10` (no hardcoded 100 m mega-river floor), guaranteeing zero intra-transect bankline inversion on both 40 m streams and 10 km braided mega-rivers.",
-      "Defaults to strictly causal feature engineering (`strict_causal_features=True`), benchmarking 6 models (`Persistence`, `Ridge`, `Random Forest`, `HistGBR`, `Kinematic Kalman Filter`, `MLP`) with bilateral L+R RMSE, Modified Hausdorff, Polygon IoU, and 5-fold Spatio-Temporal Blocked CV.",
-      "Uses Conformalized Quantile Regression (`CQR`) by default so 68% and 95% setback corridors grow realistically with forecast horizon (`dt`) rather than capping at a constant width."
+      "Forecasts future Left/Right banklines, centerlines, active river polygons, 68%/95% uncertainty corridors, and 3-level erosion risk zones for target years (e.g., `2026;2030;2035;2040;2050`).",
+      "Predicts centerline shift and log-width together (`C ± W/2`) with a width-scaled floor (`min_width_ratio=0.10`), so predicted banks never cross on narrow 40 m streams or wide 10 km rivers.",
+      "Recomputes predictors strictly from past data (`strict_causal_features=True`) and compares 6 models (`Persistence`, `Ridge`, `Random Forest`, `HistGBR`, `Kinematic Kalman Filter`, `MLP`) using 5-fold spatial cross-validation.",
+      "Uses Conformalized Quantile Regression (`CQR`) by default so 68% and 95% setback corridors widen naturally with longer forecast horizons."
     ],
     "environments": {
       "honored": [
@@ -246,7 +246,7 @@
         {"name": "snapRaster", "note": "Not applicable."}
       ]
     },
-    "syntax_cli": "river-analysis forecast --transects <out.gpkg/Transects> --intersects <out.gpkg/Intersects> \\\n  --baseline <out.gpkg/Baseline> --horizons '2026;2030;2035' \\\n  --model 'Gradient Boosting (HistGBR)' --out-banklines <out.gpkg/Forecast_Banklines> ...",
+    "syntax_cli": "river-analysis forecast \\\n  --transects <out.gpkg/Transects> \\\n  --intersects <out.gpkg/Intersects> \\\n  --baseline <out.gpkg/Baseline> \\\n  --horizons '2026;2030;2035' \\\n  --model 'Gradient Boosting (HistGBR)' \\\n  --out-banklines <out.gpkg/Forecast_Banklines>",
     "syntax_python": "from river_analysis import forecast_migration\n\nfc = forecast_migration(\n    transects='outputs/run.gpkg/Transects',\n    intersects='outputs/run.gpkg/Intersects',\n    baseline='outputs/run.gpkg/Baseline',\n    forecast_horizons='2026;2030;2035',\n    model_family='Gradient Boosting (HistGBR)',\n    strict_causal_features=True,\n    uncertainty_method='cqr',\n)",
     "syntax_arcpy": "arcpy.ImportToolbox('RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.RiverMigrationForecaster(\n    in_transects, in_intersects, in_baseline, date_field, forecast_horizons, model_family, ...\n)",
     "code_samples": [
@@ -271,9 +271,9 @@
     "pyt_cli_command": "python scripts/run_toolbox_cli.py summarize",
     "python_api": "river_analysis.generate_summary_statistics(...) & generate_insight_plots(...)",
     "usage": [
-      "Compiles 5 structured summary tables (Reach Overview, Epoch Width/Migration Budget, Fluvial Regime Breakdown, Hazard Distribution, and ML Model Benchmark) into your geodatabase/GeoPackage and optional CSV folder.",
-      "Generates 8 publication-ready 300-DPI diagnostic figures (training loss curves, model comparison benchmark, observed vs. predicted regression, multi-horizon error scaling, XAI feature importance, Hickin–Nanson Rc/W discovery, spatial reach error profile, and reach ablation).",
-      "Strictly zero-mock: when run standalone without upstream forecast results, forecast-specific panels render an explicit 'Data Unavailable' notice instead of synthetic placeholder curves."
+      "Compiles 5 summary tables (Historical Rates, Morphometrics, Channel Regimes, Forecasts, and Reach Overview) in your geodatabase or GeoPackage, plus optional CSV files.",
+      "Generates 8 diagnostic charts (300 DPI): training loss, model comparison, observed vs. predicted scatter, horizon error growth, feature importance, bend tightness (Rc/W), along-reach error profile, and ablation.",
+      "When run without forecast results, forecast-only panels display a clear 'Data Unavailable' label rather than placeholder curves."
     ],
     "environments": {
       "honored": [
@@ -289,7 +289,7 @@
         {"name": "snapRaster", "note": "Not applicable."}
       ]
     },
-    "syntax_cli": "river-analysis summarize --transects <out.gpkg/Transects> \\\n  --out-tables-db <out.gpkg> --out-csv-dir <outputs/tables> --out-figures-dir <outputs/figures>",
+    "syntax_cli": "river-analysis summarize \\\n  --transects <out.gpkg/Transects> \\\n  --out-tables-db <out.gpkg> \\\n  --out-csv-dir <outputs/tables> \\\n  --out-figures-dir <outputs/figures>",
     "syntax_python": "from river_analysis import generate_summary_statistics, generate_insight_plots\n\ngenerate_summary_statistics(transects='outputs/run.gpkg/Transects', out_csv_dir='outputs/tables')\ngenerate_insight_plots(transects='outputs/run.gpkg/Transects', out_figures_dir='outputs/figures', forecast_result=fc)",
     "syntax_arcpy": "arcpy.ImportToolbox('RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.RiverSummaryStatistics(\n    in_transects, out_tables_gdb, out_csv_dir, out_figures_dir\n)",
     "code_samples": [

@@ -183,7 +183,7 @@ def test_changelog_roadmap_and_benchmarks_content(built_site: Tuple[Path, Dict])
     gh_rmse = f"{after_data['part3']['ghaghra_ayodhya']['histgbr_centerline_rmse_m']:.2f}"
     assert gh_cov in benchmarks_html
     assert gh_rmse in benchmarks_html
-    assert "Honest Known Limitations" in benchmarks_html
+    assert "Known Limitations" in benchmarks_html
 
 
 def test_search_index_valid_and_complete(built_site: Tuple[Path, Dict]) -> None:
@@ -259,7 +259,7 @@ def test_responsive_full_width_layout_and_new_pages(built_site: Tuple[Path, Dict
 
     wf_html = (out_dir / "workflow.html").read_text(encoding="utf-8")
     assert 'class="mermaid"' in wf_html
-    assert "9-Step Polygon-First Engine" in wf_html
+    assert "9-Step Extraction Workflow" in wf_html
 
     rm_html = (out_dir / "roadmap.html").read_text(encoding="utf-8")
     assert 'class="mermaid"' in rm_html
@@ -373,5 +373,56 @@ def test_icons_favicon_and_accessibility_contracts(built_site: Tuple[Path, Dict]
         parser.feed(text)
         assert parser.h1_count == 1, f"Expected exactly 1 <h1> in {rel}, found {parser.h1_count}"
         assert all(alt for alt in parser.img_alts), f"Found <img> with missing/empty alt in {rel}"
+
+
+def test_readability_pinned_copy_and_jargon_cleanup(built_site: Tuple[Path, Dict]) -> None:
+    out_dir, _ = built_site
+    css_text = (out_dir / "assets/css/calcite-docs.css").read_text(encoding="utf-8")
+    js_text = (out_dir / "assets/js/calcite-docs.js").read_text(encoding="utf-8")
+
+    # Typography & pinned copy UI contracts
+    assert "font-size: 16px;" in css_text
+    assert "max-width: 76ch;" in css_text
+    assert ".code-block-shell" in css_text
+    assert ".code-block-header" in css_text
+    assert "pre.wrap-pre" in css_text
+    assert 'shell.className = "code-block-shell"' in js_text
+    assert "pre.appendChild(btn)" not in js_text
+
+    # Prompt & citation blocks use wrap-pre to avoid horizontal scroll
+    agents_html = (out_dir / "ai-agents.html").read_text(encoding="utf-8")
+    assert 'class="wrap-pre"' in agents_html
+    attr_html = (out_dir / "attribution-and-license.html").read_text(encoding="utf-8")
+    assert 'class="wrap-pre"' in attr_html
+
+    # Redesigned workflow diagrams include structured subgraphs & color roles
+    wf_html = (out_dir / "workflow.html").read_text(encoding="utf-8")
+    assert "subgraph PH1" in wf_html
+    assert "subgraph M2" in wf_html
+    assert ":::part1" in wf_html
+    assert "End-to-End Data &amp; Layer Flow" in wf_html
+
+    # Tool usage sections must render inline code cleanly (no raw backticks)
+    t1_html = (out_dir / "tools/1-1-river-body-extractor.html").read_text(encoding="utf-8")
+    assert "<code>dynamic_utm</code>" in t1_html
+    assert "`dynamic_utm`" not in t1_html
+
+    # Banned AI filler jargon must not appear in user-facing pages or README
+    banned = (
+        "Alpha Foundation",
+        "Declarative River Config",
+        "progressive-disclosure",
+        "Master Executive Summary",
+        "zero-mock",
+        "Honest Known Limitations",
+    )
+    readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    for phrase in banned:
+        assert phrase.lower() not in readme_text.lower(), f"Jargon phrase '{phrase}' found in README.md"
+    for html_path in sorted(out_dir.rglob("*.html")):
+        text = html_path.read_text(encoding="utf-8")
+        for phrase in banned:
+            assert phrase.lower() not in text.lower(), f"Jargon phrase '{phrase}' found in {html_path.name}"
+
 
 

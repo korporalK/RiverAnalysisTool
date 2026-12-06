@@ -25,16 +25,30 @@
     window.mermaid.initialize({
       startOnLoad: false,
       theme: "base",
+      securityLevel: "loose",
+      flowchart: {
+        htmlLabels: true,
+        curve: "basis",
+        padding: 18,
+        nodeSpacing: 34,
+        rankSpacing: 46,
+        useMaxWidth: true,
+      },
       themeVariables: isDark
         ? {
-            background: "#151c24",
-            primaryColor: "#0c2d42",
+            background: "#1b242e",
+            primaryColor: "#102a3d",
             primaryTextColor: "#f1f5f9",
             primaryBorderColor: "#38bdf8",
             lineColor: "#2dd4bf",
             secondaryColor: "#0f2f2e",
+            secondaryBorderColor: "#2dd4bf",
             tertiaryColor: "#1b242e",
-            fontFamily: "Avenir Next, Segoe UI, sans-serif",
+            clusterBkg: "#151c24",
+            clusterBorder: "#334354",
+            edgeLabelBackground: "#151c24",
+            fontFamily: "Avenir Next, Segoe UI, -apple-system, sans-serif",
+            fontSize: "14px",
           }
         : {
             background: "#f4f7f9",
@@ -43,14 +57,35 @@
             primaryBorderColor: "#006d9c",
             lineColor: "#0f766e",
             secondaryColor: "#e6f7f5",
+            secondaryBorderColor: "#0f766e",
             tertiaryColor: "#ffffff",
-            fontFamily: "Avenir Next, Segoe UI, sans-serif",
+            clusterBkg: "#ffffff",
+            clusterBorder: "#cbd5e1",
+            edgeLabelBackground: "#ffffff",
+            fontFamily: "Avenir Next, Segoe UI, -apple-system, sans-serif",
+            fontSize: "14px",
           },
     });
 
     nodes.forEach(function (node) {
       node.removeAttribute("data-processed");
-      node.textContent = node.getAttribute("data-mermaid-src") || "";
+      const baseSrc = node.getAttribute("data-mermaid-src") || "";
+      const classStyles = isDark
+        ? "\nclassDef input fill:#0c2d42,stroke:#38bdf8,color:#f1f5f9,stroke-width:1.6px;" +
+          "\nclassDef part1 fill:#0f2f2e,stroke:#2dd4bf,color:#f1f5f9,stroke-width:1.6px;" +
+          "\nclassDef part2 fill:#102a3d,stroke:#56ccf2,color:#f1f5f9,stroke-width:1.6px;" +
+          "\nclassDef part3 fill:#2e240c,stroke:#fbbf24,color:#fef3c7,stroke-width:1.6px;" +
+          "\nclassDef output fill:#1e293b,stroke:#94a3b8,color:#f1f5f9,stroke-width:1.6px;" +
+          "\nclassDef warn fill:#35141c,stroke:#fb7185,color:#ffe4e6,stroke-width:1.8px;" +
+          "\nclassDef decision fill:#1b242e,stroke:#38bdf8,color:#f1f5f9,stroke-width:1.6px;"
+        : "\nclassDef input fill:#eef6fc,stroke:#0284c7,color:#0f172a,stroke-width:1.6px;" +
+          "\nclassDef part1 fill:#e6f7f5,stroke:#0f766e,color:#0f172a,stroke-width:1.6px;" +
+          "\nclassDef part2 fill:#e4f4f9,stroke:#006d9c,color:#0f172a,stroke-width:1.6px;" +
+          "\nclassDef part3 fill:#fef7e8,stroke:#b45309,color:#0f172a,stroke-width:1.6px;" +
+          "\nclassDef output fill:#f8fafc,stroke:#475569,color:#0f172a,stroke-width:1.6px;" +
+          "\nclassDef warn fill:#fef1f4,stroke:#be123c,color:#881337,stroke-width:1.8px;" +
+          "\nclassDef decision fill:#ffffff,stroke:#006d9c,color:#0f172a,stroke-width:1.6px;";
+      node.textContent = baseSrc + classStyles;
     });
 
     if (typeof window.mermaid.run === "function") {
@@ -330,37 +365,93 @@
     window.addEventListener("hashchange", revealParamHash);
   }
 
-  /* 7. One-Click Copy Buttons on Code & Citation Blocks */
+  /* 7. Pinned Copy Buttons in Non-Scrolling Code Block Headers */
+  const COPY_ICON =
+    '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">' +
+    '<path d="M4 2h8a1 1 0 0 1 1 1v9h-1V3H4V2zm-2 3a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5zm1 0v9h7V5H3z"/>' +
+    "</svg>";
+  const CHECK_ICON =
+    '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">' +
+    '<path d="M6.2 12.6L2.3 8.7l.9-.9 3 3 6.6-6.6.9.9-7.5 7.5z"/>' +
+    "</svg>";
+
+  function setCopyButtonState(btn, copied, defaultLabel) {
+    btn.classList.toggle("copied", copied);
+    btn.innerHTML = (copied ? CHECK_ICON : COPY_ICON) + "<span>" + (copied ? "Copied" : defaultLabel) + "</span>";
+  }
+
   function attachCopyHandler(btn, getTextFn, defaultLabel) {
+    setCopyButtonState(btn, false, defaultLabel);
     btn.addEventListener("click", function () {
       const text = getTextFn();
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(function () {
-          btn.textContent = "Copied";
+          setCopyButtonState(btn, true, defaultLabel);
           announce("Copied to clipboard");
           setTimeout(function () {
-            btn.textContent = defaultLabel;
-          }, 1500);
+            setCopyButtonState(btn, false, defaultLabel);
+          }, 1600);
         });
       }
     });
   }
 
+  function inferCodeLabel(pre) {
+    const explicit = pre.getAttribute("data-lang");
+    if (explicit) return explicit;
+    if (pre.classList.contains("wrap-pre")) return "Prompt";
+    const code = pre.querySelector("code");
+    const cls = (code && code.className) || "";
+    const match = cls.match(/language-([a-z0-9_-]+)/i);
+    if (match) {
+      const raw = match[1].toLowerCase();
+      const map = {
+        bash: "Bash",
+        sh: "Shell",
+        powershell: "PowerShell",
+        pwsh: "PowerShell",
+        python: "Python",
+        py: "Python",
+        bibtex: "BibTeX",
+        yaml: "YAML",
+        json: "JSON",
+        text: "Prompt",
+      };
+      return map[raw] || raw.toUpperCase();
+    }
+    const txt = (code ? code.textContent : pre.textContent) || "";
+    if (/^\s*(from |import |pipe\s*=|res\s*=|fc\s*=|arcpy\.)/m.test(txt)) return "Python";
+    if (/^\s*(New-Item|Copy-Item|pwsh)/m.test(txt)) return "PowerShell";
+    if (/^\s*@software\{/m.test(txt)) return "BibTeX";
+    return "Command";
+  }
+
   document.querySelectorAll("pre").forEach(function (pre) {
-    if (pre.querySelector(".copy-code-btn")) return;
+    if (pre.closest(".code-block-shell")) return;
+    const shell = document.createElement("div");
+    shell.className = "code-block-shell";
+    const bar = document.createElement("div");
+    bar.className = "code-block-header";
+    const lang = document.createElement("span");
+    lang.className = "code-block-lang";
+    lang.textContent = inferCodeLabel(pre);
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "copy-code-btn";
-    btn.textContent = "Copy";
+    btn.setAttribute("aria-label", "Copy " + lang.textContent.toLowerCase());
     attachCopyHandler(
       btn,
       function () {
         const code = pre.querySelector("code");
-        return code ? code.textContent : pre.textContent;
+        return (code ? code.textContent : pre.textContent || "").trim();
       },
       "Copy"
     );
-    pre.appendChild(btn);
+    bar.appendChild(lang);
+    bar.appendChild(btn);
+    pre.parentNode.insertBefore(shell, pre);
+    shell.appendChild(bar);
+    shell.appendChild(pre);
   });
 
   document.querySelectorAll(".copy-text-btn[data-copy-target]").forEach(function (btn) {
@@ -370,7 +461,7 @@
       attachCopyHandler(
         btn,
         function () {
-          return targetEl.textContent || "";
+          return (targetEl.textContent || "").trim();
         },
         btn.textContent || "Copy"
       );
