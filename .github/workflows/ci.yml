@@ -31,7 +31,7 @@ jobs:
           pip install pytest build -r requirements.txt
 
       - name: Run pure-Python docs and toolbox validation suites
-        run: pytest -m "docs or toolbox" -v
+        run: pytest tests/test_docs_site_build.py tests/test_toolbox_metadata_and_validation.py -v
 
       - name: Verify release bundle manifest and build Python sdist/wheel
         run: |
