@@ -1,0 +1,76 @@
+---
+name: river-analysis
+description: Run or troubleshoot the 3-part River Analysis suite via the `river-analysis` CLI, `river_analysis` Python library, or `RiverAnalysisTools.pyt` ArcGIS Pro toolbox. Use for satellite river bankline/centerline/polygon extraction (Cloud STAC Sentinel-2/Landsat, M2M, local tiles), DSAS bank change, custom periods, 29-field morphometrics, fluvial regime dynamics, ML/KF migration forecasting, summary tables/insight plots, or environment/credential diagnostics.
+---
+
+# River Analysis Skill
+
+Canonical workflow for the zero-ArcPy `river_analysis` library, `river-analysis` CLI, and `RiverAnalysisTools.pyt` ArcGIS Pro toolbox (Tools 1.1 through 3.2).
+
+## Pre-Flight
+
+Verify the runtime before running extraction or analysis:
+
+```bash
+river-analysis doctor
+river-analysis doctor --check-network   # when using Cloud STAC (nogee_stac)
+```
+
+Exit code `0` (`Overall status: PASS`) confirms Python, GDAL/OGR drivers (`GPKG`, `OpenFileGDB`, `ESRI Shapefile`, `GeoJSON`), required packages, writable temp storage, and (with `--check-network`) STAC reachability. If `doctor` fails or a run errors, read [`references/troubleshooting.md`](references/troubleshooting.md).
+
+## End-to-End 3-Part Workflow
+
+Execute parts in order; each part produces the layers consumed by the next.
+
+1. **Part 1 — Extract (`river-analysis extract` / `extract_banklines` / Tool 1.1)**
+   - Input: guide polyline (`--guide`) or declarative river config (`--config`), plus year range (`--start-year`, `--end-year`).
+   - Output container (`.gpkg` or `.gdb`) with 4 layers: `Annual_River_Polygons`, `Annual_Left_Banks`, `Annual_Right_Banks`, `Annual_Centerlines` (with `DSAS_date` attribute).
+   - Done when: all target years appear in the JSON summary (`years`) and all 4 output layers exist with non-empty geometry.
+   - Read [`references/extraction.md`](references/extraction.md) for Cloud STAC sources, native River Config options vs YAML, raster storage modes, DEM barrier, and mega-corridor chunking.
+
+2. **Part 2 — Historical Change, Morphometrics & Dynamics (Tools 2.1–2.4)**
+   - Run in sequence:
+     1. `river-analysis change` (`analyze_bank_change`) -> creates `transects`, `baseline`, `intersects` with DSAS rates (`NBM`, `EPR`, `LRR`, `WLR`) and widths.
+     2. `river-analysis custom-period` (`calculate_custom_period_change`) -> appends pairwise or explicit period `NBM`/`EPR` fields (and `LoD`).
+     3. `river-analysis morphometrics` (`compute_morphometrics`) -> appends all 29 canonical morphodynamic/kinematic fields + `Normal_Width_m`.
+     4. `river-analysis dynamics` (`classify_channel_dynamics`) -> appends fluvial regime, stability hazard, and planform mechanism classifications.
+   - Done when: enriched `transects` layer contains DSAS rates, `NBM_*` period fields, 29 morphometric fields, and `Fluvial_Regime_*` / `Stability_Hazard_*` / `Planform_Mech_*` columns.
+   - Read [`references/analysis.md`](references/analysis.md) for flags, period modes, width-normalized parameterization, and the 29-field schema.
+
+3. **Part 3 — Forecasting & Reporting (Tools 3.1–3.2)**
+   - Run `river-analysis forecast` (`forecast_migration`) on `transects` + `intersects` (+ optional `baseline`) to benchmark 6 ML/KF models and project future banklines, centerlines, polygons, 95% CI hazard corridors, and benchmark metrics.
+   - Run `river-analysis summarize` (`generate_summary_statistics` + `generate_insight_plots`) on the enriched `transects` to write all 5 summary tables (CSV and/or `.gpkg`/`.gdb`) and 8 300-DPI PNG insight plots.
+   - Done when: forecast vectors/metrics and all 5 tables + 8 PNGs are written and non-empty.
+   - Read [`references/forecasting.md`](references/forecasting.md) for model families, horizons, causal/CQR options, and exact table/figure filenames.
+
+## Python Orchestration Shortcut
+
+For scripted end-to-end runs, use `RiverPipeline` (zero ArcPy):
+
+```python
+from river_analysis import RiverPipeline
+
+pipe = RiverPipeline("outputs/my_river", output_format="gpkg")
+ext = pipe.extract(guide_polyline="guide.geojson", start_year=2018, end_year=2024)
+chg = pipe.analyze_change(ext.left_bank_path, ext.right_bank_path, transect_spacing=100.0)
+pipe.custom_period_change(chg.transects_path, chg.intersects_path, chg.baseline_path)
+pipe.morphometrics(chg.transects_path, chg.intersects_path, chg.baseline_path)
+pipe.dynamics(chg.transects_path)
+fc = pipe.forecast(chg.transects_path, chg.intersects_path, chg.baseline_path)
+pipe.summarize(chg.transects_path, forecast_result=fc)
+```
+
+## Cross-Cutting Conventions
+
+- **Vector path syntax:** `river_analysis.io` accepts `data.gpkg/layer`, `data.gpkg|layername=layer`, `data.gdb/layer`, `.shp`, and `.geojson`. ArcGIS Pro's `data.gpkg/main.layer` prefix is normalized automatically.
+- **Projected CRS:** Tools 2.1–3.1 require a Projected Coordinate System; `EPSG:3857` (Web Mercator) inputs are automatically reprojected to local UTM via `DynamicUTMTransformer` so distances and rates are geodetically accurate.
+- **Global CLI logging:** Pass `--log-level DEBUG --log-file run.log` before the subcommand (`river-analysis --log-level DEBUG extract ...`).
+
+## Disclosed References
+
+Load only the reference matching your current branch:
+
+- **Extraction (`extract`, Tool 1.1, STAC, River Config, storage/tiling):** [`references/extraction.md`](references/extraction.md)
+- **Historical Analysis (`change`, `custom-period`, `morphometrics`, `dynamics`, Tools 2.1–2.4):** [`references/analysis.md`](references/analysis.md)
+- **Forecasting & Reporting (`forecast`, `summarize`, Tools 3.1–3.2):** [`references/forecasting.md`](references/forecasting.md)
+- **Diagnostics & Fixes (`doctor`, `check-credentials`, credentials, GeoPackage `main.`, memory/tiling, `GpMessages/`):** [`references/troubleshooting.md`](references/troubleshooting.md)

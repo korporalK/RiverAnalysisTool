@@ -166,11 +166,11 @@ def test_tool1_1_secret_parameters_use_gpstringhidden_and_sar_and_gee_removed(mo
     for secret_name in ("cdse_client_secret", "cdse_password", "usgs_app_token", "pc_subscription_key"):
         assert secret_name in pm
         assert pm[secret_name].datatype == "GPStringHidden"
-        assert pm[secret_name].category == "API Credentials & Authentication"
+        assert pm[secret_name].category == "API Credentials (Optional)"
 
     for non_secret in ("credentials_json_file", "cdse_client_id", "cdse_username", "usgs_username"):
         assert non_secret in pm
-        assert pm[non_secret].category == "API Credentials & Authentication"
+        assert pm[non_secret].category == "API Credentials (Optional)"
 
     assert "gee_project_id" not in pm
     assert "out_polygon" in pm and pm["out_polygon"].value == "Annual_River_Polygons"
@@ -233,7 +233,7 @@ def test_tool1_1_update_parameters_and_messages_modes_and_credentials(
     yaml_file = tmp_path / "river.yaml"
     yaml_file.write_text("river:\n  id: test\n", encoding="utf-8")
     pm["river_config_yaml"].value = str(yaml_file)
-    pm["extraction_mode"].value = "Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required)"
+    pm["extraction_mode"].value = "Cloud STAC (Sentinel-2 & Landsat)"
     tool.updateParameters(params)
     assert pm["imagery_source"].enabled is False
     assert pm["buffer_km"].enabled is False
@@ -349,7 +349,7 @@ def test_tool1_1_update_parameters_and_messages_modes_and_credentials(
     assert not pm["usgs_username"].hasError()
 
     # 5. Local mode requires imagery_source and disables all credential fields
-    pm["extraction_mode"].value = "Local Pre-Downloaded Imagery Folder"
+    pm["extraction_mode"].value = "Local Imagery Folder"
     tool.updateParameters(params)
     assert pm["imagery_source"].enabled is True
     assert pm["credentials_json_file"].enabled is False
@@ -533,7 +533,7 @@ def test_cli_help_and_validate_only(tmp_path: Any) -> None:
             "--river-config-yaml",
             str(yaml_file),
             "--extraction-mode",
-            "Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required)",
+            "Cloud STAC (Sentinel-2 & Landsat)",
             "--start-year",
             "2022",
             "--end-year",
@@ -854,4 +854,282 @@ def test_cli_auto_enables_show_advanced_options(monkeypatch: pytest.MonkeyPatch,
     assert seen_params[-1]["show_advanced_options"][0] is True
     assert seen_params[-1]["strict_causal_features"] == (True, True)
     assert seen_params[-1]["min_width_m"] == (80.0, True)
+
+
+def test_core_parameters_expanded_by_default_across_all_7_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+    """All core/primary parameters must have category=None so they are expanded by default in ArcGIS Pro."""
+    _install_mock_arcpy(monkeypatch)
+    pyt = _load_pyt()
+    tb = pyt.Toolbox()
+
+    allowed_collapsed = {
+        "River Configuration (Optional)",
+        "Advanced Options",
+        "API Credentials (Optional)",
+    }
+
+    expected_top_level = {
+        "RiverBodyExtractor": {
+            "in_guide_polyline",
+            "extraction_mode",
+            "imagery_source",
+            "start_year",
+            "end_year",
+            "sensor_type",
+            "out_gdb",
+            "out_left_bank",
+            "out_right_bank",
+            "out_polygon",
+            "out_centerline",
+            "save_monthly",
+        },
+        "RiverBankChangeAnalysis": {
+            "in_left_bank",
+            "in_right_bank",
+            "date_field",
+            "transect_spacing",
+            "out_baseline",
+            "out_transects",
+            "out_intersects",
+        },
+        "CustomPeriodChangeCalculator": {
+            "in_transects",
+            "in_intersects",
+            "in_baseline",
+            "date_field",
+            "period_mode",
+            "period_combinations",
+        },
+        "BanklineMorphometricsCalculator": {
+            "in_transects",
+            "in_intersects",
+            "in_baseline",
+            "date_field",
+            "out_transects",
+        },
+        "ChannelDynamicsCalculator": {
+            "in_transects",
+            "period_mode",
+            "period_combinations",
+        },
+        "RiverMigrationForecaster": {
+            "in_transects",
+            "in_intersects",
+            "in_baseline",
+            "date_field",
+            "forecast_horizons",
+            "model_family",
+            "out_forecast_banklines",
+            "out_forecast_centerlines",
+            "out_forecast_polygons",
+            "out_hazard_corridor",
+            "out_metrics_table",
+            "out_figures_dir",
+        },
+        "RiverSummaryStatistics": {
+            "in_transects",
+            "out_tables_gdb",
+            "out_csv_folder",
+            "out_figures_dir",
+        },
+    }
+
+    for tool_cls in tb.tools:
+        tool_name = tool_cls.__name__
+        params = tool_cls().getParameterInfo()
+        top_level_names = {p.name for p in params if p.category is None}
+        assert top_level_names == expected_top_level[tool_name], (
+            f"{tool_name} top-level expanded params mismatch: {top_level_names} vs {expected_top_level[tool_name]}"
+        )
+        for p in params:
+            if p.category is not None:
+                assert p.category in allowed_collapsed, (
+                    f"{tool_name}.{p.name} uses disallowed collapsed category {p.category!r}"
+                )
+
+
+def test_zero_article_jargon_and_cloud_stac_documented_in_xml_and_descriptions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """User-facing descriptions and all 8 XML metadata files must contain zero 'Article ' jargon."""
+    _install_mock_arcpy(monkeypatch)
+    pyt = _load_pyt()
+    tb = pyt.Toolbox()
+
+    assert "Article " not in tb.description
+    for tool_cls in tb.tools:
+        tool = tool_cls()
+        assert "Article " not in tool.description, f"{tool_cls.__name__}.description contains 'Article '"
+        assert "Environments:" in tool.description, f"{tool_cls.__name__}.description should document Environments"
+
+    xml_files = [os.path.join(REPO_ROOT, "RiverAnalysisTools.pyt.xml")] + [
+        os.path.join(REPO_ROOT, f"RiverAnalysisTools.{cls.__name__}.pyt.xml") for cls in tb.tools
+    ]
+    for xml_path in xml_files:
+        content = open(xml_path, "r", encoding="utf-8").read()
+        assert "Article " not in content, f"{os.path.basename(xml_path)} still contains 'Article ' reference"
+
+    # Tool 1.1 XML must clearly explain Cloud STAC free sources & Environments
+    rbe_xml = os.path.join(REPO_ROOT, "RiverAnalysisTools.RiverBodyExtractor.pyt.xml")
+    rbe_root = ET.parse(rbe_xml).getroot()
+    summary_text = rbe_root.findtext(".//tool/summary") or ""
+    assert "Element 84 Earth Search" in summary_text
+    assert "Microsoft Planetary Computer" in summary_text
+    assert "ArcGIS Pro Environments" in summary_text
+
+    mode_param = rbe_root.find(".//parameters/param[@name='extraction_mode']")
+    assert mode_param is not None
+    mode_dref = mode_param.findtext("dialogReference") or ""
+    assert "Element 84 Earth Search" in mode_dref
+    assert "Microsoft Planetary Computer" in mode_dref
+    assert "Cloud STAC (Sentinel-2 &amp; Landsat)" in mode_dref or "Cloud STAC (Sentinel-2 & Landsat)" in mode_dref
+
+    # Every tool XML summary must document ArcGIS Pro Environments
+    for tool_cls in tb.tools:
+        xml_path = os.path.join(REPO_ROOT, f"RiverAnalysisTools.{tool_cls.__name__}.pyt.xml")
+        root = ET.parse(xml_path).getroot()
+        summary = root.findtext(".//tool/summary") or ""
+        assert "ArcGIS Pro Environments" in summary, f"{tool_cls.__name__} XML missing Environments documentation"
+
+
+def test_tool1_1_clean_labels_legacy_compatibility_and_native_river_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """Verifies clean dropdown labels, legacy string compatibility, and native River Config params."""
+    _install_mock_arcpy(monkeypatch)
+    pyt = _load_pyt()
+    tool = pyt.RiverBodyExtractor()
+    params = tool.getParameterInfo()
+    pm = {p.name: p for p in params}
+
+    # Clean dropdown labels
+    assert pm["extraction_mode"].filter.list == [
+        "Cloud STAC (Sentinel-2 & Landsat)",
+        "Direct Download (Copernicus CDSE + USGS M2M)",
+        "Local Imagery Folder",
+    ]
+
+    # Backward-compatible mode normalization for legacy strings
+    assert pyt._normalize_extraction_mode("Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required)") == "nogee_stac"
+    assert pyt._normalize_extraction_mode("Local Pre-Downloaded Imagery Folder") == "local_tiles"
+    assert pyt._normalize_extraction_mode("Direct Download (Copernicus CDSE + USGS M2M)") == "m2m_download"
+    assert pyt._normalize_extraction_mode("Cloud STAC (Sentinel-2 & Landsat)") == "nogee_stac"
+    assert pyt._normalize_extraction_mode("Local Imagery Folder") == "local_tiles"
+
+    # Native River Configuration parameters present under River Configuration (Optional) and enabled by default
+    native_cfg_names = (
+        "river_config_yaml",
+        "season_start",
+        "season_end",
+        "max_cloud_cover_pct",
+        "otsu_rail_min",
+        "otsu_rail_max",
+        "exclusion_polygons",
+        "min_channel_clearance_m",
+        "export_config_yaml",
+    )
+    for cname in native_cfg_names:
+        assert cname in pm, f"Missing native River Config parameter: {cname}"
+        assert pm[cname].category == "River Configuration (Optional)"
+        assert pm[cname].enabled is True
+
+    assert pm["exclusion_polygons"].datatype == "GPFeatureLayer"
+    assert pm["exclusion_polygons"].filter.list == ["Polygon"]
+    assert pm["export_config_yaml"].datatype == "DEFile"
+    assert pm["export_config_yaml"].direction == "Output"
+
+    # Validation checks on native River Configuration fields
+    pm["in_guide_polyline"].value = "guide_utm43n.shp"
+    pm["season_start"].value = "13-45"
+    pm["season_end"].value = "bad-date"
+    pm["max_cloud_cover_pct"].value = 150.0
+    pm["otsu_rail_min"].value = 0.25
+    pm["otsu_rail_max"].value = 0.10
+    pm["min_channel_clearance_m"].value = -5.0
+    pm["export_config_yaml"].value = str(tmp_path / "config.txt")
+    tool.updateMessages(params)
+    assert pm["season_start"].hasError()
+    assert pm["season_end"].hasError()
+    assert pm["max_cloud_cover_pct"].hasError()
+    assert pm["otsu_rail_min"].hasError()
+    assert pm["min_channel_clearance_m"].hasError()
+    assert pm["export_config_yaml"].hasError()
+
+    # Valid values clear all errors and forward cleanly to extract_banklines
+    pm["season_start"].value = "11-01"
+    pm["season_end"].value = "12-15"
+    pm["max_cloud_cover_pct"].value = 35.0
+    pm["otsu_rail_min"].value = -0.05
+    pm["otsu_rail_max"].value = 0.20
+    pm["exclusion_polygons"].value = "exclusions.shp"
+    pm["min_channel_clearance_m"].value = 25.0
+    pm["export_config_yaml"].value = str(tmp_path / "exported_river.yaml")
+    tool.updateMessages(params)
+    assert not any(p.hasError() for p in params)
+
+    captured: Dict[str, Any] = {}
+
+    class _FakeCreds:
+        def redacted_dict(self) -> Dict[str, Any]:
+            return {"status": "redacted"}
+
+    class _FakeCredsCls:
+        @classmethod
+        def resolve(cls, **kwargs: Any) -> _FakeCreds:
+            return _FakeCreds()
+
+    def _fake_extract(**kwargs: Any) -> Any:
+        captured.update(kwargs)
+        return types.SimpleNamespace(left_count=1, right_count=1, years_extracted=[2022])
+
+    ra_pkg = types.ModuleType("river_analysis")
+    ra_creds = types.ModuleType("river_analysis.credentials")
+    ra_creds.CredentialsConfig = _FakeCredsCls
+    ra_ext = types.ModuleType("river_analysis.extraction")
+    ra_ext.extract_banklines = _fake_extract
+    monkeypatch.setitem(sys.modules, "river_analysis", ra_pkg)
+    monkeypatch.setitem(sys.modules, "river_analysis.credentials", ra_creds)
+    monkeypatch.setitem(sys.modules, "river_analysis.extraction", ra_ext)
+
+    tool.execute(params, None)
+    assert captured["source_mode"] == "nogee_stac"
+    assert captured["season_start"] == "11-01"
+    assert captured["season_end"] == "12-15"
+    assert captured["max_cloud_cover_pct"] == 35.0
+    assert captured["otsu_rail_min"] == -0.05
+    assert captured["otsu_rail_max"] == 0.20
+    assert captured["exclusion_polygons"] == "exclusions.shp"
+    assert captured["min_channel_clearance_m"] == 25.0
+    assert captured["export_config_yaml"] == str(tmp_path / "exported_river.yaml")
+
+
+def test_arcgis_pro_environments_support(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    """Verifies parallelProcessingFactor, overwriteOutput, and outputCoordinateSystem env helpers."""
+    mock_arcpy = _install_mock_arcpy(monkeypatch)
+    pyt = _load_pyt()
+
+    # parallelProcessingFactor honored when parallel_cores == -1
+    mock_arcpy.env.parallelProcessingFactor = "0"
+    assert pyt._resolve_parallel_workers(-1) == 1
+    mock_arcpy.env.parallelProcessingFactor = "3"
+    assert pyt._resolve_parallel_workers(-1) == 3
+    mock_arcpy.env.parallelProcessingFactor = "50%"
+    assert pyt._resolve_parallel_workers(-1) >= 1
+    # Explicit parallel_cores overrides env
+    assert pyt._resolve_parallel_workers(6) == 6
+
+    # overwriteOutput=False blocks overwriting existing file
+    existing = tmp_path / "existing.yaml"
+    existing.write_text("ok", encoding="utf-8")
+    mock_arcpy.env.overwriteOutput = False
+    with pytest.raises(FileExistsError):
+        pyt._check_overwrite_output([str(existing)])
+    mock_arcpy.env.overwriteOutput = True
+    pyt._check_overwrite_output([str(existing)])
+
+    # outputCoordinateSystem extraction
+    mock_arcpy.env.outputCoordinateSystem = types.SimpleNamespace(factoryCode=32644)
+    assert pyt._get_env_output_crs() == "EPSG:32644"
+    mock_arcpy.env.outputCoordinateSystem = None
+    assert pyt._get_env_output_crs() is None
 

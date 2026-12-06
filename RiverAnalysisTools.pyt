@@ -191,7 +191,8 @@ except (ImportError, RuntimeError):
         arcpy.Parameter = _ShimParameter
 
 try:
-    arcpy.env.overwriteOutput = True
+    if getattr(arcpy.env, "overwriteOutput", None) is None:
+        arcpy.env.overwriteOutput = True
 except Exception:
     pass
 
@@ -217,9 +218,9 @@ CAT_PART2 = "Part 2 - Historical Change & Morphometric Analysis"
 CAT_PART3 = "Part 3 - Channel Migration Forecasting & Reporting"
 
 EXTRACTION_MODES = [
-    "Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required)",
+    "Cloud STAC (Sentinel-2 & Landsat)",
     "Direct Download (Copernicus CDSE + USGS M2M)",
-    "Local Pre-Downloaded Imagery Folder",
+    "Local Imagery Folder",
 ]
 
 SENSOR_CHOICES = [
@@ -280,7 +281,156 @@ EXTRACTION_MODE_TO_SOURCE_MODE = {
     EXTRACTION_MODES[0]: "nogee_stac",
     EXTRACTION_MODES[1]: "m2m_download",
     EXTRACTION_MODES[2]: "local_tiles",
+    # Backward-compatible legacy GUI labels
+    "Cloud STAC - Sentinel-2 & Landsat (Recommended - No Token Required)": "nogee_stac",
+    "Local Pre-Downloaded Imagery Folder": "local_tiles",
 }
+
+
+def _normalize_extraction_mode(mode_text: Optional[str]) -> str:
+    """Maps clean GUI labels, legacy labels, or internal codes to canonical source_mode."""
+    raw = str(mode_text or "").strip()
+    if not raw:
+        return "nogee_stac"
+    if raw in EXTRACTION_MODE_TO_SOURCE_MODE:
+        return EXTRACTION_MODE_TO_SOURCE_MODE[raw]
+    low = raw.lower()
+    if "local" in low:
+        return "local_tiles"
+    if "direct" in low or "m2m" in low or "cdse" in low:
+        return "m2m_download"
+    return "nogee_stac"
+
+
+def _validate_mm_dd_text(val: str) -> Optional[str]:
+    """Validates an 'MM-DD' seasonal date string; returns an error message or None."""
+    s = str(val).strip()
+    if len(s) != 5 or s[2] != "-" or not (s[:2].isdigit() and s[3:].isdigit()):
+        return f"Expected 'MM-DD' format (for example '10-15'), got {val!r}."
+    try:
+        datetime.datetime.strptime(f"2020-{s}", "%Y-%m-%d")
+    except ValueError:
+        return f"Invalid calendar month/day '{s}'. Use 'MM-DD' (for example '11-30')."
+    return None
+
+
+def _check_overwrite_output(paths: Sequence[Optional[str]]) -> None:
+    """Enforces `arcpy.env.overwriteOutput = False` when outputs already exist."""
+    overwrite = getattr(arcpy.env, "overwriteOutput", True)
+    if overwrite is not False:
+        return
+    for p in paths:
+        if not p:
+            continue
+        p_str = str(p).strip()
+        if not p_str:
+            continue
+        exists = False
+        try:
+            if ARCPY_NATIVE and hasattr(arcpy, "Exists"):
+                exists = bool(arcpy.Exists(p_str))
+            else:
+                # Only treat concrete files (not container .gdb/.gpkg directories) as existing targets
+                low = p_str.lower()
+                if not low.endswith((".gdb", ".gpkg")):
+                    exists = os.path.exists(p_str)
+        except Exception:
+            exists = False
+        if exists:
+            raise FileExistsError(
+                f"Output already exists and arcpy.env.overwriteOutput is False: {p_str}"
+            )
+
+
+def _resolve_parallel_workers(explicit_cores: Optional[int], default_workers: int = 8) -> int:
+    """
+    Resolves worker count from explicit tool `parallel_cores` or ArcGIS Pro's
+    `arcpy.env.parallelProcessingFactor` when `parallel_cores` is auto (-1 / None).
+    """
+    if explicit_cores is not None and int(explicit_cores) >= 1:
+        return int(explicit_cores)
+    ppf = getattr(arcpy.env, "parallelProcessingFactor", None)
+    if ppf is not None:
+        raw = str(ppf).strip()
+        if raw:
+            cpu_count = os.cpu_count() or 4
+            if raw.endswith("%"):
+                try:
+                    pct = float(raw[:-1].strip())
+                    if pct <= 0:
+                        return 1
+                    return max(1, int(round(cpu_count * pct / 100.0)))
+                except ValueError:
+                    pass
+            else:
+                try:
+                    n = int(float(raw))
+                    return 1 if n <= 0 else n
+                except ValueError:
+                    pass
+    return default_workers
+
+
+def _get_env_output_crs() -> Optional[str]:
+    """Returns a CRS string from `arcpy.env.outputCoordinateSystem` if explicitly configured."""
+    ocs = getattr(arcpy.env, "outputCoordinateSystem", None)
+    if ocs is None:
+        return None
+    if isinstance(ocs, str):
+        s = ocs.strip()
+        return s if s else None
+    fc = getattr(ocs, "factoryCode", None)
+    if isinstance(fc, int) and fc > 0:
+        return f"EPSG:{fc}"
+    export_fn = getattr(ocs, "exportToString", None)
+    if callable(export_fn):
+        try:
+            s = str(export_fn()).strip()
+            return s if s else None
+        except Exception:
+            pass
+    return None
+
+
+def _reproject_outputs_if_env_crs(output_paths: Sequence[Optional[str]], tool_name: str) -> None:
+    """Reprojects vector outputs when `arcpy.env.outputCoordinateSystem` is explicitly set."""
+    target_crs = _get_env_output_crs()
+    if not target_crs:
+        return
+    valid_paths = [str(p).strip() for p in output_paths if p and str(p).strip()]
+    if not valid_paths:
+        return
+    if ARCPY_NATIVE and hasattr(arcpy, "management") and hasattr(arcpy.management, "Project"):
+        ocs = getattr(arcpy.env, "outputCoordinateSystem", None)
+        for p in valid_paths:
+            try:
+                if not arcpy.Exists(p):
+                    continue
+                desc = arcpy.Describe(p)
+                cur_sr = getattr(desc, "spatialReference", None)
+                if cur_sr and ocs and getattr(cur_sr, "factoryCode", None) and getattr(ocs, "factoryCode", None):
+                    if cur_sr.factoryCode == ocs.factoryCode:
+                        continue
+                tmp_out = f"{p}_reproj_{uuid.uuid4().hex[:6]}"
+                arcpy.management.Project(p, tmp_out, ocs)
+                arcpy.management.Delete(p)
+                arcpy.management.Rename(tmp_out, p)
+                arcpy.AddMessage(f"[{tool_name}] Reprojected output to {target_crs}: {p}")
+            except Exception as exc:
+                arcpy.AddWarning(f"[{tool_name}] Could not apply outputCoordinateSystem ({target_crs}) to {p}: {exc}")
+        return
+    if GEOPANDAS_AVAILABLE:
+        for p in valid_paths:
+            if not os.path.isfile(p):
+                continue
+            try:
+                gdf = gpd.read_file(p)
+                if gdf.crs is not None:
+                    gdf_out = gdf.to_crs(target_crs)
+                    gdf_out.to_file(p)
+                    arcpy.AddMessage(f"[{tool_name}] Reprojected output to {target_crs}: {p}")
+            except Exception as exc:
+                arcpy.AddWarning(f"[{tool_name}] Could not apply outputCoordinateSystem ({target_crs}) to {p}: {exc}")
 
 
 def _resolve_arcgis_output_path(val: Any) -> Optional[str]:
@@ -1727,34 +1877,29 @@ class RiverBodyExtractor(object):
         self.label = "1.1 Automated River Bankline, Polygon & Centerline Extractor"
         self.category = CAT_PART1
         self.description = (
-            "Part 1 (Article 1): From a user-supplied river guide polyline and Sentinel-2 / Landsat imagery, "
-            "extracts clean annual River Polygons, Left Banks, Right Banks, and Centerlines via the "
-            "9-Step Polygon-First Engine. Supports Cloud STAC (no token required), Direct Download "
-            "(Copernicus CDSE + USGS M2M), and Local Pre-Downloaded Imagery, plus an optional DEM "
-            "valley-wall barrier (off by default) for confined mountain/gorge reaches."
+            "Extracts clean, non-crossing annual River Polygons, Left Banks, Right Banks, and Centerlines "
+            "from a river guide polyline and Sentinel-2 / Landsat satellite imagery using a 9-step polygon-first "
+            "corridor engine. Cloud STAC mode streams free public Sentinel-2 L2A imagery from Element 84 Earth Search "
+            "(AWS) plus free Landsat-8/9 cloud-gap infill from Microsoft Planetary Computer with no login or API token "
+            "required (an optional Planetary Computer subscription key raises rate limits). Customize seasonal window, "
+            "cloud cap, Otsu threshold rails, exclusion polygons, and clearance directly under River Configuration "
+            "(Optional), or load/export a reusable YAML config. Supported ArcGIS Pro Environments: workspace, "
+            "scratchGDB, overwriteOutput, parallelProcessingFactor, and outputCoordinateSystem (raster environments "
+            "such as extent, mask, cellSize, and snapRaster are ignored because native sensor resolution and guide "
+            "corridors are managed automatically)."
         )
         self.canRunInBackground = False
 
     def getParameterInfo(self) -> List[Any]:
+        # --- Primary parameters (top-level, expanded by default) ---
         p_guide = arcpy.Parameter(
             displayName="Input River Guide Polyline (Optional if Config YAML provided)",
             name="in_guide_polyline",
             datatype="GPFeatureLayer",
             parameterType="Optional",
             direction="Input",
-            category="Input Geometry & Config",
         )
         p_guide.filter.list = ["Polyline"]
-
-        p_yaml = arcpy.Parameter(
-            displayName="Declarative River Config YAML (Optional)",
-            name="river_config_yaml",
-            datatype="DEFile",
-            parameterType="Optional",
-            direction="Input",
-            category="Input Geometry & Config",
-        )
-        p_yaml.filter.list = ["yaml", "yml"]
 
         p_mode = arcpy.Parameter(
             displayName="Extraction Mode",
@@ -1762,7 +1907,6 @@ class RiverBodyExtractor(object):
             datatype="GPString",
             parameterType="Required",
             direction="Input",
-            category="Satellite Data Source",
         )
         p_mode.filter.type = "ValueList"
         p_mode.filter.list = EXTRACTION_MODES
@@ -1774,7 +1918,6 @@ class RiverBodyExtractor(object):
             datatype=["DEFolder", "GPRasterLayer", "DEFile"],
             parameterType="Optional",
             direction="Input",
-            category="Satellite Data Source",
         )
         p_imagery.enabled = False
 
@@ -1784,7 +1927,6 @@ class RiverBodyExtractor(object):
             datatype="GPLong",
             parameterType="Required",
             direction="Input",
-            category="Temporal Configuration",
         )
         p_start_year.value = 2020
 
@@ -1794,7 +1936,6 @@ class RiverBodyExtractor(object):
             datatype="GPLong",
             parameterType="Required",
             direction="Input",
-            category="Temporal Configuration",
         )
         p_end_year.value = 2023
 
@@ -1804,19 +1945,17 @@ class RiverBodyExtractor(object):
             datatype="GPString",
             parameterType="Required",
             direction="Input",
-            category="Satellite Data Source",
         )
         p_sensor.filter.type = "ValueList"
         p_sensor.filter.list = SENSOR_CHOICES
         p_sensor.value = SENSOR_CHOICES[0]
 
         p_out_gdb = arcpy.Parameter(
-            displayName="Output Geodatabase (Optional)",
+            displayName="Output Geodatabase or GeoPackage (Optional)",
             name="out_gdb",
             datatype="DEWorkspace",
             parameterType="Optional",
             direction="Input",
-            category="Outputs",
         )
 
         p_out_lb = arcpy.Parameter(
@@ -1825,7 +1964,6 @@ class RiverBodyExtractor(object):
             datatype="GPString",
             parameterType="Required",
             direction="Input",
-            category="Outputs",
         )
         p_out_lb.value = "Annual_Left_Banks"
 
@@ -1835,7 +1973,6 @@ class RiverBodyExtractor(object):
             datatype="GPString",
             parameterType="Required",
             direction="Input",
-            category="Outputs",
         )
         p_out_rb.value = "Annual_Right_Banks"
 
@@ -1845,7 +1982,6 @@ class RiverBodyExtractor(object):
             datatype="GPString",
             parameterType="Optional",
             direction="Input",
-            category="Outputs",
         )
         p_out_poly.value = "Annual_River_Polygons"
 
@@ -1855,7 +1991,6 @@ class RiverBodyExtractor(object):
             datatype="GPString",
             parameterType="Optional",
             direction="Input",
-            category="Outputs",
         )
         p_out_cl.value = "Annual_Centerlines"
 
@@ -1865,12 +2000,103 @@ class RiverBodyExtractor(object):
             datatype="GPBoolean",
             parameterType="Optional",
             direction="Input",
-            category="Outputs",
         )
         p_save_monthly.value = True
 
+        # --- River Configuration (Optional, collapsed by default) ---
+        p_yaml = arcpy.Parameter(
+            displayName="Declarative River Config YAML (Optional)",
+            name="river_config_yaml",
+            datatype="DEFile",
+            parameterType="Optional",
+            direction="Input",
+            category="River Configuration (Optional)",
+        )
+        p_yaml.filter.list = ["yaml", "yml"]
+
+        p_season_start = arcpy.Parameter(
+            displayName="Dry-Season Window Start (MM-DD, Optional)",
+            name="season_start",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="River Configuration (Optional)",
+        )
+        p_season_start.value = None
+
+        p_season_end = arcpy.Parameter(
+            displayName="Dry-Season Window End (MM-DD, Optional)",
+            name="season_end",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="River Configuration (Optional)",
+        )
+        p_season_end.value = None
+
+        p_max_cloud = arcpy.Parameter(
+            displayName="Max Scene Cloud Cover (%, Optional)",
+            name="max_cloud_cover_pct",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="River Configuration (Optional)",
+        )
+        p_max_cloud.value = None
+
+        p_otsu_min = arcpy.Parameter(
+            displayName="Adaptive Otsu Lower Rail (Optional)",
+            name="otsu_rail_min",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="River Configuration (Optional)",
+        )
+        p_otsu_min.value = None
+
+        p_otsu_max = arcpy.Parameter(
+            displayName="Adaptive Otsu Upper Rail (Optional)",
+            name="otsu_rail_max",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="River Configuration (Optional)",
+        )
+        p_otsu_max.value = None
+
+        p_excl_polys = arcpy.Parameter(
+            displayName="Exclusion Polygons / Negative-Control Mask (Optional)",
+            name="exclusion_polygons",
+            datatype="GPFeatureLayer",
+            parameterType="Optional",
+            direction="Input",
+            category="River Configuration (Optional)",
+        )
+        p_excl_polys.filter.list = ["Polygon"]
+
+        p_min_clear = arcpy.Parameter(
+            displayName="Minimum Channel Clearance (m, Optional)",
+            name="min_channel_clearance_m",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+            category="River Configuration (Optional)",
+        )
+        p_min_clear.value = None
+
+        p_export_yaml = arcpy.Parameter(
+            displayName="Export Resolved River Config YAML (Optional)",
+            name="export_config_yaml",
+            datatype="DEFile",
+            parameterType="Optional",
+            direction="Output",
+            category="River Configuration (Optional)",
+        )
+        p_export_yaml.filter.list = ["yaml", "yml"]
+
+        # --- Advanced Options (collapsed by default) ---
         p_show_adv = arcpy.Parameter(
-            displayName="Show Advanced Options (Thresholds, DEM, Parallelism & Credentials)",
+            displayName="Show Advanced Options",
             name="show_advanced_options",
             datatype="GPBoolean",
             parameterType="Optional",
@@ -1896,7 +2122,7 @@ class RiverBodyExtractor(object):
             datatype="GPDouble",
             parameterType="Optional",
             direction="Input",
-            category="Corridor Geometry",
+            category="Advanced Options",
         )
         p_buffer.value = 10.0
         p_buffer.enabled = False
@@ -1907,7 +2133,7 @@ class RiverBodyExtractor(object):
             datatype="GPDouble",
             parameterType="Optional",
             direction="Input",
-            category="Corridor Geometry",
+            category="Advanced Options",
         )
         p_trim.value = 1.0
         p_trim.enabled = False
@@ -1918,7 +2144,7 @@ class RiverBodyExtractor(object):
             datatype="GPString",
             parameterType="Optional",
             direction="Input",
-            category="Corridor Geometry",
+            category="Advanced Options",
         )
         p_metric_crs.filter.type = "ValueList"
         p_metric_crs.filter.list = [
@@ -1938,7 +2164,7 @@ class RiverBodyExtractor(object):
             datatype="GPDouble",
             parameterType="Optional",
             direction="Input",
-            category="Corridor Geometry",
+            category="Advanced Options",
         )
         p_voronoi_step.value = None
         p_voronoi_step.enabled = False
@@ -1949,7 +2175,7 @@ class RiverBodyExtractor(object):
             datatype="GPDouble",
             parameterType="Optional",
             direction="Input",
-            category="Corridor Geometry",
+            category="Advanced Options",
         )
         p_snap_dist.value = None
         p_snap_dist.enabled = False
@@ -1960,7 +2186,7 @@ class RiverBodyExtractor(object):
             datatype="GPDouble",
             parameterType="Optional",
             direction="Input",
-            category="Extraction Thresholds",
+            category="Advanced Options",
         )
         p_offset.value = 0.0
         p_offset.enabled = False
@@ -1971,7 +2197,7 @@ class RiverBodyExtractor(object):
             datatype="GPDouble",
             parameterType="Optional",
             direction="Input",
-            category="Extraction Thresholds",
+            category="Advanced Options",
         )
         p_min_area.value = 2.0
         p_min_area.enabled = False
@@ -1982,7 +2208,7 @@ class RiverBodyExtractor(object):
             datatype="GPString",
             parameterType="Optional",
             direction="Input",
-            category="Extraction Thresholds",
+            category="Advanced Options",
         )
         p_water_index.filter.type = "ValueList"
         p_water_index.filter.list = WATER_INDEX_CHOICES
@@ -1995,7 +2221,7 @@ class RiverBodyExtractor(object):
             datatype="GPBoolean",
             parameterType="Optional",
             direction="Input",
-            category="Extraction Thresholds",
+            category="Advanced Options",
         )
         p_hls_harm.value = True
         p_hls_harm.enabled = False
@@ -2006,7 +2232,7 @@ class RiverBodyExtractor(object):
             datatype="GPDouble",
             parameterType="Optional",
             direction="Input",
-            category="Extraction Thresholds",
+            category="Advanced Options",
         )
         p_min_missing.value = 0.5
         p_min_missing.enabled = False
@@ -2017,7 +2243,7 @@ class RiverBodyExtractor(object):
             datatype="GPLong",
             parameterType="Optional",
             direction="Input",
-            category="Extraction Thresholds",
+            category="Advanced Options",
         )
         p_kernel_rad.value = None
         p_kernel_rad.enabled = False
@@ -2028,7 +2254,7 @@ class RiverBodyExtractor(object):
             datatype="GPBoolean",
             parameterType="Optional",
             direction="Input",
-            category="Topographic Constraints (Optional)",
+            category="Advanced Options",
         )
         p_use_barrier.value = False
         p_use_barrier.enabled = False
@@ -2039,7 +2265,7 @@ class RiverBodyExtractor(object):
             datatype=["DEFile", "GPRasterLayer"],
             parameterType="Optional",
             direction="Input",
-            category="Topographic Constraints (Optional)",
+            category="Advanced Options",
         )
         p_dem.enabled = False
 
@@ -2049,7 +2275,7 @@ class RiverBodyExtractor(object):
             datatype="GPDouble",
             parameterType="Optional",
             direction="Input",
-            category="Topographic Constraints (Optional)",
+            category="Advanced Options",
         )
         p_relief.value = 30.0
         p_relief.enabled = False
@@ -2060,7 +2286,7 @@ class RiverBodyExtractor(object):
             datatype="GPString",
             parameterType="Optional",
             direction="Input",
-            category="Topographic Constraints (Optional)",
+            category="Advanced Options",
         )
         p_relief_mode.filter.type = "ValueList"
         p_relief_mode.filter.list = ["hand", "euclidean"]
@@ -2073,7 +2299,7 @@ class RiverBodyExtractor(object):
             datatype="GPLong",
             parameterType="Optional",
             direction="Input",
-            category="Performance and Parallelism",
+            category="Advanced Options",
         )
         p_cores.value = -1
         p_cores.enabled = False
@@ -2084,7 +2310,7 @@ class RiverBodyExtractor(object):
             datatype="GPString",
             parameterType="Optional",
             direction="Input",
-            category="Performance and Parallelism",
+            category="Advanced Options",
         )
         p_storage_mode.filter.type = "ValueList"
         p_storage_mode.filter.list = ["full", "compact", "stream_cleanup"]
@@ -2097,7 +2323,7 @@ class RiverBodyExtractor(object):
             datatype="GPDouble",
             parameterType="Optional",
             direction="Input",
-            category="Corridor Geometry",
+            category="Advanced Options",
         )
         p_chunk_km.value = 1000.0
         p_chunk_km.enabled = False
@@ -2108,19 +2334,19 @@ class RiverBodyExtractor(object):
             datatype="GPDouble",
             parameterType="Optional",
             direction="Input",
-            category="Performance and Parallelism",
+            category="Advanced Options",
         )
         p_early_cov.value = 99.0
         p_early_cov.enabled = False
 
-        # API Credentials & Authentication (All secrets MUST use GPStringHidden)
+        # --- API Credentials (Optional, collapsed by default; all secrets use GPStringHidden) ---
         p_creds_json = arcpy.Parameter(
             displayName="Credentials JSON File (Optional)",
             name="credentials_json_file",
             datatype="DEFile",
             parameterType="Optional",
             direction="Input",
-            category="API Credentials & Authentication",
+            category="API Credentials (Optional)",
         )
         p_creds_json.filter.list = ["json"]
         p_creds_json.enabled = False
@@ -2131,7 +2357,7 @@ class RiverBodyExtractor(object):
             datatype="GPString",
             parameterType="Optional",
             direction="Input",
-            category="API Credentials & Authentication",
+            category="API Credentials (Optional)",
         )
         p_cdse_cid.enabled = False
 
@@ -2141,7 +2367,7 @@ class RiverBodyExtractor(object):
             datatype="GPStringHidden",
             parameterType="Optional",
             direction="Input",
-            category="API Credentials & Authentication",
+            category="API Credentials (Optional)",
         )
         p_cdse_csec.enabled = False
 
@@ -2151,7 +2377,7 @@ class RiverBodyExtractor(object):
             datatype="GPString",
             parameterType="Optional",
             direction="Input",
-            category="API Credentials & Authentication",
+            category="API Credentials (Optional)",
         )
         p_cdse_user.enabled = False
 
@@ -2161,7 +2387,7 @@ class RiverBodyExtractor(object):
             datatype="GPStringHidden",
             parameterType="Optional",
             direction="Input",
-            category="API Credentials & Authentication",
+            category="API Credentials (Optional)",
         )
         p_cdse_pass.enabled = False
 
@@ -2171,7 +2397,7 @@ class RiverBodyExtractor(object):
             datatype="GPString",
             parameterType="Optional",
             direction="Input",
-            category="API Credentials & Authentication",
+            category="API Credentials (Optional)",
         )
         p_usgs_user.enabled = False
 
@@ -2181,7 +2407,7 @@ class RiverBodyExtractor(object):
             datatype="GPStringHidden",
             parameterType="Optional",
             direction="Input",
-            category="API Credentials & Authentication",
+            category="API Credentials (Optional)",
         )
         p_usgs_tok.enabled = False
 
@@ -2191,13 +2417,12 @@ class RiverBodyExtractor(object):
             datatype="GPStringHidden",
             parameterType="Optional",
             direction="Input",
-            category="API Credentials & Authentication",
+            category="API Credentials (Optional)",
         )
         p_pc_key.enabled = False
 
         return [
             p_guide,
-            p_yaml,
             p_mode,
             p_imagery,
             p_start_year,
@@ -2209,6 +2434,15 @@ class RiverBodyExtractor(object):
             p_out_poly,
             p_out_cl,
             p_save_monthly,
+            p_yaml,
+            p_season_start,
+            p_season_end,
+            p_max_cloud,
+            p_otsu_min,
+            p_otsu_max,
+            p_excl_polys,
+            p_min_clear,
+            p_export_yaml,
             p_show_adv,
             p_infill,
             p_buffer,
@@ -2246,10 +2480,11 @@ class RiverBodyExtractor(object):
     def updateParameters(self, parameters: List[Any]) -> None:
         pm = _param_map(parameters)
         mode = _param_text(pm.get("extraction_mode")) or EXTRACTION_MODES[0]
+        norm_mode = _normalize_extraction_mode(mode)
 
-        is_stac = mode == EXTRACTION_MODES[0]
-        is_direct = mode == EXTRACTION_MODES[1]
-        is_local = mode == EXTRACTION_MODES[2]
+        is_stac = norm_mode == "nogee_stac"
+        is_direct = norm_mode == "m2m_download"
+        is_local = norm_mode == "local_tiles"
 
         show_adv = bool(pm["show_advanced_options"].value) if "show_advanced_options" in pm and pm["show_advanced_options"].value is not None else False
         use_barrier = bool(pm["use_dem_barrier"].value) if "use_dem_barrier" in pm and pm["use_dem_barrier"].value is not None else False
@@ -2282,13 +2517,14 @@ class RiverBodyExtractor(object):
         if "relief_mode" in pm:
             pm["relief_mode"].enabled = bool(show_adv and use_barrier)
 
-        pm["credentials_json_file"].enabled = bool(show_adv and (not is_local))
-        pm["cdse_client_id"].enabled = bool(show_adv and is_direct)
-        pm["cdse_client_secret"].enabled = bool(show_adv and is_direct)
-        pm["cdse_username"].enabled = bool(show_adv and is_direct)
-        pm["cdse_password"].enabled = bool(show_adv and is_direct)
-        pm["usgs_username"].enabled = bool(show_adv and is_direct)
-        pm["usgs_app_token"].enabled = bool(show_adv and is_direct)
+        # Direct Download requires credentials so unlock them immediately when Direct Download is chosen
+        pm["credentials_json_file"].enabled = bool(is_direct or (show_adv and is_stac))
+        pm["cdse_client_id"].enabled = bool(is_direct)
+        pm["cdse_client_secret"].enabled = bool(is_direct)
+        pm["cdse_username"].enabled = bool(is_direct)
+        pm["cdse_password"].enabled = bool(is_direct)
+        pm["usgs_username"].enabled = bool(is_direct)
+        pm["usgs_app_token"].enabled = bool(is_direct)
         pm["pc_subscription_key"].enabled = bool(show_adv and is_stac)
 
     def updateMessages(self, parameters: List[Any]) -> None:
@@ -2299,6 +2535,7 @@ class RiverBodyExtractor(object):
         guide_val = _param_text(pm.get("in_guide_polyline"))
         yaml_val = _param_text(pm.get("river_config_yaml"))
         mode = _param_text(pm.get("extraction_mode")) or EXTRACTION_MODES[0]
+        norm_mode = _normalize_extraction_mode(mode)
         imagery_val = _param_text(pm.get("imagery_source"))
         sensor = _param_text(pm.get("sensor_type")) or SENSOR_CHOICES[0]
 
@@ -2315,6 +2552,42 @@ class RiverBodyExtractor(object):
                 pm["river_config_yaml"].setErrorMessage("River Config YAML must be a .yaml or .yml file.")
             elif not os.path.isfile(yaml_val):
                 pm["river_config_yaml"].setErrorMessage(f"River Config YAML file not found: {yaml_val}")
+
+        # Native River Configuration validation
+        for mmdd_name in ("season_start", "season_end"):
+            if mmdd_name in pm:
+                mmdd_val = _param_text(pm[mmdd_name])
+                if mmdd_val:
+                    err = _validate_mm_dd_text(mmdd_val)
+                    if err:
+                        pm[mmdd_name].setErrorMessage(err)
+
+        if "max_cloud_cover_pct" in pm and pm["max_cloud_cover_pct"].value is not None:
+            mc_v = float(pm["max_cloud_cover_pct"].value)
+            if mc_v < 0.0 or mc_v > 100.0:
+                pm["max_cloud_cover_pct"].setErrorMessage("Max Scene Cloud Cover (%) must be between 0 and 100.")
+
+        rail_min = pm["otsu_rail_min"].value if "otsu_rail_min" in pm else None
+        rail_max = pm["otsu_rail_max"].value if "otsu_rail_max" in pm else None
+        if rail_min is not None:
+            rmin_f = float(rail_min)
+            if rmin_f < -1.0 or rmin_f > 1.0:
+                pm["otsu_rail_min"].setErrorMessage("Adaptive Otsu Lower Rail must be between -1.0 and 1.0.")
+        if rail_max is not None:
+            rmax_f = float(rail_max)
+            if rmax_f < -1.0 or rmax_f > 1.0:
+                pm["otsu_rail_max"].setErrorMessage("Adaptive Otsu Upper Rail must be between -1.0 and 1.0.")
+        if rail_min is not None and rail_max is not None and float(rail_min) >= float(rail_max):
+            pm["otsu_rail_min"].setErrorMessage("Adaptive Otsu Lower Rail must be strictly less than Upper Rail.")
+
+        if "min_channel_clearance_m" in pm and pm["min_channel_clearance_m"].value is not None:
+            if float(pm["min_channel_clearance_m"].value) < 0.0:
+                pm["min_channel_clearance_m"].setErrorMessage("Minimum Channel Clearance (m) cannot be negative.")
+
+        if "export_config_yaml" in pm:
+            exp_val = _param_text(pm["export_config_yaml"])
+            if exp_val and not exp_val.lower().endswith((".yaml", ".yml")):
+                pm["export_config_yaml"].setErrorMessage("Export Resolved River Config YAML must end with .yaml or .yml.")
 
         # Temporal validation
         max_valid_year = datetime.datetime.now().year + 1
@@ -2378,12 +2651,12 @@ class RiverBodyExtractor(object):
             pc_subscription_key=_param_text(pm.get("pc_subscription_key")),
         )
 
-        if mode == EXTRACTION_MODES[2]:  # Local Pre-Downloaded Imagery Folder
+        if norm_mode == "local_tiles":
             if not imagery_val:
                 pm["imagery_source"].setErrorMessage(
-                    "Local Pre-Downloaded Imagery Folder mode requires 'Input Imagery Source'."
+                    "Local Imagery Folder mode requires 'Input Imagery Source or Download Cache Folder'."
                 )
-        elif mode == EXTRACTION_MODES[1]:  # Direct Download (CDSE + USGS M2M)
+        elif norm_mode == "m2m_download":
             cdse_c = creds["copernicus_cdse"]
             usgs_c = creds["usgs_m2m"]
             has_cdse = bool(
@@ -2417,6 +2690,7 @@ class RiverBodyExtractor(object):
         guide_fc = _resolve_arcgis_dataset_path(_param_text(pm["in_guide_polyline"]) or None)
         yaml_path = _param_text(pm["river_config_yaml"]) or None
         extraction_mode = _param_text(pm["extraction_mode"]) or EXTRACTION_MODES[0]
+        source_mode = _normalize_extraction_mode(extraction_mode)
         imagery_source = _param_text(pm["imagery_source"]) or ""
         start_year = int(pm["start_year"].value)
         end_year = int(pm["end_year"].value)
@@ -2452,6 +2726,7 @@ class RiverBodyExtractor(object):
         out_cl = _param_text(pm.get("out_centerline")) or "Annual_Centerlines"
         save_monthly = bool(pm["save_monthly"].value) if pm["save_monthly"].value is not None else True
         parallel_cores = int(pm["parallel_cores"].value) if pm["parallel_cores"].value is not None else -1
+        resolved_workers = _resolve_parallel_workers(parallel_cores, default_workers=8)
         raster_storage_mode = _param_text(pm.get("raster_storage_mode")) or "full"
         raw_chunk_km = pm["corridor_chunk_km"].value if "corridor_chunk_km" in pm else 1000.0
         corridor_chunk_km = (
@@ -2461,6 +2736,28 @@ class RiverBodyExtractor(object):
         )
         raw_early_cov = pm["early_stop_coverage_pct"].value if "early_stop_coverage_pct" in pm else 99.0
         early_stop_coverage_pct = float(raw_early_cov) if raw_early_cov is not None and str(raw_early_cov).strip() != "" else 99.0
+
+        # Native River Configuration overrides (None = inherit YAML or built-in default)
+        season_start = _param_text(pm.get("season_start")) or None
+        season_end = _param_text(pm.get("season_end")) or None
+        raw_max_cloud = pm["max_cloud_cover_pct"].value if "max_cloud_cover_pct" in pm else None
+        max_cloud_cover_pct = float(raw_max_cloud) if raw_max_cloud is not None and str(raw_max_cloud).strip() != "" else None
+        raw_otsu_min = pm["otsu_rail_min"].value if "otsu_rail_min" in pm else None
+        otsu_rail_min = float(raw_otsu_min) if raw_otsu_min is not None and str(raw_otsu_min).strip() != "" else None
+        raw_otsu_max = pm["otsu_rail_max"].value if "otsu_rail_max" in pm else None
+        otsu_rail_max = float(raw_otsu_max) if raw_otsu_max is not None and str(raw_otsu_max).strip() != "" else None
+        exclusion_polygons = _resolve_arcgis_dataset_path(_param_text(pm.get("exclusion_polygons")) or None)
+        raw_min_clear = pm["min_channel_clearance_m"].value if "min_channel_clearance_m" in pm else None
+        min_channel_clearance_m = float(raw_min_clear) if raw_min_clear is not None and str(raw_min_clear).strip() != "" else None
+        export_config_yaml = _param_text(pm.get("export_config_yaml")) or None
+
+        _check_overwrite_output(
+            [
+                export_config_yaml,
+                os.path.join(out_gdb, out_lb) if out_gdb.lower().endswith(".gdb") else None,
+                os.path.join(out_gdb, out_rb) if out_gdb.lower().endswith(".gdb") else None,
+            ]
+        )
 
         creds = resolve_credentials(
             credentials_json_file=_param_text(pm["credentials_json_file"]),
@@ -2478,8 +2775,10 @@ class RiverBodyExtractor(object):
                 "guide_fc": guide_fc,
                 "yaml_path": yaml_path,
                 "mode": extraction_mode,
+                "source_mode": source_mode,
                 "years": f"{start_year}-{end_year}",
                 "out_gdb": out_gdb,
+                "max_workers": resolved_workers,
             },
         ):
             ra = _try_import_river_analysis()
@@ -2498,9 +2797,8 @@ class RiverBodyExtractor(object):
                     credentials_file=_param_text(pm["credentials_json_file"]) or None,
                 )
                 arcpy.AddMessage(
-                    f"Extraction mode: {extraction_mode} | Output container: {out_gdb} | Credentials summary: {creds_cfg.redacted_dict()}"
+                    f"Extraction mode: {extraction_mode} | Output container: {out_gdb} | Workers: {resolved_workers} | Credentials summary: {creds_cfg.redacted_dict()}"
                 )
-                source_mode = EXTRACTION_MODE_TO_SOURCE_MODE.get(extraction_mode, "nogee_stac")
                 ext_opt_kwargs = _filter_supported_kwargs(
                     extract_banklines,
                     {
@@ -2514,6 +2812,14 @@ class RiverBodyExtractor(object):
                         "raster_storage_mode": raster_storage_mode,
                         "corridor_chunk_km": corridor_chunk_km,
                         "early_stop_coverage_pct": early_stop_coverage_pct,
+                        "season_start": season_start,
+                        "season_end": season_end,
+                        "max_cloud_cover_pct": max_cloud_cover_pct,
+                        "otsu_rail_min": otsu_rail_min,
+                        "otsu_rail_max": otsu_rail_max,
+                        "exclusion_polygons": exclusion_polygons,
+                        "min_channel_clearance_m": min_channel_clearance_m,
+                        "export_config_yaml": export_config_yaml,
                     },
                 )
                 result = extract_banklines(
@@ -2539,9 +2845,18 @@ class RiverBodyExtractor(object):
                     enable_landsat_infill=enable_infill,
                     water_index_method=water_index_method,
                     credentials=creds_cfg,
-                    max_workers=parallel_cores if parallel_cores > 0 else 8,
+                    max_workers=resolved_workers,
                     write_intermediate_layers=save_monthly,
                     **ext_opt_kwargs,
+                )
+                _reproject_outputs_if_env_crs(
+                    [
+                        getattr(result, "left_bank_path", None),
+                        getattr(result, "right_bank_path", None),
+                        getattr(result, "polygon_path", None),
+                        getattr(result, "centerline_path", None),
+                    ],
+                    "RiverBodyExtractor",
                 )
                 arcpy.AddMessage(
                     f"Extracted {getattr(result, 'left_count', '?')} Left & {getattr(result, 'right_count', '?')} "
@@ -2552,7 +2867,7 @@ class RiverBodyExtractor(object):
 
             arcpy.AddMessage(f"Extraction mode: {extraction_mode} | Credentials summary: {redact_credentials(creds)}")
 
-            if extraction_mode == EXTRACTION_MODES[0] and yaml_path:
+            if source_mode == "nogee_stac" and yaml_path:
                 from scripts.run_nogee_corridor import main as nogee_main
                 from scripts.utils_config import load_river_config
 
@@ -2577,7 +2892,7 @@ class RiverBodyExtractor(object):
                 out_left_bank=out_lb,
                 out_right_bank=out_rb,
                 save_monthly=save_monthly,
-                n_jobs=parallel_cores,
+                n_jobs=resolved_workers,
                 dem_path=dem_path,
                 use_dem_barrier=use_dem_barrier,
                 barrier_relief_m=barrier_relief_m,
@@ -2595,8 +2910,11 @@ class RiverBankChangeAnalysis(object):
         self.label = "2.1 River Bank Change Analysis"
         self.category = CAT_PART2
         self.description = (
-            "Calculates riverbank migration rates (NBM, EPR, LRR, WLR) and annual channel widths "
-            "automatically using multi-temporal morphometric optimization and strictly non-crossing orthogonal transects."
+            "Calculates historical riverbank migration rates (Net Bankline Movement, End Point Rate, "
+            "Linear Regression Rate, and Weighted Linear Regression) and annual channel widths using "
+            "automatically sized, strictly non-crossing orthogonal transects. Supported ArcGIS Pro "
+            "Environments: workspace, scratchGDB, overwriteOutput, and outputCoordinateSystem "
+            "(extent, mask, and raster environments are ignored)."
         )
         self.canRunInBackground = False
 
@@ -2607,7 +2925,6 @@ class RiverBankChangeAnalysis(object):
             datatype="GPFeatureLayer",
             parameterType="Required",
             direction="Input",
-            category="Input River Banks",
         )
         p_left.filter.list = ["Polyline"]
 
@@ -2617,7 +2934,6 @@ class RiverBankChangeAnalysis(object):
             datatype="GPFeatureLayer",
             parameterType="Required",
             direction="Input",
-            category="Input River Banks",
         )
         p_right.filter.list = ["Polyline"]
 
@@ -2627,7 +2943,6 @@ class RiverBankChangeAnalysis(object):
             datatype="GPString",
             parameterType="Required",
             direction="Input",
-            category="Input River Banks",
         )
         p_date.filter.type = "ValueList"
         p_date.filter.list = []
@@ -2639,7 +2954,6 @@ class RiverBankChangeAnalysis(object):
             datatype="GPLinearUnit",
             parameterType="Required",
             direction="Input",
-            category="Transect Settings",
         )
         p_spacing.value = "100 Meters"
 
@@ -2649,7 +2963,6 @@ class RiverBankChangeAnalysis(object):
             datatype="DEFeatureClass",
             parameterType="Optional",
             direction="Output",
-            category="Output Datasets",
         )
         p_out_baseline.value = "baseline"
 
@@ -2659,7 +2972,6 @@ class RiverBankChangeAnalysis(object):
             datatype="DEFeatureClass",
             parameterType="Required",
             direction="Output",
-            category="Output Datasets",
         )
         p_out_transects.value = "river_change_statistics"
 
@@ -2669,7 +2981,6 @@ class RiverBankChangeAnalysis(object):
             datatype="DEFeatureClass",
             parameterType="Optional",
             direction="Output",
-            category="Output Datasets",
         )
         p_out_intersects.value = "intersects"
 
@@ -2816,6 +3127,7 @@ class RiverBankChangeAnalysis(object):
         if not out_transects:
             out_transects = _resolve_default_output_container(None, "river_change_statistics.gpkg")
         out_intersects = _resolve_arcgis_output_path(_param_text(parameters[6]))
+        _check_overwrite_output([out_baseline, out_transects, out_intersects])
 
         with _tool_log_context(
             "RiverBankChangeAnalysis",
@@ -2854,9 +3166,13 @@ class RiverBankChangeAnalysis(object):
                     out_intersects=out_intersects,
                     **opt_kwargs,
                 )
-                _notify_output_parameter(4, getattr(res, "baseline_path", out_baseline))
-                _notify_output_parameter(5, getattr(res, "transects_path", out_transects))
-                _notify_output_parameter(6, getattr(res, "intersects_path", out_intersects))
+                res_bl = getattr(res, "baseline_path", out_baseline)
+                res_tr = getattr(res, "transects_path", out_transects)
+                res_int = getattr(res, "intersects_path", out_intersects)
+                _reproject_outputs_if_env_crs([res_bl, res_tr, res_int], "RiverBankChangeAnalysis")
+                _notify_output_parameter(4, res_bl)
+                _notify_output_parameter(5, res_tr)
+                _notify_output_parameter(6, res_int)
                 return res
 
             return run_river_analysis(
@@ -2983,8 +3299,10 @@ class CustomPeriodChangeCalculator(object):
         self.label = "2.2 Custom Period Change Calculator"
         self.category = CAT_PART2
         self.description = (
-            "Calculates Net Bankline Movement (NBM) and End Point Rate (EPR) for multiple "
-            "user-selected or preset historical sub-period combinations."
+            "Calculates Net Bankline Movement (NBM) and End Point Rate (EPR) across multiple "
+            "user-selected or preset historical sub-periods without regenerating transects. "
+            "Supported ArcGIS Pro Environments: workspace and scratchGDB (updates the input "
+            "transects layer in place; extent, mask, and raster environments are ignored)."
         )
         self.canRunInBackground = False
 
@@ -3344,9 +3662,12 @@ class BanklineMorphometricsCalculator(object):
         self.label = "2.3 Bankline Morphometrics & Kinematics"
         self.category = CAT_PART2
         self.description = (
-            "Calculates 29 physical, hydrodynamic, and kinematic parameters (Curvature, "
-            "Hickin-Nanson Rc/W ratio, Velocity, Acceleration, Spatial Upstream Lags, "
-            "Local Sinuosity, Meander Neck Proximity) directly on transects."
+            "Calculates 29 physical, hydrodynamic, and kinematic parameters (curvature, "
+            "Hickin-Nanson radius-to-width ratio Rc/W, migration velocity, acceleration, "
+            "upstream spatial lags, local sinuosity, and meander neck proximity) directly on "
+            "transects. Supported ArcGIS Pro Environments: workspace, scratchGDB, "
+            "overwriteOutput, and outputCoordinateSystem when writing a new output layer "
+            "(extent, mask, and raster environments are ignored)."
         )
         self.canRunInBackground = False
 
@@ -3519,6 +3840,8 @@ class BanklineMorphometricsCalculator(object):
         in_baseline = _resolve_arcgis_dataset_path(_param_text(parameters[2]))
         date_field = _param_text(parameters[3]) or "DSAS_date"
         out_transects = _resolve_arcgis_output_path(_param_text(parameters[4]))
+        if out_transects and out_transects != in_transects:
+            _check_overwrite_output([out_transects])
 
         with _tool_log_context(
             "BanklineMorphometricsCalculator",
@@ -3552,7 +3875,10 @@ class BanklineMorphometricsCalculator(object):
                     out_transects=out_transects or in_transects,
                     **opt_kwargs,
                 )
-                _notify_output_parameter(4, res.get("out_transects") if isinstance(res, dict) else (out_transects or in_transects))
+                out_res_path = res.get("out_transects") if isinstance(res, dict) else (out_transects or in_transects)
+                if out_transects and out_transects != in_transects:
+                    _reproject_outputs_if_env_crs([out_res_path], "BanklineMorphometricsCalculator")
+                _notify_output_parameter(4, out_res_path)
                 return res
 
             from BanklineMorphometrics import calculate_bankline_morphometrics
@@ -3575,9 +3901,11 @@ class ChannelDynamicsCalculator(object):
         self.label = "2.4 Fluvial Regime & Channel Dynamics"
         self.category = CAT_PART2
         self.description = (
-            "Classifies geomorphic channel dynamics, bank stability hazards, and 14 advanced fluvial regimes "
-            "(Hickin-Nanson meander attack, cutoff threats, accelerating bend hotspots) from multi-period NBM rates "
-            "and bankline morphometrics."
+            "Classifies geomorphic channel dynamics, 5-tier bank stability hazards, and 14 fluvial "
+            "regimes (outer-bank meander attack, neck-cutoff threats, accelerating bend hotspots) "
+            "from multi-period bank-change rates and morphometrics. Supported ArcGIS Pro Environments: "
+            "workspace and scratchGDB (updates the input transects layer in place; extent, mask, and "
+            "raster environments are ignored)."
         )
         self.canRunInBackground = False
 
@@ -3798,9 +4126,11 @@ class RiverMigrationForecaster(object):
         self.label = "3.1 River Channel Migration Forecaster"
         self.category = CAT_PART3
         self.description = (
-            "Forecasts future river channel migration, bankline retreat, and active channel corridors "
-            "using Machine Learning Ensembles (HistGBR, Kinematic Kalman Filter, Random Forest, MLP, Ridge) "
-            "based on the coupled 'Centerline + Width' formulation with 0 bankline inversions."
+            "Forecasts future river channel migration, banklines, centerlines, active channel "
+            "polygons, and calibrated 68%/95% uncertainty corridors using coupled Centerline + "
+            "log-Width machine-learning models with zero bankline inversions. Supported ArcGIS Pro "
+            "Environments: workspace, scratchGDB, overwriteOutput, and outputCoordinateSystem "
+            "(extent, mask, and raster environments are ignored)."
         )
         self.canRunInBackground = False
 
@@ -4111,6 +4441,7 @@ class RiverMigrationForecaster(object):
         out_corridor = _resolve_arcgis_output_path(_param_text(parameters[9]))
         out_metrics = _resolve_arcgis_output_path(_param_text(parameters[10]))
         out_figures = _param_text(parameters[11]) or None
+        _check_overwrite_output([out_banklines, out_centerlines, out_polygons, out_corridor, out_metrics])
         strict_causal = bool(pm["strict_causal_features"].value) if "strict_causal_features" in pm and pm["strict_causal_features"].value is not None else True
         raw_min_width = pm["min_width_m"].value if "min_width_m" in pm else None
         min_width_m: Optional[float] = None
@@ -4179,11 +4510,17 @@ class RiverMigrationForecaster(object):
                 fm_kwargs.update(_filter_supported_kwargs(forecast_migration, optional_map))
 
                 res = forecast_migration(**fm_kwargs)
-                _notify_output_parameter(6, getattr(res, "banklines_path", getattr(res, "out_forecast_banklines", out_banklines)))
-                _notify_output_parameter(7, getattr(res, "centerlines_path", getattr(res, "out_forecast_centerlines", out_centerlines)))
-                _notify_output_parameter(8, getattr(res, "polygons_path", getattr(res, "out_forecast_polygons", out_polygons)))
-                _notify_output_parameter(9, getattr(res, "hazard_corridor_path", getattr(res, "out_hazard_corridor", out_corridor)))
-                _notify_output_parameter(10, getattr(res, "metrics_table_path", getattr(res, "out_metrics_table", out_metrics)))
+                out_fb = getattr(res, "banklines_path", getattr(res, "out_forecast_banklines", out_banklines))
+                out_fc = getattr(res, "centerlines_path", getattr(res, "out_forecast_centerlines", out_centerlines))
+                out_fp = getattr(res, "polygons_path", getattr(res, "out_forecast_polygons", out_polygons))
+                out_hc = getattr(res, "hazard_corridor_path", getattr(res, "out_hazard_corridor", out_corridor))
+                out_mt = getattr(res, "metrics_table_path", getattr(res, "out_metrics_table", out_metrics))
+                _reproject_outputs_if_env_crs([out_fb, out_fc, out_fp, out_hc], "RiverMigrationForecaster")
+                _notify_output_parameter(6, out_fb)
+                _notify_output_parameter(7, out_fc)
+                _notify_output_parameter(8, out_fp)
+                _notify_output_parameter(9, out_hc)
+                _notify_output_parameter(10, out_mt)
                 return res
 
             from RiverMigrationForecaster import run_river_migration_forecaster
@@ -4215,8 +4552,9 @@ class RiverSummaryStatistics(object):
         self.description = (
             "Generates 5 publication-ready summary statistics tables (Historical Rates & Widths, "
             "Morphometrics & Kinematics, Regimes & Stability Hazards, Multi-Horizon Forecasts, "
-            "and Master Executive Summary) in the Geodatabase and exports CSV spreadsheets, "
-            "along with 8 high-resolution 300 DPI model performance insight figures."
+            "and Master Executive Summary) in a geodatabase or GeoPackage plus optional CSV exports "
+            "and 8 high-resolution 300 DPI charts. Supported ArcGIS Pro Environments: workspace, "
+            "scratchGDB, and overwriteOutput (extent, mask, and raster environments are ignored)."
         )
         self.canRunInBackground = False
 
