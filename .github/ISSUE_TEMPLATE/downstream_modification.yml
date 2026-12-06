@@ -1,0 +1,49 @@
+name: Report Downstream Modification / Improvement
+description: Disclose modifications made to RiverAnalysisTool or its datasets and share improvements upstream (AGPL-3.0 / CC BY-SA 4.0)
+title: "[Modification]: "
+labels: ["downstream-modification", "community"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Under **AGPL-3.0** (`LICENSE`) and **CC BY-SA 4.0** (`LICENSE-DATA`), derivative works must prominently disclose modifications and preserve source/data sharing. Reporting your changes here helps us credit your work and consider integrating improvements upstream.
+  - type: input
+    id: modifier
+    attributes:
+      label: Author / Organization & Date of Modification
+      placeholder: "e.g., Name / Lab / Company — YYYY-MM-DD"
+    validations:
+      required: true
+  - type: input
+    id: repo_or_pr
+    attributes:
+      label: Fork / Public Source Repository or Pull Request URL
+      description: Link to your public fork, branch, Pull Request, or adapted dataset release.
+      placeholder: "https://github.com/<user>/RiverAnalysisTool"
+    validations:
+      required: true
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Modified Components
+      options:
+        - label: Core Python library (`src/river_analysis/`) or CLI
+        - label: ArcGIS Pro Toolbox (`RiverAnalysisTools.pyt` / `scripts/`)
+        - label: River configs / sample or reference datasets (`rivers/`, `sample_data/`)
+        - label: Documentation / benchmarks (`docs/`, `docs_site/`)
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary of Modifications
+      description: Describe what was changed, added, or fixed, and whether you plan to open a PR against `main`.
+    validations:
+      required: true
+  - type: checkboxes
+    id: attribution_confirm
+    attributes:
+      label: Attribution & License Confirmation
+      options:
+        - label: I have retained copyright/attribution notices for Raihan Ahmad Khan and RiverAnalysisTool (code & data).
+          required: true
+        - label: I have marked the modified files/datasets with modification notices under AGPL-3.0 / CC BY-SA 4.0.
+          required: true

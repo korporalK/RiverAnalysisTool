@@ -5,7 +5,8 @@
 [![Python: 3.9–3.13](https://img.shields.io/badge/Python-3.9%20%E2%80%93%203.13-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![Open-Source Library: Zero ArcPy](https://img.shields.io/badge/river__analysis-Zero%20ArcPy%20v1.0.0-2E8B57.svg)](src/river_analysis/)
 [![Toolbox: Pure .pyt](https://img.shields.io/badge/Toolbox-100%25%20Pure%20.pyt-green.svg)](RiverAnalysisTools.pyt)
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
+[![Data & Docs: CC BY-SA 4.0](https://img.shields.io/badge/Data%20%26%20Docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DATA)
 
 > **Documentation Website:** Browse the full Esri Calcite / ArcGIS Pro-styled reference (all 7 tools, 119 searchable parameters, Cloud STAC & River Config guides, verified benchmarks, and the Shared Global River Corpus roadmap) at **[https://korporalk.github.io/RiverAnalysisTool/](https://korporalk.github.io/RiverAnalysisTool/)** — see **[CHANGELOG.md](CHANGELOG.md)** for release notes.
 
@@ -232,4 +233,40 @@ To rebuild the Word/PDF user manual or tidy untracked root clutter safely:
 python scripts/build_documentation.py
 pwsh -NoProfile -File scripts/maintenance/organize_local_assets.ps1            # Dry-run preview (default)
 pwsh -NoProfile -File scripts/maintenance/organize_local_assets.ps1 -Execute   # Refuses if ArcGISPro/python is active
+```
+
+---
+
+## License, Attribution & Citation
+
+**RiverAnalysisTool** is open-source and **commercial use is permitted**, subject to the dual-license terms below:
+
+- **Software & Source Code (`src/`, `scripts/`, `RiverAnalysisTools.pyt`, `tests/`):** Licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** — see [`LICENSE`](LICENSE).
+- **Datasets, Documentation, Figures & Benchmarks (`sample_data/`, `rivers/`, `docs/`, `docs_site/`, `outputs/`):** Licensed under **Creative Commons Attribution-ShareAlike 4.0 International (`CC BY-SA 4.0`)** — see [`LICENSE-DATA`](LICENSE-DATA).
+
+### Mandatory Attribution & Modification Disclosure
+
+1. **Attribute Both Tool and Data:** Any publication, report, service, or derivative product using RiverAnalysisTool or its bundled datasets must credit **Raihan Ahmad Khan** and **RiverAnalysisTool** (`https://github.com/korporalK/RiverAnalysisTool` and `https://korporalk.github.io/RiverAnalysisTool/`). See [`NOTICE`](NOTICE) and [`CITATION.cff`](CITATION.cff) for full details and third-party EO/DEM credits.
+2. **Disclose & Share Modifications:** Under **AGPL-3.0** (including network/SaaS usage) and **CC BY-SA 4.0**, if you modify the tool or data you must clearly indicate your modifications and share the modified source/data under the same licenses.
+3. **Report Changes Upstream:** Please open a Pull Request or submit the [**Report Downstream Modification**](https://github.com/korporalK/RiverAnalysisTool/issues/new?template=downstream_modification.yml) form so improvements can be reviewed and integrated upstream.
+
+### Governance & Community
+
+- **Contributing:** [`CONTRIBUTING.md`](CONTRIBUTING.md)
+- **Security Policy:** [`SECURITY.md`](SECURITY.md) (report vulnerabilities privately—never via public issues)
+- **Code of Conduct:** [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
+
+### How to Cite
+
+See [`CITATION.cff`](CITATION.cff) (also supported directly by GitHub's *Cite this repository* button):
+
+```bibtex
+@software{khan2026riveranalysistool,
+  author       = {Khan, Raihan Ahmad},
+  title        = {RiverAnalysisTool: Unified Fluvial Kinematics, Bankline Extraction & Machine Learning Migration Forecasting Platform},
+  version      = {1.0.0},
+  year         = {2026},
+  url          = {https://github.com/korporalK/RiverAnalysisTool},
+  license      = {AGPL-3.0-only}
+}
 ```

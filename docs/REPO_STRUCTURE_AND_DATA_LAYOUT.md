@@ -14,7 +14,11 @@ RiverAnalysisTool/
 ├── RiverAnalysisTools.pyt.xml              # Master toolbox help XML
 ├── RiverAnalysisTools.<Tool>.pyt.xml       # 7 synchronized per-tool XMLs
 ├── README.md                               # Project overview, 3-Part/2-Article split & quickstart
-├── LICENSE                                 # Apache 2.0 license
+├── LICENSE                                 # GNU AGPL-3.0 license (code & toolbox)
+├── LICENSE-DATA                            # CC BY-SA 4.0 license (data, docs & figures)
+├── NOTICE                                  # Attribution & modification disclosure notice
+├── CITATION.cff                            # Machine-readable software & data citation
+├── CONTRIBUTING.md / SECURITY.md           # Contribution workflow & security reporting policy
 ├── environment.yml / requirements.txt      # Conda & pip dependency manifests
 ├── .gitignore                              # Exclusions for local .gdb/.tif/.aprx/.lyrx, caches & secrets
 │

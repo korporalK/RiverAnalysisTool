@@ -40,7 +40,8 @@ USER_README_CONTENT = """# RiverAnalysisTools: River Migration & Kinematics Tool
 [![Platform: ArcGIS Pro 3.x+](https://img.shields.io/badge/Platform-ArcGIS%20Pro%203.x%2B-007AC2.svg)](https://www.esri.com/en-us/arcgis/products/arcgis-pro/overview)
 [![Python: 3.9+](https://img.shields.io/badge/Python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![Toolbox: Pure .pyt](https://img.shields.io/badge/Toolbox-100%25%20Pure%20.pyt-green.svg)](RiverAnalysisTools.pyt)
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
+[![Data & Docs: CC BY-SA 4.0](https://img.shields.io/badge/Data%20%26%20Docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DATA)
 [![Award: Esri India Young Scholar](https://img.shields.io/badge/Award-Esri%20India%20Young%20Scholar%202024-gold.svg)](https://www.esri.in/)
 
 **RiverAnalysisTools** is a production-grade geospatial and machine learning engineering pipeline native to **ArcGIS Pro**. Engineered for river researchers, hydrologists, geomorphologists, and civil engineers, it automates multi-temporal riverbank change detection, planform kinematics, multi-horizon migration forecasting (2026–2050), and native risk zoning.
@@ -100,7 +101,10 @@ RiverAnalysisTools/
 ├── RiverAnalysisTools.*.pyt.xml            # Full GUI tooltips and parameter help
 ├── River_Migration.aprx                    # Ready-to-use ArcGIS Pro Project
 ├── README.md                               # This User Quick Start Guide
-├── LICENSE                                 # Apache 2.0 Open Source License
+├── LICENSE                                 # GNU AGPL-3.0 Open Source License (Code)
+├── LICENSE-DATA                            # CC BY-SA 4.0 License (Data & Docs)
+├── NOTICE                                  # Attribution & Modification Notice
+├── CITATION.cff                            # Citation Metadata
 ├── requirements.txt                        # Python package dependencies
 ├── environment.yml                         # Conda environment definition
 │
@@ -144,7 +148,7 @@ The manual covers:
 
 * **Author**: Raihan Ahmad Khan ([raihanahmadkhan@gmail.com](mailto:raihanahmadkhan@gmail.com))
 * **Recognition**: Awarded **2nd Prize** in the **Esri India Young Scholar Program (2024)**.
-* **License**: [Apache 2.0 Open Source License](LICENSE).
+* **License**: Code under [GNU AGPL-3.0](LICENSE); Data & Docs under [CC BY-SA 4.0](LICENSE-DATA). See [NOTICE](NOTICE) and [CITATION.cff](CITATION.cff) for mandatory attribution and modification disclosure terms.
 """
 
 

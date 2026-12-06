@@ -1,0 +1,34 @@
+name: Feature Request / Scientific Enhancement
+description: Propose a new capability, river configuration, or geomorphic metric
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Research Need
+      description: Describe the fluvial geomorphology workflow, sensor, or usability gap this solves.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe how this should work across `river_analysis`, CLI, and `RiverAnalysisTools.pyt`.
+    validations:
+      required: true
+  - type: textarea
+    id: science
+    attributes:
+      label: Scientific Justification / References
+      description: Any relevant literature, equations, or benchmark rivers supporting this change.
+  - type: dropdown
+    id: pr_willing
+    attributes:
+      label: Are you able to submit a Pull Request?
+      options:
+        - Yes, I plan to open a PR
+        - Maybe, with guidance
+        - No, requesting maintainer review
+    validations:
+      required: true

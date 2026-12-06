@@ -1,0 +1,59 @@
+NOTICE
+======
+
+RiverAnalysisTool (`river_analysis` Python library, `river-analysis` CLI,
+and `RiverAnalysisTools.pyt` ArcGIS Pro Python Toolbox)
+Copyright (C) 2024-2026 Raihan Ahmad Khan (raihanahmadkhan@gmail.com)
+Repository: https://github.com/korporalK/RiverAnalysisTool
+Documentation: https://korporalk.github.io/RiverAnalysisTool/
+
+1. Dual Licensing Structure
+---------------------------
+- **Software & Source Code** (`src/`, `scripts/`, `RiverAnalysisTools.pyt`,
+  `tests/`, build/CI scripts): Licensed under the **GNU Affero General
+  Public License v3.0 (`AGPL-3.0-only`)**. See `LICENSE`.
+- **Datasets, Documentation, Figures & Benchmarks** (`sample_data/`,
+  `rivers/`, `docs/`, `docs_site/`, `outputs/`): Licensed under **Creative
+  Commons Attribution-ShareAlike 4.0 International (`CC BY-SA 4.0`)**.
+  See `LICENSE-DATA`.
+
+Commercial use of both the software and the datasets is permitted provided
+all conditions of `AGPL-3.0` and `CC BY-SA 4.0` are satisfied.
+
+2. Mandatory Attribution (Tool & Data)
+--------------------------------------
+Any publication, report, product, web service, or derivative work that uses
+RiverAnalysisTool, its outputs, or its bundled datasets MUST include clear
+attribution to:
+
+  - **Author**: Raihan Ahmad Khan (`raihanahmadkhan@gmail.com`)
+  - **Software & Data**: RiverAnalysisTool (Version 1.0.0)
+  - **Repository / Docs**: https://github.com/korporalK/RiverAnalysisTool
+    and https://korporalk.github.io/RiverAnalysisTool/
+  - **Citation**: See `CITATION.cff` for formatted metadata and BibTeX.
+
+3. Modification Disclosure & Upstream Reporting
+-----------------------------------------------
+Under **GNU AGPL-3.0** (including Sections 5 and 13 for network/SaaS
+deployments) and **CC BY-SA 4.0** (Section 3):
+  - You MUST prominently state that you modified the tool or data and include
+    the date and nature of your modifications.
+  - Any distributed or network-hosted derivative work must make the complete
+    corresponding source code (under AGPL-3.0) and adapted data/docs (under
+    CC BY-SA 4.0) available under the same licenses.
+  - We strongly encourage and request that you **report and submit your
+    modifications upstream** via a Pull Request or the "Report Downstream
+    Modification / Improvement" issue template at:
+    https://github.com/korporalK/RiverAnalysisTool/issues/new/choose
+
+4. Third-Party Open Satellite & Elevation Data Attributions
+-----------------------------------------------------------
+When using Tool 1.1 (`RiverBodyExtractor` / `river-analysis extract`), users
+remain responsible for complying with the attribution and usage terms of the
+underlying public Earth-observation and terrain providers:
+  - **Copernicus Sentinel-2 L2A & Copernicus DEM GLO-30**: Contains modified
+    Copernicus Sentinel data / Copernicus DEM data processed by ESA /
+    European Union (streamed via Element 84 Earth Search / Copernicus CDSE /
+    OpenTopography / AWS Open Data).
+  - **USGS / NASA Landsat Collection 2 Level-2**: Courtesy of the U.S.
+    Geological Survey (streamed via Microsoft Planetary Computer or USGS M2M).
