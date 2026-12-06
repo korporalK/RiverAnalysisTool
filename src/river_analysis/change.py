@@ -56,6 +56,7 @@ class BankChangeResult:
     transects_df: pd.DataFrame = field(repr=False, default_factory=pd.DataFrame)
     dates: List[datetime.date] = field(default_factory=list)
     reprojected_from_3857: bool = False
+    reprojected_from_geographic: bool = False
     source_crs_epsg: Optional[int] = None
     orientation_info: Dict[str, Any] = field(default_factory=dict)
 
@@ -120,23 +121,28 @@ def reproject_layers_if_web_mercator(
     context_label: str = "Part 2",
 ) -> Tuple[List[Optional[VectorLayer]], Dict[str, Any]]:
     """
-    Auto-detects Web Mercator (`EPSG:3857`) on input layers and reprojects them
-    internally to local UTM via `DynamicUTMTransformer` so all linear, curvature,
-    area, and rate computations are free of secant-latitude distortion.
+    Auto-detects Web Mercator (`EPSG:3857`) or geographic (`EPSG:4326` / lat-lon) CRS
+    on input layers and reprojects them internally to local metric UTM via
+    `DynamicUTMTransformer` so all linear, curvature, area, and rate computations
+    are metric and free of secant-latitude distortion.
     """
     primary = next((vl for vl in layers if vl is not None and len(vl) > 0), None)
     if primary is None:
         return list(layers), {
             "reprojected_from_3857": False,
+            "reprojected_from_geographic": False,
             "source_crs_epsg": None,
             "crs_epsg": None,
             "pre_reprojection_scale_k": 1.0,
         }
 
     src_epsg = primary.epsg
-    if not is_web_mercator_crs(primary.crs):
+    is_wm = is_web_mercator_crs(primary.crs)
+    is_geo = bool(primary.crs and primary.crs.is_geographic)
+    if not is_wm and not is_geo:
         return list(layers), {
             "reprojected_from_3857": False,
+            "reprojected_from_geographic": False,
             "source_crs_epsg": src_epsg,
             "crs_epsg": src_epsg,
             "pre_reprojection_scale_k": 1.0,
@@ -146,6 +152,7 @@ def reproject_layers_if_web_mercator(
     if centroid is None:
         return list(layers), {
             "reprojected_from_3857": False,
+            "reprojected_from_geographic": False,
             "source_crs_epsg": src_epsg,
             "crs_epsg": src_epsg,
             "pre_reprojection_scale_k": 1.0,
@@ -162,14 +169,21 @@ def reproject_layers_if_web_mercator(
 
     utm_zone, utm_epsg = utm_tf.get_zone_and_epsg(ref_lon, ref_lat)
     utm_crs = pyproj.CRS.from_epsg(utm_epsg)
-    pre_scale_k = float(compute_web_mercator_scale_k([cy])[0])
+    pre_scale_k = float(compute_web_mercator_scale_k([cy])[0]) if is_wm else 1.0
 
-    warn_msg = (
-        f"[{context_label}] Input layer(s) are in EPSG:3857 (Web Mercator; "
-        f"latitude scale factor k={pre_scale_k:.4f}). Auto-reprojected internally to "
-        f"local UTM EPSG:{utm_epsg} (Zone {utm_zone}) via DynamicUTMTransformer "
-        f"(Scale_Correction_k=1.0)."
-    )
+    if is_wm:
+        warn_msg = (
+            f"[{context_label}] Input layer(s) are in EPSG:3857 (Web Mercator; "
+            f"latitude scale factor k={pre_scale_k:.4f}). Auto-reprojected internally to "
+            f"local UTM EPSG:{utm_epsg} (Zone {utm_zone}) via DynamicUTMTransformer "
+            f"(Scale_Correction_k=1.0)."
+        )
+    else:
+        warn_msg = (
+            f"[{context_label}] Input layer(s) are in geographic CRS (EPSG:{src_epsg or 'unknown'}). "
+            f"Auto-reprojected internally to local metric UTM EPSG:{utm_epsg} (Zone {utm_zone}) "
+            f"via DynamicUTMTransformer."
+        )
     logger.warning(warn_msg)
     warnings.warn(warn_msg, UserWarning, stacklevel=3)
 
@@ -202,8 +216,9 @@ def reproject_layers_if_web_mercator(
         )
 
     return out_layers, {
-        "reprojected_from_3857": True,
-        "source_crs_epsg": src_epsg or 3857,
+        "reprojected_from_3857": bool(is_wm),
+        "reprojected_from_geographic": bool(is_geo),
+        "source_crs_epsg": src_epsg or (3857 if is_wm else 4326),
         "crs_epsg": utm_epsg,
         "utm_zone": utm_zone,
         "pre_reprojection_scale_k": pre_scale_k,
@@ -1164,13 +1179,8 @@ def analyze_bank_change(
     primary_vl = right_vl if right_vl is not None else left_vl
     if primary_vl is None or len(primary_vl) == 0:
         raise ValueError("At least one non-empty input bankline must be provided.")
-    if not primary_vl.is_projected:
-        raise ValueError(
-            "CRITICAL ERROR: Input banklines must be in a Projected Coordinate System (PCS) "
-            "(e.g., UTM) to calculate accurate linear distances."
-        )
 
-    # Reproject EPSG:3857 -> local UTM first; keep non-3857 layers aligned to primary CRS
+    # Auto-reproject EPSG:3857 or geographic (EPSG:4326) -> local metric UTM first
     if right_vl is not None:
         [right_vl, left_vl], crs_info = reproject_layers_if_web_mercator(
             [right_vl, left_vl], context_label="Tool 2.1 (analyze_bank_change)"
@@ -1181,6 +1191,11 @@ def analyze_bank_change(
         )
 
     primary_vl = right_vl if right_vl is not None else left_vl
+    if not primary_vl.is_projected:
+        raise ValueError(
+            "CRITICAL ERROR: Input banklines must have a Projected or Geographic CRS "
+            "to calculate accurate linear distances."
+        )
     crs = primary_vl.crs
     if left_vl is not None and right_vl is not None and left_vl.crs != right_vl.crs:
         tf = pyproj.Transformer.from_crs(left_vl.crs, crs, always_xy=True).transform
@@ -1373,6 +1388,7 @@ def analyze_bank_change(
         transects_df=pd.DataFrame(transect_records),
         dates=sorted_dates,
         reprojected_from_3857=bool(crs_info.get("reprojected_from_3857", False)),
+        reprojected_from_geographic=bool(crs_info.get("reprojected_from_geographic", False)),
         source_crs_epsg=crs_info.get("source_crs_epsg"),
         orientation_info=orientation_info,
     )
@@ -1449,14 +1465,14 @@ def calculate_custom_period_change(
     uses unified deterministic omega-bend multi-hit disambiguation.
     """
     t_vl = read_vector(transects, layer=transects_layer)
-    if not t_vl.is_projected:
-        raise ValueError("Input transects must be in a Projected Coordinate System (PCS).")
     i_vl = read_vector(intersects, layer=intersects_layer, target_crs=t_vl.crs)
     b_vl = read_vector(baseline, layer=baseline_layer, target_crs=t_vl.crs)
 
     [t_vl, i_vl, b_vl], crs_info = reproject_layers_if_web_mercator(
         [t_vl, i_vl, b_vl], context_label="Tool 2.2 (calculate_custom_period_change)"
     )
+    if not t_vl.is_projected:
+        raise ValueError("Input transects must be in a Projected or Geographic Coordinate System.")
 
     baseline_geom = unary_union([g for g in b_vl.geometries if g is not None and not g.is_empty])
 

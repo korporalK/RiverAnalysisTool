@@ -580,9 +580,13 @@ def cmd_doctor(check_network: bool, as_json: bool) -> None:
             tag = "OK  " if mod["ok"] else "--  "
             detail = mod["version"] if mod["ok"] else "not installed"
             click.echo(f"  [{tag}] {mod['name']:<12} {detail}")
-        click.echo("\nOGR drivers:")
+        click.echo("\nOGR drivers (core):")
         for drv, ok in report["ogr_drivers"].items():
             click.echo(f"  [{'OK  ' if ok else 'MISS'}] {drv}")
+        if report.get("extended_ogr_drivers"):
+            click.echo("\nOGR drivers (extended):")
+            for drv, ok in report["extended_ogr_drivers"].items():
+                click.echo(f"  [{'OK  ' if ok else '--  '}] {drv}")
         click.echo(f"\nTemp dir writable: {report['temp_dir']['writable']} ({report['temp_dir']['path']})")
         if report["network_checks"]:
             click.echo("\nNetwork STAC endpoints:")

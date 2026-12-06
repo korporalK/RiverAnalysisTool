@@ -16,6 +16,8 @@ import math
 import os
 import re
 import shutil
+import warnings
+import zipfile
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
@@ -102,8 +104,13 @@ def split_vector_target(
     Supports:
       - `path/to/data.gdb/layer_name` or `(path/to/data.gdb, layer_name)`
       - `path/to/data.gpkg|layername=layer_name` or `path/to/data.gpkg/layer_name` or `(path/to/data.gpkg, layer_name)`
-      - `path/to/data.shp`
+      - `path/to/data.sqlite/layer_name` or `.spatialite`
+      - `path/to/data.shp` (and zipped shapefiles `.zip` / `.shp.zip` via `/vsizip/`)
       - `path/to/data.geojson` / `.json`
+      - `path/to/data.fgb` (FlatGeobuf)
+      - `path/to/data.kml` / `.kmz` (KML / KMZ)
+      - `path/to/data.parquet` / `.geoparquet` (GeoParquet)
+      - `path/to/data.gml`, `.gpx`, `.tab`, `.dxf`, `.csv`, `.tsv`, `.xlsx`
     """
     raw = str(path).strip()
     if "|layername=" in raw:
@@ -113,30 +120,64 @@ def split_vector_target(
 
     norm = raw.replace("\\", "/")
 
-    # Check FileGDB container with optional /layer suffix
-    m_gdb = re.search(r"(.+?\.gdb)(?:/(.*))?$", norm, flags=re.IGNORECASE)
-    if m_gdb:
-        container = os.path.normpath(m_gdb.group(1))
-        lyr_part = (m_gdb.group(2) or "").strip("/") or layer
-        return container, lyr_part, "OpenFileGDB"
+    # Multi-layer containers with optional /layer suffix
+    for pattern, drv in (
+        (r"(.+?\.gdb)(?:/(.*))?$", "OpenFileGDB"),
+        (r"(.+?\.gpkg)(?:/(.*))?$", "GPKG"),
+        (r"(.+?\.(?:sqlite|spatialite))(?:/(.*))?$", "SQLite"),
+    ):
+        m = re.search(pattern, norm, flags=re.IGNORECASE)
+        if m:
+            container = os.path.normpath(m.group(1))
+            lyr_part = (m.group(2) or "").strip("/") or layer
+            if drv == "GPKG" and lyr_part and lyr_part.lower().startswith("main.") and len(lyr_part) > 5:
+                # ArcGIS Pro GeoPackage catalog paths often use `main.<layer>` SQLite schema prefix
+                lyr_part = lyr_part[5:]
+            return container, lyr_part, drv
 
-    # Check GeoPackage container with optional /layer suffix
-    m_gpkg = re.search(r"(.+?\.gpkg)(?:/(.*))?$", norm, flags=re.IGNORECASE)
-    if m_gpkg:
-        container = os.path.normpath(m_gpkg.group(1))
-        lyr_part = (m_gpkg.group(2) or "").strip("/") or layer
-        if lyr_part and lyr_part.lower().startswith("main.") and len(lyr_part) > 5:
-            # ArcGIS Pro GeoPackage catalog paths often use `main.<layer>` SQLite schema prefix
-            lyr_part = lyr_part[5:]
-        return container, lyr_part, "GPKG"
+    low = norm.lower()
+    if low.startswith("/vsizip/"):
+        return norm, layer, ""
+
+    if low.endswith(".zip"):
+        abs_zip = os.path.abspath(raw).replace("\\", "/")
+        vsi_path = f"/vsizip/{abs_zip}"
+        if os.path.isfile(raw):
+            try:
+                with zipfile.ZipFile(raw, "r") as zf:
+                    for member in zf.namelist():
+                        m_low = member.lower()
+                        if m_low.endswith((".shp", ".geojson", ".fgb", ".kml", ".gml", ".gpx")):
+                            vsi_path = f"/vsizip/{abs_zip}/{member.lstrip('/')}"
+                            break
+            except zipfile.BadZipFile:
+                pass
+        return vsi_path, layer, ""
+
+    if low.endswith(".kmz"):
+        abs_kmz = os.path.abspath(raw).replace("\\", "/")
+        return f"/vsizip/{abs_kmz}", layer, "KML"
 
     ext = os.path.splitext(norm)[1].lower()
-    if ext == ".shp":
-        return os.path.normpath(raw), layer or os.path.splitext(os.path.basename(raw))[0], "ESRI Shapefile"
-    if ext in (".geojson", ".json"):
-        return os.path.normpath(raw), layer, "GeoJSON"
-    if ext == ".csv":
-        return os.path.normpath(raw), layer, "CSV"
+    ext_map = {
+        ".shp": "ESRI Shapefile",
+        ".geojson": "GeoJSON",
+        ".json": "GeoJSON",
+        ".fgb": "FlatGeobuf",
+        ".kml": "KML",
+        ".parquet": "Parquet",
+        ".geoparquet": "Parquet",
+        ".gml": "GML",
+        ".gpx": "GPX",
+        ".tab": "MapInfo File",
+        ".dxf": "DXF",
+        ".csv": "CSV",
+        ".tsv": "CSV",
+        ".xlsx": "XLSX",
+    }
+    if ext in ext_map:
+        default_lyr = layer or os.path.splitext(os.path.basename(raw))[0] if ext == ".shp" else layer
+        return os.path.normpath(raw), default_lyr, ext_map[ext]
 
     raise ValueError(f"Unsupported vector/table path format: {path!r}")
 
@@ -177,19 +218,45 @@ def _pyproj_to_osr(crs: pyproj.CRS) -> osr.SpatialReference:
 
 def _open_ogr_ds(container: str, driver_name: str, update: bool = False):
     flags = gdal.OF_VECTOR | (gdal.OF_UPDATE if update else gdal.OF_READONLY)
-    drivers = [driver_name] if driver_name else None
+    if not driver_name:
+        drivers = None
+    elif driver_name == "KML":
+        drivers = ["KML", "LIBKML"]
+    else:
+        drivers = [driver_name]
     try:
-        ds = gdal.OpenEx(container, flags, allowed_drivers=drivers)
+        ds = gdal.OpenEx(container, flags, allowed_drivers=drivers) if drivers else gdal.OpenEx(container, flags)
     except RuntimeError:
         ds = None
+    if ds is None and driver_name == "KML":
+        try:
+            ds = gdal.OpenEx(container, flags)
+        except RuntimeError:
+            ds = None
     if ds is None and not update and driver_name == "OpenFileGDB" and os.path.isdir(container):
         try:
             ds = gdal.OpenEx(container, gdal.OF_VECTOR | gdal.OF_UPDATE, allowed_drivers=["OpenFileGDB"])
         except RuntimeError:
             ds = None
     if ds is None:
-        raise RuntimeError(f"Failed to open {driver_name} datasource: {container}")
+        raise RuntimeError(f"Failed to open {driver_name or 'vector'} datasource: {container}")
     return ds
+
+
+def _force_2d_geometry(geom: Optional[BaseGeometry]) -> Optional[BaseGeometry]:
+    """Strips Z/M dimensions so downstream 2D planar geometry ops stay deterministic."""
+    if geom is None or geom.is_empty:
+        return geom
+    try:
+        from shapely import force_2d as _shp_force_2d
+
+        if getattr(geom, "has_z", False) or getattr(geom, "has_m", False):
+            return _shp_force_2d(geom)
+        return geom
+    except Exception:
+        if getattr(geom, "has_z", False):
+            return shapely_transform(lambda x, y, *_: (x, y), geom)
+        return geom
 
 
 def list_layers(path: str) -> List[str]:
@@ -256,9 +323,12 @@ def read_vector(
     layer: Optional[str] = None,
     target_crs: Optional[Union[int, str, pyproj.CRS]] = None,
     where: Optional[str] = None,
+    force_2d: bool = True,
 ) -> VectorLayer:
     """
-    Reads a vector layer from `.gpkg`, `.gdb`, `.shp`, or `.geojson` into a `VectorLayer`.
+    Reads a vector layer from `.gpkg`, `.gdb`, `.shp`, `.geojson`, `.fgb`,
+    `.kml`/`.kmz`, `.parquet`, `.gml`, `.gpx`, `.sqlite`, or `/vsizip/` `.zip`
+    into a `VectorLayer`.
     """
     container, lyr_name, driver_name = split_vector_target(path, layer=layer)
     logger.debug("Reading vector layer=%r from %s (%s)", lyr_name, container, driver_name)
@@ -281,6 +351,8 @@ def read_vector(
         for feat in lyr:
             gref = feat.GetGeometryRef()
             shp = shapely_wkb.loads(bytes(gref.ExportToWkb())) if gref is not None else None
+            if force_2d and shp is not None:
+                shp = _force_2d_geometry(shp)
             geoms.append(shp)
             rec = {fn: feat.GetField(fn) for fn in field_names}
             records.append(rec)
@@ -357,23 +429,50 @@ def _infer_ogr_field_type(values: Sequence[Any]) -> int:
     return ogr.OFTString
 
 
+_SINGLE_FILE_WRITABLE_DRIVERS = (
+    "ESRI Shapefile",
+    "GeoJSON",
+    "FlatGeobuf",
+    "KML",
+    "Parquet",
+    "GML",
+    "GPX",
+    "MapInfo File",
+    "DXF",
+)
+_MULTI_LAYER_CONTAINERS = ("GPKG", "OpenFileGDB", "SQLite")
+
+
+def _resolve_writable_ogr_driver(driver_name: str):
+    candidates = ("KML", "LIBKML") if driver_name == "KML" else (driver_name,)
+    for cand in candidates:
+        drv = ogr.GetDriverByName(cand)
+        if drv is not None:
+            return drv
+    return None
+
+
 def _ensure_container(container: str, driver_name: str, overwrite: bool = True) -> None:
     parent = os.path.dirname(os.path.abspath(container))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    if driver_name in ("ESRI Shapefile", "GeoJSON"):
-        if os.path.exists(container) and overwrite:
+    if driver_name in _SINGLE_FILE_WRITABLE_DRIVERS:
+        if os.path.exists(container):
+            if not overwrite:
+                raise FileExistsError(f"Output file already exists: {container}")
             if driver_name == "ESRI Shapefile":
                 stem = os.path.splitext(container)[0]
                 for ext in (".shp", ".shx", ".dbf", ".prj", ".cpg", ".sbn", ".sbx", ".shp.xml"):
                     if os.path.exists(stem + ext):
                         os.remove(stem + ext)
+            elif os.path.isdir(container):
+                shutil.rmtree(container)
             else:
                 os.remove(container)
         return
 
     if not os.path.exists(container):
-        drv = ogr.GetDriverByName(driver_name)
+        drv = _resolve_writable_ogr_driver(driver_name)
         if drv is None:
             raise RuntimeError(f"GDAL/OGR driver not available: {driver_name}")
         ds = drv.CreateDataSource(container)
@@ -393,7 +492,8 @@ def write_vector(
     field_types: Optional[Dict[str, str]] = None,
 ) -> str:
     """
-    Writes geometries and attribute records to `.gpkg`, `.gdb`, `.shp`, or `.geojson`.
+    Writes geometries and attribute records to `.gpkg`, `.gdb`, `.sqlite`,
+    `.shp`, `.geojson`, `.fgb`, `.kml`, `.parquet`, `.gml`, `.gpx`, `.tab`, or `.dxf`.
     Returns the normalized output path (including `/layer` for multi-layer containers).
     """
     if isinstance(geometries, VectorLayer):
@@ -421,15 +521,22 @@ def write_vector(
         raise ValueError(f"Length mismatch: {len(geom_list)} geometries vs {len(rec_list)} records")
 
     container, lyr_name, driver_name = split_vector_target(path, layer=layer)
-    if driver_name in ("GPKG", "OpenFileGDB") and not lyr_name:
+    if driver_name in _MULTI_LAYER_CONTAINERS and not lyr_name:
         lyr_name = "layer"
+
+    # KML/GeoJSON/GPX require WGS84 geographic coordinates per specification
+    if driver_name == "KML" and crs_obj.to_epsg() != 4326:
+        geom_list = reproject_geometries(geom_list, crs_obj, pyproj.CRS("EPSG:4326"))
+        crs_obj = pyproj.CRS("EPSG:4326")
 
     _ensure_container(container, driver_name, overwrite=overwrite)
     srs = _pyproj_to_osr(crs_obj)
     target_wkb = _infer_ogr_geom_type(geom_list, geom_type=geom_type)
 
-    if driver_name in ("ESRI Shapefile", "GeoJSON"):
-        drv = ogr.GetDriverByName(driver_name)
+    if driver_name in _SINGLE_FILE_WRITABLE_DRIVERS:
+        drv = _resolve_writable_ogr_driver(driver_name)
+        if drv is None:
+            raise RuntimeError(f"GDAL/OGR driver not available in this environment: {driver_name}")
         ds = drv.CreateDataSource(container)
         if ds is None:
             raise RuntimeError(f"Failed to create {driver_name} datasource: {container}")
@@ -437,7 +544,7 @@ def write_vector(
         ds = _open_ogr_ds(container, driver_name, update=True)
 
     try:
-        if driver_name in ("GPKG", "OpenFileGDB") and lyr_name:
+        if driver_name in _MULTI_LAYER_CONTAINERS and lyr_name:
             existing = ds.GetLayerByName(lyr_name)
             if existing is not None:
                 if not overwrite:
@@ -462,6 +569,16 @@ def write_vector(
                 if k not in seen_fields:
                     seen_fields.add(k)
                     all_fields.append(k)
+
+        if driver_name == "ESRI Shapefile":
+            long_fields = [fn for fn in all_fields if len(fn) > 10]
+            if long_fields:
+                warnings.warn(
+                    f"ESRI Shapefile truncates attribute names > 10 characters ({long_fields[:5]}); "
+                    "consider GeoPackage (.gpkg), FileGDB (.gdb), or FlatGeobuf (.fgb) for full field names.",
+                    UserWarning,
+                    stacklevel=2,
+                )
 
         type_map = {
             "TEXT": ogr.OFTString,
@@ -520,19 +637,31 @@ def write_vector(
     finally:
         ds = None
 
-    if driver_name in ("GPKG", "OpenFileGDB") and lyr_name:
+    if driver_name in _MULTI_LAYER_CONTAINERS and lyr_name:
         return os.path.join(container, lyr_name)
     return container
 
 
 def read_table(path: str, layer: Optional[str] = None) -> pd.DataFrame:
-    """Reads a CSV, JSON, GeoPackage, or FileGDB attribute/standalone table into a DataFrame."""
+    """Reads a CSV, TSV, JSON, Parquet, Excel (.xlsx), GeoPackage, SQLite, or FileGDB table into a DataFrame."""
     raw = str(path).strip()
     ext = os.path.splitext(raw)[1].lower()
     if ext == ".csv" and layer is None:
         return pd.read_csv(raw)
+    if ext == ".tsv" and layer is None:
+        return pd.read_csv(raw, sep="\t")
     if ext == ".json" and layer is None:
         return pd.read_json(raw)
+    if ext in (".parquet", ".geoparquet") and layer is None:
+        try:
+            return pd.read_parquet(raw)
+        except ImportError:
+            pass
+    if ext == ".xlsx" and layer is None:
+        try:
+            return pd.read_excel(raw)
+        except ImportError:
+            pass
     vl = read_vector(path, layer=layer)
     return vl.to_dataframe(include_geometry=False)
 
@@ -544,23 +673,36 @@ def write_table(
     overwrite: bool = True,
 ) -> str:
     """
-    Writes a `pandas.DataFrame` to CSV, JSON, or a non-spatial standalone table
-    inside a `.gpkg` or `.gdb` container.
+    Writes a `pandas.DataFrame` to CSV, TSV, JSON, Parquet, Excel (.xlsx),
+    or a non-spatial standalone table inside a `.gpkg`, `.gdb`, or `.sqlite` container.
     """
     raw = str(path).strip()
     ext = os.path.splitext(raw)[1].lower()
-    if ext == ".csv" and layer is None:
+    if ext in (".csv", ".tsv", ".json", ".parquet", ".geoparquet", ".xlsx") and layer is None:
         parent = os.path.dirname(os.path.abspath(raw))
         if parent:
             os.makedirs(parent, exist_ok=True)
-        df.to_csv(raw, index=False)
-        return raw
-    if ext == ".json" and layer is None:
-        parent = os.path.dirname(os.path.abspath(raw))
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        df.to_json(raw, orient="records", indent=2)
-        return raw
+        if ext == ".csv":
+            df.to_csv(raw, index=False)
+            return raw
+        if ext == ".tsv":
+            df.to_csv(raw, sep="\t", index=False)
+            return raw
+        if ext == ".json":
+            df.to_json(raw, orient="records", indent=2)
+            return raw
+        if ext in (".parquet", ".geoparquet"):
+            try:
+                df.to_parquet(raw, index=False)
+            except ImportError as exc:
+                raise ImportError("Writing .parquet tables requires pyarrow (`pip install pyarrow`).") from exc
+            return raw
+        if ext == ".xlsx":
+            try:
+                df.to_excel(raw, index=False)
+            except ImportError as exc:
+                raise ImportError("Writing .xlsx tables requires openpyxl (`pip install \"river-analysis[excel]\"`).") from exc
+            return raw
 
     records = df.to_dict(orient="records")
     return write_vector(
@@ -575,8 +717,8 @@ def write_table(
 
 
 def parse_date_value(val: Any) -> Optional[datetime.date]:
-    """Parses string, datetime, date, or integer year into a `datetime.date`."""
-    if val is None or (isinstance(val, float) and math.isnan(val)):
+    """Parses string, datetime, date, or integer/whole-float year into a `datetime.date`."""
+    if val is None or (isinstance(val, (float, np.floating)) and math.isnan(float(val))):
         return None
     if isinstance(val, datetime.datetime):
         return val.date()
@@ -587,11 +729,35 @@ def parse_date_value(val: Any) -> Optional[datetime.date]:
         if 1900 <= yr <= 2150:
             return datetime.date(yr, 1, 1)
         return None
+    if isinstance(val, (float, np.floating)):
+        fv = float(val)
+        if fv.is_integer() and 1900 <= int(fv) <= 2150:
+            return datetime.date(int(fv), 1, 1)
+        return None
 
-    date_string = str(val).split(" ")[0].split("T")[0].strip().strip("'\"")
+    raw_str = str(val).strip().strip("'\"")
+    if not raw_str:
+        return None
+    # Strip trailing time/timezone (e.g. '2020-10-15T12:00:00Z' or '2020-10-15 00:00:00+00:00')
+    date_string = re.split(r"[T ]+(?=\d{2}:\d{2})", raw_str, maxsplit=1)[0].strip()
+    if date_string.endswith("Z"):
+        date_string = date_string[:-1].strip()
     if not date_string:
         return None
-    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%Y/%m/%d", "%m/%d/%Y", "%d-%m-%Y", "%Y%m%d", "%Y"):
+    for fmt in (
+        "%Y-%m-%d",
+        "%d/%m/%Y",
+        "%Y/%m/%d",
+        "%m/%d/%Y",
+        "%d-%m-%Y",
+        "%Y%m%d",
+        "%d-%b-%Y",
+        "%d %b %Y",
+        "%b %d, %Y",
+        "%B %d, %Y",
+        "%d %B %Y",
+        "%Y",
+    ):
         try:
             return datetime.datetime.strptime(date_string, fmt).date()
         except ValueError:

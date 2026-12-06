@@ -57,7 +57,7 @@ flowchart LR
 | 5 | [`rivers/RIVER_BENCHMARK_COMPENDIUM.md`](./rivers/RIVER_BENCHMARK_COMPENDIUM.md) | Multi-continent benchmark rivers (`5,390.12 km` total configured reaches), `sample_data/`, and Ghaghra `Banklines.gdb` | `rivers/*/config.yaml`, `outputs/**/tables/*` |
 | 6 | [`experiments/EXPERIMENT_LEDGER.md`](./experiments/EXPERIMENT_LEDGER.md) | All recorded experiments: strict-causal ML benchmarks, Version 1 Before/After proofs, water-mask recipes, topology ablations, and continental runs | `docs/benchmarks/*.csv`, `outputs/**/*.csv` |
 | 7 | [`retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md`](./retrospective/PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md) | Chronological ADRs (`ADR-001`–`ADR-016`), including WorldCover retirement, GEE separation & Version 1 (Beta) unified hardening | `git` history & session logs |
-| 8 | [`api/PYTHON_LIBRARY_GUIDE.md`](./api/PYTHON_LIBRARY_GUIDE.md) & [`user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md`](./user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md) | Installation, credentials setup (`CDSE`/`USGS`), Python API, `river-analysis` CLI & ArcGIS Pro GUI parameter reference (108 toolbox params) | `src/river_analysis/`, `RiverAnalysisTools.pyt` |
+| 8 | [`api/PYTHON_LIBRARY_GUIDE.md`](./api/PYTHON_LIBRARY_GUIDE.md) & [`user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md`](./user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md) | Installation, credentials setup (`CDSE`/`USGS`), Python API, `river-analysis` CLI & ArcGIS Pro GUI parameter reference (119 toolbox params) | `src/river_analysis/`, `RiverAnalysisTools.pyt` |
 | 9 | [`audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md`](./audit/MASTER_AUDIT_SYNTHESIS_AND_ACTION_MATRIX.md) | Independent Peer-Reviewer #2 synthesis, 92-DOI verification scorecard, and Version 1 (Beta) verified resolution & Before/After proof matrix | `src/`, `scripts/`, `docs/audit/` |
 
 ---
@@ -91,4 +91,4 @@ flowchart LR
 - [`GANGA_2022_PARITY_CERTIFICATION.md`](./GANGA_2022_PARITY_CERTIFICATION.md) — Phase 5 Ganga 2022 zero-delta certification (`Hausdorff = 0.000000e+00 m`).
 - [`GENERALIZED_MULTI_YEAR_MULTI_RIVER_PIPELINE_PLAN.md`](./GENERALIZED_MULTI_YEAR_MULTI_RIVER_PIPELINE_PLAN.md) — Audit that eliminated 74 hardcoded Ganga constants.
 - [`GEE_PARTNER_TIER_APPLICATION.md`](./GEE_PARTNER_TIER_APPLICATION.md) — EECU quota analysis explaining why Sentinel-2 + Landsat Cloud STAC replaced GEE as the primary extraction backend.
-- `architecture/`, `developer/`, `benchmarks/`, `plan/`, `user_guide/`, and `legacy/` — Historical design specs, CSV benchmarks, and compiled `.docx`/`.pdf` user manuals.
+- `architecture/`, `developer/`, `benchmarks/`, `plan/`, and `user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md` — Design specs, CSV benchmarks, and ArcGIS Pro toolbox guides (live web docs built from `scripts/build_docs_site.py`).

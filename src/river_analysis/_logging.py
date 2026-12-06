@@ -53,6 +53,15 @@ REQUIRED_OGR_DRIVERS: Tuple[str, ...] = (
     "GeoJSON",
 )
 
+EXTENDED_OGR_DRIVERS: Tuple[str, ...] = (
+    "FlatGeobuf",
+    "KML",
+    "Parquet",
+    "GML",
+    "GPX",
+    "SQLite",
+)
+
 _LOG_FORMAT = "%(asctime)s | %(levelname)-7s | %(name)s | %(message)s"
 _LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
@@ -279,7 +288,8 @@ def run_preflight_checks(
     writable scratch directory, and (optionally) public STAC API endpoints.
     """
     diag = collect_environment_diagnostics()
-    ogr_drivers = _check_ogr_drivers()
+    ogr_drivers = _check_ogr_drivers(REQUIRED_OGR_DRIVERS)
+    extended_ogr_drivers = _check_ogr_drivers(EXTENDED_OGR_DRIVERS)
     missing_drivers = [name for name, ok in ogr_drivers.items() if not ok]
 
     temp_check = _check_writable_dir(tempfile.gettempdir())
@@ -323,6 +333,7 @@ def run_preflight_checks(
         "ok": bool(ok),
         "environment": diag,
         "ogr_drivers": ogr_drivers,
+        "extended_ogr_drivers": extended_ogr_drivers,
         "missing_drivers": missing_drivers,
         "temp_dir": temp_check,
         "gp_messages_dir": gpmessages_check,

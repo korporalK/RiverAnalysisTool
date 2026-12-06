@@ -305,3 +305,25 @@ def test_zero_dsas_references_in_docs_and_toolbox_xml(built_site: Tuple[Path, Di
     for xml_path in sorted(REPO_ROOT.glob("RiverAnalysisTools*.pyt.xml")):
         xml_text = xml_path.read_text(encoding="utf-8").lower()
         assert "dsas" not in xml_text, f"Unexpected 'DSAS' reference in {xml_path.name}"
+
+
+def test_compatibility_packaging_and_agent_onboarding_pages(built_site: Tuple[Path, Dict]) -> None:
+    out_dir, _ = built_site
+    index_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    assert 'data-pathway="agent"' in index_html
+    assert "I Use an AI Agent" in index_html
+
+    gs_html = (out_dir / "getting-started.html").read_text(encoding="utf-8")
+    assert 'id="download-options"' in gs_html
+    assert 'id="compatibility-matrix"' in gs_html
+    assert "RiverAnalysisTool-ArcGISPro-v*.zip" in gs_html
+    assert "FlatGeobuf" in gs_html
+    assert "force_2d=True" in gs_html
+
+    agents_html = (out_dir / "ai-agents.html").read_text(encoding="utf-8")
+    assert 'id="bootstrap-prompt"' in agents_html
+    assert 'id="cli-skill-setup"' in agents_html
+    assert 'id="task-prompts"' in agents_html
+    assert "git clone https://github.com/korporalK/RiverAnalysisTool.git" in agents_html
+    assert ".agents/skills/river-analysis/SKILL.md" in agents_html
+

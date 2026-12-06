@@ -604,22 +604,30 @@ flowchart LR
         <button type="button" class="pathway-btn active" data-pathway="arcgis" role="tab" aria-selected="true">I Use ArcGIS Pro</button>
         <button type="button" class="pathway-btn" data-pathway="python" role="tab" aria-selected="false">I Use Python / CLI (No ArcGIS)</button>
         <button type="button" class="pathway-btn" data-pathway="have-banks" role="tab" aria-selected="false">I Already Have Banklines</button>
+        <button type="button" class="pathway-btn" data-pathway="agent" role="tab" aria-selected="false">I Use an AI Agent</button>
       </div>
       <div class="pathway-panel active" data-pathway="arcgis">
-        <p><strong>Recommended path:</strong> Add <code>RiverAnalysisTools.pyt</code> in ArcGIS Pro Catalog, trace a single upstream-to-downstream guide line in a projected CRS (e.g., UTM), and run <strong>Tool 1.1</strong> with default Cloud STAC (no API login needed). Then chain Tools <strong>2.1 &rarr; 2.3 &rarr; 2.4 &rarr; 3.1 &rarr; 3.2</strong>.</p>
+        <p><strong>Recommended path:</strong> Download the latest <code>RiverAnalysisTool-ArcGISPro-v*.zip</code> from <a href="https://github.com/korporalK/RiverAnalysisTool/releases" target="_blank" rel="noopener">GitHub Releases</a> (or clone the repo), add <code>RiverAnalysisTools.pyt</code> in ArcGIS Pro Catalog, trace a single upstream-to-downstream guide line in a projected CRS (e.g., UTM), and run <strong>Tool 1.1</strong> with default Cloud STAC (no API login needed). Then chain Tools <strong>2.1 &rarr; 2.3 &rarr; 2.4 &rarr; 3.1 &rarr; 3.2</strong>.</p>
         <p><a href="getting-started.html">Follow the ArcGIS Pro Setup Guide &rarr;</a> &middot; <a href="tools/1-1-river-body-extractor.html">Open Tool 1.1 Reference &rarr;</a></p>
       </div>
       <div class="pathway-panel" data-pathway="python">
-        <p><strong>Recommended path:</strong> Install <code>river-analysis</code> in Python 3.9–3.13 with GDAL, run <code>river-analysis doctor --check-network</code>, and execute any stage via the Click CLI or <code>RiverPipeline</code> outputting GeoPackage (<code>.gpkg</code>) or OpenFileGDB (<code>.gdb</code>).</p>
-        <pre><code>pip install -e ".[ml,dev]"
+        <p><strong>Recommended path:</strong> Install <code>river-analysis</code> in Python 3.9–3.13 with GDAL, run <code>river-analysis doctor --check-network</code>, and execute any stage via the Click CLI or <code>RiverPipeline</code> outputting GeoPackage (<code>.gpkg</code>), OpenFileGDB (<code>.gdb</code>), FlatGeobuf (<code>.fgb</code>), GeoJSON, or Shapefile.</p>
+        <pre><code>git clone https://github.com/korporalK/RiverAnalysisTool.git
+cd RiverAnalysisTool
+pip install -e ".[ml,dev]"
 river-analysis doctor --check-network
 river-analysis extract --guide rivers/yamuna/guide_utm.shp --start-year 2022 --end-year 2023 --out outputs/yamuna.gpkg</code></pre>
       </div>
       <div class="pathway-panel" data-pathway="have-banks">
-        <p><strong>Skip Part 1 completely:</strong> If you already digitized multi-year Left and Right banklines (like the bundled <code>sample_data/</code> Yamuna shapefiles), jump straight to <strong>Tool 2.1</strong> (or <code>RiverPipeline.run_post_extraction_suite</code>) to cast non-crossing transects, compute 29 morphometrics, classify 14 regimes, and forecast horizons.</p>
+        <p><strong>Skip Part 1 completely:</strong> If you already have multi-year Left and Right banklines (Shapefile, GeoPackage, GeoJSON, KML, FlatGeobuf, or zipped <code>.shp.zip</code>—even in WGS84 or EPSG:3857), jump straight to <strong>Tool 2.1</strong> or <code>RiverPipeline.run_post_extraction_suite</code>:</p>
         <pre><code>python -c "from river_analysis import RiverPipeline; \
 pipe = RiverPipeline('./outputs/sample_run', output_format='gpkg'); \
 pipe.run_post_extraction_suite('sample_data/left_bank.shp', 'sample_data/right_bank.shp', transect_spacing=200.0, forecast_horizons='2026;2030;2035')"</code></pre>
+      </div>
+      <div class="pathway-panel" data-pathway="agent">
+        <p><strong>Let an AI agent set up and run it for you:</strong> Paste this prompt into <strong>Antigravity</strong>, <strong>Claude Code</strong>, <strong>OpenAI Codex</strong>, or <strong>Cursor</strong> even in an empty folder:</p>
+        <pre><code>Clone https://github.com/korporalK/RiverAnalysisTool.git into ./RiverAnalysisTool, inspect AGENTS.md and .agents/skills/river-analysis/SKILL.md, install dependencies with Python + GDAL (`pip install -e "./RiverAnalysisTool[ml]"`), run `river-analysis doctor --check-network`, and run the Part 2-3 sample workflow on `sample_data/` to confirm everything works.</code></pre>
+        <p><a href="ai-agents.html">Full AI Agent Setup, CLI Skill Install &amp; Prompt Templates &rarr;</a></p>
       </div>
     </div>
 
@@ -663,11 +671,13 @@ pipe.run_post_extraction_suite('sample_data/left_bank.shp', 'sample_data/right_b
 
 def build_getting_started_page() -> Tuple[str, List[Tuple[str, str, int]]]:
     toc = [
-        ("choose-setup", "1. Set Up Your Environment", 2),
-        ("verify-doctor", "2. Verify with river-analysis doctor", 2),
-        ("imagery-modes", "3. Choose How Imagery Is Loaded", 2),
+        ("download-options", "1. Download & Distribution Options", 2),
+        ("choose-setup", "2. Set Up Your Environment", 2),
+        ("verify-doctor", "3. Verify with river-analysis doctor", 2),
+        ("compatibility-matrix", "4. Input & Output Compatibility Matrix", 2),
+        ("imagery-modes", "5. Choose How Imagery Is Loaded", 2),
         ("stac-decision", "How Default Cloud STAC Chooses Pixels", 3),
-        ("credentials", "4. Optional Agency Credentials", 2),
+        ("credentials", "6. Optional Agency Credentials", 2),
     ]
 
     stac_mermaid = _mermaid_card(
@@ -691,10 +701,25 @@ flowchart TD
     )
 
     body = f"""
-    <h1 class="page-title">Quick Start &amp; Imagery Setup</h1>
-    <p class="page-lead">Get RiverAnalysisTool running in under 5 minutes—either inside <strong>ArcGIS Pro 3.x+</strong> or in pure open-source <strong>Python</strong>—and understand how imagery is streamed with zero login.</p>
+    <h1 class="page-title">Quick Start, Packaging &amp; Compatibility</h1>
+    <p class="page-lead">Download and install RiverAnalysisTool via pre-packaged GitHub Releases, Conda, or Python <code>pip</code>, check supported vector/table formats, and stream Sentinel-2 &amp; Landsat imagery with zero login.</p>
 
-    <h2 id="choose-setup">1. Set Up Your Environment</h2>
+    <h2 id="download-options">1. Download &amp; Distribution Options</h2>
+    <p>Choose the distribution channel that matches your workflow. All releases include <code>SHA256SUMS.txt</code> verification and bundle code (<code>AGPL-3.0</code>) plus sample datasets (<code>CC BY-SA 4.0</code>).</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Target Environment</th><th>Artifact / Method</th><th>Install / Setup</th></tr></thead>
+        <tbody>
+          <tr><td><strong>ArcGIS Pro Desktop</strong></td><td>Self-contained bundle <code>RiverAnalysisTool-ArcGISPro-v*.zip</code> from <a href="https://github.com/korporalK/RiverAnalysisTool/releases" target="_blank" rel="noopener">GitHub Releases</a></td><td>Unzip, run <code>scripts/setup_env.bat</code> (or <code>propy.bat scripts/setup_environment.py</code>), then add <code>RiverAnalysisTools.pyt</code> in Catalog.</td></tr>
+          <tr><td><strong>Python Library &amp; CLI</strong></td><td>Wheel / source tarball on GitHub Releases or direct GitHub install</td><td><code>pip install "river-analysis[ml] @ git+https://github.com/korporalK/RiverAnalysisTool.git"</code> (or <code>pip install -e ".[ml,excel,dev]"</code> from clone).</td></tr>
+          <tr><td><strong>Conda Environment</strong></td><td>Repository <code>environment.yml</code> (installs Python + GDAL + ML stack)</td><td><code>conda env create -f environment.yml &amp;&amp; conda activate river_analysis</code></td></tr>
+          <tr><td><strong>AI Coding Agents</strong></td><td>Bundled <code>.agents/skills/river-analysis/</code> + <code>AGENTS.md</code></td><td>Follow the <a href="ai-agents.html">AI Agent Onboarding &amp; Bootstrap Prompts</a> guide.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><strong>Maintainers building a release locally:</strong> Run <code>python scripts/package_release.py --with-python-dist</code> to generate the ArcGIS Pro <code>.zip</code>, Python <code>.whl</code> / <code>.tar.gz</code>, and <code>SHA256SUMS.txt</code> under <code>dist/</code> (automated on version tags via <code>.github/workflows/release.yml</code>).</p>
+
+    <h2 id="choose-setup">2. Set Up Your Environment</h2>
     <div class="code-tabs-box">
       <div class="code-tabs-header" role="tablist">
         <button type="button" class="code-tab-btn active" data-tab-target="setup-arcgis" role="tab" aria-selected="true">ArcGIS Pro Toolbox (.pyt)</button>
@@ -717,13 +742,28 @@ river-analysis --help</code></pre>
       </div>
     </div>
 
-    <h2 id="verify-doctor">2. Verify with <code>river-analysis doctor</code></h2>
-    <p>Always run <code>doctor</code> before a large multi-year extraction. It checks Python version, GDAL/OGR drivers (<code>GPKG</code>, <code>OpenFileGDB</code>, <code>ESRI Shapefile</code>, <code>GeoJSON</code>), workspace write permissions, and optionally public STAC endpoint reachability.</p>
+    <h2 id="verify-doctor">3. Verify with <code>river-analysis doctor</code></h2>
+    <p>Always run <code>doctor</code> before a large multi-year extraction. It checks Python version, core and extended GDAL/OGR drivers, workspace write permissions, and optionally public STAC endpoint reachability.</p>
     <pre><code>river-analysis doctor
 river-analysis doctor --check-network
 river-analysis --log-level DEBUG --log-file gp_debug.log doctor</code></pre>
 
-    <h2 id="imagery-modes">3. Choose How Imagery Is Loaded</h2>
+    <h2 id="compatibility-matrix">4. Input &amp; Output Compatibility Matrix</h2>
+    <p>All Part 1–3 modules normalize input vectors automatically so practitioners can mix formats from QGIS, ArcGIS Pro, Google Earth, GPS devices, and cloud data lakes:</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Capability</th><th>Supported Formats &amp; Inputs</th><th>Automatic Behavior &amp; Guarantees</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Multi-Layer Vector Databases</strong></td><td>GeoPackage (<code>.gpkg</code>), File Geodatabase (<code>.gdb</code>), SpatiaLite (<code>.sqlite</code>, <code>.spatialite</code>)</td><td>Preserves full attribute names (&gt;10 chars), supports <code>container/layer</code>, <code>container|layername=layer</code>, and ArcGIS Pro <code>main.&lt;layer&gt;</code> prefixes.</td></tr>
+          <tr><td><strong>Single-Layer &amp; Archive Vectors</strong></td><td>Shapefile (<code>.shp</code>), zipped Shapefile/GeoJSON (<code>.zip</code>, <code>.shp.zip</code> via <code>/vsizip/</code>), GeoJSON (<code>.geojson</code>, <code>.json</code>), FlatGeobuf (<code>.fgb</code>), KML/KMZ (<code>.kml</code>, <code>.kmz</code>), GeoParquet (<code>.parquet</code>, <code>.geoparquet</code>), GML (<code>.gml</code>), GPX (<code>.gpx</code>), MapInfo (<code>.tab</code>), DXF (<code>.dxf</code>)</td><td>Emits a warning if writing <code>.shp</code> with field names &gt;10 chars; automatically transforms <code>KML</code> exports to <code>EPSG:4326</code> per KML specification. Extended drivers depend on the local GDAL build (check via <code>river-analysis doctor</code>).</td></tr>
+          <tr><td><strong>Tabular Inputs &amp; Outputs</strong></td><td>CSV (<code>.csv</code>), TSV (<code>.tsv</code>), JSON (<code>.json</code>), Excel (<code>.xlsx</code>), Parquet (<code>.parquet</code>), and standalone tables inside <code>.gpkg</code> / <code>.gdb</code> / <code>.sqlite</code></td><td><code>.xlsx</code> writing uses <code>openpyxl</code> (<code>pip install "river-analysis[excel]"</code>); CSV/TSV/JSON/GeoPackage/FileGDB work with zero extra packages.</td></tr>
+          <tr><td><strong>CRS &amp; Geometry Normalization</strong></td><td>Any metric UTM / Projected CRS, Web Mercator (<code>EPSG:3857</code>), or Geographic CRS (<code>EPSG:4326</code> / WGS84), plus 2D, 3D (<code>Z</code>), and measured (<code>M</code>) geometries</td><td>Strips <code>Z</code>/<code>M</code> dimensions safely on read (<code>force_2d=True</code>); automatically projects <code>EPSG:3857</code> and geographic (<code>EPSG:4326</code>) layers into local metric UTM via <code>DynamicUTMTransformer</code> with 0.0% projection bias.</td></tr>
+          <tr><td><strong>Date &amp; Uncertainty Fields</strong></td><td>ISO <code>YYYY-MM-DD</code> / <code>YYYY-MM-DDTHH:MM:SSZ</code>, <code>DD/MM/YYYY</code>, <code>MM/DD/YYYY</code>, <code>15-Oct-2020</code>, integer/whole-float years (<code>2020</code>, <code>2020.0</code>); fields <code>Date</code>, <code>Year</code>, <code>survey_date</code>, or legacy attributes</td><td>Outputs canonical <code>Date</code> and <code>Uncy_m</code> attributes while silently resolving legacy field names so older shapefiles and geodatabases run with zero manual schema edits.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="imagery-modes">5. Choose How Imagery Is Loaded</h2>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Extraction Mode</th><th>Data Source</th><th>Account Required?</th><th>When to Use It</th></tr></thead>
@@ -739,7 +779,7 @@ river-analysis --log-level DEBUG --log-file gp_debug.log doctor</code></pre>
     <p>Clear 10 m Sentinel-2 pixels are never degraded by 30 m Landsat pixels. Landsat is only blended into pixels where Sentinel-2 clouds or missing tiles exceed the 2% corridor void threshold:</p>
     {stac_mermaid}
 
-    <h2 id="credentials">4. Optional Agency Credentials</h2>
+    <h2 id="credentials">6. Optional Agency Credentials</h2>
     <p>You can skip this section entirely if you use default <strong>Cloud STAC</strong>. For <strong>Direct Download</strong> (or an optional Planetary Computer rate-limit key), credentials resolve in strict precedence order:</p>
     <ol>
       <li>Explicit Python kwargs or Tool <code>1.1</code> GUI inputs (masked via <code>GPStringHidden</code> in ArcGIS Pro).</li>
@@ -1275,28 +1315,94 @@ python scripts/run_toolbox_cli.py bank-change --use-headless \\
 
 def build_ai_agents_page() -> Tuple[str, List[Tuple[str, str, int]]]:
     toc = [
-        ("supported-agents", "Supported AI Coding Agents", 2),
-        ("progressive-disclosure", "Skill Reference Modules", 2),
-        ("example-prompts", "Example Prompts", 2),
+        ("bootstrap-prompt", "1. Zero-Setup Copy-Paste Bootstrap Prompt", 2),
+        ("cli-skill-setup", "2. CLI Install & Global Skill Registration", 2),
+        ("task-prompts", "3. Ready-to-Copy Task Prompts", 2),
+        ("supported-agents", "4. Supported AI Coding Agents", 2),
+        ("progressive-disclosure", "5. Skill Reference Modules", 2),
     ]
     body = """
-    <h1 class="page-title">Using RiverAnalysisTool with AI Coding Agents</h1>
-    <p class="page-lead">RiverAnalysisTool includes a cross-agent Skill package so coding assistants can run pre-flight checks, extract banklines, compute morphometrics, and inspect logs using verified CLI flags and Python APIs.</p>
+    <h1 class="page-title">Getting Started with AI Coding Agents</h1>
+    <p class="page-lead">Use <strong>Antigravity</strong>, <strong>Claude Code</strong>, <strong>OpenAI Codex</strong>, <strong>Cursor</strong>, or <strong>GitHub Copilot</strong> to install RiverAnalysisTool, verify your geospatial environment, extract satellite banklines, and run full migration forecasts automatically.</p>
 
-    <h2 id="supported-agents">Supported AI Coding Agents</h2>
+    <h2 id="bootstrap-prompt">1. Zero-Setup Copy-Paste Bootstrap Prompt</h2>
+    <p>Because an AI coding agent does not have the repository skills pre-installed on a brand-new machine, paste the prompt below directly into a fresh agent session (even before cloning the repository):</p>
+    <pre><code>Set up and verify RiverAnalysisTool in this workspace:
+1. Clone https://github.com/korporalK/RiverAnalysisTool.git into ./RiverAnalysisTool (or pull latest origin/main if it already exists).
+2. Read ./RiverAnalysisTool/AGENTS.md and ./RiverAnalysisTool/.agents/skills/river-analysis/SKILL.md completely before running commands.
+3. Inspect the available Python / Conda / ArcGIS Pro Python environments with GDAL (`osgeo.gdal`, `osgeo.ogr`), create or select a compatible Python 3.9-3.13 environment, and install `pip install -e "./RiverAnalysisTool[ml]"` (or `conda env create -f ./RiverAnalysisTool/environment.yml`).
+4. Run `river-analysis doctor --check-network` and report the exact output.
+5. Verify everything end-to-end by running a quick Part 2-3 check on `./RiverAnalysisTool/sample_data/left_bank.shp` and `right_bank.shp` into `./RiverAnalysisTool/outputs/agent_quickstart.gpkg` and summarize the resulting layers, migration rates, and forecast horizons.</code></pre>
+
+    <h2 id="cli-skill-setup">2. CLI Install &amp; Global Skill Registration</h2>
+    <p>Once cloned locally, any agent opened inside the repository automatically discovers <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.github/copilot-instructions.md</code>, and <code>.agents/skills/river-analysis/SKILL.md</code>. To make the skill available across <strong>every workspace</strong> on your machine, install the library and register the skill globally:</p>
+    <div class="code-tabs-box">
+      <div class="code-tabs-header" role="tablist">
+        <button type="button" class="code-tab-btn active" data-tab-target="agent-cli-win" role="tab" aria-selected="true">Windows (PowerShell)</button>
+        <button type="button" class="code-tab-btn" data-tab-target="agent-cli-unix" role="tab" aria-selected="false">Linux / macOS (Bash)</button>
+      </div>
+      <div class="code-tab-panel active" data-tab-id="agent-cli-win">
+        <pre><code>git clone https://github.com/korporalK/RiverAnalysisTool.git
+cd RiverAnalysisTool
+pip install -e ".[ml,excel]"
+river-analysis doctor --check-network
+
+# Optional: register skill globally for Antigravity &amp; Claude Code
+New-Item -ItemType Directory -Force "$HOME\\.gemini\\antigravity\\skills" | Out-Null
+Copy-Item -Recurse -Force ".agents\\skills\\river-analysis" "$HOME\\.gemini\\antigravity\\skills\\river-analysis"
+New-Item -ItemType Directory -Force "$HOME\\.claude\\skills" | Out-Null
+Copy-Item -Recurse -Force ".agents\\skills\\river-analysis" "$HOME\\.claude\\skills\\river-analysis"</code></pre>
+      </div>
+      <div class="code-tab-panel" data-tab-id="agent-cli-unix">
+        <pre><code>git clone https://github.com/korporalK/RiverAnalysisTool.git
+cd RiverAnalysisTool
+pip install -e ".[ml,excel]"
+river-analysis doctor --check-network
+
+# Optional: register skill globally for Antigravity &amp; Claude Code
+mkdir -p ~/.gemini/antigravity/skills ~/.claude/skills
+cp -r .agents/skills/river-analysis ~/.gemini/antigravity/skills/
+cp -r .agents/skills/river-analysis ~/.claude/skills/</code></pre>
+      </div>
+    </div>
+
+    <h2 id="task-prompts">3. Ready-to-Copy Task Prompts</h2>
+    <p>Select a workflow below and paste the prompt into your agent once the repository is installed:</p>
+    <div class="code-tabs-box">
+      <div class="code-tabs-header" role="tablist">
+        <button type="button" class="code-tab-btn active" data-tab-target="prompt-setup" role="tab" aria-selected="true">Pre-Flight Check</button>
+        <button type="button" class="code-tab-btn" data-tab-target="prompt-extract" role="tab" aria-selected="false">Extract New River (Part 1)</button>
+        <button type="button" class="code-tab-btn" data-tab-target="prompt-forecast" role="tab" aria-selected="false">Analyze &amp; Forecast (Parts 2–3)</button>
+        <button type="button" class="code-tab-btn" data-tab-target="prompt-debug" role="tab" aria-selected="false">Troubleshoot Logs</button>
+      </div>
+      <div class="code-tab-panel active" data-tab-id="prompt-setup">
+        <pre><code>Read .agents/skills/river-analysis/SKILL.md and references/troubleshooting.md. Run `river-analysis doctor --check-network` and `river-analysis check-credentials`, and tell me whether Cloud STAC and all OGR vector drivers (GPKG, OpenFileGDB, FlatGeobuf, Shapefile, GeoJSON) are ready.</code></pre>
+      </div>
+      <div class="code-tab-panel" data-tab-id="prompt-extract">
+        <pre><code>Read .agents/skills/river-analysis/references/extraction.md. Run Tool 1.1 (`river-analysis extract`) using my guide line at &lt;path/to/guide.geojson&gt; for years 2019 to 2024 with a dry-season window of 10-15 to 12-15, cloud cap 50%, export the resolved config YAML, and save outputs to outputs/my_river.gpkg. Report QA intersections and year coverage.</code></pre>
+      </div>
+      <div class="code-tab-panel" data-tab-id="prompt-forecast">
+        <pre><code>Read .agents/skills/river-analysis/references/analysis.md and references/forecasting.md. Run Tools 2.1 through 3.2 on sample_data/left_bank.shp and sample_data/right_bank.shp into outputs/yamuna_run.gpkg with 200 m transects, causal features enabled, CQR corridors for horizons 2026;2030;2035, and summarize the top erosion hazard reaches and model benchmark metrics.</code></pre>
+      </div>
+      <div class="code-tab-panel" data-tab-id="prompt-debug">
+        <pre><code>Read .agents/skills/river-analysis/references/troubleshooting.md. Inspect the newest log file in GpMessages/, check `river-analysis doctor --json`, identify the root cause of the failure, and propose the exact fix without guessing parameters.</code></pre>
+      </div>
+    </div>
+
+    <h2 id="supported-agents">4. Supported AI Coding Agents</h2>
     <div class="table-wrap">
       <table>
         <thead><tr><th>AI Coding Agent</th><th>Discovery / Entry File</th><th>Behavior</th></tr></thead>
         <tbody>
-          <tr><td><strong>Antigravity</strong></td><td><code>.agents/skills/river-analysis/SKILL.md</code></td><td>Loads the canonical skill and focused <code>references/</code> modules on demand.</td></tr>
-          <tr><td><strong>OpenAI Codex</strong></td><td><code>AGENTS.md</code> &rarr; <code>.agents/skills/river-analysis/SKILL.md</code></td><td>Reads repository instructions in <code>AGENTS.md</code> pointing to the canonical skill.</td></tr>
+          <tr><td><strong>Antigravity</strong></td><td><code>.agents/skills/river-analysis/SKILL.md</code></td><td>Loads the canonical skill and focused <code>references/</code> modules automatically when working inside the repo or when copied to <code>~/.gemini/antigravity/skills/</code>.</td></tr>
+          <tr><td><strong>OpenAI Codex</strong></td><td><code>AGENTS.md</code> &rarr; <code>.agents/skills/river-analysis/SKILL.md</code></td><td>Reads repository instructions in <code>AGENTS.md</code> pointing directly to the canonical skill.</td></tr>
           <tr><td><strong>Claude Code</strong></td><td><code>CLAUDE.md</code> &amp; <code>.claude/skills/river-analysis/SKILL.md</code></td><td>Discovers the Claude Code pointer shim and delegates to the canonical skill.</td></tr>
           <tr><td><strong>GitHub Copilot</strong></td><td><code>.github/copilot-instructions.md</code></td><td>Applies repo-wide zero-ArcPy, CLI, and troubleshooting conventions automatically.</td></tr>
         </tbody>
       </table>
     </div>
 
-    <h2 id="progressive-disclosure">Skill Reference Modules</h2>
+    <h2 id="progressive-disclosure">5. Skill Reference Modules</h2>
     <p>Focused workflow guides live under <code>.agents/skills/river-analysis/references/</code>:</p>
     <div class="card-grid">
       <div class="calcite-card"><h3><code>extraction.md</code></h3><p>Part 1 Cloud STAC, Direct Download, Local Tiles, native River Config vs. YAML, and corridor tiling.</p></div>
@@ -1304,15 +1410,6 @@ def build_ai_agents_page() -> Tuple[str, List[Tuple[str, str, int]]]:
       <div class="calcite-card"><h3><code>forecasting.md</code></h3><p>Part 3 strictly causal coupled ML/Kalman forecasting, CQR corridors, summary tables, and 300-DPI figures.</p></div>
       <div class="calcite-card teal"><h3><code>troubleshooting.md</code></h3><p><code>river-analysis doctor</code>, credential precedence, GeoPackage layer naming, and <code>GpMessages/</code> logs.</p></div>
     </div>
-
-    <h2 id="example-prompts">Example Prompts</h2>
-    <pre><code>"Run river-analysis doctor --check-network and verify my GDAL/OpenFileGDB drivers."
-
-"Extract 2020-2023 Sentinel-2 banklines for rivers/yamuna/guide_utm.shp with a Nov 1 - Dec 15 dry-season window and export the resolved YAML config."
-
-"Run the full Part 2-3 pipeline on sample_data/ into outputs/yamuna.gpkg and summarize the top erosion hazard reaches."
-
-"Inspect the latest GpMessages/*.log file and diagnose why my local imagery folder failed validation."</code></pre>
     """
     return body, toc
 

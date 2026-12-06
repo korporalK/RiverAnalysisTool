@@ -51,7 +51,7 @@ RiverAnalysisTool/
 │   ├── validate_global_banklines_qa.py / validate_banklines.py
 │   ├── run_toolbox_cli.py                  # Dual-mode CLI exposing all 7 ArcGIS Pro tools (1.1..3.2)
 │   ├── update_toolbox_metadata.py          # Synchronizes all 8 `.pyt.xml` help files from `RiverAnalysisTools.pyt`
-│   ├── build_documentation.py / package_release.py / setup_environment.py / setup_env.bat
+│   ├── build_docs_site.py / package_release.py / setup_environment.py / setup_env.bat
 │   ├── utils_config.py / utils_crs.py / utils_arcpy_shim.py
 │   ├── RiverBodyExtractor.py / RiverAnalysisTool.py / CustomPeriodChangeCalculator.py
 │   ├── BanklineMorphometrics.py / ChannelDynamicsCalculator.py / RiverMigrationForecaster.py
@@ -88,7 +88,13 @@ RiverAnalysisTool/
 │   ├── test_nogee_pipeline.py / test_utils_config.py / test_utils_crs.py / test_benchmark_parity.py
 │   └── toolbox_legacy/                     # Legacy ArcGIS toolbox unit & sensitivity test suites
 │
-├── docs/                                   # Consolidated documentation hub
+├── docs_site/                              # Esri Calcite static web documentation theme, CSS, JS, SVG icons & tool_meta.json
+│
+├── .agents/ & .claude/ & .github/          # Cross-agent skill modules, Copilot rules, PR/issue templates & CI/Pages/Release workflows
+│   ├── .agents/skills/river-analysis/      # Canonical AI coding agent skill + 4 focused reference guides
+│   └── .github/workflows/                  # `docs.yml` (Pages), `ci.yml` (PR/push validation), `release.yml` (GitHub Releases + optional PyPI)
+│
+├── docs/                                   # Consolidated technical archive, audits & figures
 │   ├── README.md                           # Hub & 3-Part / 2-Article overview
 │   ├── REPO_STRUCTURE_AND_DATA_LAYOUT.md   # This layout specification
 │   ├── PIPELINE_AND_TOOL_MASTER_DOCUMENTATION.md
@@ -96,15 +102,15 @@ RiverAnalysisTool/
 │   ├── api/                                # `PYTHON_LIBRARY_GUIDE.md`
 │   ├── architecture/                       # Rules, heuristics & unified fluvial contracts
 │   ├── article/                            # `RESEARCH_ARTICLE_FOUNDATION.md`, `PAPER_1_BANKLINE_EXTRACTION.md`, `PAPER_2_CHANGE_AND_FORECASTING.md`
-│   ├── benchmarks/                         # `benchmark_model_comparison.csv`, `data_scaling_curves.csv`
+│   ├── audit/                              # Scientific defensibility audits & empirical case studies
+│   ├── benchmarks/                         # `benchmark_model_comparison.csv`, `data_scaling_curves.csv`, V1 before/after JSON/CSVs
 │   ├── developer/                          # Creator guide & forecasting specification
 │   ├── experiments/                        # `EXPERIMENT_LEDGER.md` & `experiment_registry.csv`
 │   ├── figures/                            # Generated architecture & summary figures (`doc_00`..`doc_04`) + insight plots (`01`..`08`)
-│   ├── legacy/                             # Historical v1 manuals & LaTeX source
 │   ├── plan/                               # Early audit & improvement plan
 │   ├── retrospective/                      # `PROJECT_DECISION_CHRONOLOGY_AND_ADRS.md`
 │   ├── rivers/                             # `RIVER_BENCHMARK_COMPENDIUM.md` & `river_inventory.yaml`
-│   └── user_guide/                         # `ARCGIS_PRO_TOOLBOX_GUIDE.md`, `RiverAnalysisTools_UserGuide_v2.*`, `convert_user_guide.py`
+│   └── user_guide/                         # `ARCGIS_PRO_TOOLBOX_GUIDE.md` (web docs published at https://korporalk.github.io/RiverAnalysisTool/)
 │
 └── experiments/                            # Archived experimental/legacy code excluded from pytest & active pipeline
     ├── conftest.py                         # `collect_ignore = ["diagnostics"]`
