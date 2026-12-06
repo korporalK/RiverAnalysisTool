@@ -1,0 +1,55 @@
+name: Bug Report
+description: Report a bug in RiverAnalysisTool (Python library, CLI, or ArcGIS Pro toolbox)
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue. Please ensure you do **not** include any API tokens, passwords, or `api_credentials.json` contents in your report.
+  - type: dropdown
+    id: interface
+    attributes:
+      label: Interface Used
+      options:
+        - ArcGIS Pro Toolbox (RiverAnalysisTools.pyt)
+        - Python Library (river_analysis)
+        - CLI (river-analysis)
+        - Headless Toolbox CLI (scripts/run_toolbox_cli.py)
+        - Documentation Site
+    validations:
+      required: true
+  - type: input
+    id: tool_name
+    attributes:
+      label: Tool / Module Affected
+      placeholder: "e.g., Tool 1.1 RiverBodyExtractor, Tool 2.3 BanklineMorphometricsCalculator"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS, Python & ArcGIS Pro / GDAL Version
+      placeholder: "e.g., Windows 11, ArcGIS Pro 3.3, Python 3.11, GDAL 3.8"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What Happened?
+      description: Clear description of the bug and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps / Configuration to Reproduce
+      description: River guide/year range, acquisition mode (Cloud STAC / Direct Download / Local), or minimal command/script.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor_logs
+    attributes:
+      label: "`river-analysis doctor` Output & Logs (Redacted)"
+      description: Paste `river-analysis doctor` output or relevant lines from `GpMessages/*.log`.
+      render: text

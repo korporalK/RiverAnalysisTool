@@ -7,7 +7,7 @@ name = "river-analysis"
 version = "1.0.0"
 description = "Version 1 open-source, zero-ArcPy Python library and CLI for multi-temporal river bankline extraction, DSAS migration analysis, morphodynamics, fluvial regime classification, causal ML forecasting, conformal uncertainty corridors, and reporting."
 readme = "README.md"
-license = { text = "MIT" }
+license = { text = "AGPL-3.0-only" }
 requires-python = ">=3.9"
 authors = [
     { name = "Raihan Ahmad Khan", email = "raihanahmadkhan@gmail.com" },
@@ -25,7 +25,7 @@ keywords = [
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
+    "License :: OSI Approved :: GNU Affero General Public License v3 (AGPLv3)",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.9",
@@ -68,6 +68,13 @@ docs = [
     "mkdocs-material>=9.4.0",
     "mkdocstrings[python]>=0.24.0",
 ]
+
+[project.urls]
+Homepage = "https://korporalk.github.io/RiverAnalysisTool/"
+Documentation = "https://korporalk.github.io/RiverAnalysisTool/"
+Repository = "https://github.com/korporalK/RiverAnalysisTool"
+Issues = "https://github.com/korporalK/RiverAnalysisTool/issues"
+Changelog = "https://github.com/korporalK/RiverAnalysisTool/blob/main/CHANGELOG.md"
 
 [project.scripts]
 river-analysis = "river_analysis.cli:main"

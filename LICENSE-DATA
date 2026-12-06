@@ -1,0 +1,53 @@
+Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+===========================================================================
+
+Copyright (c) 2024-2026 Raihan Ahmad Khan (raihanahmadkhan@gmail.com)
+Project: RiverAnalysisTool (`river_analysis` / `RiverAnalysisTools.pyt`)
+Repository: https://github.com/korporalK/RiverAnalysisTool
+Documentation: https://korporalk.github.io/RiverAnalysisTool/
+
+Scope
+-----
+Unless explicitly stated otherwise, all non-software data, documentation,
+figures, benchmark tables, river reference configurations, and sample
+geospatial datasets in this repository—including but not limited to:
+
+  - `docs/` (documentation, technical guides, figures, and benchmark CSV/JSONs)
+  - `docs_site/` (static documentation site content)
+  - `sample_data/` (multi-epoch Yamuna benchmark shapefiles)
+  - `rivers/` (reference river centerlines, station grids, negative-control masks, and YAML configs)
+  - `outputs/` (tracked QA summary tables and verification figures)
+
+are licensed under the **Creative Commons Attribution-ShareAlike 4.0
+International** license (**CC BY-SA 4.0**).
+
+Full legal text:
+https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+Human-readable summary (not a substitute for the license):
+https://creativecommons.org/licenses/by-sa/4.0/
+
+You are free to:
+  1. **Share** — copy and redistribute the material in any medium or format
+     for any purpose, even commercially.
+  2. **Adapt** — remix, transform, and build upon the material for any
+     purpose, even commercially.
+
+Under the following terms:
+  1. **Attribution** — You must give appropriate credit to Raihan Ahmad Khan
+     and RiverAnalysisTool (see `CITATION.cff` and `NOTICE`), provide a link
+     to the license (`https://creativecommons.org/licenses/by-sa/4.0/`), and
+     indicate if changes were made. You may do so in any reasonable manner,
+     but not in any way that suggests the licensor endorses you or your use.
+  2. **ShareAlike** — If you remix, transform, or build upon the material,
+     you must distribute your contributions under the same license
+     (**CC BY-SA 4.0**) as the original.
+  3. **No additional restrictions** — You may not apply legal terms or
+     technological measures that legally restrict others from doing anything
+     the license permits.
+
+Note on Source Code vs. Data
+----------------------------
+All software source code, Python modules, scripts, and ArcGIS Pro toolbox
+definitions in this repository are licensed separately under the **GNU Affero
+General Public License v3.0 (AGPL-3.0-only)** — see `LICENSE` and `NOTICE`.

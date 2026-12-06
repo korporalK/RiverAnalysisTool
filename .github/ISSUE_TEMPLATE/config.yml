@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation Site (ArcGIS Pro Tools, CLI & Python API)
+    url: https://korporalk.github.io/RiverAnalysisTool/
+    about: Browse all 7 tools, 119 searchable parameters, Cloud STAC setup, and troubleshooting guides before opening an issue.
+  - name: Security Vulnerability Reporting
+    url: https://github.com/korporalK/RiverAnalysisTool/security/advisories/new
+    about: Do not open public issues for security vulnerabilities. Report them privately here.
+  - name: Contributing Guide & License Terms
+    url: https://github.com/korporalK/RiverAnalysisTool/blob/main/CONTRIBUTING.md
+    about: Review workflow, test requirements, AGPL-3.0 (code), and CC BY-SA 4.0 (data/docs) guidelines.

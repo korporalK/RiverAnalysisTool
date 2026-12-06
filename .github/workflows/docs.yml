@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -27,18 +30,40 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install test runner
+        run: python -m pip install --upgrade pip && pip install pytest
+
+      - name: Verify documentation site build and links
+        run: pytest tests/test_docs_site_build.py -v
+
       - name: Build Esri Calcite / ArcGIS Pro documentation site
         run: python scripts/build_docs_site.py --out _site
 
+      - name: Verify generated site entrypoint and assets
+        run: |
+          python -c "
+          from pathlib import Path
+          site = Path('_site')
+          index = (site / 'index.html').read_text(encoding='utf-8')
+          assert (site / '.nojekyll').is_file(), '.nojekyll missing'
+          assert 'RiverAnalysisTool' in index, 'Missing brand title in index.html'
+          assert 'tools/index.html' in index, 'Missing tools/index.html link in index.html'
+          assert (site / 'assets/search-index.json').is_file(), 'search-index.json missing'
+          print('Docs site sanity check passed.')
+          "
+
       - name: Setup GitHub Pages
+        if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
           path: "_site"
 
   deploy:
+    if: github.event_name != 'pull_request'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

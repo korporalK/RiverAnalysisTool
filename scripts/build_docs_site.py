@@ -437,8 +437,8 @@ def render_page(
         </nav>
         {body_html}
         <footer class="docs-footer">
-          <span>RiverAnalysisTool v1.0.0 &middot; Esri Calcite / ArcGIS Pro Geoprocessing Reference</span>
-          <span><a href="{site_root}changelog.html">Changelog</a> &middot; <a href="{site_root}roadmap.html">Roadmap</a> &middot; <a href="{GITHUB_REPO_URL}" target="_blank" rel="noopener">Repository</a></span>
+          <span>RiverAnalysisTool v1.0.0 &middot; Code: <a href="{GITHUB_REPO_URL}/blob/main/LICENSE" target="_blank" rel="noopener">AGPL-3.0</a> &middot; Data &amp; Docs: <a href="{GITHUB_REPO_URL}/blob/main/LICENSE-DATA" target="_blank" rel="noopener">CC BY-SA 4.0</a> &middot; <a href="{GITHUB_REPO_URL}/blob/main/NOTICE" target="_blank" rel="noopener">Attribution &amp; Notice</a></span>
+          <span><a href="{site_root}changelog.html">Changelog</a> &middot; <a href="{site_root}roadmap.html">Roadmap</a> &middot; <a href="{GITHUB_REPO_URL}/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a> &middot; <a href="{GITHUB_REPO_URL}/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a> &middot; <a href="{GITHUB_REPO_URL}" target="_blank" rel="noopener">Repository</a></span>
         </footer>
       </article>
     </main>
