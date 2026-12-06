@@ -870,7 +870,6 @@ pre code {
   color: var(--calcite-color-text-2);
   margin: 0 0 24px;
   line-height: 1.62;
-  max-width: 72ch;
 }
 
 .tool-meta-bar {
@@ -933,15 +932,6 @@ pre code {
 
 .docs-content p {
   margin: 0 0 14px;
-}
-
-.docs-content > p,
-.docs-content > ul,
-.docs-content > ol,
-.tool-summary-block p,
-.pathway-panel > p,
-.code-tab-panel > p {
-  max-width: 76ch;
 }
 
 .docs-content ul, .docs-content ol {
@@ -1051,7 +1041,6 @@ pre code {
   margin: 0 0 20px;
   font-size: 15.5px;
   color: rgba(255, 255, 255, 0.93);
-  max-width: 780px;
 }
 
 .hero-river-svg {
