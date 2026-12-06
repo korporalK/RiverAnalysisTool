@@ -61,14 +61,22 @@ See [docs/REPO_STRUCTURE_AND_DATA_LAYOUT.md](docs/REPO_STRUCTURE_AND_DATA_LAYOUT
 
 ---
 
-## Quick Start
+## Download, Installation & Quick Start
+
+### Download & Distribution Channels
+
+- **ArcGIS Pro Users:** Download the self-contained `RiverAnalysisTool-ArcGISPro-v*.zip` bundle from [GitHub Releases](https://github.com/korporalK/RiverAnalysisTool/releases) (includes `RiverAnalysisTools.pyt`, all 8 `.pyt.xml` help files, `src/river_analysis/`, runtime scripts, `sample_data/`, and setup scripts).
+- **Python & CLI Users:** Install directly via `pip install "river-analysis[ml] @ git+https://github.com/korporalK/RiverAnalysisTool.git"`, download the release `.whl`/`.tar.gz` from GitHub Releases, or create the Conda environment via `conda env create -f environment.yml`.
+- **Supported Formats & CRS:** Vectors in GeoPackage (`.gpkg`), File Geodatabase (`.gdb`), Shapefile (`.shp` and `.zip`/`.shp.zip`), GeoJSON, FlatGeobuf (`.fgb`), KML/KMZ, GeoParquet, GML, GPX, and SpatiaLite; tables in `.csv`, `.tsv`, `.json`, `.xlsx`, `.parquet`, and `.gpkg`/`.gdb` tables. Geographic (`EPSG:4326`) and Web Mercator (`EPSG:3857`) inputs auto-project to local metric UTM with automatic 2D (`Z`/`M`) normalization.
 
 ### Option A: Open-Source Python Library & CLI (`river_analysis` — Zero ArcPy)
 
 Requires Python **3.9–3.13** with GDAL (`osgeo.gdal` / `osgeo.ogr`) and scientific Python dependencies (`numpy`, `scipy`, `pandas`, `shapely`, `pyproj`, `scikit-learn`, `matplotlib`, `click`).
 
 ```bash
-pip install -e ".[ml,dev]"
+git clone https://github.com/korporalK/RiverAnalysisTool.git
+cd RiverAnalysisTool
+pip install -e ".[ml,excel,dev]"
 river-analysis doctor                  # Pre-flight check (packages, GDAL drivers, write access)
 river-analysis doctor --check-network  # Also verify public STAC endpoints
 river-analysis --help
@@ -117,6 +125,14 @@ python scripts/run_toolbox_cli.py bank-change --use-headless `
 ```
 
 Full ArcGIS Pro, GUI layout, Environments & CLI guide: [docs/user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md](docs/user_guide/ARCGIS_PRO_TOOLBOX_GUIDE.md).
+
+### Option C: Getting Started Using an AI Agent (Antigravity, Claude Code, Codex)
+
+Paste this bootstrap prompt into a fresh agent session before even cloning the repo (full guide, global skill registration & task prompts at **[ai-agents.html](https://korporalk.github.io/RiverAnalysisTool/ai-agents.html)**):
+
+```text
+Clone https://github.com/korporalK/RiverAnalysisTool.git into ./RiverAnalysisTool, read AGENTS.md and .agents/skills/river-analysis/SKILL.md, set up Python + GDAL (`pip install -e "./RiverAnalysisTool[ml]"`), run `river-analysis doctor --check-network`, and run the Part 2-3 sample workflow on `sample_data/`.
+```
 
 ---
 
@@ -228,11 +244,12 @@ pytest -v tests/test_pylib_zero_arcpy.py tests/test_native_config_and_ux.py test
 pytest -v tests/test_utils_config.py tests/test_utils_crs.py tests/test_nogee_pipeline.py tests/test_runtime_and_logging.py
 ```
 
-To rebuild the Word/PDF user manual or tidy untracked root clutter safely:
+To build the documentation site locally, build release archives, or tidy untracked root clutter safely:
 ```powershell
-python scripts/build_documentation.py
-pwsh -NoProfile -File scripts/maintenance/organize_local_assets.ps1            # Dry-run preview (default)
-pwsh -NoProfile -File scripts/maintenance/organize_local_assets.ps1 -Execute   # Refuses if ArcGISPro/python is active
+python scripts/build_docs_site.py --out _site                                # Static Calcite web docs
+python scripts/package_release.py --with-python-dist                         # ArcGIS Pro .zip + .whl + SHA256SUMS
+pwsh -NoProfile -File scripts/maintenance/organize_local_assets.ps1          # Dry-run preview (default)
+pwsh -NoProfile -File scripts/maintenance/organize_local_assets.ps1 -Execute # Refuses if ArcGISPro/python is active
 ```
 
 ---

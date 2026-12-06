@@ -281,13 +281,13 @@ def compute_morphometrics(
     families plus `Normal_Width_m` on `transects` (or writes to `out_transects`).
     """
     t_vl = read_vector(transects, layer=transects_layer)
-    if not t_vl.is_projected:
-        raise ValueError("Input transects must be in a Projected Coordinate System (PCS).")
     i_vl = read_vector(intersects, layer=intersects_layer, target_crs=t_vl.crs)
 
     [t_vl, i_vl], crs_info = reproject_layers_if_web_mercator(
         [t_vl, i_vl], context_label="Tool 2.3 (compute_morphometrics)"
     )
+    if not t_vl.is_projected:
+        raise ValueError("Input transects must be in a Projected or Geographic Coordinate System.")
 
     t_cols = list(t_vl.records[0].keys()) if t_vl.records else []
     t_tid_col = _find_col(t_cols, ["TransectID", "Transect_ID", "TransectId"], "transect")

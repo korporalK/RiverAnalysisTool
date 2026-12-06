@@ -62,8 +62,8 @@ pipe.summarize(chg.transects_path, forecast_result=fc)
 
 ## Cross-Cutting Conventions
 
-- **Vector path syntax:** `river_analysis.io` accepts `data.gpkg/layer`, `data.gpkg|layername=layer`, `data.gdb/layer`, `.shp`, and `.geojson`. ArcGIS Pro's `data.gpkg/main.layer` prefix is normalized automatically.
-- **Projected CRS:** Tools 2.1–3.1 require a Projected Coordinate System; `EPSG:3857` (Web Mercator) inputs are automatically reprojected to local UTM via `DynamicUTMTransformer` so distances and rates are geodetically accurate.
+- **Vector & table compatibility:** `river_analysis.io` reads/writes `.gpkg` (`data.gpkg/layer`, `data.gpkg|layername=layer`, and ArcGIS Pro `main.layer`), `.gdb/layer`, `.sqlite`/`.spatialite`, `.shp` (and zipped `.zip`/`.shp.zip`), `.geojson`, `.fgb`, `.kml`/`.kmz`, `.parquet`, `.gml`, `.gpx`, plus `.csv`/`.tsv`/`.json`/`.xlsx`/`.parquet` tables, and automatically strips `Z`/`M` coordinates to 2D on read.
+- **Automatic UTM CRS:** `EPSG:3857` (Web Mercator) and geographic (`EPSG:4326` / lat-lon) inputs are automatically reprojected to local metric UTM via `DynamicUTMTransformer` so distances and migration rates are geodetically accurate.
 - **Global CLI logging:** Pass `--log-level DEBUG --log-file run.log` before the subcommand (`river-analysis --log-level DEBUG extract ...`).
 
 ## Disclosed References

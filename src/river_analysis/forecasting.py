@@ -1417,7 +1417,7 @@ def forecast_migration(
             return None
         p_str = os.fspath(path)
         container, explicit_layer, driver = split_vector_target(p_str)
-        if explicit_layer is None and driver in ("GPKG", "OpenFileGDB"):
+        if explicit_layer is None and driver in ("GPKG", "OpenFileGDB", "SQLite"):
             return os.path.join(container, default_layer)
         return p_str
 

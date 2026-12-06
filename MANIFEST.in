@@ -1,0 +1,7 @@
+include LICENSE LICENSE-DATA NOTICE CITATION.cff README.md CHANGELOG.md
+recursive-include sample_data *
+recursive-include .agents/skills/river-analysis *
+prune experiments
+prune outputs
+prune GpMessages
+prune local_archive
