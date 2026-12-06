@@ -6,7 +6,7 @@ Concise standards checked during development and `/code-review`.
 
 - Keep `src/river_analysis/` 100% free of `arcpy` imports (`test_pylib_zero_arcpy.py` enforces this via AST checks).
 - Place ArcGIS Pro GUI parameter wiring and `.pyt` adapters exclusively in `toolbox/RiverAnalysisTools.pyt` and engine/pipeline scripts under `scripts/arcpy_engines/` and `scripts/pipelines/`.
-- Any parameter addition or rename in `toolbox/RiverAnalysisTools.pyt` must keep all 7 tools (`119` parameters) synchronized with the 8 `toolbox/RiverAnalysisTools*.pyt.xml` files by re-running `scripts/dev/update_toolbox_metadata.py`.
+- Any parameter addition or rename in `toolbox/RiverAnalysisTools.pyt` must keep every tool parameter synchronized with its `toolbox/RiverAnalysisTools*.pyt.xml` file by running `python scripts/dev/update_toolbox_metadata.py`.
 
 ## 2. Geodetic & Domain Conventions
 
@@ -19,10 +19,11 @@ Concise standards checked during development and `/code-review`.
 - `pyproject.toml` `[project].version` is the single authoritative version string (`0.x.y` alpha until `1.0.0` production release; see `docs/VERSIONING.md`).
 - Packaging (`scripts/dev/package_release.py`) and static docs (`scripts/dev/build_docs_site.py`) must read version dynamically from `pyproject.toml` rather than hardcoding stale versions.
 
-## 4. Documentation & Accessibility
+## 4. Documentation, Plain Language & Accessibility
 
-- Never use emojis inside `docs_site/` HTML/CSS/JS, `toolbox/RiverAnalysisTools*.pyt.xml`, or user manuals; use bundled Esri Calcite UI SVGs (`docs_site/content/icons.json`).
-- Keep `docs_site/` compliant with WCAG 2.1 AA (skip-link, landmarks, `aria-current`, keyboard-navigable tabs, verified contrast ratios, `prefers-reduced-motion`).
+- **Plain Language & User Value:** Write user-facing docs, tooltips, `README.md`, and issue templates for end users—explain what a tool does, what inputs it needs, and what outputs it writes. Omit internal inventory counts (e.g., `"3 parts, 7 tools, 119 parameters"`, `"29-field"`, `"14 regimes"`) and marketing filler (`"Alpha Foundation"`, `"unified platform"`, `"seamless"`) from user-facing headlines, summaries, and tooltips. Keep exact counts only in automated tests or concrete output enumerations.
+- **Single Source of Help:** Edit parameter/tool help in `toolbox/RiverAnalysisTools.pyt` and `scripts/dev/update_toolbox_metadata.py`, then regenerate `.pyt.xml` files and rebuild the site with `scripts/dev/build_docs_site.py`.
+- **Icons & Accessibility:** Never use emojis inside `docs_site/`, `toolbox/RiverAnalysisTools*.pyt.xml`, or user manuals; use bundled Esri Calcite SVGs (`docs_site/content/icons.json`). Keep `docs_site/` compliant with WCAG 2.1 AA (single `<h1>`, skip-link, landmarks, `aria-current`, image `alt` text, and accessible contrast).
 
 ## 5. Testing Discipline
 

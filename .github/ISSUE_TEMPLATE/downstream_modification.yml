@@ -43,7 +43,7 @@ body:
     attributes:
       label: Attribution & License Confirmation
       options:
-        - label: I have retained copyright/attribution notices for Raihan Ahmad Khan and RiverAnalysisTool (code & data).
+        - label: I have retained copyright/attribution notices for Aadil Hamid Ganie, Raihan Ahmad Khan, and RiverAnalysisTool (code & data).
           required: true
         - label: I have marked the modified files/datasets with modification notices under AGPL-3.0 / CC BY-SA 4.0.
           required: true

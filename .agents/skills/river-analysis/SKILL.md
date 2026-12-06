@@ -1,11 +1,11 @@
 ---
 name: river-analysis
-description: Run or troubleshoot the 3-part River Analysis suite via the `river-analysis` CLI, `river_analysis` Python library, or `toolbox/RiverAnalysisTools.pyt` ArcGIS Pro toolbox. Use for satellite river bankline/centerline/polygon extraction (Cloud STAC Sentinel-2/Landsat, M2M, local tiles), bankline change analysis, custom periods, 29-field morphometrics, fluvial regime dynamics, ML/KF migration forecasting, summary tables/insight plots, or environment/credential diagnostics.
+description: Run or troubleshoot the River Analysis suite via the `river-analysis` CLI, `river_analysis` Python library, or `toolbox/RiverAnalysisTools.pyt` ArcGIS Pro toolbox. Use for satellite river bankline/centerline/polygon extraction (Cloud STAC Sentinel-2/Landsat, M2M, local tiles), bankline change analysis, custom periods, planform morphometrics, fluvial regime dynamics, ML/KF migration forecasting, summary tables/insight plots, or environment/credential diagnostics.
 ---
 
 # River Analysis Skill
 
-Canonical workflow for the zero-ArcPy `river_analysis` library, `river-analysis` CLI, and `toolbox/RiverAnalysisTools.pyt` ArcGIS Pro toolbox (Tools 1.1 through 3.2).
+Canonical workflow for the zero-ArcPy `river_analysis` library, `river-analysis` CLI, and `toolbox/RiverAnalysisTools.pyt` ArcGIS Pro toolbox.
 
 ## Pre-Flight
 
@@ -18,7 +18,7 @@ river-analysis doctor --check-network   # when using Cloud STAC (nogee_stac)
 
 Exit code `0` (`Overall status: PASS`) confirms Python, GDAL/OGR drivers (`GPKG`, `OpenFileGDB`, `ESRI Shapefile`, `GeoJSON`), required packages, writable temp storage, and (with `--check-network`) STAC reachability. If `doctor` fails or a run errors, read [`references/troubleshooting.md`](references/troubleshooting.md).
 
-## End-to-End 3-Part Workflow
+## End-to-End Workflow
 
 Execute parts in order; each part produces the layers consumed by the next.
 
@@ -32,15 +32,15 @@ Execute parts in order; each part produces the layers consumed by the next.
    - Run in sequence:
      1. `river-analysis change` (`analyze_bank_change`) -> creates `transects`, `baseline`, `intersects` with migration rates (`NBM`, `EPR`, `LRR`, `WLR`) and widths.
      2. `river-analysis custom-period` (`calculate_custom_period_change`) -> appends pairwise or explicit period `NBM`/`EPR` fields (and `LoD`).
-     3. `river-analysis morphometrics` (`compute_morphometrics`) -> appends all 29 canonical morphodynamic/kinematic fields + `Normal_Width_m`.
+     3. `river-analysis morphometrics` (`compute_morphometrics`) -> appends planform morphodynamic/kinematic fields + `Normal_Width_m`.
      4. `river-analysis dynamics` (`classify_channel_dynamics`) -> appends fluvial regime, stability hazard, and planform mechanism classifications.
-   - Done when: enriched `transects` layer contains bank migration rates, `NBM_*` period fields, 29 morphometric fields, and `Fluvial_Regime_*` / `Stability_Hazard_*` / `Planform_Mech_*` columns.
+   - Done when: enriched `transects` layer contains bank migration rates, `NBM_*` period fields, morphometric fields, and `Fluvial_Regime_*` / `Stability_Hazard_*` / `Planform_Mech_*` columns.
    - Read [`references/analysis.md`](references/analysis.md) for flags, period modes, width-normalized parameterization, and the 29-field schema.
 
 3. **Part 3 — Forecasting & Reporting (Tools 3.1–3.2)**
    - Run `river-analysis forecast` (`forecast_migration`) on `transects` + `intersects` (+ optional `baseline`) to benchmark 6 ML/KF models and project future banklines, centerlines, polygons, 95% CI hazard corridors, and benchmark metrics.
-   - Run `river-analysis summarize` (`generate_summary_statistics` + `generate_insight_plots`) on the enriched `transects` to write all 5 summary tables (CSV and/or `.gpkg`/`.gdb`) and 8 300-DPI PNG insight plots.
-   - Done when: forecast vectors/metrics and all 5 tables + 8 PNGs are written and non-empty.
+   - Run `river-analysis summarize` (`generate_summary_statistics` + `generate_insight_plots`) on the enriched `transects` to write summary tables (CSV and/or `.gpkg`/`.gdb`) and 300-DPI PNG insight plots.
+   - Done when: forecast vectors/metrics and summary tables + PNG plots are written and non-empty.
    - Read [`references/forecasting.md`](references/forecasting.md) for model families, horizons, causal/CQR options, and exact table/figure filenames.
 
 ## Python Orchestration Shortcut

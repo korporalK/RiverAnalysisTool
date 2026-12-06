@@ -1,27 +1,29 @@
 cff-version: 1.2.0
-title: "RiverAnalysisTool: Unified Fluvial Kinematics, Bankline Extraction & Machine Learning Migration Forecasting Platform"
+title: "RiverAnalysisTool: River Bankline Extraction, Migration Analysis, and Channel Forecasting"
 message: >-
   If you use RiverAnalysisTool (software, ArcGIS Pro toolbox, CLI, or bundled
   datasets/benchmarks) in academic research, commercial workflows, or derivative
-  products, please cite both this software and its author as specified below,
+  products, please cite both this software and its authors as specified below,
   and state clearly if you made modifications.
 type: software
 authors:
+  - family-names: Ganie
+    given-names: Aadil Hamid
+    email: aadilhamid3079@gmail.com
   - family-names: Khan
     given-names: Raihan Ahmad
     email: raihanahmadkhan@gmail.com
 repository-code: "https://github.com/korporalK/RiverAnalysisTool"
 url: "https://korporalk.github.io/RiverAnalysisTool/"
 abstract: >-
-  RiverAnalysisTool is a unified 3-Part / 7-Tool fluvial geomorphology platform
-  delivering mathematical and schema parity between a zero-ArcPy open-source
-  Python library and CLI (river_analysis / river-analysis) and an ArcGIS Pro
-  Python Toolbox (RiverAnalysisTools.pyt). It automates multi-temporal
-  Sentinel-2 and Landsat bankline extraction, orthogonal transect migration
-  analysis, 29-field planform morphometrics, physical-LoD channel regime
-  classification, and strictly causal coupled Centerline + Log-Width ML/Kalman
-  migration forecasting with Conformalized Quantile Regression (CQR) uncertainty
-  corridors.
+  RiverAnalysisTool is a river geomorphology platform delivering mathematical and
+  schema parity between a zero-ArcPy open-source Python library and CLI
+  (river_analysis / river-analysis) and an ArcGIS Pro Python Toolbox
+  (toolbox/RiverAnalysisTools.pyt). It automates multi-temporal Sentinel-2 and
+  Landsat bankline extraction, orthogonal transect migration analysis, channel
+  shape morphometrics, physical-LoD channel regime classification, and strictly
+  causal coupled Centerline + Log-Width ML/Kalman migration forecasting with
+  Conformalized Quantile Regression (CQR) uncertainty corridors.
 keywords:
   - fluvial-geomorphology
   - river-migration
@@ -39,6 +41,9 @@ references:
   - type: dataset
     title: "RiverAnalysisTool Bundled River Benchmark & Sample Datasets (CC BY-SA 4.0)"
     authors:
+      - family-names: Ganie
+        given-names: Aadil Hamid
+        email: aadilhamid3079@gmail.com
       - family-names: Khan
         given-names: Raihan Ahmad
         email: raihanahmadkhan@gmail.com

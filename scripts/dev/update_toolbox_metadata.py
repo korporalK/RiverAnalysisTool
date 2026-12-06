@@ -160,7 +160,7 @@ TOOL_SUMMARIES: Dict[str, str] = {
     ),
     "ChannelDynamicsCalculator": (
         "<div><p><b>2.4 Fluvial Regime &amp; Channel Dynamics</b> classifies each transect and time period "
-        "into 14 channel behavior regimes and 5 bank stability hazard levels, flagging outer-bank "
+        "into channel behavior regimes and bank stability hazard ratings, flagging outer-bank "
         "erosion zones (Rc/W between 2.0 and 3.2) and active neck-cutoff threats.</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code> and <code>scratchGDB</code>. "
         "Adds classification fields to the input transects layer in place; ignores <code>extent</code>, "
@@ -1291,16 +1291,16 @@ def build_master_toolbox_xml(tool_count: int = 7) -> str:
     data_id_info = ET.SubElement(root, "dataIdInfo")
     id_citation = ET.SubElement(data_id_info, "idCitation")
     ET.SubElement(id_citation, "resTitle").text = (
-        "RiverAnalysisTools: 3-Part River Extraction, Morphometric Analysis & Migration Forecasting Toolbox"
+        "RiverAnalysisTools: River Extraction, Morphometric Analysis & Migration Forecasting Toolbox"
     )
     ET.SubElement(data_id_info, "idPurp").text = (
-        "ArcGIS Pro 3.x+ toolbox, CLI, and standalone Python library (`river_analysis`) organized into "
-        "3 Parts and 7 Tools: Part 1 extracts river polygons, banklines, and centerlines from free "
-        "Sentinel-2 and Landsat imagery; Part 2 measures historical bank erosion, 29 shape metrics, "
-        "and 14 channel regimes; Part 3 forecasts future migration and outputs summary tables and charts."
+        "ArcGIS Pro 3.x+ toolbox, CLI, and standalone Python library (`river_analysis`): "
+        "Part 1 extracts river polygons, banklines, and centerlines from free "
+        "Sentinel-2 and Landsat imagery; Part 2 measures historical bank erosion, channel shape metrics, "
+        "and fluvial regimes; Part 3 forecasts future migration and outputs summary tables and charts."
     )
     ET.SubElement(data_id_info, "idAbs").text = (
-        f"RiverAnalysisTools contains {tool_count} geoprocessing tools organized into 3 Parts:\n"
+        "RiverAnalysisTools organizes geoprocessing tools into sequential workflow stages:\n"
         "Part 1 - River Bankline & Polygon Extraction:\n"
         "   - 1.1 Automated River Bankline, Polygon & Centerline Extractor (RiverBodyExtractor)\n"
         "Part 2 - Historical Change & Morphometric Analysis:\n"
@@ -1315,7 +1315,7 @@ def build_master_toolbox_xml(tool_count: int = 7) -> str:
         f"Report an Issue / Feature Request: {GITHUB_ISSUES_BASE}/choose\n"
         f"Support & Proofs Guide: {SUPPORT_DOCS_URL}\n"
         "License & Attribution: Code under GNU AGPL-3.0 (LICENSE); bundled datasets & docs under CC BY-SA 4.0 (LICENSE-DATA).\n"
-        "Author: Raihan Ahmad Khan (raihanahmadkhan@gmail.com)"
+        "Authors: Aadil Hamid Ganie (aadilhamid3079@gmail.com), Raihan Ahmad Khan (raihanahmadkhan@gmail.com)"
     )
 
     search_keys = ET.SubElement(data_id_info, "searchKeys")

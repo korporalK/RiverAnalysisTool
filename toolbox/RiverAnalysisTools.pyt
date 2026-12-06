@@ -2,7 +2,7 @@
 # ---------------------------------------------------------------------------
 # RiverAnalysisTools.pyt
 #
-# Master ArcGIS Pro Python Toolbox for RiverAnalysisTool (3 Parts / 7 Tools):
+# Master ArcGIS Pro Python Toolbox for RiverAnalysisTool:
 #   Part 1 - River Bankline & Polygon Extraction:
 #     1.1 Automated River Bankline, Polygon & Centerline Extractor (RiverBodyExtractor)
 #   Part 2 - Historical Change & Morphometric Analysis:
@@ -17,8 +17,9 @@
 # Compatible with Python 3.9 - 3.13, ArcGIS Pro 3.x+, and headless execution
 # via the open-source `river_analysis` library + `utils_arcpy_shim`.
 #
-# Author: Raihan Ahmad Khan
-# Contact: raihanahmadkhan@gmail.com
+# Authors:
+#   Aadil Hamid Ganie (aadilhamid3079@gmail.com)
+#   Raihan Ahmad Khan (raihanahmadkhan@gmail.com)
 # ---------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -1869,9 +1870,9 @@ class Toolbox(object):
         self.alias = "RiverAnalysisTools"
         self.description = (
             "ArcGIS Pro toolbox for river bankline extraction, historical bank change analysis, "
-            "and channel migration forecasting across 3 Parts (7 tools): Part 1 extracts annual "
+            "and channel migration forecasting: Part 1 extracts annual "
             "river polygons, banklines, and centerlines from Sentinel-2 and Landsat imagery; "
-            "Part 2 measures bank erosion, 29 channel shape metrics, and 14 channel regimes; "
+            "Part 2 measures bank erosion, channel shape metrics, and fluvial regimes; "
             "Part 3 forecasts future river positions and generates summary tables and charts."
         )
         self.tools = [

@@ -93,7 +93,7 @@ def read_package_version() -> str:
 def _render_bundle_readme(version: str) -> str:
     return f"""# RiverAnalysisTool v{version} (ArcGIS Pro & Python / CLI Bundle)
 
-Unified 3-Part / 7-Tool fluvial geomorphology platform delivering mathematical and schema parity between the ArcGIS Pro Python Toolbox (`RiverAnalysisTools.pyt`) and the zero-ArcPy open-source Python library and CLI (`river_analysis` / `river-analysis`).
+River bankline extraction, historical migration analysis, and channel forecasting with mathematical and schema parity between the ArcGIS Pro Python Toolbox (`toolbox/RiverAnalysisTools.pyt`) and the zero-ArcPy open-source Python library and CLI (`river_analysis` / `river-analysis`).
 
 - **Live Documentation:** https://korporalk.github.io/RiverAnalysisTool/
 - **Source & Issues:** https://github.com/korporalK/RiverAnalysisTool
@@ -133,17 +133,17 @@ Open this folder in **Antigravity**, **Claude Code**, **OpenAI Codex**, or **Cur
 
 ---
 
-## Included 7 Tools Across 3 Parts
+## Included Tools
 
 | Part | Tool | Purpose |
 | :---: | :--- | :--- |
-| 1 | `1.1 RiverBodyExtractor` | 9-step metric extraction of annual polygons, clean L/R banklines & centerlines |
-| 2 | `2.1 RiverBankChangeAnalysis` | Auto-UTM reprojection, non-crossing transects, NBM, EPR, LRR, WLR |
-| 2 | `2.2 CustomPeriodChangeCalculator` | Pairwise & event-driven sub-period change rates with physical LoD |
-| 2 | `2.3 BanklineMorphometricsCalculator` | 29 scale-invariant morphodynamic & kinematic fields + Normal_Width_m |
-| 2 | `2.4 ChannelDynamicsCalculator` | Physical-LoD 14 fluvial regimes & 5-tier stability hazard scores |
+| 1 | `1.1 RiverBodyExtractor` | Metric extraction of annual river polygons, clean banklines, and centerlines |
+| 2 | `2.1 RiverBankChangeAnalysis` | Auto-UTM reprojection, non-crossing transects, NBM, EPR, LRR, and WLR |
+| 2 | `2.2 CustomPeriodChangeCalculator` | Pairwise and event-driven sub-period change rates with physical LoD |
+| 2 | `2.3 BanklineMorphometricsCalculator` | Planform shape, curvature, velocity, and Normal_Width_m morphometrics |
+| 2 | `2.4 ChannelDynamicsCalculator` | Physical-LoD fluvial regime and bank stability hazard classification |
 | 3 | `3.1 RiverMigrationForecaster` | Strictly causal coupled C+/-W/2 ML/Kalman forecast & CQR uncertainty corridors |
-| 3 | `3.2 RiverSummaryStatistics` | 5 native summary tables & 8 zero-mock 300-DPI diagnostic charts |
+| 3 | `3.2 RiverSummaryStatistics` | Native summary tables and 300-DPI diagnostic charts |
 
 ---
 

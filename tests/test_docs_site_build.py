@@ -267,7 +267,20 @@ def test_responsive_full_width_layout_and_new_pages(built_site: Tuple[Path, Dict
     attr_html = (out_dir / "attribution-and-license.html").read_text(encoding="utf-8")
     assert "AGPL-3.0" in attr_html
     assert "CC BY-SA 4.0" in attr_html
-    assert "Raihan Ahmad Khan" in attr_html
+    for doc_name, content in (
+        ("attribution-and-license.html", attr_html),
+        ("NOTICE", (REPO_ROOT / "NOTICE").read_text(encoding="utf-8")),
+    ):
+        assert "Aadil Hamid Ganie" in content, f"Missing Aadil Hamid Ganie in {doc_name}"
+        assert "Raihan Ahmad Khan" in content, f"Missing Raihan Ahmad Khan in {doc_name}"
+        assert content.index("Aadil Hamid Ganie") < content.index("Raihan Ahmad Khan"), (
+            f"Expected Aadil Hamid Ganie before Raihan Ahmad Khan in {doc_name}"
+        )
+
+    cff_text = (REPO_ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    assert "given-names: Aadil Hamid" in cff_text and "family-names: Ganie" in cff_text
+    assert "given-names: Raihan Ahmad" in cff_text and "family-names: Khan" in cff_text
+    assert cff_text.index("family-names: Ganie") < cff_text.index("family-names: Khan")
 
 
 def test_calcite_icons_and_issue_reporting_everywhere(built_site: Tuple[Path, Dict]) -> None:
@@ -408,7 +421,7 @@ def test_readability_pinned_copy_and_jargon_cleanup(built_site: Tuple[Path, Dict
     assert "<code>dynamic_utm</code>" in t1_html
     assert "`dynamic_utm`" not in t1_html
 
-    # Banned AI filler jargon must not appear in user-facing pages or README
+    # Banned AI filler jargon and low-value count clutter must not appear in user-facing pages or README
     banned = (
         "Alpha Foundation",
         "Declarative River Config",
@@ -416,6 +429,12 @@ def test_readability_pinned_copy_and_jargon_cleanup(built_site: Tuple[Path, Dict
         "Master Executive Summary",
         "zero-mock",
         "Honest Known Limitations",
+        "3 Parts / 7 Tools",
+        "3-Part / 7-Tool",
+        "3 Parts (7 tools)",
+        "119 parameters",
+        "119 searchable parameters",
+        "All 7 Tools",
     )
     readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     for phrase in banned:
