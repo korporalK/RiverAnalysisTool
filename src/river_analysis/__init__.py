@@ -21,9 +21,16 @@ from river_analysis.change import (
     analyze_bank_change,
     calculate_custom_period_change,
 )
+from river_analysis.config import (
+    GeomorphicRegimeConfig,
+    RiverConfig,
+    apply_river_config_overrides,
+    load_river_config,
+    save_river_config,
+)
 from river_analysis.credentials import CredentialsConfig
 from river_analysis.dynamics import classify_channel_dynamics
-from river_analysis.extraction import ExtractionResult, extract_banklines
+from river_analysis.extraction import ExtractionResult, extract_banklines, normalize_source_mode
 from river_analysis.forecasting import ForecastResult, forecast_migration
 from river_analysis.io import VectorLayer, list_layers, read_vector, write_vector
 from river_analysis.morphometrics import MORPHOMETRIC_FIELDS, compute_morphometrics
@@ -41,6 +48,12 @@ __all__ = [
     "collect_environment_diagnostics",
     "run_preflight_checks",
     "CredentialsConfig",
+    "RiverConfig",
+    "GeomorphicRegimeConfig",
+    "load_river_config",
+    "save_river_config",
+    "apply_river_config_overrides",
+    "normalize_source_mode",
     "ExtractionResult",
     "BankChangeResult",
     "ForecastResult",

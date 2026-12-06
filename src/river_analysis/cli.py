@@ -19,7 +19,7 @@ from river_analysis._logging import configure_logging, run_preflight_checks
 from river_analysis.change import analyze_bank_change, calculate_custom_period_change
 from river_analysis.credentials import CredentialsConfig
 from river_analysis.dynamics import classify_channel_dynamics
-from river_analysis.extraction import extract_banklines
+from river_analysis.extraction import extract_banklines, normalize_source_mode
 from river_analysis.forecasting import forecast_migration
 from river_analysis.io import read_vector
 from river_analysis.morphometrics import compute_morphometrics
@@ -64,7 +64,21 @@ class GroupedCommandGroup(click.Group):
                 formatter.write_dl(extra_rows)
 
 
-@click.group(cls=GroupedCommandGroup, help="River Analysis Open-Source CLI (ZERO ArcPy): Part 1 (1.1) -> Part 3 (3.2).")
+def _parse_source_mode_option(ctx: click.Context, param: click.Parameter, value: str) -> str:
+    try:
+        return normalize_source_mode(value)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), ctx=ctx, param=param) from exc
+
+
+@click.group(
+    cls=GroupedCommandGroup,
+    help=(
+        "River Analysis Open-Source CLI (zero ArcPy): end-to-end river bankline extraction "
+        "(Part 1), historical bank change & morphometrics (Part 2), and migration forecasting "
+        "& reporting (Part 3)."
+    ),
+)
 @click.option(
     "--log-level",
     default="INFO",
@@ -79,41 +93,51 @@ def main(log_level: str = "INFO", log_file: Optional[str] = None) -> None:
     configure_logging(level=log_level, log_file=log_file)
 
 
-@main.command("extract", help="Tool 1.1: Extract annual river polygons, banklines, and centerlines via 9-Step Engine.")
-@click.option("--guide", default=None, help="Path to user river guide polyline (.shp, .gpkg, .gdb/layer, .geojson).")
-@click.option("--config", "river_config", default=None, help="River ID or path to declarative config YAML.")
+@main.command(
+    "extract",
+    help=(
+        "Tool 1.1: Extract annual river polygons, left/right banklines, and centerlines "
+        "from Sentinel-2 & Landsat imagery via the 9-Step Polygon-First Engine."
+    ),
+)
+@click.option("--guide", default=None, help="River guide polyline (.shp, .gpkg, .gdb/layer, or .geojson) digitized upstream-to-downstream.")
+@click.option("--config", "river_config", default=None, help="Optional river ID or path to a declarative river configuration YAML.")
 @click.option(
     "--source-mode",
     default="nogee_stac",
     show_default=True,
-    type=click.Choice(["nogee_stac", "m2m_download", "local_tiles"]),
-    help="Sentinel-2 + Landsat imagery acquisition backend.",
+    callback=_parse_source_mode_option,
+    help=(
+        "Imagery source backend: 'nogee_stac' (free public Cloud STAC Sentinel-2 + Landsat infill, no login required), "
+        "'m2m_download' (Copernicus CDSE + USGS M2M), or 'local_tiles' (local GeoTIFF folder). "
+        "Also accepts GUI labels such as 'Cloud STAC (Sentinel-2 & Landsat)'."
+    ),
 )
-@click.option("--start-year", default=2022, type=int, show_default=True, help="First calendar year.")
-@click.option("--end-year", default=None, type=int, help="Last calendar year (defaults to start-year).")
-@click.option("--sensor", default="Auto (Sentinel-2 >=2016, Landsat <2016)", show_default=True, help="Sensor selection rule.")
-@click.option("--buffer-km", default=10.0, type=float, show_default=True, help="Corridor half-width buffer in km.")
-@click.option("--water-offset", default=0.0, type=float, show_default=True, help="MNDWI Otsu threshold offset.")
-@click.option("--min-area-ha", default=1.5, type=float, show_default=True, help="Minimum water polygon area in hectares.")
-@click.option("--out", "out_path", required=True, help="Output GeoPackage (.gpkg) or FileGDB (.gdb) path.")
-@click.option("--out-left-bank", default="Annual_Left_Banks", show_default=True, help="Output Left Bank layer name.")
-@click.option("--out-right-bank", default="Annual_Right_Banks", show_default=True, help="Output Right Bank layer name.")
-@click.option("--out-centerline", default="Annual_Centerlines", show_default=True, help="Output Centerline layer name.")
-@click.option("--out-polygon", default="Annual_River_Polygons", show_default=True, help="Output River Polygon layer name.")
-@click.option("--tiles-dir", default=None, help="Directory of local or pre-downloaded raster tiles.")
-@click.option("--dem", "dem_path", default=None, help="Optional Copernicus GLO-30 / local DEM raster/VRT path.")
+@click.option("--start-year", default=2022, type=int, show_default=True, help="First calendar year to extract.")
+@click.option("--end-year", default=None, type=int, help="Last calendar year to extract (defaults to --start-year).")
+@click.option("--sensor", default="Auto (Sentinel-2 >=2016, Landsat <2016)", show_default=True, help="Optical sensor selection rule.")
+@click.option("--buffer-km", default=10.0, type=float, show_default=True, help="Corridor search half-width around the guide polyline in kilometers.")
+@click.option("--water-offset", default=0.0, type=float, show_default=True, help="Manual offset added to the adaptive MNDWI Otsu water threshold (negative = more water).")
+@click.option("--min-area-ha", default=1.5, type=float, show_default=True, help="Minimum contiguous water polygon area in hectares to retain.")
+@click.option("--out", "out_path", required=True, help="Output GeoPackage (.gpkg) or File Geodatabase (.gdb) path.")
+@click.option("--out-left-bank", default="Annual_Left_Banks", show_default=True, help="Output layer name for extracted left banklines.")
+@click.option("--out-right-bank", default="Annual_Right_Banks", show_default=True, help="Output layer name for extracted right banklines.")
+@click.option("--out-centerline", default="Annual_Centerlines", show_default=True, help="Output layer name for extracted centerlines.")
+@click.option("--out-polygon", default="Annual_River_Polygons", show_default=True, help="Output layer name for extracted river channel polygons.")
+@click.option("--tiles-dir", default=None, help="Directory of local GeoTIFFs or persistent tile cache folder.")
+@click.option("--dem", "dem_path", default=None, help="Optional DEM raster/VRT path (or 'auto_vsicurl' for Copernicus GLO-30) used when --use-dem-barrier is set.")
 @click.option(
     "--use-dem-barrier",
     is_flag=True,
     default=False,
-    help="Enable optional 3D DEM topographic barrier for mountain/gorge rivers (off by default).",
+    help="Enable optional 3D DEM valley-wall barrier for confined mountain/gorge reaches (off by default).",
 )
 @click.option(
     "--raster-storage-mode",
     default="full",
     show_default=True,
     type=click.Choice(["full", "compact", "stream_cleanup"]),
-    help="Raster tile storage mode: full (10-band Int16), compact (2-band Byte), or stream_cleanup (0 MB raster retention).",
+    help="Raster cache retention: 'full' (10-band Int16), 'compact' (2-band Byte), or 'stream_cleanup' (vectorize & delete rasters for ~0 MB disk use).",
 )
 @click.option(
     "--corridor-chunk-km",
@@ -127,22 +151,66 @@ def main(log_level: str = "INFO", log_file: Optional[str] = None) -> None:
     default=99.0,
     type=float,
     show_default=True,
-    help="Stop scanning extra STAC dates once corridor valid coverage reaches this % after >=2 clear scenes.",
+    help="Stop fetching extra STAC dates once corridor valid coverage reaches this percentage after --min-scenes-early-stop clear scenes.",
 )
 @click.option(
     "--resolution-m",
     default="10.0",
     show_default=True,
-    help="Target raster resolution in meters (e.g. 10.0, 20.0, 30.0) or 'adaptive'.",
+    help="Target processing resolution in meters (e.g. 10.0, 20.0, 30.0) or 'adaptive'.",
 )
 @click.option(
     "--min-scenes-early-stop",
     default=2,
     type=int,
     show_default=True,
-    help="Minimum scenes fetched before STAC early-stop coverage check triggers.",
+    help="Minimum clear scenes fetched per tile before STAC early-stop coverage check triggers.",
 )
-@click.option("--credentials-file", default=None, help="Path to api_credentials.json.")
+@click.option(
+    "--season-start",
+    default=None,
+    help="Seasonal imagery window start in MM-DD format (overrides YAML; default: 10-15).",
+)
+@click.option(
+    "--season-end",
+    default=None,
+    help="Seasonal imagery window end in MM-DD format (overrides YAML; default: 11-30).",
+)
+@click.option(
+    "--max-cloud-cover-pct",
+    default=None,
+    type=float,
+    help="Maximum scene cloud cover percentage 0-100 (overrides YAML; default: 60.0).",
+)
+@click.option(
+    "--otsu-rail-min",
+    default=None,
+    type=float,
+    help="Lower bound for adaptive MNDWI Otsu threshold in [-1.0, 1.0] (overrides YAML; default: -0.08).",
+)
+@click.option(
+    "--otsu-rail-max",
+    default=None,
+    type=float,
+    help="Upper bound for adaptive MNDWI Otsu threshold in [-1.0, 1.0] (overrides YAML; default: 0.15).",
+)
+@click.option(
+    "--exclusion-polygons",
+    default=None,
+    help="Optional polygon vector layer (.geojson, .shp, .gpkg/layer, .gdb/layer) of lakes, reservoirs, or oxbows to exclude.",
+)
+@click.option(
+    "--min-channel-clearance-m",
+    default=None,
+    type=float,
+    help="Minimum non-crossing clearance between left and right banklines in meters (overrides YAML; default: 30.0).",
+)
+@click.option(
+    "--export-config-yaml",
+    default=None,
+    help="Optional output path (.yaml) to save the resolved River Configuration for reproducibility.",
+)
+@click.option("--credentials-file", default=None, help="Optional path to api_credentials.json (only needed for CDSE/USGS M2M or optional Planetary Computer key).")
 def cmd_extract(
     guide: Optional[str],
     river_config: Optional[str],
@@ -166,13 +234,28 @@ def cmd_extract(
     early_stop_coverage_pct: float,
     resolution_m: str,
     min_scenes_early_stop: int,
+    season_start: Optional[str],
+    season_end: Optional[str],
+    max_cloud_cover_pct: Optional[float],
+    otsu_rail_min: Optional[float],
+    otsu_rail_max: Optional[float],
+    exclusion_polygons: Optional[str],
+    min_channel_clearance_m: Optional[float],
+    export_config_yaml: Optional[str],
     credentials_file: Optional[str],
 ) -> None:
     creds = CredentialsConfig.resolve(credentials_file=credentials_file)
     eff_chunk_km = None if corridor_chunk_km is None or float(corridor_chunk_km) <= 0.0 else float(corridor_chunk_km)
-    res_arg: Union[float, str] = (
-        "adaptive" if str(resolution_m).strip().lower() == "adaptive" else float(resolution_m)
-    )
+    if str(resolution_m).strip().lower() == "adaptive":
+        res_arg: Union[float, str] = "adaptive"
+    else:
+        try:
+            res_arg = float(resolution_m)
+        except ValueError as exc:
+            raise click.BadParameter(
+                f"Expected a positive number in meters or 'adaptive', got {resolution_m!r}.",
+                param_hint="'--resolution-m'",
+            ) from exc
     res = extract_banklines(
         guide_polyline=guide,
         river_config=river_config,
@@ -196,9 +279,17 @@ def cmd_extract(
         early_stop_coverage_pct=early_stop_coverage_pct,
         target_resolution_m=res_arg,
         min_scenes_early_stop=int(min_scenes_early_stop),
+        season_start=season_start,
+        season_end=season_end,
+        max_cloud_cover_pct=max_cloud_cover_pct,
+        otsu_rail_min=otsu_rail_min,
+        otsu_rail_max=otsu_rail_max,
+        exclusion_polygons=exclusion_polygons,
+        min_channel_clearance_m=min_channel_clearance_m,
+        export_config_yaml=export_config_yaml,
         credentials=creds,
     )
-    click.echo(json.dumps({
+    payload = {
         "output_path": res.output_path,
         "years": res.years,
         "polygon_layer": res.polygon_layer,
@@ -206,17 +297,20 @@ def cmd_extract(
         "right_bank_layer": res.right_bank_layer,
         "centerline_layer": res.centerline_layer,
         "qa_reports": res.qa_reports,
-    }, indent=2))
+    }
+    if res.metadata.get("exported_config_yaml"):
+        payload["exported_config_yaml"] = res.metadata["exported_config_yaml"]
+    click.echo(json.dumps(payload, indent=2))
 
 
-@main.command("change", help="Tool 2.1: Compute baseline, orthogonal transects, and DSAS bank change rates.")
-@click.option("--left-bank", required=True, help="Input multi-year Left Bank vector path.")
-@click.option("--right-bank", required=True, help="Input multi-year Right Bank vector path.")
-@click.option("--date-field", default="DSAS_date", show_default=True, help="Date or year attribute field name.")
-@click.option("--spacing", default="100.0", show_default=True, help="Transect spacing (e.g. 100.0 or '100 Meters').")
-@click.option("--out-transects", required=True, help="Output transects path (.gpkg/layer, .gdb/layer, or .shp).")
-@click.option("--out-baseline", default=None, help="Optional output baseline path.")
-@click.option("--out-intersects", default=None, help="Optional output intersection points path.")
+@main.command("change", help="Tool 2.1: Build a river baseline, cast orthogonal transects, and compute DSAS bank change rates (NBM, EPR, LRR, WLR).")
+@click.option("--left-bank", required=True, help="Multi-year Left Bank polyline layer (.gpkg/layer, .gdb/layer, or .shp).")
+@click.option("--right-bank", required=True, help="Multi-year Right Bank polyline layer (.gpkg/layer, .gdb/layer, or .shp).")
+@click.option("--date-field", default="DSAS_date", show_default=True, help="Attribute field storing survey date (DD/MM/YYYY) or 4-digit year.")
+@click.option("--spacing", default="100.0", show_default=True, help="Along-channel transect spacing in meters (e.g. 100.0 or '100 Meters').")
+@click.option("--out-transects", required=True, help="Output transects layer path (.gpkg/layer, .gdb/layer, or .shp).")
+@click.option("--out-baseline", default=None, help="Optional output baseline layer path.")
+@click.option("--out-intersects", default=None, help="Optional output bank-transect intersection points layer path.")
 def cmd_change(
     left_bank: str,
     right_bank: str,
@@ -245,24 +339,24 @@ def cmd_change(
     }, indent=2))
 
 
-@main.command("custom-period", help="Tool 2.2: Calculate NBM and EPR for custom or pairwise period combinations.")
-@click.option("--transects", required=True, help="Input transects layer.")
-@click.option("--intersects", required=True, help="Input intersection points layer.")
-@click.option("--baseline", required=True, help="Input baseline layer.")
-@click.option("--date-field", default="DSAS_date", show_default=True, help="Date attribute field in intersects.")
+@main.command("custom-period", help="Tool 2.2: Compute Net Bank Movement (NBM) and End Point Rate (EPR) across custom or pairwise time periods.")
+@click.option("--transects", required=True, help="Input transects layer from Tool 2.1.")
+@click.option("--intersects", required=True, help="Input bank-transect intersection points layer from Tool 2.1.")
+@click.option("--baseline", required=True, help="Input river baseline layer from Tool 2.1.")
+@click.option("--date-field", default="DSAS_date", show_default=True, help="Date or year attribute field in the intersects layer.")
 @click.option(
     "--period-mode",
     default="All Possible Pairwise Combinations",
     show_default=True,
-    help="Period pairing mode: consecutive, to_recent, all_pairwise, or full ArcGIS label.",
+    help="Period pairing mode: 'consecutive', 'to_recent', 'all_pairwise', or full descriptive label.",
 )
 @click.option(
     "--period",
     "periods",
     multiple=True,
-    help="Explicit start:end period pair (repeatable, e.g. --period 2013:2022).",
+    help="Explicit start:end year pair (repeatable, e.g. --period 2013:2022 --period 2018:2024).",
 )
-@click.option("--out-transects", default=None, help="Optional output path (defaults to updating input).")
+@click.option("--out-transects", default=None, help="Optional output layer path (defaults to updating the input transects layer in place).")
 def cmd_custom_period(
     transects: str,
     intersects: str,
@@ -274,7 +368,17 @@ def cmd_custom_period(
 ) -> None:
     combos = None
     if periods:
-        combos = [tuple(p.replace(",", ":").split(":", 1)) for p in periods if ":" in p or "," in p]
+        combos = []
+        for p in periods:
+            if ":" in p:
+                combos.append(tuple(p.split(":", 1)))
+            elif "," in p:
+                combos.append(tuple(p.split(",", 1)))
+            else:
+                raise click.BadParameter(
+                    f"Expected 'START:END' (e.g. 2013:2022), got {p!r}.",
+                    param_hint="'--period'",
+                )
     res = calculate_custom_period_change(
         transects=transects,
         intersects=intersects,
@@ -287,12 +391,12 @@ def cmd_custom_period(
     click.echo(json.dumps(res, indent=2))
 
 
-@main.command("morphometrics", help="Tool 2.3: Compute all 29 morphodynamic & kinematic transect parameters.")
-@click.option("--transects", required=True, help="Input transects layer.")
-@click.option("--intersects", required=True, help="Input intersection points layer.")
-@click.option("--baseline", default=None, help="Optional input baseline layer.")
-@click.option("--date-field", default="DSAS_date", show_default=True, help="Date attribute field in intersects.")
-@click.option("--out-transects", default=None, help="Optional output path (defaults to updating input).")
+@main.command("morphometrics", help="Tool 2.3: Compute 29 reach-scale morphodynamic and kinematic parameters per transect.")
+@click.option("--transects", required=True, help="Input transects layer from Tool 2.1 or 2.2.")
+@click.option("--intersects", required=True, help="Input intersection points layer from Tool 2.1.")
+@click.option("--baseline", default=None, help="Optional input river baseline layer.")
+@click.option("--date-field", default="DSAS_date", show_default=True, help="Date or year attribute field in the intersects layer.")
+@click.option("--out-transects", default=None, help="Optional output layer path (defaults to updating the input transects layer in place).")
 def cmd_morphometrics(
     transects: str,
     intersects: str,
@@ -314,10 +418,10 @@ def cmd_morphometrics(
     }, indent=2))
 
 
-@main.command("dynamics", help="Tool 2.4: Classify fluvial regimes, stability hazards, and planform mechanisms.")
-@click.option("--transects", required=True, help="Input transects layer with NBM fields.")
-@click.option("--period-mode", default="All Available NBM Periods (from layer)", show_default=True, help="Period selection mode.")
-@click.option("--out-transects", default=None, help="Optional output path (defaults to updating input).")
+@main.command("dynamics", help="Tool 2.4: Classify fluvial change regimes, erosion hazard zones, and channel adjustment mechanisms.")
+@click.option("--transects", required=True, help="Input transects layer enriched with NBM fields from Tools 2.1-2.3.")
+@click.option("--period-mode", default="All Available NBM Periods (from layer)", show_default=True, help="Period selection mode for regime classification.")
+@click.option("--out-transects", default=None, help="Optional output layer path (defaults to updating the input transects layer in place).")
 def cmd_dynamics(transects: str, period_mode: str, out_transects: Optional[str]) -> None:
     res = classify_channel_dynamics(
         transects=transects,
@@ -327,13 +431,13 @@ def cmd_dynamics(transects: str, period_mode: str, out_transects: Optional[str])
     click.echo(json.dumps(res, indent=2))
 
 
-@main.command("forecast", help="Tool 3.1: Benchmark 6 ML/KF models and project future banklines & hazard corridors.")
-@click.option("--transects", required=True, help="Input transects layer.")
-@click.option("--intersects", required=True, help="Input intersection points layer.")
-@click.option("--baseline", default=None, help="Optional input baseline layer.")
-@click.option("--date-field", default="DSAS_date", show_default=True, help="Date attribute field in intersects.")
-@click.option("--horizons", default="2026;2030;2035;2040;2050", show_default=True, help="Semicolon-separated forecast years.")
-@click.option("--model", "model_family", default="Gradient Boosting (HistGBR)", show_default=True, help="Predictive model architecture.")
+@main.command("forecast", help="Tool 3.1: Benchmark 6 ML/Kalman models and forecast future banklines, polygons, and 95% CI hazard corridors.")
+@click.option("--transects", required=True, help="Input enriched transects layer from Part 2.")
+@click.option("--intersects", required=True, help="Input multi-year intersection points layer from Tool 2.1.")
+@click.option("--baseline", default=None, help="Optional input river baseline layer.")
+@click.option("--date-field", default="DSAS_date", show_default=True, help="Date or year attribute field in the intersects layer.")
+@click.option("--horizons", default="2026;2030;2035;2040;2050", show_default=True, help="Semicolon-separated target forecast years (e.g. '2026;2030;2040').")
+@click.option("--model", "model_family", default="Gradient Boosting (HistGBR)", show_default=True, help="Forecasting model family (e.g. 'Gradient Boosting (HistGBR)', 'Random Forest', 'Extended Kalman Filter (EKF)').")
 @click.option("--out-banklines", default=None, help="Output forecast banklines vector path.")
 @click.option("--out-centerlines", default=None, help="Output forecast centerlines vector path.")
 @click.option("--out-polygons", default=None, help="Output forecast channel polygons vector path.")
@@ -428,11 +532,11 @@ def cmd_forecast(
     }, indent=2))
 
 
-@main.command("summarize", help="Tool 3.2: Generate 5 summary statistics tables and 8 300-DPI insight figures.")
-@click.option("--transects", required=True, help="Input enriched transects layer.")
-@click.option("--out-tables-db", default=None, help="Optional .gpkg or .gdb container for summary tables.")
-@click.option("--out-csv-dir", default=None, help="Optional directory for CSV summary tables.")
-@click.option("--out-figures-dir", default=None, help="Optional directory for 300-DPI PNG insight figures.")
+@main.command("summarize", help="Tool 3.2: Generate 5 summary statistics tables and 8 publication-ready 300-DPI insight figures.")
+@click.option("--transects", required=True, help="Input enriched transects layer from Part 2.")
+@click.option("--out-tables-db", default=None, help="Optional .gpkg or .gdb container to store summary tables.")
+@click.option("--out-csv-dir", default=None, help="Optional output directory for CSV summary tables.")
+@click.option("--out-figures-dir", default=None, help="Optional output directory for 300-DPI PNG insight figures.")
 def cmd_summarize(
     transects: str,
     out_tables_db: Optional[str],

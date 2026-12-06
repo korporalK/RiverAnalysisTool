@@ -13,8 +13,8 @@ import datetime
 import math
 import os
 import re
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from dataclasses import dataclass, field, replace
+from typing import Any, Dict, List, Optional, Sequence, Union
 
 import yaml
 
@@ -251,8 +251,24 @@ def _parse_river_meta(raw: Any) -> RiverMetaConfig:
 def _parse_datum(raw: Any) -> DatumConfig:
     d = _require_dict(raw, "datum")
     cl_path = _require_str(d, "centerline_geojson", "datum")
-    stn_path = _require_str(d, "stations_500m_geojson", "datum")
-    dem_vrt = _require_str(d, "dem_mosaic_vrt", "datum")
+    stn_raw = d.get("stations_500m_geojson")
+    if stn_raw is None:
+        stn_path = ""
+    elif isinstance(stn_raw, str):
+        stn_path = stn_raw
+    else:
+        raise ValueError(
+            f"Field 'datum.stations_500m_geojson' must be a string or null, got {type(stn_raw).__name__}"
+        )
+    dem_raw = d.get("dem_mosaic_vrt")
+    if dem_raw is None:
+        dem_vrt = ""
+    elif isinstance(dem_raw, str):
+        dem_vrt = dem_raw
+    else:
+        raise ValueError(
+            f"Field 'datum.dem_mosaic_vrt' must be a string or null, got {type(dem_raw).__name__}"
+        )
     ref_len = _require_float(d, "reference_ground_length_km", "datum", strictly_greater_than=0.0)
 
     cs_raw = _require_dict(d.get("coordinate_systems"), "datum.coordinate_systems")
@@ -496,3 +512,270 @@ def load_river_config(
         parsed = yaml.safe_load(f)
 
     return validate_river_config_dict(parsed, config_path=cfg_path, repo_root=resolved_root)
+
+
+def build_geomorphic_regimes(
+    raw_regimes: Sequence[Union[GeomorphicRegimeConfig, Dict[str, Any]]],
+    *,
+    default_half_width_m: float = 10_000.0,
+) -> List[GeomorphicRegimeConfig]:
+    """
+    Construct and validate a contiguous list of `GeomorphicRegimeConfig` items
+    from either `GeomorphicRegimeConfig` instances or partial/full dicts.
+    """
+    if not raw_regimes:
+        raise ValueError("geomorphic_regimes must be a non-empty sequence")
+
+    base_hw = max(1500.0, float(default_half_width_m))
+    normalized: List[Dict[str, Any]] = []
+    n_items = len(raw_regimes)
+    for idx, item in enumerate(raw_regimes):
+        if isinstance(item, GeomorphicRegimeConfig):
+            normalized.append(
+                {
+                    "name": item.name,
+                    "station_start_km": item.station_start_km,
+                    "station_end_km": item.station_end_km,
+                    "confinement_type": item.confinement_type,
+                    "corridor_half_width_m": item.corridor_half_width_m,
+                    "max_braid_proximity_m": item.max_braid_proximity_m,
+                    "max_braid_gap_m": item.max_braid_gap_m,
+                    "max_braid_dist_from_guide_m": item.max_braid_dist_from_guide_m,
+                    "macro_loop_departure_ceiling_m": item.macro_loop_departure_ceiling_m,
+                    "closing_longitudinal_m": item.closing_longitudinal_m,
+                    "closing_lateral_m": item.closing_lateral_m,
+                    "max_island_area_m2": item.max_island_area_m2,
+                    "bridge_width_m": item.bridge_width_m,
+                    "step2_max_prox_m": item.step2_max_prox_m,
+                    "is_mountain_gorge": item.is_mountain_gorge,
+                }
+            )
+            continue
+
+        if not isinstance(item, dict):
+            raise ValueError(
+                f"geomorphic_regimes[{idx}] must be a dict or GeomorphicRegimeConfig, got {type(item).__name__}"
+            )
+        d = dict(item)
+        conf_type = d.get("confinement_type", "alluvial")
+        hw_val = d.get("corridor_half_width_m", base_hw)
+        if isinstance(hw_val, bool) or not isinstance(hw_val, (int, float)):
+            raise ValueError(
+                f"Field 'geomorphic_regimes[{idx}].corridor_half_width_m' must be a number, got {type(hw_val).__name__}"
+            )
+        hw = float(hw_val)
+        d.setdefault("name", f"Reach {idx + 1}")
+        if idx == 0:
+            d.setdefault("station_start_km", 0.0)
+        if idx == n_items - 1:
+            d.setdefault("station_end_km", float("inf"))
+        d.setdefault("confinement_type", conf_type)
+        d.setdefault("corridor_half_width_m", hw)
+        d.setdefault("max_braid_proximity_m", max(700.0, 0.25 * hw))
+        d.setdefault("max_braid_gap_m", max(2000.0, 0.5 * hw))
+        d.setdefault("max_braid_dist_from_guide_m", hw)
+        d.setdefault("macro_loop_departure_ceiling_m", hw)
+        d.setdefault("closing_longitudinal_m", 180.0)
+        d.setdefault("closing_lateral_m", 40.0)
+        d.setdefault("max_island_area_m2", 1_500_000.0)
+        d.setdefault("bridge_width_m", 600.0)
+        d.setdefault("step2_max_prox_m", 400.0)
+        d.setdefault("is_mountain_gorge", conf_type == "confined")
+        normalized.append(d)
+
+    return _parse_geomorphic_regimes(normalized)
+
+
+def apply_river_config_overrides(
+    cfg: RiverConfig,
+    *,
+    season_start: Optional[str] = None,
+    season_end: Optional[str] = None,
+    max_cloud_cover_pct: Optional[float] = None,
+    otsu_rail_min: Optional[float] = None,
+    otsu_rail_max: Optional[float] = None,
+    exclusion_polygons: Optional[str] = None,
+    min_channel_clearance_m: Optional[float] = None,
+    geomorphic_regimes: Optional[Sequence[Union[GeomorphicRegimeConfig, Dict[str, Any]]]] = None,
+    default_half_width_m: Optional[float] = None,
+) -> RiverConfig:
+    """
+    Return a new validated `RiverConfig` with any non-None inline parameter
+    overrides applied cleanly on top of `cfg`.
+    """
+    yd = cfg.year_defaults
+    s_start = yd.season_start_mm_dd
+    if season_start is not None and str(season_start).strip():
+        s_start = _validate_mm_dd(str(season_start).strip(), "season_start")
+
+    s_end = yd.season_end_mm_dd
+    if season_end is not None and str(season_end).strip():
+        s_end = _validate_mm_dd(str(season_end).strip(), "season_end")
+
+    cloud = yd.max_cloud_cover_pct
+    if max_cloud_cover_pct is not None:
+        cloud = _require_float(
+            {"max_cloud_cover_pct": max_cloud_cover_pct},
+            "max_cloud_cover_pct",
+            "override",
+            min_val=0.0,
+            max_val=100.0,
+        )
+
+    r_min = float(yd.adaptive_otsu_rails[0])
+    r_max = float(yd.adaptive_otsu_rails[1])
+    if otsu_rail_min is not None:
+        r_min = _require_float(
+            {"otsu_rail_min": otsu_rail_min},
+            "otsu_rail_min",
+            "override",
+            min_val=-1.0,
+            max_val=1.0,
+        )
+    if otsu_rail_max is not None:
+        r_max = _require_float(
+            {"otsu_rail_max": otsu_rail_max},
+            "otsu_rail_max",
+            "override",
+            min_val=-1.0,
+            max_val=1.0,
+        )
+    if not (-1.0 <= r_min < r_max <= 1.0):
+        raise ValueError(
+            f"Adaptive Otsu rails [{r_min}, {r_max}] must satisfy -1.0 <= otsu_rail_min < otsu_rail_max <= 1.0"
+        )
+
+    new_yd = replace(
+        yd,
+        season_start_mm_dd=s_start,
+        season_end_mm_dd=s_end,
+        max_cloud_cover_pct=cloud,
+        adaptive_otsu_rails=[r_min, r_max],
+    )
+
+    sf = cfg.spatial_filters
+    new_min_clr = sf.min_channel_clearance_m
+    if min_channel_clearance_m is not None:
+        new_min_clr = _require_float(
+            {"min_channel_clearance_m": min_channel_clearance_m},
+            "min_channel_clearance_m",
+            "override",
+            min_val=0.0,
+        )
+
+    new_excl = sf.negative_control_masks_geojson
+    if exclusion_polygons is not None and str(exclusion_polygons).strip():
+        new_excl = str(exclusion_polygons).strip()
+
+    new_sf = replace(
+        sf,
+        min_channel_clearance_m=new_min_clr,
+        negative_control_masks_geojson=new_excl,
+    )
+
+    new_regimes = cfg.geomorphic_regimes
+    if geomorphic_regimes is not None:
+        fallback_hw = (
+            float(default_half_width_m)
+            if default_half_width_m is not None
+            else (
+                float(cfg.geomorphic_regimes[0].corridor_half_width_m)
+                if cfg.geomorphic_regimes
+                else 10_000.0
+            )
+        )
+        new_regimes = build_geomorphic_regimes(geomorphic_regimes, default_half_width_m=fallback_hw)
+
+    return replace(
+        cfg,
+        year_defaults=new_yd,
+        spatial_filters=new_sf,
+        geomorphic_regimes=new_regimes,
+    )
+
+
+def river_config_to_dict(cfg: RiverConfig) -> Dict[str, Any]:
+    """Serialize a `RiverConfig` dataclass into a YAML-compatible dictionary."""
+    data: Dict[str, Any] = {
+        "river": {
+            "id": cfg.river.id,
+            "name": cfg.river.name,
+            "basin": cfg.river.basin,
+            "flow_direction": cfg.river.flow_direction,
+            "expected_flow_vector": [float(v) for v in cfg.river.expected_flow_vector],
+            "expected_flow_direction_deg": float(cfg.river.expected_flow_direction_deg),
+        },
+        "datum": {
+            "centerline_geojson": cfg.datum.centerline_geojson,
+            "stations_500m_geojson": cfg.datum.stations_500m_geojson,
+            "dem_mosaic_vrt": cfg.datum.dem_mosaic_vrt,
+            "reference_ground_length_km": float(cfg.datum.reference_ground_length_km),
+            "coordinate_systems": {
+                "base_geographic_epsg": int(cfg.datum.coordinate_systems.base_geographic_epsg),
+                "planar_work_epsg": int(cfg.datum.coordinate_systems.planar_work_epsg),
+                "utm_zones": [int(z) for z in cfg.datum.coordinate_systems.utm_zones],
+            },
+        },
+        "geomorphic_regimes": [
+            {
+                "name": r.name,
+                "station_start_km": float(r.station_start_km),
+                "station_end_km": float("inf") if math.isinf(r.station_end_km) else float(r.station_end_km),
+                "confinement_type": r.confinement_type,
+                "corridor_half_width_m": float(r.corridor_half_width_m),
+                "max_braid_proximity_m": float(r.max_braid_proximity_m),
+                "max_braid_gap_m": float(r.max_braid_gap_m),
+                "max_braid_dist_from_guide_m": float(r.max_braid_dist_from_guide_m),
+                "macro_loop_departure_ceiling_m": float(r.macro_loop_departure_ceiling_m),
+                "closing_longitudinal_m": float(r.closing_longitudinal_m),
+                "closing_lateral_m": float(r.closing_lateral_m),
+                "max_island_area_m2": float(r.max_island_area_m2),
+                "bridge_width_m": float(r.bridge_width_m),
+                "step2_max_prox_m": float(r.step2_max_prox_m),
+                "is_mountain_gorge": bool(r.is_mountain_gorge),
+            }
+            for r in cfg.geomorphic_regimes
+        ],
+        "spatial_filters": {
+            "max_transect_channel_width_m": float(cfg.spatial_filters.max_transect_channel_width_m),
+            "min_channel_clearance_m": float(cfg.spatial_filters.min_channel_clearance_m),
+            "water_density_threshold": float(cfg.spatial_filters.water_density_threshold),
+            "negative_control_masks_geojson": cfg.spatial_filters.negative_control_masks_geojson,
+        },
+        "year_defaults": {
+            "season_start_mm_dd": cfg.year_defaults.season_start_mm_dd,
+            "season_end_mm_dd": cfg.year_defaults.season_end_mm_dd,
+            "max_cloud_cover_pct": float(cfg.year_defaults.max_cloud_cover_pct),
+            "default_sensor": cfg.year_defaults.default_sensor,
+            "adaptive_otsu_rails": [float(v) for v in cfg.year_defaults.adaptive_otsu_rails],
+        },
+    }
+    if cfg.verification_proof_windows:
+        data["verification_proof_windows"] = [
+            {
+                "label": w.label,
+                "lon_min": float(w.lon_min),
+                "lat_min": float(w.lat_min),
+                "lon_max": float(w.lon_max),
+                "lat_max": float(w.lat_max),
+                "description": w.description,
+            }
+            for w in cfg.verification_proof_windows
+        ]
+    return data
+
+
+def save_river_config(cfg: RiverConfig, out_yaml_path: str) -> str:
+    """
+    Write a `RiverConfig` to a reusable YAML file that round-trips cleanly
+    through `load_river_config()`. Returns the absolute output file path.
+    """
+    abs_path = os.path.abspath(str(out_yaml_path))
+    parent = os.path.dirname(abs_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    payload = river_config_to_dict(cfg)
+    with open(abs_path, "w", encoding="utf-8") as f:
+        f.write("# RiverAnalysisTool declarative river configuration\n")
+        yaml.safe_dump(payload, f, sort_keys=False, default_flow_style=False)
+    return abs_path

@@ -69,7 +69,9 @@ from river_analysis.config import (
     RiverMetaConfig,
     SpatialFiltersConfig,
     YearDefaultsConfig,
+    apply_river_config_overrides,
     load_river_config,
+    save_river_config,
 )
 from river_analysis.credentials import CredentialsConfig
 from river_analysis.crs import (
@@ -87,6 +89,59 @@ logger = logging.getLogger(__name__)
 
 TF_4326_TO_3857 = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform
 TF_3857_TO_4326 = pyproj.Transformer.from_crs("EPSG:3857", "EPSG:4326", always_xy=True).transform
+
+
+VALID_SOURCE_MODES = frozenset({"nogee_stac", "m2m_download", "local_tiles"})
+
+
+def normalize_source_mode(source_mode: str) -> str:
+    """
+    Normalize a CLI token, legacy alias, or human-readable ArcGIS Pro dropdown label
+    to a canonical extraction backend (`'nogee_stac'`, `'m2m_download'`, or `'local_tiles'`).
+    """
+    raw = str(source_mode or "").strip()
+    low = raw.lower()
+    if not low:
+        return "nogee_stac"
+
+    if low in {"gee", "google earth engine", "earth engine"} or "google earth engine" in low:
+        raise ValueError(
+            "source_mode='gee' was archived to experiments/legacy/gee_comparison/ as a reference comparison track. "
+            "Supported active Sentinel-2 / Landsat modes are: ['local_tiles', 'm2m_download', 'nogee_stac']."
+        )
+
+    direct_aliases = {
+        "nogee_stac": "nogee_stac",
+        "cloud_stac": "nogee_stac",
+        "stac": "nogee_stac",
+        "cloud stac": "nogee_stac",
+        "cloud stac (sentinel-2 & landsat)": "nogee_stac",
+        "cloud stac - sentinel-2 & landsat (recommended - no token required)": "nogee_stac",
+        "m2m_download": "m2m_download",
+        "direct_download": "m2m_download",
+        "direct download": "m2m_download",
+        "direct download (copernicus cdse + usgs m2m)": "m2m_download",
+        "local_tiles": "local_tiles",
+        "local": "local_tiles",
+        "local imagery": "local_tiles",
+        "local imagery folder": "local_tiles",
+        "local pre-downloaded imagery": "local_tiles",
+        "local pre-downloaded imagery folder": "local_tiles",
+    }
+    if low in direct_aliases:
+        return direct_aliases[low]
+
+    if "cloud stac" in low or "nogee" in low or "stac" in low:
+        return "nogee_stac"
+    if "direct download" in low or "cdse" in low or "m2m" in low:
+        return "m2m_download"
+    if "local" in low:
+        return "local_tiles"
+
+    raise ValueError(
+        f"Unsupported source_mode {source_mode!r}; expected one of {sorted(VALID_SOURCE_MODES)} "
+        "or a supported GUI label (e.g. 'Cloud STAC (Sentinel-2 & Landsat)')."
+    )
 
 
 @dataclass
@@ -770,12 +825,26 @@ def _build_ad_hoc_river_config(guide_path: str, buffer_km: float = 10.0) -> Tupl
         year_defaults=YearDefaultsConfig(
             season_start_mm_dd="10-15",
             season_end_mm_dd="11-30",
-            max_cloud_cover_pct=40.0,
+            max_cloud_cover_pct=60.0,
             default_sensor="SENTINEL_2",
             adaptive_otsu_rails=[-0.08, 0.15],
         ),
     )
     return cfg, guide_wgs, guide_3857
+
+
+def _vector_dataset_exists(path_str: str) -> bool:
+    """Return True if a file, directory, or container/layer vector path exists on disk."""
+    if os.path.exists(path_str):
+        return True
+    norm = path_str.replace("\\", "/")
+    for ext in (".gpkg/", ".gdb/"):
+        idx = norm.lower().find(ext)
+        if idx != -1:
+            container = path_str[: idx + len(ext) - 1]
+            if os.path.exists(container):
+                return True
+    return False
 
 
 def _load_neg_controls(
@@ -786,22 +855,39 @@ def _load_neg_controls(
     nc_rel = cfg.spatial_filters.negative_control_masks_geojson
     if nc_rel:
         nc_path = cfg.resolve_path(nc_rel)
-        if os.path.exists(nc_path):
-            with open(nc_path, "r", encoding="utf-8") as f:
-                gj = json.load(f)
-            for feat in gj.get("features", []):
-                props = feat.get("properties") or {}
+        if _vector_dataset_exists(nc_path):
+            if nc_path.lower().endswith((".geojson", ".json")) and os.path.isfile(nc_path):
+                with open(nc_path, "r", encoding="utf-8") as f:
+                    gj = json.load(f)
+                raw_items = [
+                    (shape(feat["geometry"]), feat.get("properties") or {})
+                    for feat in gj.get("features", [])
+                    if feat.get("geometry") is not None
+                ]
+            else:
+                vl = read_vector(nc_path, target_crs="EPSG:4326")
+                raw_items = [
+                    (geom, rec or {})
+                    for geom, rec in zip(vl.geometries, vl.records)
+                    if geom is not None and not geom.is_empty
+                ]
+            for idx, (gw, props) in enumerate(raw_items):
                 if props.get("exclude_water", True) is False:
                     continue
-                gw = shape(feat["geometry"])
                 if not gw.is_valid:
                     gw = gw.buffer(0)
+                polys = _iter_polygons(gw)
+                if not polys:
+                    continue
+                poly_union = unary_union(polys) if len(polys) > 1 else polys[0]
                 neg_controls.append({
-                    "name": str(props.get("name", "excl")),
-                    "geom_wgs84": gw,
-                    "geom_3857": shp_transform(TF_4326_TO_3857, gw),
-                    "geom_metric": shp_transform(tf_wgs_to_work, gw),
+                    "name": str(props.get("name") or props.get("Name") or f"excl_{idx + 1}"),
+                    "geom_wgs84": poly_union,
+                    "geom_3857": shp_transform(TF_4326_TO_3857, poly_union),
+                    "geom_metric": shp_transform(tf_wgs_to_work, poly_union),
                 })
+        else:
+            logger.warning("Exclusion polygon layer not found; skipping negative-control mask: %s", nc_path)
     excl_union = unary_union([nc["geom_metric"] for nc in neg_controls]) if neg_controls else None
     return neg_controls, excl_union
 
@@ -1607,25 +1693,28 @@ def extract_banklines(
     max_tile_workers: int = 3,
     target_resolution_m: Union[float, str] = 10.0,
     min_scenes_early_stop: int = 2,
+    season_start: Optional[str] = None,
+    season_end: Optional[str] = None,
+    max_cloud_cover_pct: Optional[float] = None,
+    otsu_rail_min: Optional[float] = None,
+    otsu_rail_max: Optional[float] = None,
+    exclusion_polygons: Optional[str] = None,
+    min_channel_clearance_m: Optional[float] = None,
+    geomorphic_regimes: Optional[Sequence[Union[GeomorphicRegimeConfig, Dict[str, Any]]]] = None,
+    export_config_yaml: Optional[str] = None,
 ) -> ExtractionResult:
     """
-    Tool 1.1: Extracts clean multi-year River Polygons, Left/Right banklines,
-    and centerlines using the 9-Step Polygon-First Whole-Corridor Engine (ZERO ArcPy).
+    Tool 1.1: Extract annual River Polygons, Left/Right Banklines, and Centerlines
+    using the 9-Step Polygon-First Whole-Corridor Engine (zero ArcPy).
+
+    River configuration can be supplied via a declarative YAML (`river_config`),
+    inline parameters (`season_start`, `season_end`, `max_cloud_cover_pct`,
+    `otsu_rail_min`, `otsu_rail_max`, `exclusion_polygons`, `min_channel_clearance_m`,
+    `geomorphic_regimes`), or both (inline parameters override YAML values).
+    Set `export_config_yaml` to save the resolved configuration for reuse.
     """
     storage_mode = normalize_raster_storage_mode(raster_storage_mode)
-    mode_aliases = {
-        "direct_download": "m2m_download",
-        "local": "local_tiles",
-    }
-    mode = mode_aliases.get(str(source_mode).strip().lower(), str(source_mode).strip().lower())
-    if mode == "gee":
-        raise ValueError(
-            "source_mode='gee' was archived to experiments/legacy/gee_comparison/ as a reference comparison track. "
-            "Supported active Sentinel-2 / Landsat modes are: ['local_tiles', 'm2m_download', 'nogee_stac']."
-        )
-    valid_modes = {"nogee_stac", "m2m_download", "local_tiles"}
-    if mode not in valid_modes:
-        raise ValueError(f"Unsupported source_mode {source_mode!r}; expected one of {sorted(valid_modes)}")
+    mode = normalize_source_mode(source_mode)
 
     creds = credentials or CredentialsConfig.resolve()
     creds.validate_for_provider(mode)
@@ -1645,6 +1734,24 @@ def extract_banklines(
         cfg, guide_wgs, guide_3857 = _build_ad_hoc_river_config(guide_polyline, buffer_km=buffer_km)
     else:
         raise ValueError("Either `river_config` or `guide_polyline` must be provided.")
+
+    cfg = apply_river_config_overrides(
+        cfg,
+        season_start=season_start,
+        season_end=season_end,
+        max_cloud_cover_pct=max_cloud_cover_pct,
+        otsu_rail_min=otsu_rail_min,
+        otsu_rail_max=otsu_rail_max,
+        exclusion_polygons=exclusion_polygons,
+        min_channel_clearance_m=min_channel_clearance_m,
+        geomorphic_regimes=geomorphic_regimes,
+        default_half_width_m=max(1500.0, float(buffer_km) * 1000.0),
+    )
+
+    exported_cfg_path: Optional[str] = None
+    if export_config_yaml is not None and str(export_config_yaml).strip():
+        exported_cfg_path = save_river_config(cfg, str(export_config_yaml).strip())
+        logger.info("Exported resolved RiverConfig YAML -> %s", exported_cfg_path)
 
     target_out = os.path.abspath(out_path or os.path.join(os.getcwd(), f"{cfg.river.id}_banklines.gpkg"))
     years = list(range(int(start_year), int(end_year) + 1))
@@ -1763,7 +1870,13 @@ def extract_banklines(
                     client_secret=creds.cdse_client_secret,
                 )
                 raw_tif = os.path.join(yr_tiles_dir, f"cdse_s2_{yr}_raw.tif")
-                if cdse.fetch_sentinel2_process_api(bbox, w_start, w_end, raw_tif):
+                if cdse.fetch_sentinel2_process_api(
+                    bbox,
+                    w_start,
+                    w_end,
+                    raw_tif,
+                    max_cloud=int(round(cfg.year_defaults.max_cloud_cover_pct)),
+                ):
                     mask_out = os.path.join(yr_tiles_dir, f"cdse_s2_{yr}_masks.tif")
                     logger.info("[%d] Generating water mask from CDSE Sentinel-2 composite...", yr)
                     compute_water_mask_from_local_raster(
@@ -1909,5 +2022,12 @@ def extract_banklines(
             "min_scenes_early_stop": min_scenes_early_stop,
             "target_resolution_m": target_resolution_m,
             "max_tile_workers": max_tile_workers,
+            "season_start": cfg.year_defaults.season_start_mm_dd,
+            "season_end": cfg.year_defaults.season_end_mm_dd,
+            "max_cloud_cover_pct": float(cfg.year_defaults.max_cloud_cover_pct),
+            "adaptive_otsu_rails": list(cfg.year_defaults.adaptive_otsu_rails),
+            "min_channel_clearance_m": float(cfg.spatial_filters.min_channel_clearance_m),
+            "exclusion_polygons": cfg.spatial_filters.negative_control_masks_geojson,
+            "exported_config_yaml": exported_cfg_path,
         },
     )
