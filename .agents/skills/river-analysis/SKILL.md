@@ -74,3 +74,4 @@ Load only the reference matching your current branch:
 - **Historical Analysis (`change`, `custom-period`, `morphometrics`, `dynamics`, Tools 2.1–2.4):** [`references/analysis.md`](references/analysis.md)
 - **Forecasting & Reporting (`forecast`, `summarize`, Tools 3.1–3.2):** [`references/forecasting.md`](references/forecasting.md)
 - **Diagnostics & Fixes (`doctor`, `check-credentials`, credentials, GeoPackage `main.`, memory/tiling, `GpMessages/`):** [`references/troubleshooting.md`](references/troubleshooting.md)
+- **Google Drive Results Packs (install from Downloads, relink ArcGIS Pro `.aprx`, package results):** [`references/data-packs.md`](references/data-packs.md)

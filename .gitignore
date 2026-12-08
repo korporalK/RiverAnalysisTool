@@ -205,10 +205,14 @@ data_nogee/
 !outputs/**/migration_*/*.json
 !outputs/figures/*.png
 
-# Ensure any geodatabases inside outputs/ remain ignored
+# Ensure any geodatabases, global_v1 runs, and ArcGIS Pro scratch stores inside outputs/ remain ignored
 outputs/**/*.gdb/
 outputs/**/*.gdb
+outputs/global_v1/
+outputs/arcgis_pro/
 
-# Built documentation site and ad-hoc river tile caches
+# Built documentation site, Drive data pack archives, and ad-hoc river tile caches
 _site/
 *_tiles/
+*_DataPack*.zip
+DRIVE_MANIFEST.json

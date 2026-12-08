@@ -36,6 +36,7 @@ _FILE_MARKERS: Dict[str, Tuple[str, ...]] = {
     "test_docs_site_build.py": ("fast", "docs"),
     "test_toolbox_metadata_and_validation.py": ("fast", "toolbox"),
     "test_io_compatibility_and_packaging.py": ("fast", "io"),
+    "test_data_pack.py": ("fast", "io"),
     "test_runtime_and_logging.py": ("fast", "toolbox"),
     "test_utils_config.py": ("fast", "extraction"),
     "test_utils_crs.py": ("fast", "analysis"),

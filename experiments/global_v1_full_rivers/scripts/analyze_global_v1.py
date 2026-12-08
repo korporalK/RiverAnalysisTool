@@ -167,11 +167,17 @@ def _summarize_covered(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def _resolve_global_v1_run_dir(rid: str, year: str = "2022") -> Path:
+    primary = REPO_ROOT / "outputs" / "global_v1" / rid / year
+    legacy = EXP_ROOT / "runs" / rid / year
+    return primary if primary.exists() or not legacy.exists() else legacy
+
+
 def evaluate_river(rid: str, manifest_entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     from river_analysis.config import load_river_config
     from river_analysis.io import read_vector
 
-    run_dir = EXP_ROOT / "runs" / rid / "2022"
+    run_dir = _resolve_global_v1_run_dir(rid, "2022")
     gpkg_path = run_dir / f"{rid}_2022_v1.gpkg"
     meta_path = run_dir / f"{rid}_2022_meta.json"
     if not gpkg_path.exists() or not meta_path.exists():

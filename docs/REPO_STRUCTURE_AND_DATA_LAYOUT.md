@@ -73,12 +73,17 @@ RiverAnalysisTool/
 │
 ├── sample_data/                            # Packaged 4-epoch Yamuna reach (`EPSG:32643`, 2013-2022)
 │
-├── outputs/                                # Tracked lightweight QA tables, migration CSV/GeoJSON & figures
-│   ├── figures/*.png                       # Continental & diagnostic verification figures
-│   ├── tables/*.csv                        # Cross-river parity & remediation CSVs
-│   └── <river_id>/
-│       ├── <year>/tables/*.{csv,json}      # Per-year QA & segment summaries
-│       └── migration_<y1>_<y2>/*.{csv,json,geojson}
+├── outputs/                                # Consolidated outputs: tracked lightweight tables/figures + ignored local .gdb/.gpkg results
+│   ├── figures/*.png                       # Continental & diagnostic verification figures (tracked)
+│   ├── tables/*.csv                        # Cross-river parity & remediation CSVs (tracked)
+│   ├── arcgis_pro/                         # Local ArcGIS Pro workspace store (`River_Migration.gdb`, ignored)
+│   ├── global_v1/                          # Global full-river GeoPackages (`<river>/<year>/<river>_<year>_v1.gpkg`, ignored)
+│   └── <river_id>/                         # Benchmark QA tables & migration summaries (`.csv`/`.json`, tracked)
+│
+├── data/                                   # Unified untracked raw satellite imagery, DEM tiles & caches (gitignored)
+│   ├── tiles/                              # STAC / Sentinel-2 / Landsat corridor tile caches (`<river>_<year>_tiles/`)
+│   ├── dem/                                # Cached Copernicus GLO-30 1-deg DEM tiles & VRT mosaics
+│   └── nogee/                              # Optional standalone No-GEE multi-band tile masks & DEM outputs
 │
 ├── tests/                                  # Unified automated test root (`pytest`)
 │   ├── test_pylib_zero_arcpy.py            # AST zero-ArcPy, credentials & GPKG/GDB end-to-end tests
@@ -105,8 +110,9 @@ RiverAnalysisTool/
 │   ├── figures/                            # Architecture diagrams & validation plots bundled into docs site
 │   └── research/                           # Manuscript blueprints (`PAPER_1*`, `PAPER_2*`), `TECHNICAL_REFERENCE.md`, `EXPERIMENT_LEDGER.md`, `RIVER_BENCHMARK_COMPENDIUM.md`, `audit/`
 │
-└── experiments/                            # Archived experimental/legacy code excluded from pytest & active pipeline
+└── experiments/                            # Archived experimental/legacy code & global benchmark harnesses
     ├── conftest.py                         # `collect_ignore = ["diagnostics"]`
+    ├── global_v1_full_rivers/              # 10-river SWORD configs, centerlines, reports & batch runner -> writes to `outputs/global_v1/`
     ├── diagnostics/                        # 122 archived one-off reach scripts & diagnostic CSVs (`README.md`)
     └── legacy/                             # Retired Stage 0 WorldCover datum, GEE comparison track, unused modules & Ganga splices
         ├── stage0_worldcover_datum/        # Archived `generate_river_static_datum.py`
@@ -117,26 +123,38 @@ RiverAnalysisTool/
 
 ---
 
-## 2. Untracked Local Data, Caches & Archived Clutter
+## 2. Untracked Local Data, Caches & Consolidated Outputs
 
 Heavy binary geospatial datasets, machine-local ArcGIS Pro projects, and secret files remain gitignored in predictable locations:
 
 | Path Pattern | Purpose | Tracked? |
 | :--- | :--- | :--- |
-| `data/<river_id>/<year>/` | Pre-exported multispectral reference tiles & per-year DEM VRTs (`dem/`) | No |
-| `data_nogee/<river_id>/<year>/` | Sentinel-2 STAC COG composites, 10-band stacks & Landsat infills | No |
-| `DEM_Cache/` | Optional Copernicus GLO-30 DEM tiles and regional VRT mosaics | No |
-| `tile_cache/` | Temporary STAC/raster download and resampling cache | No |
-| `outputs/<river_id>/<year>/*.gdb` | Heavy intermediate and final 24-layer File Geodatabases | No |
+| `outputs/global_v1/<river_id>/<year>/*.gpkg` | Global full-river extraction GeoPackages and `*_meta.json` run summaries | No |
+| `outputs/arcgis_pro/River_Migration.gdb` | Default File Geodatabase paired with `River_Migration.aprx` | No |
 | `outputs/**/tables/*.{csv,json}` & `outputs/figures/*.png` | Lightweight QA reports, segment tables, parity metrics & proof figures | **Yes** |
-| `local_archive/` | Archived legacy root `.gdb`s, `.tif`s, `.aprx`/`.lyrx`, `river_inputs-*`, backups & scratch PNGs | No |
-| `scratch/`, `dev_tools/` | Scratch rasters and ad-hoc diagnostic workspaces | No |
-| `River_Migration.aprx` | Active local ArcGIS Pro project (ignored by `.gitignore`) | No |
+| `data/tiles/`, `data/dem/`, `data/nogee/` | Unified local raw satellite tiles, Copernicus GLO-30 DEM tiles & No-GEE raster caches | No |
+| `River_Migration.aprx` | Local ArcGIS Pro project relinked to `toolbox/RiverAnalysisTools.pyt` and `outputs/` | No |
 | `scripts/api_credentials.json` | Private USGS M2M / Copernicus CDSE credentials | **Never tracked** |
 
 ---
 
-## 3. Keeping the Root Clean (`organize_local_assets.ps1`)
+## 3. Sharing & Installing Results Packs via Google Drive
+
+Heavy extracted outputs (`outputs/global_v1/**/*.gpkg`, `outputs/arcgis_pro/River_Migration.gdb`, and `River_Migration.aprx`) exceed GitHub's file limits and are shared separately on Google Drive without raw satellite imagery:
+
+```bash
+# Maintainer: verify and build a compressed Drive Results Pack in dist/
+python scripts/dev/package_data_pack.py --check
+python scripts/dev/package_data_pack.py
+
+# Recipient: auto-detect downloaded ZIP in ~/Downloads, verify SHA-256,
+# extract into outputs/, and relink River_Migration.aprx to local paths
+python scripts/install_data_pack.py
+```
+
+---
+
+## 4. Keeping the Root Clean (`organize_local_assets.ps1`)
 
 Use [`scripts/dev/maintenance/organize_local_assets.ps1`](../scripts/dev/maintenance/organize_local_assets.ps1) whenever stray root `.gdb`, `.tif`, `.aprx`, or backup files accumulate during ArcGIS Pro sessions:
 

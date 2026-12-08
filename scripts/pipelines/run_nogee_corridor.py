@@ -10,11 +10,11 @@ Data Sources (Zero Google Earth Engine Dependency):
     exact BOA_ADD_OFFSET radiometric harmonization + SCL cloud/shadow/cirrus masking
   - USGS Landsat 8/9 C2 L2 (30 m): Microsoft Planetary Computer STAC COGs
     (automatic signed SAS /vsicurl/ void-infill whenever residual S2 voids > 0.1%)
-  - Copernicus GLO-30 DEM (30 m): Local-first `DEM_Cache/` tiles + AWS COG fallback
+  - Copernicus GLO-30 DEM (30 m): Local-first `data/dem/` tiles + AWS COG fallback
   - Water Classification: Local 256-bin corridor-seeded Otsu + 2-tier spatial hysteresis
 
 Outputs isolated into:
-  - `data_nogee/<river>/<year>/tiles/<label>_<year>_nogee_masks.tif`
+  - `data/nogee/<river>/<year>/tiles/<label>_<year>_nogee_masks.tif`
   - `outputs/<river>/<year>/<RiverTitle>_<year>_NoGEE.gdb` (full Step1..Step9 + Diff1..Diff8)
   - `outputs/<river>/<year>/tables/<river>_<year>_nogee_vs_gee_comparison.csv/.json`
   - `outputs/figures/<river>_<year>_nogee_vs_gee_over_raw_water.png`
@@ -299,8 +299,8 @@ def run_nogee_tile_generation(
     seed_radius_m = 600.0 if max_hw >= 15000.0 else 250.0
     corridor_seed_radius_m = 12000.0 if max_hw >= 15000.0 else 4000.0
 
-    tiles_out_dir = os.path.join(REPO_ROOT, "data_nogee", cfg.river.id, str(year), "tiles")
-    dem_out_dir = os.path.join(REPO_ROOT, "data_nogee", cfg.river.id, str(year), "dem")
+    tiles_out_dir = os.path.join(REPO_ROOT, "data", "nogee", cfg.river.id, str(year), "tiles")
+    dem_out_dir = os.path.join(REPO_ROOT, "data", "nogee", cfg.river.id, str(year), "dem")
     cache_dir = os.path.join(REPO_ROOT, "scratch", f"nogee_cache_{cfg.river.id}_{year}")
     os.makedirs(tiles_out_dir, exist_ok=True)
     os.makedirs(dem_out_dir, exist_ok=True)
@@ -774,7 +774,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     cfg = load_river_config(os.path.join(REPO_ROOT, "rivers", args.river, "config.yaml"))
     river_title = join_mod.river_title_from_id(cfg.river.id)
 
-    tiles_dir = os.path.join(REPO_ROOT, "data_nogee", cfg.river.id, str(args.year), "tiles")
+    tiles_dir = os.path.join(REPO_ROOT, "data", "nogee", cfg.river.id, str(args.year), "tiles")
     if not args.skip_ingest:
         tiles_dir = run_nogee_tile_generation(
             cfg=cfg,

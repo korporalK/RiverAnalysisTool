@@ -95,6 +95,16 @@ on `sample_data/`.
 
 Full agent setup and task prompts: [AI Coding Agents Guide](https://korporalk.github.io/RiverAnalysisTool/ai-agents.html).
 
+### Installing Shared Benchmark Results (Google Drive)
+
+If you downloaded a shared **RiverAnalysisTool Results Pack** `.zip` from Google Drive into your `Downloads` folder, place everything into `outputs/` and relink `River_Migration.aprx` automatically by running:
+
+```bash
+python scripts/install_data_pack.py
+```
+
+Or simply tell your AI coding agent: *"I downloaded the RiverAnalysisTool data pack from Drive to Downloads — place it in the right locations."* Then open `River_Migration.aprx` in ArcGIS Pro.
+
 ---
 
 ## Satellite Data, Formats & Configuration

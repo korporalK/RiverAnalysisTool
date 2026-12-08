@@ -171,6 +171,7 @@ def test_enforce_upstream_to_downstream_on_real_ganga_vrt():
     """Verify real Ganga centerline & DEM VRT maintain exact upstream->downstream orientation."""
     cl_path = os.path.join(REPO_ROOT, "rivers", "ganga", "centerline", "ganga_centerline_wgs84.geojson")
     vrt_candidates = [
+        os.path.join(REPO_ROOT, "data", "dem", "dem_corridor_mosaic_21_tiles.vrt"),
         os.path.join(REPO_ROOT, "DEM_Cache", "dem_corridor_mosaic_21_tiles.vrt"),
         r"c:\Attic\Projects\Spatial\RiverAnalysisTool\DEM_Cache\dem_corridor_mosaic_21_tiles.vrt",
     ]

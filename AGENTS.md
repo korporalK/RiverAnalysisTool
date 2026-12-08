@@ -3,6 +3,7 @@
 ## Route by Task
 
 - **Run or troubleshoot the suite** (extraction, bank change, morphometrics, dynamics, forecasting, reporting, `doctor`): read [`.agents/skills/river-analysis/SKILL.md`](.agents/skills/river-analysis/SKILL.md).
+- **Install or package a Google Drive Results Pack** (place Drive download from `Downloads`, relink `River_Migration.aprx`, bundle `outputs/`): read [`.agents/skills/river-analysis/references/data-packs.md`](.agents/skills/river-analysis/references/data-packs.md).
 - **Plan, verify, update toolbox/docs, open PRs, or publish releases**: read [`docs/agents/operations.md`](docs/agents/operations.md).
 - **Code, plain-language docs, versioning, and test markers**: read [`CODING_STANDARDS.md`](CODING_STANDARDS.md).
 - **Domain glossary and canonical field names**: read [`CONTEXT.md`](CONTEXT.md).

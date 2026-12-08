@@ -113,7 +113,11 @@ def _plot_archetype_zooms(manifest_path: Path, out_png: Path) -> None:
 
     fig, axes = plt.subplots(2, 4, figsize=(20, 10), dpi=300)
     for ax, (rid, s0, s1, title) in zip(axes.ravel(), archetypes):
-        gpkg = EXP_ROOT / "runs" / rid / "2022" / f"{rid}_2022_v1.gpkg"
+        gpkg = REPO_ROOT / "outputs" / "global_v1" / rid / "2022" / f"{rid}_2022_v1.gpkg"
+        if not gpkg.exists():
+            legacy_gpkg = EXP_ROOT / "runs" / rid / "2022" / f"{rid}_2022_v1.gpkg"
+            if legacy_gpkg.exists():
+                gpkg = legacy_gpkg
         if not gpkg.exists():
             ax.set_title(f"{title} [pending]")
             ax.axis("off")

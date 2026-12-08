@@ -32,7 +32,7 @@ OPTICAL_BANDS = ("blue", "green", "red", "nir", "swir16")
 _REPO_ROOT = os.path.normpath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
 )
-DEFAULT_DEM_CACHE_DIR = os.path.join(_REPO_ROOT, "DEM_Cache")
+DEFAULT_DEM_CACHE_DIR = os.path.join(_REPO_ROOT, "data", "dem")
 
 GDAL_VSICURL_OPTIONS: Dict[str, str] = {
     "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
