@@ -209,6 +209,7 @@ data_nogee/
 outputs/**/*.gdb/
 outputs/**/*.gdb
 outputs/global_v1/
+outputs/brahmaputra_1996_2026/
 outputs/arcgis_pro/
 
 # Built documentation site, Drive data pack archives, and ad-hoc river tile caches
