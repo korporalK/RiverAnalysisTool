@@ -131,12 +131,17 @@ def load_negative_control_polygons(cfg: RiverConfig) -> List[Dict[str, Any]]:
 
 
 def find_local_dem_vrt(cfg: RiverConfig, year: int) -> Optional[str]:
-    """Finds local Copernicus GLO-30 DEM VRT for `<river>/<year>/dem/` or DEM_Cache."""
+    """Finds local Copernicus GLO-30 DEM VRT for `<river>/<year>/dem/` or `data/dem/`."""
     dem_dir = os.path.join(REPO_ROOT, "data", cfg.river.id, str(year), "dem")
     if os.path.isdir(dem_dir):
         for fn in sorted(os.listdir(dem_dir)):
             if fn.lower().endswith(".vrt"):
                 return os.path.join(dem_dir, fn)
+    fallback_dir = os.path.join(REPO_ROOT, "data", "dem")
+    if os.path.isdir(fallback_dir):
+        for fn in sorted(os.listdir(fallback_dir)):
+            if fn.lower().endswith(".vrt"):
+                return os.path.join(fallback_dir, fn)
     return None
 
 

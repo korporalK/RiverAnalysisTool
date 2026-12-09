@@ -30,6 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 USER_HELPERS: Tuple[str, ...] = (
     "__init__.py",
+    "install_data_pack.py",
     "run_toolbox_cli.py",
     "setup_environment.py",
     "setup_env.bat",

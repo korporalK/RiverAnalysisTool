@@ -369,6 +369,18 @@ def compute_season_window(year: int, season_start: str = "10-15", season_end: st
     return f"{year}-{season_start}", f"{end_yr}-{season_end}"
 
 
+def _landsat_platform_priority(platform: str, dt_str: str) -> int:
+    """Rank Collection-2 Landsat platforms (0: L8/9, 1: L5 or L7 SLC-on, 2: L7 SLC-off)."""
+    plat = str(platform or "").strip().lower()
+    if plat in ("landsat-9", "landsat-8"):
+        return 0
+    if plat == "landsat-5":
+        return 1
+    if plat == "landsat-7":
+        return 1 if (dt_str and dt_str < "2003-05-31") else 2
+    return 3
+
+
 def mask_landsat_qa_pixel(qa_array: np.ndarray) -> np.ndarray:
     invalid_bits = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5)
     return (qa_array.astype(np.int32) & invalid_bits) == 0
@@ -819,6 +831,7 @@ def run_nogee_stac_tile(
     stream_neg_controls: Optional[Sequence[Dict[str, Any]]] = None,
     stream_kernel_radius: Optional[int] = None,
     stream_min_area_m2: float = 15_000.0,
+    sensor_type: Optional[str] = None,
 ) -> Tuple[str, str]:
     """
     Ingests Sentinel-2 L2A STAC COGs + optional Planetary Computer Landsat void infill
@@ -843,39 +856,54 @@ def run_nogee_stac_tile(
 
     http = session or get_stac_http_session()
     grid = compute_snapped_utm_grid(bbox_wgs84, crs_epsg=crs_epsg, res_m=res_m)
-    logger.info(
-        "[STAC %s %d] Grid %dx%d px (%.1fm, %s) | Searching Sentinel-2 L2A (%s..%s, cloud < %.0f%%)...",
-        label,
-        year,
-        grid.width,
-        grid.height,
-        grid.res_m,
-        grid.epsg_str,
-        start_date,
-        end_date,
-        float(max_cloud_pct),
+    _st_low = str(sensor_type or "").strip().lower()
+    use_landsat_primary = (int(year) < 2016) or (
+        "landsat" in _st_low and "sentinel" not in _st_low and "auto" not in _st_low
     )
-    search = _search_s2_stac(
-        bbox_wgs84,
-        start_date,
-        end_date,
-        max_cloud_pct=max_cloud_pct,
-        max_dates=max_dates,
-        session=http,
-    )
-    n_selected_dates = len(search["selected_dates"])
-    n_selected_scenes = sum(len(v) for v in search["scenes_by_date"].values())
-    if n_selected_dates == 0:
-        logger.warning("[STAC %s %d] No Sentinel-2 L2A dates matched search criteria.", label, year)
-    else:
+    if use_landsat_primary:
         logger.info(
-            "[STAC %s %d] Selected %d date(s) (%d scene(s) total, max_dates=%d).",
+            "[STAC %s %d] Primary Landsat C2 L2 mode (%s): skipping S2 search.",
             label,
             year,
-            n_selected_dates,
-            n_selected_scenes,
-            int(max_dates),
+            "pre-2016 epoch" if int(year) < 2016 else f"sensor_type={sensor_type!r}",
         )
+        n_selected_dates = 0
+        n_selected_scenes = 0
+        search = {"selected_dates": [], "scenes_by_date": {}}
+    else:
+        logger.info(
+            "[STAC %s %d] Grid %dx%d px (%.1fm, %s) | Searching Sentinel-2 L2A (%s..%s, cloud < %.0f%%)...",
+            label,
+            year,
+            grid.width,
+            grid.height,
+            grid.res_m,
+            grid.epsg_str,
+            start_date,
+            end_date,
+            float(max_cloud_pct),
+        )
+        search = _search_s2_stac(
+            bbox_wgs84,
+            start_date,
+            end_date,
+            max_cloud_pct=max_cloud_pct,
+            max_dates=max_dates,
+            session=http,
+        )
+        n_selected_dates = len(search["selected_dates"])
+        n_selected_scenes = sum(len(v) for v in search["scenes_by_date"].values())
+        if n_selected_dates == 0:
+            logger.warning("[STAC %s %d] No Sentinel-2 L2A dates matched search criteria.", label, year)
+        else:
+            logger.info(
+                "[STAC %s %d] Selected %d date(s) (%d scene(s) total, max_dates=%d).",
+                label,
+                year,
+                n_selected_dates,
+                n_selected_scenes,
+                int(max_dates),
+            )
 
     corridor_mask = _rasterize_corridor_mask(
         guide_line_3857,
@@ -995,18 +1023,19 @@ def run_nogee_stac_tile(
         for b in OPTICAL_BANDS:
             comp[b] = np.full(shape_2d, np.nan, dtype=np.float32)
 
-    # Planetary Computer Landsat infill if voids remain inside the active river corridor
+    # Planetary Computer Landsat fallback (primary for pre-2016 / explicit Landsat / n_scenes==0, or void-infill)
     if has_corridor:
         missing_pct = float(np.mean(n_obs[corridor_mask] == 0)) * 100.0
     else:
         missing_pct = float(np.mean(n_obs == 0)) * 100.0
-    if enable_landsat_infill and missing_pct >= float(min_corridor_missing_pct):
+    is_primary_landsat = use_landsat_primary or (n_scenes == 0)
+    if is_primary_landsat or (enable_landsat_infill and missing_pct >= float(min_corridor_missing_pct)):
         logger.info(
-            "[STAC %s %d] Corridor void fraction %.2f%% >= %.2f%%; querying Planetary Computer Landsat infill...",
+            "[STAC %s %d] %s (void=%.2f%%); querying Planetary Computer Landsat C2 L2 (5/7/8/9)...",
             label,
             year,
+            "Primary Landsat C2 L2 mode" if is_primary_landsat else "Corridor void infill",
             missing_pct,
-            float(min_corridor_missing_pct),
         )
         try:
             headers = {"Ocp-Apim-Subscription-Key": pc_subscription_key} if pc_subscription_key else {}
@@ -1016,60 +1045,220 @@ def run_nogee_stac_tile(
                     "collections": ["landsat-c2-l2"],
                     "bbox": [float(v) for v in bbox_wgs84],
                     "datetime": f"{start_date}T00:00:00Z/{end_date}T23:59:59Z",
-                    "query": {"platform": {"in": ["landsat-8", "landsat-9"]}, "eo:cloud_cover": {"lt": 40.0}},
-                    "limit": 10,
+                    "query": {
+                        "platform": {"in": ["landsat-9", "landsat-8", "landsat-5", "landsat-7"]},
+                        "eo:cloud_cover": {"lt": float(max_cloud_pct)},
+                    },
+                    "limit": 50,
                 },
                 headers=headers,
                 timeout=30,
             )
             if r.status_code == 200:
-                feats = sorted(
-                    r.json().get("features", []),
-                    key=lambda f: float((f.get("properties") or {}).get("eo:cloud_cover", 100.0)),
-                )[:2]
+                raw_feats = r.json().get("features", [])
+                grouped_ls: Dict[str, Dict[str, Dict[str, Any]]] = {}
+                for feat in raw_feats:
+                    props = feat.get("properties") or {}
+                    dt_str = str(props.get("datetime") or "")[:10]
+                    if not dt_str:
+                        continue
+                    wrs_key = (
+                        f"{props.get('landsat:wrs_path', '')}_{props.get('landsat:wrs_row', '')}".strip("_")
+                        or str(feat.get("id") or "SCENE")
+                    )
+                    plat = str(props.get("platform") or "")
+                    cld = float(props.get("eo:cloud_cover", 100.0))
+                    rank_key = (_landsat_platform_priority(plat, dt_str), cld)
+                    bucket = grouped_ls.setdefault(dt_str, {})
+                    if wrs_key not in bucket:
+                        bucket[wrs_key] = (rank_key, feat)
+                    elif rank_key < bucket[wrs_key][0]:
+                        bucket[wrs_key] = (rank_key, feat)
+
+                ranked_dates_ls = sorted(
+                    grouped_ls.items(),
+                    key=lambda kv: (
+                        min(v[0][0] for v in kv[1].values()),
+                        -len(kv[1]),
+                        float(np.mean([v[0][1] for v in kv[1].values()])),
+                    ),
+                )
                 tok_r = http.get(PC_SAS_TOKEN_URL, headers=headers, timeout=20)
                 sas = tok_r.json().get("token", "") if tok_r.status_code == 200 else ""
-                if feats and sas:
-                    void_m = n_obs == 0
-                    ls_applied = 0
-                    ls_map = (("blue", "blue"), ("green", "green"), ("red", "red"), ("nir", "nir08"), ("swir16", "swir16"))
-                    for feat in feats:
-                        assets = feat.get("assets") or {}
-                        qa_h = (assets.get("qa_pixel") or {}).get("href")
-                        if not qa_h:
-                            continue
-                        sep = "&" if "?" in qa_h else "?"
-                        qa_arr = _warp_cog_to_grid(f"{qa_h}{sep}{sas}", grid, gdal.GRA_NearestNeighbour, src_nodata=1.0, band_name="qa_pixel")
-                        if qa_arr is None:
-                            continue
-                        ok = mask_landsat_qa_pixel(qa_arr) & void_m
-                        del qa_arr
-                        if not np.any(ok):
-                            continue
-                        ls_applied += 1
-                        for bk, pc_k in ls_map:
-                            bh = (assets.get(pc_k) or {}).get("href")
-                            if not bh:
-                                continue
-                            s2 = "&" if "?" in bh else "?"
-                            dn = _warp_cog_to_grid(f"{bh}{s2}{sas}", grid, gdal.GRA_Bilinear, src_nodata=0.0, band_name=bk)
-                            if dn is None:
-                                continue
-                            dn_f = dn.astype(np.float32)
-                            v = ok & np.isfinite(dn_f) & (dn_f > 0.0)
-                            ls_refl = np.clip(dn_f[v] * 0.0000275 - 0.2, 0.0001, 1.0)
-                            if hls_harmonize:
-                                ls_refl = harmonize_landsat_to_s2(ls_refl, bk)
-                            comp[bk][v] = ls_refl
-                        n_obs[ok] = 1
+                ls_map = (("blue", "blue"), ("green", "green"), ("red", "red"), ("nir", "nir08"), ("swir16", "swir16"))
+
+                if ranked_dates_ls and sas:
+                    if is_primary_landsat:
+                        top_pri = min(v[0][0] for _, v in ranked_dates_ls[0][1].items())
+                        ls_max_dates = max(int(max_dates), 6) if top_pri >= 2 else int(max_dates)
+                        ls_min_early = max(int(min_scenes_early_stop), 3) if top_pri >= 2 else max(1, int(min_scenes_early_stop))
+                        ls_per_band: Dict[str, List[np.ndarray]] = {b: [] for b in OPTICAL_BANDS}
+                        ls_cov_mask = np.zeros(shape_2d, dtype=bool)
+                        dates_used = 0
+                        ls_scenes_used = 0
+
+                        for dt_str, bucket in ranked_dates_ls[:ls_max_dates]:
+                            date_ls: Dict[str, List[np.ndarray]] = {b: [] for b in OPTICAL_BANDS}
+                            for _, feat in bucket.values():
+                                assets = feat.get("assets") or {}
+                                qa_h = (assets.get("qa_pixel") or {}).get("href")
+                                if not qa_h:
+                                    continue
+                                sep = "&" if "?" in qa_h else "?"
+                                qa_arr = _warp_cog_to_grid(
+                                    f"{qa_h}{sep}{sas}",
+                                    grid,
+                                    gdal.GRA_NearestNeighbour,
+                                    src_nodata=1.0,
+                                    band_name="qa_pixel",
+                                )
+                                if qa_arr is None:
+                                    continue
+                                ok = mask_landsat_qa_pixel(qa_arr)
+                                del qa_arr
+                                if not np.any(ok):
+                                    continue
+
+                                def _fetch_ls(pair: Tuple[str, str]) -> Tuple[str, Optional[np.ndarray]]:
+                                    bk, pc_k = pair
+                                    bh = (assets.get(pc_k) or {}).get("href")
+                                    if not bh:
+                                        return bk, None
+                                    s2 = "&" if "?" in bh else "?"
+                                    dn = _warp_cog_to_grid(
+                                        f"{bh}{s2}{sas}",
+                                        grid,
+                                        gdal.GRA_Bilinear,
+                                        src_nodata=0.0,
+                                        band_name=bk,
+                                    )
+                                    return bk, dn
+
+                                sc_ls: Dict[str, np.ndarray] = {}
+                                with ThreadPoolExecutor(max_workers=min(len(ls_map), max(1, int(max_workers)))) as pool:
+                                    for bk, dn in pool.map(_fetch_ls, ls_map):
+                                        if dn is not None:
+                                            dn_f = dn.astype(np.float32)
+                                            v = ok & np.isfinite(dn_f) & (dn_f > 0.0)
+                                            out_b = np.full(shape_2d, np.nan, dtype=np.float32)
+                                            ls_refl = np.clip(dn_f[v] * 0.0000275 - 0.2, 0.0001, 1.0)
+                                            if hls_harmonize:
+                                                ls_refl = harmonize_landsat_to_s2(ls_refl, bk)
+                                            out_b[v] = ls_refl
+                                            sc_ls[bk] = out_b
+                                if len(sc_ls) == len(OPTICAL_BANDS):
+                                    ls_scenes_used += 1
+                                    for bk in OPTICAL_BANDS:
+                                        date_ls[bk].append(sc_ls[bk])
+
+                            if date_ls["green"]:
+                                dates_used += 1
+                                dates_scanned += 1
+                                for bk in OPTICAL_BANDS:
+                                    mosaic = _chunked_nanmedian(date_ls[bk])
+                                    date_ls[bk].clear()
+                                    ls_per_band[bk].append(mosaic)
+                                    if bk == "green":
+                                        ls_cov_mask |= np.isfinite(mosaic)
+
+                                cov_pct = (
+                                    100.0 * float(np.mean(ls_cov_mask[corridor_mask]))
+                                    if has_corridor
+                                    else 100.0 * float(np.mean(ls_cov_mask))
+                                )
+                                if (
+                                    early_stop_coverage_pct is not None
+                                    and 0.0 < float(early_stop_coverage_pct) <= 100.0
+                                    and dates_used >= ls_min_early
+                                    and cov_pct >= float(early_stop_coverage_pct)
+                                ):
+                                    logger.info(
+                                        "[STAC %s %d] Landsat early-stop at %.1f%% coverage (%d date(s), %d scene(s)).",
+                                        label,
+                                        year,
+                                        cov_pct,
+                                        dates_used,
+                                        ls_scenes_used,
+                                    )
+                                    break
+
+                        if ls_per_band["green"]:
+                            n_scenes += ls_scenes_used
+                            for arr in ls_per_band["green"]:
+                                n_obs += np.isfinite(arr)
+                            for bk in OPTICAL_BANDS:
+                                comp[bk] = _chunked_nanmedian(ls_per_band[bk])
+                                ls_per_band[bk].clear()
+                        logger.info(
+                            "[STAC %s %d] Primary Landsat C2 L2 composite ready (%d date(s), %d scene(s)).",
+                            label,
+                            year,
+                            dates_used,
+                            ls_scenes_used,
+                        )
+                    else:
+                        infill_feats: List[Dict[str, Any]] = []
+                        for _, bucket in ranked_dates_ls:
+                            for _, feat in sorted(bucket.values(), key=lambda x: x[0]):
+                                infill_feats.append(feat)
+                        infill_feats = infill_feats[:2]
                         void_m = n_obs == 0
-                    logger.info("[STAC %s %d] Applied %d Landsat infill scene(s).", label, year, ls_applied)
+                        ls_applied = 0
+                        for feat in infill_feats:
+                            assets = feat.get("assets") or {}
+                            qa_h = (assets.get("qa_pixel") or {}).get("href")
+                            if not qa_h:
+                                continue
+                            sep = "&" if "?" in qa_h else "?"
+                            qa_arr = _warp_cog_to_grid(
+                                f"{qa_h}{sep}{sas}",
+                                grid,
+                                gdal.GRA_NearestNeighbour,
+                                src_nodata=1.0,
+                                band_name="qa_pixel",
+                            )
+                            if qa_arr is None:
+                                continue
+                            ok = mask_landsat_qa_pixel(qa_arr) & void_m
+                            del qa_arr
+                            if not np.any(ok):
+                                continue
+                            ls_applied += 1
+                            for bk, pc_k in ls_map:
+                                bh = (assets.get(pc_k) or {}).get("href")
+                                if not bh:
+                                    continue
+                                s2 = "&" if "?" in bh else "?"
+                                dn = _warp_cog_to_grid(
+                                    f"{bh}{s2}{sas}",
+                                    grid,
+                                    gdal.GRA_Bilinear,
+                                    src_nodata=0.0,
+                                    band_name=bk,
+                                )
+                                if dn is None:
+                                    continue
+                                dn_f = dn.astype(np.float32)
+                                v = ok & np.isfinite(dn_f) & (dn_f > 0.0)
+                                ls_refl = np.clip(dn_f[v] * 0.0000275 - 0.2, 0.0001, 1.0)
+                                if hls_harmonize:
+                                    ls_refl = harmonize_landsat_to_s2(ls_refl, bk)
+                                comp[bk][v] = ls_refl
+                            n_obs[ok] = 1
+                            void_m = n_obs == 0
+                        logger.info("[STAC %s %d] Applied %d Landsat infill scene(s).", label, year, ls_applied)
                 else:
-                    logger.info("[STAC %s %d] Landsat infill unavailable (scenes=%d, token=%s).", label, year, len(feats), bool(sas))
+                    logger.info(
+                        "[STAC %s %d] Landsat C2 L2 unavailable (dates=%d, token=%s).",
+                        label,
+                        year,
+                        len(ranked_dates_ls),
+                        bool(sas),
+                    )
             else:
-                logger.warning("[STAC %s %d] Landsat infill search returned HTTP %s.", label, year, r.status_code)
+                logger.warning("[STAC %s %d] Landsat C2 L2 search returned HTTP %s.", label, year, r.status_code)
         except Exception as exc:
-            logger.warning("[STAC %s %d] Landsat infill failed: %s", label, year, exc)
+            logger.warning("[STAC %s %d] Landsat C2 L2 failed: %s", label, year, exc)
 
     b2, b3, b4, b8, b11 = comp["blue"], comp["green"], comp["red"], comp["nir"], comp["swir16"]
     with np.errstate(divide="ignore", invalid="ignore"):

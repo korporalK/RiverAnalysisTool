@@ -139,6 +139,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-dates", type=int, default=5, help="Max STAC dates per tile (default: 5)")
     p.add_argument("--barrier-relief-m", type=float, default=30.0, help="DEM HAND barrier relief in m (default: 30.0)")
     p.add_argument("--min-free-gb", type=float, default=5.0, help="Abort safely if free disk < threshold (default: 5.0)")
+    p.add_argument(
+        "--out-root",
+        default=str(REPO_ROOT / "outputs" / "global_v1"),
+        help="Consolidated output root for extracted GeoPackages (default: outputs/global_v1).",
+    )
+    p.add_argument(
+        "--tiles-root",
+        default=str(REPO_ROOT / "data" / "tiles" / "global_v1"),
+        help="Temporary raster/tile cache directory outside outputs/ (default: data/tiles/global_v1).",
+    )
     p.add_argument("--force", action="store_true", help="Re-run even if output GPKG and status=='ok' meta exist")
     return p
 
@@ -159,8 +169,10 @@ def run_batch(args: argparse.Namespace) -> int:
             had_error = True
             continue
 
-        run_dir = EXP_ROOT / "runs" / rid / str(args.year)
-        tiles_dir = run_dir / "tiles"
+        out_root = Path(args.out_root)
+        tiles_root = Path(args.tiles_root)
+        run_dir = out_root / rid / str(args.year)
+        tiles_dir = tiles_root / rid / str(args.year) / "tiles"
         out_path = run_dir / f"{rid}_{args.year}_v1.gpkg"
         meta_path = run_dir / f"{rid}_{args.year}_meta.json"
 

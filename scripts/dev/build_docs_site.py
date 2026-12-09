@@ -770,7 +770,7 @@ flowchart TD
     MODE -- "Local Folder" --> LOC["Local .tif Water Masks<br/>or Multi-Band Rasters"]:::part2
 
     YR -- "Yes" --> S2["Stream 10 m Sentinel-2 L2A<br/>(AWS Earth Search, No Login)"]:::part1
-    YR -- "No (Pre-2016 / Landsat)" --> L8["Stream 30 m Landsat 8/9<br/>(Planetary Computer, No Login)"]:::part1
+    YR -- "No (Pre-2016 / Landsat)" --> L8["Stream 30 m Landsat 5/7/8/9<br/>(Planetary Computer, No Login)"]:::part1
 
     S2 --> GAP{"Cloud / Void &gt;= 2%?"}:::decision
     GAP -- "No" --> EXT["9-Step River Extraction<br/>(Metric UTM)"]:::output
@@ -807,6 +807,7 @@ flowchart TD
         </tbody>
       </table>
     </div>
+    <p><strong>Installing a shared Google Drive Results Pack:</strong> Place a downloaded <code>RiverAnalysisTool_ResultsPack_v*.zip</code> in <code>~/Downloads</code> and run <code>python scripts/install_data_pack.py</code> to verify SHA-256 checksums, unpack results under <code>outputs/</code>, and relink <code>River_Migration.aprx</code> to your local clone.</p>
     <p><strong>Maintainers building a release locally:</strong> Run <code>python scripts/dev/package_release.py --with-python-dist</code> to generate the ArcGIS Pro <code>.zip</code>, Python <code>.whl</code> / <code>.tar.gz</code>, and <code>SHA256SUMS.txt</code> under <code>dist/</code> (automated on version tags via <code>.github/workflows/release.yml</code>).</p>
 
     <h2 id="choose-setup">2. Set Up Your Environment</h2>
@@ -858,7 +859,7 @@ river-analysis --log-level DEBUG --log-file gp_debug.log doctor</code></pre>
       <table>
         <thead><tr><th>Extraction Mode</th><th>Data Source</th><th>Account Required?</th><th>When to Use It</th></tr></thead>
         <tbody>
-          <tr><td><strong>Cloud STAC (Default)</strong><br/><code>nogee_stac</code></td><td>Element 84 Earth Search (Sentinel-2 L2A, 10 m) + Microsoft Planetary Computer (Landsat-8/9 C2 L2, 30 m)</td><td><strong>None</strong> (100% public; optional PC key boosts rate limits)</td><td>Use for almost all runs. Streams only pixels inside your river corridor via <code>/vsicurl/</code>.</td></tr>
+          <tr><td><strong>Cloud STAC (Default)</strong><br/><code>nogee_stac</code></td><td>Element 84 Earth Search (Sentinel-2 L2A, 10 m, 2016+) + Microsoft Planetary Computer (Landsat 5/7/8/9 C2 L2, 30 m, 1996–present with Landsat-7 SLC-off healing)</td><td><strong>None</strong> (100% public; optional PC key boosts rate limits)</td><td>Use for almost all runs. Streams only pixels inside your river corridor via <code>/vsicurl/</code>.</td></tr>
           <tr><td><strong>Direct Download</strong><br/><code>m2m_download</code></td><td>Copernicus Data Space Ecosystem (CDSE) &amp; USGS M2M APIs</td><td>Free CDSE / USGS account</td><td>Use if corporate firewalls block public STAC endpoints or you want local agency scene archives.</td></tr>
           <tr><td><strong>Local Imagery Folder</strong><br/><code>local_tiles</code></td><td>Pre-downloaded multi-band optical GeoTIFFs, 1-band binary water masks (<code>1=water, 0=land</code>), or cached <code>*_masks.tif</code></td><td>None (100% offline)</td><td>Use for offline runs, custom UAV/SAR water masks, or fast re-runs without re-streaming.</td></tr>
         </tbody>
@@ -1603,6 +1604,7 @@ cp -r .agents/skills/river-analysis ~/.claude/skills/</code></pre>
       <div class="calcite-card teal"><h3><code>analysis.md</code></h3><p>Part 2 bank change, custom periods, morphometrics, LoD, and channel regimes.</p></div>
       <div class="calcite-card"><h3><code>forecasting.md</code></h3><p>Part 3 coupled ML/Kalman forecasting, CQR corridors, summary tables, and charts.</p></div>
       <div class="calcite-card teal"><h3><code>troubleshooting.md</code></h3><p><code>river-analysis doctor</code>, credentials, GeoPackage layer names, and <code>GpMessages/</code> logs.</p></div>
+      <div class="calcite-card"><h3><code>data-packs.md</code></h3><p>Install shared Google Drive Results Packs from Downloads and relink <code>River_Migration.aprx</code> paths.</p></div>
     </div>
     """
     return body, toc

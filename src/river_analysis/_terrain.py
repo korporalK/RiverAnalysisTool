@@ -305,7 +305,7 @@ def fetch_or_load_dem(
 ) -> Optional[str]:
     """Retrieves Copernicus GLO-30 tiles or falls back to `local_dem_path`."""
     if cache_dir is None:
-        cache_dir = os.path.join(os.getcwd(), "DEM_Cache")
+        cache_dir = os.path.join(os.getcwd(), "data", "dem")
     os.makedirs(cache_dir, exist_ok=True)
 
     tile_files: List[str] = []

@@ -1096,6 +1096,182 @@ def test_chunk_checkpoint_write_and_resume(tmp_path, monkeypatch):
     assert slice_calls["n"] == 0
 
 
+def test_nogee_stac_historical_landsat5_and_l7_slcoff_median(tmp_path, monkeypatch):
+    """
+    Verify pre-2016 years skip Sentinel-2 search cleanly, support Landsat-5 C2 L2,
+    and heal Landsat-7 SLC-off scan stripes via multi-date median compositing.
+    """
+    import csv as csv_mod
+    import pyproj
+    from shapely.ops import transform as shp_tf
+    from river_analysis import _stac_ingest as stac_mod
+
+    s2_calls = {"n": 0}
+
+    def fail_if_s2_called(*args, **kwargs):
+        s2_calls["n"] += 1
+        raise AssertionError("_search_s2_stac must not be called for year < 2016")
+
+    monkeypatch.setattr(stac_mod, "_search_s2_stac", fail_if_s2_called)
+
+    # Tiny 64x64 grid around Assam Plains (EPSG:32646)
+    bbox = (93.40, 26.60, 93.42, 26.62)
+    guide_wgs = LineString([(93.40, 26.61), (93.42, 26.61)])
+    guide_3857 = shp_tf(pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform, guide_wgs)
+    grid = stac_mod.compute_snapped_utm_grid(bbox, crs_epsg=32646, res_m=30.0)
+    h, w = grid.height, grid.width
+
+    class _FakeResp:
+        def __init__(self, payload, status_code=200):
+            self._payload = payload
+            self.status_code = status_code
+
+        def json(self):
+            return self._payload
+
+    def _make_ls_feature(fid, platform, dt_iso, cloud):
+        return {
+            "id": fid,
+            "properties": {
+                "platform": platform,
+                "datetime": dt_iso,
+                "eo:cloud_cover": cloud,
+                "landsat:wrs_path": "136",
+                "landsat:wrs_row": "041",
+            },
+            "assets": {
+                "qa_pixel": {"href": f"https://example.com/{fid}/qa_pixel.tif"},
+                "blue": {"href": f"https://example.com/{fid}/blue.tif"},
+                "green": {"href": f"https://example.com/{fid}/green.tif"},
+                "red": {"href": f"https://example.com/{fid}/red.tif"},
+                "nir08": {"href": f"https://example.com/{fid}/nir08.tif"},
+                "swir16": {"href": f"https://example.com/{fid}/swir16.tif"},
+            },
+        }
+
+    # --- Case 1: 1996 Landsat-5 ---
+    class _FakeSession1996:
+        def post(self, url, **kwargs):
+            return _FakeResp({"features": [_make_ls_feature("l5_01", "landsat-5", "1996-12-05T04:00:00Z", 5.0)]})
+
+        def get(self, url, **kwargs):
+            return _FakeResp({"token": "sig=fake"})
+
+    # Convert target reflectance to C2 L2 DN: (refl + 0.2) / 0.0000275
+    def _dn(r):
+        return int(round((r + 0.2) / 0.0000275))
+
+    def _fake_warp_1996(href, grid_arg, *args, band_name=None, **kwargs):
+        if band_name == "qa_pixel":
+            return np.zeros((h, w), dtype=np.uint16)
+        arr = np.full((h, w), _dn(0.22), dtype=np.uint16)
+        # Water river stripe across middle rows
+        r0, r1 = max(0, h // 2 - 4), min(h, h // 2 + 5)
+        if band_name in ("green", "blue"):
+            arr[r0:r1, :] = _dn(0.25)
+        elif band_name in ("red", "nir", "swir16"):
+            arr[r0:r1, :] = _dn(0.03)
+        return arr
+
+    monkeypatch.setattr(stac_mod, "_warp_cog_to_grid", _fake_warp_1996)
+    out_96 = tmp_path / "y1996"
+    poly_96, csv_96 = stac_mod.run_nogee_stac_tile(
+        label="test_tile", bbox_wgs84=bbox, crs_epsg=32646,
+        start_date="1996-11-01", end_date="1997-02-28",
+        out_dir=str(out_96), year=1996, guide_line_3857=guide_3857,
+        max_cloud_pct=60.0, max_dates=5, max_workers=2,
+        raster_storage_mode="stream_cleanup", target_resolution_m=30.0,
+        session=_FakeSession1996(),
+    )
+    assert s2_calls["n"] == 0
+    assert os.path.exists(poly_96)
+    rows_96 = list(csv_mod.DictReader(open(csv_96, encoding="utf-8")))
+    assert float(rows_96[0]["missing_pct"]) == 0.0
+    assert int(rows_96[0]["n_scenes"]) == 1
+
+    # --- Case 2: 2012 Landsat-7 SLC-off healing across 3 dates ---
+    class _FakeSession2012:
+        def post(self, url, **kwargs):
+            return _FakeResp({
+                "features": [
+                    _make_ls_feature("l7_d0", "landsat-7", "2012-11-15T04:00:00Z", 4.0),
+                    _make_ls_feature("l7_d1", "landsat-7", "2012-12-01T04:00:00Z", 6.0),
+                    _make_ls_feature("l7_d2", "landsat-7", "2012-12-17T04:00:00Z", 8.0),
+                ]
+            })
+
+        def get(self, url, **kwargs):
+            return _FakeResp({"token": "sig=fake"})
+
+    def _fake_warp_2012(href, grid_arg, *args, band_name=None, **kwargs):
+        # Each date has 1/3 rows flagged as SLC-off fill (qa_pixel bit 0 = 1), shifted by phase
+        phase = 0 if "l7_d0" in href else (1 if "l7_d1" in href else 2)
+        if band_name == "qa_pixel":
+            qa = np.zeros((h, w), dtype=np.uint16)
+            qa[phase::3, :] = 1
+            return qa
+        arr = np.full((h, w), _dn(0.22), dtype=np.uint16)
+        r0, r1 = max(0, h // 2 - 4), min(h, h // 2 + 5)
+        if band_name in ("green", "blue"):
+            arr[r0:r1, :] = _dn(0.25)
+        elif band_name in ("red", "nir", "swir16"):
+            arr[r0:r1, :] = _dn(0.03)
+        return arr
+
+    monkeypatch.setattr(stac_mod, "_warp_cog_to_grid", _fake_warp_2012)
+    out_12 = tmp_path / "y2012"
+    poly_12, csv_12 = stac_mod.run_nogee_stac_tile(
+        label="test_tile", bbox_wgs84=bbox, crs_epsg=32646,
+        start_date="2012-11-01", end_date="2013-02-28",
+        out_dir=str(out_12), year=2012, guide_line_3857=guide_3857,
+        max_cloud_pct=60.0, max_dates=5, max_workers=2,
+        raster_storage_mode="stream_cleanup", target_resolution_m=30.0,
+        session=_FakeSession2012(),
+    )
+    assert s2_calls["n"] == 0
+    assert os.path.exists(poly_12)
+    rows_12 = list(csv_mod.DictReader(open(csv_12, encoding="utf-8")))
+    assert float(rows_12[0]["missing_pct"]) == 0.0
+    assert int(rows_12[0]["n_scenes"]) == 3
+
+    # --- Case 3: Pre-2016 year with enable_landsat_infill=False still uses primary Landsat ---
+    monkeypatch.setattr(stac_mod, "_warp_cog_to_grid", _fake_warp_1996)
+    out_96_noinfill = tmp_path / "y1996_noinfill"
+    poly_96_ni, csv_96_ni = stac_mod.run_nogee_stac_tile(
+        label="test_tile", bbox_wgs84=bbox, crs_epsg=32646,
+        start_date="1996-11-01", end_date="1997-02-28",
+        out_dir=str(out_96_noinfill), year=1996, guide_line_3857=guide_3857,
+        max_cloud_pct=60.0, max_dates=5, max_workers=2,
+        enable_landsat_infill=False,
+        raster_storage_mode="stream_cleanup", target_resolution_m=30.0,
+        session=_FakeSession1996(),
+    )
+    assert s2_calls["n"] == 0
+    assert os.path.exists(poly_96_ni)
+    rows_96_ni = list(csv_mod.DictReader(open(csv_96_ni, encoding="utf-8")))
+    assert float(rows_96_ni[0]["missing_pct"]) == 0.0
+    assert int(rows_96_ni[0]["n_scenes"]) == 1
+
+    # --- Case 4: Year >= 2016 with explicit Landsat sensor_type skips Sentinel-2 ---
+    out_22_ls = tmp_path / "y2022_landsat"
+    poly_22_ls, csv_22_ls = stac_mod.run_nogee_stac_tile(
+        label="test_tile", bbox_wgs84=bbox, crs_epsg=32646,
+        start_date="2022-11-01", end_date="2023-02-28",
+        out_dir=str(out_22_ls), year=2022, guide_line_3857=guide_3857,
+        max_cloud_pct=60.0, max_dates=5, max_workers=2,
+        enable_landsat_infill=False,
+        sensor_type="Landsat 8/9 C2 L2 (30m)",
+        raster_storage_mode="stream_cleanup", target_resolution_m=30.0,
+        session=_FakeSession1996(),
+    )
+    assert s2_calls["n"] == 0
+    assert os.path.exists(poly_22_ls)
+    rows_22_ls = list(csv_mod.DictReader(open(csv_22_ls, encoding="utf-8")))
+    assert int(rows_22_ls[0]["n_scenes"]) == 1
+
+
+
+
 
 
 

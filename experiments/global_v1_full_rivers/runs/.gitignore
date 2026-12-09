@@ -1,4 +1,0 @@
-# Keep heavy per-river GPKGs, STAC tile caches, and chunk checkpoints on disk, untracked by git.
-*
-!.gitignore
-!.gitkeep

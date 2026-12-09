@@ -42,7 +42,7 @@ If you fix a bug, tune a river configuration, add a regional benchmark, or modif
      ```bash
      python scripts/dev/update_toolbox_metadata.py
      ```
-   - Never commit secrets (`scripts/api_credentials.json`, API keys, tokens) or large local GIS artifacts (`.gdb/`, `*.aprx`, `data/`, `DEM_Cache/`).
+   - Never commit secrets (`scripts/api_credentials.json`, API keys, tokens) or large local GIS/raster caches (`.gdb/`, `*.aprx`, `data/`).
 
 4. **Run Automated Tests & Verify Documentation Build**
    - Review [`CODING_STANDARDS.md`](CODING_STANDARDS.md), [`CONTEXT.md`](CONTEXT.md), and [`docs/VERSIONING.md`](docs/VERSIONING.md).

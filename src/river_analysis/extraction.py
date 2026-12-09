@@ -1783,7 +1783,17 @@ def extract_banklines(
     qa_reports: Dict[int, Dict[str, Any]] = {}
 
     for yr in years:
-        yr_tiles_dir = tiles_dir or os.path.join(os.path.dirname(target_out), f"{cfg.river.id}_{yr}_tiles")
+        if tiles_dir:
+            yr_tiles_dir = tiles_dir
+        else:
+            out_parent = os.path.dirname(target_out)
+            is_repo_root = os.path.isfile(os.path.join(out_parent, "pyproject.toml")) and os.path.isdir(
+                os.path.join(out_parent, "src", "river_analysis")
+            )
+            if is_repo_root:
+                yr_tiles_dir = os.path.join(out_parent, "data", "tiles", f"{cfg.river.id}_{yr}_tiles")
+            else:
+                yr_tiles_dir = os.path.join(out_parent, f"{cfg.river.id}_{yr}_tiles")
         os.makedirs(yr_tiles_dir, exist_ok=True)
         w_start, w_end = compute_season_window(yr, cfg.year_defaults.season_start_mm_dd, cfg.year_defaults.season_end_mm_dd)
         logger.info("[%d] Season window %s..%s | tile cache dir: %s", yr, w_start, w_end, yr_tiles_dir)
@@ -1844,6 +1854,7 @@ def extract_banklines(
                     stream_neg_controls=neg_controls,
                     stream_kernel_radius=kernel_radius,
                     stream_min_area_m2=min_area_m2,
+                    sensor_type=sensor_type,
                 )
 
             if tile_workers == 1 or len(tiles) == 1:
