@@ -210,6 +210,8 @@ def relink_arcgis_project(aprx_path: Path, repo_root: Path) -> Dict[str, Any]:
                     item["pathHint"] = f"{repo_win}\\outputs\\global_v1"
                     item["pathSaveRelative"] = True
                 elif itype in ("GDB", "RasterFunctionTemplates", "RFxHistory"):
+                    if not cat:
+                        continue
                     norm_cat = _normalize_aprx_workspace_path(cat)
                     if norm_cat.startswith(".\\outputs\\"):
                         rel_target = repo_root / norm_cat[2:].replace("\\", "/")
@@ -330,10 +332,13 @@ def install_data_pack(
                 if not rel or rel == "DRIVE_MANIFEST.json" or not _is_allowed_rel(rel):
                     continue
                 data = zf.read(info.filename)
-                if verify_checksums and rel in expected_hashes and expected_hashes[rel]:
-                    actual = _sha256_bytes(data)
-                    if actual != expected_hashes[rel]:
-                        raise ValueError(f"Checksum mismatch for {rel}: expected {expected_hashes[rel]}, got {actual}")
+                if manifest is not None and verify_checksums:
+                    if rel not in expected_hashes:
+                        raise ValueError(f"Unlisted file not in DRIVE_MANIFEST.json: {rel}")
+                    if expected_hashes[rel]:
+                        actual = _sha256_bytes(data)
+                        if actual != expected_hashes[rel]:
+                            raise ValueError(f"Checksum mismatch for {rel}: expected {expected_hashes[rel]}, got {actual}")
                 planned.append((rel, None if dry_run else data, None))
     elif src.is_dir():
         mpath = src / "DRIVE_MANIFEST.json"
@@ -346,10 +351,13 @@ def install_data_pack(
             rel = _strip_root_prefix(fp.relative_to(src).as_posix())
             if not rel or rel == "DRIVE_MANIFEST.json" or not _is_allowed_rel(rel):
                 continue
-            if verify_checksums and rel in expected_hashes and expected_hashes[rel]:
-                actual = _sha256_file(fp)
-                if actual != expected_hashes[rel]:
-                    raise ValueError(f"Checksum mismatch for {rel}: expected {expected_hashes[rel]}, got {actual}")
+            if manifest is not None and verify_checksums:
+                if rel not in expected_hashes:
+                    raise ValueError(f"Unlisted file not in DRIVE_MANIFEST.json: {rel}")
+                if expected_hashes[rel]:
+                    actual = _sha256_file(fp)
+                    if actual != expected_hashes[rel]:
+                        raise ValueError(f"Checksum mismatch for {rel}: expected {expected_hashes[rel]}, got {actual}")
             planned.append((rel, None, fp))
     else:
         raise ValueError(f"Unsupported data pack source (expected .zip or folder): {src}")

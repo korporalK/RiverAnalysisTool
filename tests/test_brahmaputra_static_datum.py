@@ -142,15 +142,17 @@ def test_brahmaputra_stations_and_dem_vrts():
     )
     assert len(tiles) == 7
 
+    unified_dem = os.path.join(REPO_ROOT, "data", "dem", "brahmaputra_dem_mosaic.vrt")
+    legacy_dem = os.path.join(REPO_ROOT, "DEM_Cache", "brahmaputra_dem_mosaic.vrt")
+    dem_mosaic = unified_dem if os.path.exists(unified_dem) else legacy_dem
     vrt_list = [
-        "DEM_Cache/brahmaputra_dem_mosaic.vrt",
-        "data/brahmaputra_jamuna/2022/dem/brahmaputra_corridor_dem_30m.vrt",
-        "data/brahmaputra_jamuna/2024/dem/brahmaputra_corridor_dem_30m.vrt",
+        dem_mosaic,
+        os.path.join(REPO_ROOT, "data", "brahmaputra_jamuna", "2022", "dem", "brahmaputra_corridor_dem_30m.vrt"),
+        os.path.join(REPO_ROOT, "data", "brahmaputra_jamuna", "2024", "dem", "brahmaputra_corridor_dem_30m.vrt"),
     ]
-    if not all(os.path.exists(os.path.join(REPO_ROOT, rv)) for rv in vrt_list):
+    if not all(os.path.exists(rv) for rv in vrt_list):
         pytest.skip("Local Brahmaputra DEM VRTs not present (raw data purged/not installed)")
-    for rel_vrt in vrt_list:
-        vrt_abs = os.path.join(REPO_ROOT, rel_vrt)
+    for vrt_abs in vrt_list:
         vmin_lon, vmin_lat, vmax_lon, vmax_lat, _, _ = _open_vrt_bounds(vrt_abs)
         for tile in tiles:
             tmin_lon, tmin_lat, tmax_lon, tmax_lat = tile["bbox"]

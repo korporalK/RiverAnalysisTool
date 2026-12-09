@@ -831,6 +831,7 @@ def run_nogee_stac_tile(
     stream_neg_controls: Optional[Sequence[Dict[str, Any]]] = None,
     stream_kernel_radius: Optional[int] = None,
     stream_min_area_m2: float = 15_000.0,
+    sensor_type: Optional[str] = None,
 ) -> Tuple[str, str]:
     """
     Ingests Sentinel-2 L2A STAC COGs + optional Planetary Computer Landsat void infill
@@ -855,11 +856,16 @@ def run_nogee_stac_tile(
 
     http = session or get_stac_http_session()
     grid = compute_snapped_utm_grid(bbox_wgs84, crs_epsg=crs_epsg, res_m=res_m)
-    if int(year) < 2016:
+    _st_low = str(sensor_type or "").strip().lower()
+    use_landsat_primary = (int(year) < 2016) or (
+        "landsat" in _st_low and "sentinel" not in _st_low and "auto" not in _st_low
+    )
+    if use_landsat_primary:
         logger.info(
-            "[STAC %s %d] Pre-Sentinel-2 year (<2016): skipping S2 search and using Landsat C2 L2.",
+            "[STAC %s %d] Primary Landsat C2 L2 mode (%s): skipping S2 search.",
             label,
             year,
+            "pre-2016 epoch" if int(year) < 2016 else f"sensor_type={sensor_type!r}",
         )
         n_selected_dates = 0
         n_selected_scenes = 0
@@ -1017,13 +1023,13 @@ def run_nogee_stac_tile(
         for b in OPTICAL_BANDS:
             comp[b] = np.full(shape_2d, np.nan, dtype=np.float32)
 
-    # Planetary Computer Landsat fallback (primary when n_scenes==0, or void-infill after S2)
+    # Planetary Computer Landsat fallback (primary for pre-2016 / explicit Landsat / n_scenes==0, or void-infill)
     if has_corridor:
         missing_pct = float(np.mean(n_obs[corridor_mask] == 0)) * 100.0
     else:
         missing_pct = float(np.mean(n_obs == 0)) * 100.0
-    is_primary_landsat = n_scenes == 0
-    if enable_landsat_infill and (is_primary_landsat or missing_pct >= float(min_corridor_missing_pct)):
+    is_primary_landsat = use_landsat_primary or (n_scenes == 0)
+    if is_primary_landsat or (enable_landsat_infill and missing_pct >= float(min_corridor_missing_pct)):
         logger.info(
             "[STAC %s %d] %s (void=%.2f%%); querying Planetary Computer Landsat C2 L2 (5/7/8/9)...",
             label,

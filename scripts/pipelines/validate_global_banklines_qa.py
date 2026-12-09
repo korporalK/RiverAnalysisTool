@@ -22,7 +22,7 @@ gdb_cur = os.path.join(repo_root, "Ganga_Current_Banklines.gdb")
 gdb_gan = os.path.join(repo_root, "Ganga.gdb")
 out_tbl = os.path.join(repo_root, "outputs", "tables")
 out_fig = os.path.join(repo_root, "outputs", "figures")
-art_dir = r"C:\Users\aadil\.gemini\antigravity\brain\3b604f20-c6cc-43ed-ae3a-a4ef88422f5d"
+art_dir = os.environ.get("RIVER_QA_ARTIFACT_DIR", os.path.join(repo_root, "outputs", "qa_artifacts"))
 cache_dir = os.path.join(repo_root, "data", "tiles")
 
 os.makedirs(out_tbl, exist_ok=True)

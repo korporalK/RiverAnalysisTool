@@ -1234,6 +1234,42 @@ def test_nogee_stac_historical_landsat5_and_l7_slcoff_median(tmp_path, monkeypat
     assert float(rows_12[0]["missing_pct"]) == 0.0
     assert int(rows_12[0]["n_scenes"]) == 3
 
+    # --- Case 3: Pre-2016 year with enable_landsat_infill=False still uses primary Landsat ---
+    monkeypatch.setattr(stac_mod, "_warp_cog_to_grid", _fake_warp_1996)
+    out_96_noinfill = tmp_path / "y1996_noinfill"
+    poly_96_ni, csv_96_ni = stac_mod.run_nogee_stac_tile(
+        label="test_tile", bbox_wgs84=bbox, crs_epsg=32646,
+        start_date="1996-11-01", end_date="1997-02-28",
+        out_dir=str(out_96_noinfill), year=1996, guide_line_3857=guide_3857,
+        max_cloud_pct=60.0, max_dates=5, max_workers=2,
+        enable_landsat_infill=False,
+        raster_storage_mode="stream_cleanup", target_resolution_m=30.0,
+        session=_FakeSession1996(),
+    )
+    assert s2_calls["n"] == 0
+    assert os.path.exists(poly_96_ni)
+    rows_96_ni = list(csv_mod.DictReader(open(csv_96_ni, encoding="utf-8")))
+    assert float(rows_96_ni[0]["missing_pct"]) == 0.0
+    assert int(rows_96_ni[0]["n_scenes"]) == 1
+
+    # --- Case 4: Year >= 2016 with explicit Landsat sensor_type skips Sentinel-2 ---
+    out_22_ls = tmp_path / "y2022_landsat"
+    poly_22_ls, csv_22_ls = stac_mod.run_nogee_stac_tile(
+        label="test_tile", bbox_wgs84=bbox, crs_epsg=32646,
+        start_date="2022-11-01", end_date="2023-02-28",
+        out_dir=str(out_22_ls), year=2022, guide_line_3857=guide_3857,
+        max_cloud_pct=60.0, max_dates=5, max_workers=2,
+        enable_landsat_infill=False,
+        sensor_type="Landsat 8/9 C2 L2 (30m)",
+        raster_storage_mode="stream_cleanup", target_resolution_m=30.0,
+        session=_FakeSession1996(),
+    )
+    assert s2_calls["n"] == 0
+    assert os.path.exists(poly_22_ls)
+    rows_22_ls = list(csv_mod.DictReader(open(csv_22_ls, encoding="utf-8")))
+    assert int(rows_22_ls[0]["n_scenes"]) == 1
+
+
 
 
 

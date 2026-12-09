@@ -99,7 +99,7 @@ def _write_progress(out_root: Path, records: Dict[int, Dict[str, Any]], start_ye
         "error_years": err_cnt,
         "total_years": len(ordered),
         "total_gpkg_mb": total_gpkg_mb,
-        "free_c_gb": free_gb,
+        "free_disk_gb": free_gb,
         "years": ordered,
     }
     _atomic_write_text(out_root / "PROGRESS.json", json.dumps(summary, indent=2))
@@ -109,9 +109,9 @@ def _write_progress(out_root: Path, records: Dict[int, Dict[str, Any]], start_ye
         "",
         f"- **Updated (UTC):** `{summary['updated_utc']}`",
         f"- **Completed:** `{done_cnt}/{len(ordered)}` | **Running:** `{run_cnt}` | **Errors:** `{err_cnt}`",
-        f"- **Accumulated Outputs (`*.gpkg`):** `{total_gpkg_mb:.2f} MB` | **Free Space on `C:`:** `{free_gb:.2f} GB`",
+        f"- **Accumulated Outputs (`*.gpkg`):** `{total_gpkg_mb:.2f} MB` | **Free Disk Space:** `{free_gb:.2f} GB`",
         "",
-        "| Year | Era | Res (m) | Status | Wall (min) | GPKG (MB) | Area (km2) | LB / RB (km) | Cross | Free C: (GB) |",
+        "| Year | Era | Res (m) | Status | Wall (min) | GPKG (MB) | Area (km2) | LB / RB (km) | Cross | Free Disk (GB) |",
         "|---:|---|---:|---|---:|---:|---:|---|---:|---:|",
     ]
     for r in ordered:
@@ -137,7 +137,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--end-year", type=int, default=2026, help="Last season year (default: 2026)")
     p.add_argument("--max-tile-workers", type=int, default=3, help="Parallel tile workers per year (default: 3)")
     p.add_argument("--max-workers", type=int, default=4, help="Parallel COG band/vectorize workers (default: 4)")
-    p.add_argument("--min-free-gb", type=float, default=15.0, help="Abort safely below free GB on C: (default: 15.0)")
+    p.add_argument("--min-free-gb", type=float, default=15.0, help="Abort safely below free disk GB (default: 15.0)")
     p.add_argument("--keep-tiles", action="store_true", help="Retain temporary tile cache after year completion")
     p.add_argument("--force", action="store_true", help="Re-run years even if GPKG and status=='ok' meta exist")
     return p

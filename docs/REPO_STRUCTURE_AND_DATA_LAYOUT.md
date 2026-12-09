@@ -166,4 +166,4 @@ pwsh -NoProfile -File scripts/dev/maintenance/organize_local_assets.ps1
 pwsh -NoProfile -File scripts/dev/maintenance/organize_local_assets.ps1 -Execute
 ```
 
-The script refuses `-Execute` if any `ArcGISPro`, `python`, or `pythonw` process is running, and skips all git-tracked files, `scripts/api_credentials.json`, `.venv*/`, `toolbox/`, `docs_site/`, `rivers/`, `sample_data/`, `data/`, `data_nogee/`, `DEM_Cache/`, and `outputs/`.
+The script refuses `-Execute` if any `ArcGISPro`, `python`, or `pythonw` process is running, and skips all git-tracked files, `scripts/api_credentials.json`, `.venv*/`, `toolbox/`, `docs_site/`, `rivers/`, `sample_data/`, `data/`, and `outputs/`.

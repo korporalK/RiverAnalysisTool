@@ -32,6 +32,7 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
         "tests/test_docs_site_build.py",
         "tests/test_toolbox_metadata_and_validation.py",
         "tests/test_io_compatibility_and_packaging.py",
+        "tests/test_data_pack.py",
         "tests/test_runtime_and_logging.py",
         "tests/test_utils_config.py",
         "tests/test_utils_crs.py",
@@ -41,7 +42,10 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
         "tests/test_toolbox_metadata_and_validation.py",
         "tests/test_runtime_and_logging.py",
     ),
-    "io": ("tests/test_io_compatibility_and_packaging.py",),
+    "io": (
+        "tests/test_io_compatibility_and_packaging.py",
+        "tests/test_data_pack.py",
+    ),
     "extraction": (
         "tests/test_utils_config.py",
         "tests/test_native_config_and_ux.py",
@@ -63,6 +67,7 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
     "ci": (
         "tests/test_docs_site_build.py",
         "tests/test_io_compatibility_and_packaging.py",
+        "tests/test_data_pack.py",
         "tests/test_toolbox_metadata_and_validation.py",
         "tests/test_runtime_and_logging.py",
         "tests/test_utils_config.py",
@@ -76,6 +81,7 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
     "all": (
         "tests/test_docs_site_build.py",
         "tests/test_io_compatibility_and_packaging.py",
+        "tests/test_data_pack.py",
         "tests/test_toolbox_metadata_and_validation.py",
         "tests/test_runtime_and_logging.py",
         "tests/test_utils_config.py",
@@ -140,8 +146,10 @@ def detect_affected_files(changed_paths: Iterable[str]) -> Tuple[List[str], Opti
             selected.extend(GROUP_FILES["toolbox"])
         elif p.startswith(("src/river_analysis/io.py", "scripts/dev/package_release.py", "MANIFEST.in", "pyproject.toml")):
             selected.extend(["tests/test_io_compatibility_and_packaging.py", "tests/test_docs_site_build.py"])
+        elif p in ("scripts/install_data_pack.py", "scripts/dev/package_data_pack.py"):
+            selected.append("tests/test_data_pack.py")
         elif p.startswith(("src/river_analysis/extraction.py", "src/river_analysis/_polygon_engine.py", "src/river_analysis/_stac_ingest.py", "src/river_analysis/_terrain.py", "src/river_analysis/config.py", "scripts/arcpy_engines/", "scripts/pipelines/")):
-            selected.extend(["tests/test_utils_config.py", "tests/test_native_config_and_ux.py"])
+            selected.extend(["tests/test_utils_config.py", "tests/test_native_config_and_ux.py", "tests/test_nogee_pipeline.py"])
         elif p.startswith(("src/river_analysis/change.py", "src/river_analysis/morphometrics.py", "src/river_analysis/dynamics.py", "src/river_analysis/crs.py")):
             selected.extend(["tests/test_utils_crs.py", "tests/test_brahmaputra_static_datum.py"])
         elif p.startswith(("src/river_analysis/forecasting.py", "src/river_analysis/reporting.py", "src/river_analysis/pipeline.py")):

@@ -60,12 +60,13 @@ def collect_data_pack_files(
             if f.is_file() and not f.name.lower().endswith(".lock"):
                 collected.append((f, f.relative_to(repo_root).as_posix()))
 
-    # 2. Global v1 river GeoPackages and metadata JSONs under outputs/global_v1/
-    gv1_dir = outputs_dir / "global_v1"
-    if gv1_dir.is_dir():
-        for f in sorted(gv1_dir.rglob("*")):
-            if f.is_file() and f.suffix.lower() in (".gpkg", ".json", ".csv"):
-                collected.append((f, f.relative_to(repo_root).as_posix()))
+    # 2. Multi-river & multi-year GeoPackages and metadata JSONs/CSVs under outputs/global_v1/ and outputs/brahmaputra_1996_2026/
+    for sub in ("global_v1", "brahmaputra_1996_2026"):
+        sub_dir = outputs_dir / sub
+        if sub_dir.is_dir():
+            for f in sorted(sub_dir.rglob("*")):
+                if f.is_file() and f.suffix.lower() in (".gpkg", ".json", ".csv", ".md"):
+                    collected.append((f, f.relative_to(repo_root).as_posix()))
 
     # 3. Root River_Migration.aprx project file
     aprx = repo_root / "River_Migration.aprx"

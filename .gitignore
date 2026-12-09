@@ -216,4 +216,5 @@ outputs/arcgis_pro/
 _site/
 *_tiles/
 *_DataPack*.zip
+*_ResultsPack*.zip
 DRIVE_MANIFEST.json

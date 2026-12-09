@@ -144,6 +144,12 @@ def test_package_and_install_data_pack_end_to_end(tmp_path: Path):
     assert "outputs/ganga/2020/Ganga.gdb/a00000001.gdbtable" in rels
     assert "outputs/arcgis_pro/River_Migration.gdb/a00000001.gdbtable" in rels
     assert "outputs/global_v1/po/2022/po_2022_v1.gpkg" in rels
+    b_gpkg = src_repo / "outputs" / "brahmaputra_1996_2026" / "1996" / "brahmaputra_1996.gpkg"
+    b_gpkg.parent.mkdir(parents=True, exist_ok=True)
+    b_gpkg.write_bytes(b"SQLite format 3\x00brahmaputra")
+    items = collect_data_pack_files(repo_root=src_repo)
+    rels = {rel for _, rel in items}
+    assert "outputs/brahmaputra_1996_2026/1996/brahmaputra_1996.gpkg" in rels
     assert "River_Migration.aprx" in rels
     assert not any(r.endswith(".lock") or r.endswith(".tif") for r in rels)
 
@@ -162,13 +168,14 @@ def test_package_and_install_data_pack_end_to_end(tmp_path: Path):
     (dest_repo / "toolbox" / "RiverAnalysisTools.pyt").write_text("# pyt", encoding="utf-8")
 
     dry = install_data_pack(source=found, repo_root=dest_repo, dry_run=True)
-    assert dry["installed_count"] == 4
+    assert dry["installed_count"] == 5
     assert not (dest_repo / "outputs").exists()
 
     summary = install_data_pack(source=found, repo_root=dest_repo)
-    assert summary["installed_count"] == 4
+    assert summary["installed_count"] == 5
     assert (dest_repo / "outputs" / "ganga" / "2020" / "Ganga.gdb" / "a00000001.gdbtable").is_file()
     assert (dest_repo / "outputs" / "global_v1" / "po" / "2022" / "po_2022_v1.gpkg").is_file()
+    assert (dest_repo / "outputs" / "brahmaputra_1996_2026" / "1996" / "brahmaputra_1996.gpkg").is_file()
     assert (dest_repo / "outputs" / "arcgis_pro" / "River_Migration.gdb" / "a00000001.gdbtable").is_file()
 
     # Verify APRX relinking against recipient machine root
@@ -203,4 +210,22 @@ def test_install_data_pack_rejects_corrupted_checksum(tmp_path: Path):
             json.dumps({"version": "0.1.0", "files": [{"path": "outputs/global_v1/po/2022/po_2022_v1.gpkg", "sha256": "0" * 64}]}),
         )
     with pytest.raises(ValueError, match="Checksum mismatch"):
+        install_data_pack(source=zip_path, repo_root=tmp_path / "repo")
+
+
+def test_install_data_pack_rejects_unlisted_file_when_manifest_present(tmp_path: Path):
+    dl = tmp_path / "dl"
+    dl.mkdir()
+    zip_path = dl / "RiverAnalysisTool_ResultsPack_unlisted.zip"
+    payload = b"ok"
+    import hashlib
+    sha = hashlib.sha256(payload).hexdigest()
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("outputs/global_v1/po/2022/po_2022_v1.gpkg", payload)
+        zf.writestr("outputs/global_v1/po/2022/sneaky.gpkg", b"extra")
+        zf.writestr(
+            "DRIVE_MANIFEST.json",
+            json.dumps({"version": "0.1.0", "files": [{"path": "outputs/global_v1/po/2022/po_2022_v1.gpkg", "sha256": sha}]}),
+        )
+    with pytest.raises(ValueError, match="Unlisted file not in DRIVE_MANIFEST.json"):
         install_data_pack(source=zip_path, repo_root=tmp_path / "repo")

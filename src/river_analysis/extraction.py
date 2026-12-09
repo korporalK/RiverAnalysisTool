@@ -1854,6 +1854,7 @@ def extract_banklines(
                     stream_neg_controls=neg_controls,
                     stream_kernel_radius=kernel_radius,
                     stream_min_area_m2=min_area_m2,
+                    sensor_type=sensor_type,
                 )
 
             if tile_workers == 1 or len(tiles) == 1:

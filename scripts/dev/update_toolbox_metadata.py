@@ -241,7 +241,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "First calendar year to extract river polygons, banklines, and centerlines (inclusive).",
             "Integer year from 1972 through next calendar year, less than or equal to End Year.",
             "2020",
-            "Sets the earliest epoch in your output time series. Years before 2016 automatically use 30 m Landsat when Sensor Type is set to Auto.",
+            "Sets the earliest epoch in your output time series. Years before 2016 automatically query free 30 m Landsat 5/7/8/9 Collection 2 Level-2 imagery (with multi-date median Landsat-7 SLC-off scan-stripe healing) when Sensor Type is set to Auto.",
             "start_year=2020",
         ),
         "end_year": _make_doc(
@@ -260,7 +260,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             options=[
                 (
                     "Auto (Sentinel-2 >=2016, Landsat <2016)",
-                    "Recommended default. Automatically uses 10 m Sentinel-2 L2A from 2016 onward (with optional Landsat cloud infill) and 30 m Landsat 8/9 Collection 2 Level-2 for years before 2016. Pick this for multi-decade runs spanning both eras.",
+                    "Recommended default. Automatically uses 10 m Sentinel-2 L2A from 2016 onward (with optional Landsat cloud infill) and 30 m Landsat 5/7/8/9 Collection 2 Level-2 (with multi-date Landsat-7 SLC-off scan-stripe healing) for years before 2016.",
                 ),
                 (
                     "Sentinel-2 L2A (10m)",
@@ -268,7 +268,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
                 ),
                 (
                     "Landsat 8/9 C2 L2 (30m)",
-                    "Forces 30 m Landsat Collection 2 Level-2 optical imagery for every requested year. Pick this when you want uniform 30 m pixel resolution across pre-2016 and post-2016 epochs, or faster processing on very wide rivers.",
+                    "Forces primary 30 m Landsat Collection 2 Level-2 optical imagery (Landsat 5/7/8/9) without querying Sentinel-2. Pick this when you want uniform 30 m pixel resolution across pre-2016 and post-2016 epochs, or faster processing on very wide rivers.",
                 ),
             ],
         ),
@@ -535,7 +535,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "Raster file or layer (.tif, .vrt). Enabled when Show Advanced Options and 3D DEM Barrier are checked.",
             "Blank (auto-streams free Copernicus GLO-30 30 m DEM)",
             "Supplies higher-resolution local terrain data (such as LiDAR or national DEMs) when available for steep gorge confinement.",
-            "dem_path='DEM_Cache/valley_dem.tif'",
+            "dem_path='data/dem/valley_dem.tif'",
         ),
         "barrier_relief_m": _make_doc(
             "Height above the local riverbed (in meters) treated as an impenetrable valley wall when the 3D DEM barrier is active.",

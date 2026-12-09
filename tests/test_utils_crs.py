@@ -173,7 +173,6 @@ def test_enforce_upstream_to_downstream_on_real_ganga_vrt():
     vrt_candidates = [
         os.path.join(REPO_ROOT, "data", "dem", "dem_corridor_mosaic_21_tiles.vrt"),
         os.path.join(REPO_ROOT, "DEM_Cache", "dem_corridor_mosaic_21_tiles.vrt"),
-        r"c:\Attic\Projects\Spatial\RiverAnalysisTool\DEM_Cache\dem_corridor_mosaic_21_tiles.vrt",
     ]
     vrt_path = next((p for p in vrt_candidates if os.path.exists(p)), None)
     if not (os.path.exists(cl_path) and vrt_path):
