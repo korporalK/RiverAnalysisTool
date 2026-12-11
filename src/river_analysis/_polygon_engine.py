@@ -21,7 +21,7 @@ import pyproj
 import shapely
 from joblib import Parallel, delayed
 from scipy import ndimage
-from scipy.spatial import Voronoi
+from scipy.spatial import Voronoi, cKDTree
 from shapely import wkt
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon, box, shape
 from shapely.ops import linemerge, nearest_points, split as shp_split, substring, transform, unary_union
@@ -669,7 +669,7 @@ def bridge_channel_gaps(
     flat_polys = qualified_polys if qualified_polys else flat_polys
 
     # 1. Weld touching/adjacent polygons with small buffer to eliminate point/line contacts
-    welded = unary_union([p.buffer(welding_buffer_m) for p in flat_polys])
+    welded = unary_union([p.buffer(welding_buffer_m, quad_segs=3) for p in flat_polys])
     water_parts = list(welded.geoms) if isinstance(welded, MultiPolygon) else [welded]
     water_parts = sorted(water_parts, key=lambda p: p.area, reverse=True)
 
@@ -677,6 +677,42 @@ def bridge_channel_gaps(
     # Connect secondary channels and meander limbs (area >= min_braid_area_m2) separated by dry sandbar shoals
     # BEFORE running longitudinal guide line gap bridging. This guarantees that real fluvial channels
     # around active meander bends are unified first, suppressing artificial dry-land shortcuts.
+    eff_bar_50 = None
+    prep_eff_bar_50 = None
+    eff_bar_50_parts: List[Polygon] = []
+    eff_bar_50_tree = None
+    eff_bar_35_parts: List[Polygon] = []
+    eff_bar_35_tree = None
+    if mountain_barrier is not None and not mountain_barrier.is_empty:
+        bar_parts_all = _iter_polygons_local(mountain_barrier)
+        g_buf_50 = guide_line.buffer(50.0, quad_segs=2)
+        prep_g50 = prep(g_buf_50)
+        for bp in bar_parts_all:
+            if prep_g50.intersects(bp):
+                d_bp = bp.difference(g_buf_50)
+                if not d_bp.is_valid:
+                    d_bp = d_bp.buffer(0)
+                eff_bar_50_parts.extend(_iter_polygons_local(d_bp))
+            else:
+                eff_bar_50_parts.append(bp)
+        if eff_bar_50_parts:
+            eff_bar_50 = MultiPolygon(eff_bar_50_parts) if len(eff_bar_50_parts) > 1 else eff_bar_50_parts[0]
+            prep_eff_bar_50 = prep(eff_bar_50)
+            eff_bar_50_tree = STRtree(eff_bar_50_parts)
+
+        g_buf_35 = guide_line.buffer(35.0, quad_segs=2)
+        prep_g35 = prep(g_buf_35)
+        for bp in bar_parts_all:
+            if prep_g35.intersects(bp):
+                d_bp = bp.difference(g_buf_35)
+                if not d_bp.is_valid:
+                    d_bp = d_bp.buffer(0)
+                eff_bar_35_parts.extend(_iter_polygons_local(d_bp))
+            else:
+                eff_bar_35_parts.append(bp)
+        if eff_bar_35_parts:
+            eff_bar_35_tree = STRtree(eff_bar_35_parts)
+
     lateral_connectors = []
     connector_records = []
     has_braid_gap = callable(max_braid_gap_m) or (isinstance(max_braid_gap_m, (int, float)) and max_braid_gap_m > 0)
@@ -684,9 +720,11 @@ def bridge_channel_gaps(
         mainstem = water_parts[0]
         connected_parts = [mainstem.simplify(25.0)]
         tree_connected = STRtree(connected_parts)
+        pending_added: List[Any] = []
         
         # Collect qualified candidate braided channels within corridor
         candidates_pool = []
+        cand_guide_dist: Dict[int, float] = {}
         for cand in water_parts[1:]:
             cand_width = max(0.0, (2.0 * cand.area / cand.length) - (2.0 * welding_buffer_m)) if cand.length > 0 else 0.0
             cand_elongation = cand.length / max(1.0, 2.0 * cand.area / cand.length) if cand.length > 0 else 0.0
@@ -702,8 +740,10 @@ def bridge_channel_gaps(
             curr_min_area = 30_000.0 if use_upper_narrow else min_braid_area_m2
             curr_min_width = 25.0 if use_upper_narrow else min_braid_char_width_m
 
-            if ((cand.area >= curr_min_area and cand_width >= curr_min_width) or cand.area >= 1_000_000.0) and guide_line.distance(cand) <= curr_max_dist:
+            d_g = float(guide_line.distance(cand))
+            if ((cand.area >= curr_min_area and cand_width >= curr_min_width) or cand.area >= 1_000_000.0) and d_g <= curr_max_dist:
                 candidates_pool.append(cand)
+                cand_guide_dist[id(cand)] = d_g
 
         # Multi-hop iterative lateral bridging: candidates closer to the river axis connect first,
         # expanding the active network so outer anabranches connect across stepping stones.
@@ -712,7 +752,7 @@ def bridge_channel_gaps(
         while added_in_pass > 0 and passes < 6 and candidates_pool:
             passes += 1
             added_in_pass = 0
-            candidates_pool.sort(key=lambda p: guide_line.distance(p))
+            candidates_pool.sort(key=lambda p: cand_guide_dist.get(id(p), 0.0))
             remaining_pool = []
             for cand in candidates_pool:
                 cand_s = float(guide_line.project(cand.centroid))
@@ -723,12 +763,19 @@ def bridge_channel_gaps(
                                       cand_simp.bounds[2] + curr_max_gap,
                                       cand_simp.bounds[3] + curr_max_gap)
                 nearby_indices = tree_connected.query(cand_search_box)
+                cand_comps = [connected_parts[int(idx)] for idx in nearby_indices]
+                if pending_added:
+                    cb0, cb1, cb2, cb3 = cand_search_box.bounds
+                    for p_add in pending_added:
+                        pb0, pb1, pb2, pb3 = p_add.bounds
+                        if pb2 >= cb0 and pb0 <= cb2 and pb3 >= cb1 and pb1 <= cb3:
+                            cand_comps.append(p_add)
+
                 connected_now = False
-                if len(nearby_indices) > 0:
+                if cand_comps:
                     best_comp = None
                     min_dist = float("inf")
-                    for idx in nearby_indices:
-                        comp = connected_parts[int(idx)]
+                    for comp in cand_comps:
                         d = comp.distance(cand_simp)
                         if d < min_dist:
                             min_dist = d
@@ -736,18 +783,18 @@ def bridge_channel_gaps(
                     if min_dist <= curr_max_gap and best_comp is not None:
                         p1, p2 = nearest_points(best_comp, cand_simp)
                         b_line = LineString([p1, p2])
-                        if mountain_barrier is not None and not mountain_barrier.is_empty:
-                            eff_bar = mountain_barrier.difference(guide_line.buffer(50.0))
-                            if b_line.intersects(eff_bar):
-                                continue
+                        if prep_eff_bar_50 is not None and prep_eff_bar_50.intersects(b_line):
+                            continue
                         bw_lat = bridge_width_m(cand_s) if callable(bridge_width_m) else float(bridge_width_m)
                         b_poly = b_line.buffer(bw_lat / 2.0)
-                        if mountain_barrier is not None and not mountain_barrier.is_empty:
-                            eff_bar = mountain_barrier.difference(guide_line.buffer(50.0))
-                            b_diff = b_poly.difference(eff_bar)
-                            if b_diff.is_empty:
-                                continue
-                            b_poly = b_diff
+                        if eff_bar_50_tree is not None:
+                            bar_hits = eff_bar_50_tree.query(b_poly)
+                            if len(bar_hits) > 0:
+                                local_bar = unary_union([eff_bar_50_parts[int(bi)] for bi in bar_hits])
+                                b_diff = b_poly.difference(local_bar)
+                                if b_diff.is_empty:
+                                    continue
+                                b_poly = b_diff
                         lateral_connectors.append(b_poly)
                         connector_records.append({
                             "geom": b_poly,
@@ -760,12 +807,19 @@ def bridge_channel_gaps(
                         })
                         connected_parts.append(cand_simp)
                         connected_parts.append(b_poly)
-                        tree_connected = STRtree(connected_parts)
+                        pending_added.append(cand_simp)
+                        pending_added.append(b_poly)
+                        if len(pending_added) >= 16:
+                            tree_connected = STRtree(connected_parts)
+                            pending_added.clear()
                         connected_now = True
                         added_in_pass += 1
                         log_msg(f"Injected lateral multi-braid connector ({cand.area/1e6:.2f} km2 braid, gap: {min_dist:.1f} m, pass {passes})")
                 if not connected_now:
                     remaining_pool.append(cand)
+            if pending_added:
+                tree_connected = STRtree(connected_parts)
+                pending_added.clear()
             candidates_pool = remaining_pool
 
     # 3. Longitudinal Centerline Gap Bridging (Across barrages & complete river cutoffs):
@@ -864,11 +918,13 @@ def bridge_channel_gaps(
                         guide_seg = substring(guide_line, max(0.0, curr_reach - 50.0), min(total_len, s_min + 50.0))
                         bw_seg = bridge_width_m(curr_reach) if callable(bridge_width_m) else float(bridge_width_m)
                         c_poly = guide_seg.buffer(bw_seg / 2.0)
-                        if mountain_barrier is not None and not mountain_barrier.is_empty:
-                            eff_barrier = mountain_barrier.difference(guide_line.buffer(35.0))
-                            c_diff = c_poly.difference(eff_barrier)
-                            if not c_diff.is_empty:
-                                c_poly = c_diff
+                        if eff_bar_35_tree is not None:
+                            bar_hits = eff_bar_35_tree.query(c_poly)
+                            if len(bar_hits) > 0:
+                                local_bar = unary_union([eff_bar_35_parts[int(bi)] for bi in bar_hits])
+                                c_diff = c_poly.difference(local_bar)
+                                if not c_diff.is_empty:
+                                    c_poly = c_diff
                         channel_connectors.append(c_poly)
                         connector_records.append({
                             "geom": c_poly,
@@ -918,13 +974,15 @@ def bridge_channel_gaps(
                         weld_poly = LineString([p1, p2]).buffer(max(bw_local * 0.5, 40.0))
                         # Only carve mountain barriers across multi-km dry gaps; short dam/barrage
                         # spillways (<= 1.5 km) must not be blocked by 30 m DEM dam-crest elevation.
-                        if gap_d > 1500.0 and mountain_barrier is not None and not mountain_barrier.is_empty:
-                            eff_barrier = mountain_barrier.difference(guide_line.buffer(35.0))
-                            w_diff = weld_poly.difference(eff_barrier)
-                            if w_diff.is_empty or w_diff.distance(merged_main) > 1.0 or w_diff.distance(comp) > 1.0:
-                                next_remaining.append(comp)
-                                continue
-                            weld_poly = w_diff
+                        if gap_d > 1500.0 and eff_bar_35_tree is not None:
+                            bar_hits = eff_bar_35_tree.query(weld_poly)
+                            if len(bar_hits) > 0:
+                                local_bar = unary_union([eff_bar_35_parts[int(bi)] for bi in bar_hits])
+                                w_diff = weld_poly.difference(local_bar)
+                                if w_diff.is_empty or w_diff.distance(merged_main) > 1.0 or w_diff.distance(comp) > 1.0:
+                                    next_remaining.append(comp)
+                                    continue
+                                weld_poly = w_diff
                         welded_dam_connectors.append(weld_poly)
                         all_connectors.append(weld_poly)
                         connector_records.append({
@@ -1277,6 +1335,72 @@ def slice_distributary_mouths(
     return res_poly if res_poly.is_valid else res_poly.buffer(0)
 
 
+def _to_valid_polygonal(geom: Any) -> Union[Polygon, MultiPolygon]:
+    """Sanitize any geometry into a valid strictly-2D Polygon or MultiPolygon."""
+    if geom is None or geom.is_empty:
+        return Polygon()
+    if isinstance(geom, (Polygon, MultiPolygon)) and geom.is_valid:
+        return geom
+    if not geom.is_valid:
+        geom = shapely.make_valid(geom)
+    polys = [p for p in _iter_polygons_local(geom) if not p.is_empty and p.area > 0.0]
+    if not polys:
+        return Polygon()
+    return polys[0] if len(polys) == 1 else MultiPolygon(polys)
+
+
+def _safe_poly_difference(
+    a: Any, b: Any, grid_size: float = 0.1
+) -> Union[Polygon, MultiPolygon]:
+    """Boolean polygon difference immune to TopologyException and mixed-dimension GeometryCollections."""
+    if a is None or a.is_empty:
+        return Polygon()
+    if b is None or b.is_empty:
+        return _to_valid_polygonal(a)
+    try:
+        res = a.difference(b)
+    except Exception:
+        a2 = _to_valid_polygonal(a)
+        b2 = _to_valid_polygonal(b)
+        if a2.is_empty:
+            return Polygon()
+        if b2.is_empty:
+            return a2
+        try:
+            res = shapely.difference(a2, b2, grid_size=grid_size)
+        except Exception:
+            res = shapely.difference(
+                _to_valid_polygonal(a2.buffer(0)),
+                _to_valid_polygonal(b2.buffer(0)),
+                grid_size=max(grid_size, 0.5),
+            )
+    return _to_valid_polygonal(res)
+
+
+def _safe_poly_intersection(
+    a: Any, b: Any, grid_size: float = 0.1
+) -> Union[Polygon, MultiPolygon]:
+    """Boolean polygon intersection immune to TopologyException and mixed-dimension GeometryCollections."""
+    if a is None or a.is_empty or b is None or b.is_empty:
+        return Polygon()
+    try:
+        res = a.intersection(b)
+    except Exception:
+        a2 = _to_valid_polygonal(a)
+        b2 = _to_valid_polygonal(b)
+        if a2.is_empty or b2.is_empty:
+            return Polygon()
+        try:
+            res = shapely.intersection(a2, b2, grid_size=grid_size)
+        except Exception:
+            res = shapely.intersection(
+                _to_valid_polygonal(a2.buffer(0)),
+                _to_valid_polygonal(b2.buffer(0)),
+                grid_size=max(grid_size, 0.5),
+            )
+    return _to_valid_polygonal(res)
+
+
 def close_channel_belt_envelope(
     poly: Union[Polygon, MultiPolygon],
     guide_line: LineString,
@@ -1341,10 +1465,18 @@ def close_channel_belt_envelope(
     # PHYSICAL TOPOGRAPHIC BARRIER EXCISION (Zero Mountain Shadows):
     effective_barrier = None
     if mountain_barrier is not None and not mountain_barrier.is_empty:
-        effective_barrier = mountain_barrier.difference(guide_line.buffer(50.0))
-        filled = filled.difference(effective_barrier)
-        if not filled.is_valid:
-            filled = shapely.make_valid(filled)
+        g_buf_50 = guide_line.buffer(50.0, quad_segs=2)
+        prep_g50 = prep(g_buf_50)
+        eff_bar_parts = []
+        for bp in _iter_polygons_local(mountain_barrier):
+            if prep_g50.intersects(bp):
+                d_bp = _safe_poly_difference(bp, g_buf_50)
+                eff_bar_parts.extend(_iter_polygons_local(d_bp))
+            else:
+                eff_bar_parts.append(bp)
+        if eff_bar_parts:
+            effective_barrier = MultiPolygon(eff_bar_parts) if len(eff_bar_parts) > 1 else eff_bar_parts[0]
+            filled = _safe_poly_difference(filled, effective_barrier)
 
     # 2. Constrain lateral extent via reach-adaptive corridor envelope W_corridor(s)
     corridor_lim = None
@@ -1358,12 +1490,10 @@ def close_channel_belt_envelope(
 
     if corridor_lim is not None and not corridor_lim.is_empty:
         if filled.intersects(corridor_lim):
-            filled = filled.intersection(corridor_lim)
-            if not filled.is_valid:
-                filled = shapely.make_valid(filled)
+            filled = _safe_poly_intersection(filled, corridor_lim)
 
     # Simplify slightly before morphological closing to optimize execution across massive ribbons
-    simp_pre = filled.simplify(simplify_tol, preserve_topology=True)
+    simp_pre = _to_valid_polygonal(filled.simplify(simplify_tol, preserve_topology=True))
 
     # 3. Buffer-Based Morphological Closing with Geomorphic Reach Adaptivity:
     # Use reach-adaptive closing when closing_radius_m is "adaptive", None, callable,
@@ -1396,21 +1526,27 @@ def close_channel_belt_envelope(
                 continue
             r_box_dist = max(25_000.0, r_hw + 5000.0)
             r_box = sub_g.buffer(r_box_dist)
-            r_simp = simp_pre.intersection(r_box)
+            r_simp = _safe_poly_intersection(simp_pre, r_box)
             if r_simp.is_empty:
                 continue
 
             if effective_barrier is not None and not effective_barrier.is_empty:
-                c_lat = r_simp.buffer(r_lat).difference(effective_barrier).buffer(-r_lat).difference(effective_barrier)
-                c_long = r_simp.buffer(r_long).difference(effective_barrier).buffer(-r_long).difference(effective_barrier)
+                c_lat = _safe_poly_difference(
+                    _safe_poly_difference(r_simp.buffer(r_lat), effective_barrier).buffer(-r_lat),
+                    effective_barrier,
+                )
+                c_long = _safe_poly_difference(
+                    _safe_poly_difference(r_simp.buffer(r_long), effective_barrier).buffer(-r_long),
+                    effective_barrier,
+                )
             else:
                 c_lat = r_simp.buffer(r_lat).buffer(-r_lat)
                 c_long = r_simp.buffer(r_long).buffer(-r_long)
 
-            f_lat = c_lat.difference(r_simp) if not c_lat.is_empty else Polygon()
-            f_long = c_long.difference(r_simp) if not c_long.is_empty else Polygon()
+            f_lat = _safe_poly_difference(c_lat, r_simp) if not c_lat.is_empty else Polygon()
+            f_long = _safe_poly_difference(c_long, r_simp) if not c_long.is_empty else Polygon()
             if not f_long.is_empty and corridor_lim is not None and not corridor_lim.is_empty:
-                c_fill = f_long.intersection(corridor_lim)
+                c_fill = _safe_poly_intersection(f_long, corridor_lim)
             else:
                 c_fill = f_long
 
@@ -1421,36 +1557,36 @@ def close_channel_belt_envelope(
         r_long = float(closing_radius_m)
         r_lat = float(lateral_closing_radius_m) if (lateral_closing_radius_m is not None and isinstance(lateral_closing_radius_m, (int, float))) else max(20.0, r_long * 0.25)
         if effective_barrier is not None and not effective_barrier.is_empty:
-            closed_lat = simp_pre.buffer(r_lat).difference(effective_barrier).buffer(-r_lat).difference(effective_barrier)
-            dilated_long = simp_pre.buffer(r_long).difference(effective_barrier)
-            closed_long = dilated_long.buffer(-r_long).difference(effective_barrier)
+            closed_lat = _safe_poly_difference(
+                _safe_poly_difference(simp_pre.buffer(r_lat), effective_barrier).buffer(-r_lat),
+                effective_barrier,
+            )
+            dilated_long = _safe_poly_difference(simp_pre.buffer(r_long), effective_barrier)
+            closed_long = _safe_poly_difference(dilated_long.buffer(-r_long), effective_barrier)
         else:
             closed_lat = simp_pre.buffer(r_lat).buffer(-r_lat)
             closed_long = simp_pre.buffer(r_long).buffer(-r_long)
 
-        if not closed_lat.is_valid:
-            closed_lat = shapely.make_valid(closed_lat)
-        if not closed_long.is_valid:
-            closed_long = shapely.make_valid(closed_long)
+        closed_lat = _to_valid_polygonal(closed_lat)
+        closed_long = _to_valid_polygonal(closed_long)
 
-        fill_long = closed_long.difference(simp_pre) if not closed_long.is_empty else Polygon()
+        fill_long = _safe_poly_difference(closed_long, simp_pre) if not closed_long.is_empty else Polygon()
         if not fill_long.is_empty:
             if corridor_lim is not None and not corridor_lim.is_empty:
-                clamped_fill = fill_long.intersection(corridor_lim)
+                clamped_fill = _safe_poly_intersection(fill_long, corridor_lim)
             else:
                 main_parts = [p for p in (simp_pre.geoms if hasattr(simp_pre, 'geoms') else [simp_pre]) if p.intersects(guide_line)]
                 main_channel = unary_union(main_parts) if main_parts else simp_pre
-                clamped_fill = fill_long.intersection(main_channel.buffer(r_lat * 1.5))
+                clamped_fill = _safe_poly_intersection(fill_long, main_channel.buffer(r_lat * 1.5))
         else:
             clamped_fill = fill_long
 
         unified = unary_union([simp_pre, closed_lat, clamped_fill])
     if corridor_lim is not None and not corridor_lim.is_empty:
-        unified = unified.intersection(corridor_lim)
+        unified = _safe_poly_intersection(unified, corridor_lim)
     if effective_barrier is not None and not effective_barrier.is_empty:
-        unified = unified.difference(effective_barrier)
-    if not unified.is_valid:
-        unified = shapely.make_valid(unified)
+        unified = _safe_poly_difference(unified, effective_barrier)
+    unified = _to_valid_polygonal(unified)
 
 
     def get_s_span(g):
@@ -1479,7 +1615,7 @@ def close_channel_belt_envelope(
                     seg = substring(guide_line, max(0.0, curr_reach - 50.0), min(guide_line.length, s_min + 50.0))
                     c_poly = seg.buffer(40.0)
                     if effective_barrier is not None and not effective_barrier.is_empty:
-                        c_diff = c_poly.difference(effective_barrier)
+                        c_diff = _safe_poly_difference(c_poly, effective_barrier)
                         if not c_diff.is_empty:
                             c_poly = c_diff
                     conns.append(c_poly)
@@ -1539,7 +1675,7 @@ def close_channel_belt_envelope(
         solid_envelope = solid_main
 
     if effective_barrier is not None and not effective_barrier.is_empty:
-        solid_envelope = solid_envelope.difference(effective_barrier)
+        solid_envelope = _safe_poly_difference(solid_envelope, effective_barrier)
         if isinstance(solid_envelope, MultiPolygon):
             main_parts = [g for g in solid_envelope.geoms if g.area >= 10000.0]
             solid_envelope = unify_mainstem_parts(main_parts) if main_parts else solid_envelope
@@ -2836,73 +2972,109 @@ def enforce_streamline_momentum_bankline(
         if n < 6:
             continue
 
-        cum_lens = np.zeros(n)
-        for k in range(1, n):
-            cum_lens[k] = cum_lens[k-1] + math.hypot(coords[k][0]-coords[k-1][0], coords[k][1]-coords[k-1][1])
+        coords_arr = np.asarray(coords, dtype=np.float64)[:, :2]
+        seg_vecs = np.diff(coords_arr, axis=0)
+        cum_lens = np.concatenate(([0.0], np.cumsum(np.hypot(seg_vecs[:, 0], seg_vecs[:, 1]))))
+        st_sub = np.array([sub_guide.project(Point(c)) + s_start for c in coords], dtype=np.float64)
 
-        st_sub = np.array([sub_guide.project(Point(c)) + s_start for c in coords])
+        prep_sub_guide = prep(sub_guide)
+        sub_opp = None
+        prep_sub_opp = None
+        opp_dist_cache: Dict[int, float] = {}
+        if opposite_bank is not None and not opposite_bank.is_empty:
+            sb0, sb1, sb2, sb3 = sub_bank.bounds
+            pad_opp = float(max_throat_width_m) + 1000.0
+            clipped_opp = opposite_bank.intersection(box(sb0 - pad_opp, sb1 - pad_opp, sb2 + pad_opp, sb3 + pad_opp))
+            if not clipped_opp.is_empty:
+                sub_opp = clipped_opp
+                prep_sub_opp = prep(sub_opp)
 
         min_idx_gap = max(3, int(min_loop_length_m / (step_val * 15.0)))
         for i in range(0, n, step_val):
-            ci = np.array(coords[i])
-            for j in range(i + min_idx_gap, n, step_val):
-                path_len = cum_lens[j] - cum_lens[i]
-                if path_len < min_loop_length_m:
-                    continue
-                if path_len > max_loop_length_m:
-                    break
+            j_start = i + min_idx_gap
+            if j_start >= n:
+                break
+            j_hi = int(np.searchsorted(cum_lens, cum_lens[i] + float(max_loop_length_m), side="right"))
+            j_end = min(n, j_hi)
+            if j_end <= j_start:
+                continue
 
-                cj = np.array(coords[j])
-                chord_dist = math.hypot(cj[0]-ci[0], cj[1]-ci[1])
-                if chord_dist > max_throat_width_m:
-                    continue
+            j_idx = np.arange(j_start, j_end, step_val, dtype=np.int64)
+            if j_idx.size == 0:
+                continue
 
-                delta_guide = st_sub[j] - st_sub[i]
+            path_lens = cum_lens[j_idx] - cum_lens[i]
+            dx_arr = coords_arr[j_idx, 0] - coords_arr[i, 0]
+            dy_arr = coords_arr[j_idx, 1] - coords_arr[i, 1]
+            chord_dists = np.hypot(dx_arr, dy_arr)
+            delta_guides = st_sub[j_idx] - st_sub[i]
+
+            safe_lens = np.maximum(path_lens, 1e-9)
+            etas = delta_guides / safe_lens
+            xis = chord_dists / safe_lens
+            is_retro = (delta_guides <= 0.0) & (xis <= 0.50)
+            is_hook = (etas < 0.25) & (xis <= 0.35)
+            cand_mask = (
+                (path_lens >= float(min_loop_length_m))
+                & (path_lens <= float(max_loop_length_m))
+                & (chord_dists <= float(max_throat_width_m))
+                & (is_retro | is_hook)
+            )
+            if not np.any(cand_mask):
+                continue
+
+            for j in j_idx[cand_mask]:
+                j = int(j)
+                path_len = float(cum_lens[j] - cum_lens[i])
+                chord_dist = float(math.hypot(coords_arr[j, 0] - coords_arr[i, 0], coords_arr[j, 1] - coords_arr[i, 1]))
+                delta_guide = float(st_sub[j] - st_sub[i])
                 eta = delta_guide / path_len
                 xi = chord_dist / path_len
 
-                # 1. Retrograde reversal: bankline doubles back upstream (delta_guide <= 0)
-                # 2. Inward tongue / U-turn loop around missing water pixel gap (eta < 0.25, xi <= 0.35)
-                is_retrograde = (delta_guide <= 0.0 and xi <= 0.50 and chord_dist <= max_throat_width_m)
-                is_inward_hook = (eta < 0.25 and xi <= 0.35 and chord_dist <= max_throat_width_m)
-
-                if is_retrograde or is_inward_hook:
-                    shortcut = LineString([coords[i], coords[j]])
-                    # Gooseneck protection 1: never slice across the river guide centerline
-                    if guide_line.intersects(shortcut):
+                shortcut = LineString([coords[i], coords[j]])
+                # Gooseneck protection 1: never slice across the river guide centerline
+                if prep_sub_guide.intersects(shortcut):
+                    continue
+                if sub_opp is not None:
+                    if prep_sub_opp.intersects(shortcut):
                         continue
-                    if opposite_bank is not None:
-                        if shortcut.crosses(opposite_bank) or shortcut.intersects(opposite_bank):
-                            continue
-                        orig_d = min(opposite_bank.distance(Point(coords[i])), opposite_bank.distance(Point(coords[j])))
-                        if shortcut.distance(opposite_bank) < min(15.0, orig_d * 0.5):
-                            continue
-                    # Gooseneck protection 2: never sever active wet meander bends or cut straight through channel water
-                    if water_tree is not None:
-                        wet_cut_len = 0.0
-                        for h_idx in water_tree.query(shortcut):
-                            wp = water_geoms[int(h_idx)] if water_geoms else water_tree.geometries[int(h_idx)]
-                            if shortcut.intersects(wp):
-                                wet_cut_len += float(shortcut.intersection(wp).length)
-                        if chord_dist > 0.0 and wet_cut_len > max(30.0, 0.35 * chord_dist):
-                            continue
-                        try:
-                            loop_poly = Polygon(coords[i:j+1] + [coords[i]])
-                            if not loop_poly.is_valid:
-                                loop_poly = loop_poly.buffer(0)
-                            if not loop_poly.is_empty and loop_poly.area > 0.0:
-                                w_area = 0.0
-                                for h_idx in water_tree.query(loop_poly):
-                                    wp = water_geoms[int(h_idx)] if water_geoms else water_tree.geometries[int(h_idx)]
-                                    if loop_poly.intersects(wp):
-                                        w_area += float(loop_poly.intersection(wp).area)
-                                if (w_area / loop_poly.area) >= float(min_water_density):
-                                    continue
-                        except Exception:
-                            pass
-                    glob_s_i = b_s1 + cum_lens[i]
-                    glob_s_j = b_s1 + cum_lens[j]
-                    identified_cuts.append((glob_s_i, glob_s_j, path_len, chord_dist, delta_guide, xi, eta, coords[i], coords[j]))
+                    di = opp_dist_cache.get(i)
+                    if di is None:
+                        di = float(sub_opp.distance(Point(coords[i])))
+                        opp_dist_cache[i] = di
+                    dj = opp_dist_cache.get(j)
+                    if dj is None:
+                        dj = float(sub_opp.distance(Point(coords[j])))
+                        opp_dist_cache[j] = dj
+                    orig_d = min(di, dj)
+                    if float(sub_opp.distance(shortcut)) < min(15.0, orig_d * 0.5):
+                        continue
+                # Gooseneck protection 2: never sever active wet meander bends or cut straight through channel water
+                if water_tree is not None:
+                    wet_cut_len = 0.0
+                    for h_idx in water_tree.query(shortcut):
+                        wp = water_geoms[int(h_idx)] if water_geoms else water_tree.geometries[int(h_idx)]
+                        if shortcut.intersects(wp):
+                            wet_cut_len += float(shortcut.intersection(wp).length)
+                    if chord_dist > 0.0 and wet_cut_len > max(30.0, 0.35 * chord_dist):
+                        continue
+                    try:
+                        loop_poly = Polygon(coords[i:j+1] + [coords[i]])
+                        if not loop_poly.is_valid:
+                            loop_poly = loop_poly.buffer(0)
+                        if not loop_poly.is_empty and loop_poly.area > 0.0:
+                            w_area = 0.0
+                            for h_idx in water_tree.query(loop_poly):
+                                wp = water_geoms[int(h_idx)] if water_geoms else water_tree.geometries[int(h_idx)]
+                                if loop_poly.intersects(wp):
+                                    w_area += float(loop_poly.intersection(wp).area)
+                            if (w_area / loop_poly.area) >= float(min_water_density):
+                                continue
+                    except Exception:
+                        pass
+                glob_s_i = b_s1 + cum_lens[i]
+                glob_s_j = b_s1 + cum_lens[j]
+                identified_cuts.append((glob_s_i, glob_s_j, path_len, chord_dist, delta_guide, xi, eta, coords[i], coords[j]))
 
     if not identified_cuts:
         return bankline, []
@@ -3127,16 +3299,18 @@ def snap_bankline_to_outer_wet_boundary(
         guide_line = LineString(g_coords)
 
     if isinstance(water_ref, STRtree):
-        water_tree = water_ref
         water_polys = list(water_ref.geometries)
     elif isinstance(water_ref, list):
         water_polys = water_ref
-        water_tree = STRtree(water_ref)
     elif isinstance(water_ref, (Polygon, MultiPolygon)):
         water_polys = [water_ref] if isinstance(water_ref, Polygon) else list(water_ref.geoms)
-        water_tree = STRtree(water_polys)
     else:
         return bankline, outcome_counts
+
+    water_exteriors = [p.exterior for p in water_polys if hasattr(p, "exterior") and p.exterior is not None]
+    if not water_exteriors:
+        return bankline, outcome_counts
+    water_ext_tree = STRtree(water_exteriors)
 
     # Densify bankline to <= densify_step_m spacing before snapping
     dense_coords = []
@@ -3179,6 +3353,53 @@ def snap_bankline_to_outer_wet_boundary(
     has_guide = guide_line is not None and not guide_line.is_empty and guide_line.length > 0.0
     g_len = guide_line.length if has_guide else 0.0
 
+    guide_kdtree = None
+    guide_stns = None
+    guide_tangents = None
+    if has_guide:
+        g_raw = np.asarray(guide_line.coords, dtype=np.float64)[:, :2]
+        g_dense: List[Tuple[float, float]] = []
+        for gk in range(len(g_raw) - 1):
+            gx0, gy0 = float(g_raw[gk, 0]), float(g_raw[gk, 1])
+            gx1, gy1 = float(g_raw[gk + 1, 0]), float(g_raw[gk + 1, 1])
+            gl = math.hypot(gx1 - gx0, gy1 - gy0)
+            g_dense.append((gx0, gy0))
+            if gl > 50.0:
+                n_gsub = int(math.ceil(gl / 50.0))
+                for gf in range(1, n_gsub):
+                    t_f = gf / float(n_gsub)
+                    g_dense.append((gx0 + t_f * (gx1 - gx0), gy0 + t_f * (gy1 - gy0)))
+        g_dense.append((float(g_raw[-1, 0]), float(g_raw[-1, 1])))
+        g_pts = np.asarray(g_dense, dtype=np.float64)
+        g_diffs = np.diff(g_pts, axis=0)
+        g_lens = np.hypot(g_diffs[:, 0], g_diffs[:, 1])
+        guide_stns = np.concatenate(([0.0], np.cumsum(g_lens)))
+        guide_tangents = np.zeros_like(g_pts)
+        for gk in range(len(g_pts)):
+            gi0 = max(0, gk - 1)
+            gi1 = min(len(g_pts) - 1, gk + 1)
+            tvx = g_pts[gi1, 0] - g_pts[gi0, 0]
+            tvy = g_pts[gi1, 1] - g_pts[gi0, 1]
+            tnm = math.hypot(tvx, tvy)
+            guide_tangents[gk] = (tvx / tnm, tvy / tnm) if tnm > 1e-6 else (1.0, 0.0)
+        guide_kdtree = cKDTree(g_pts)
+
+    opp_segs: List[LineString] = []
+    opp_tree = None
+    eff_clr = float(min_opposite_clearance_m)
+    if opposite_bank is not None and not opposite_bank.is_empty:
+        opp_parts = list(opposite_bank.geoms) if isinstance(opposite_bank, MultiLineString) else [opposite_bank]
+        for op in opp_parts:
+            oc = list(op.coords)
+            if len(oc) < 2:
+                continue
+            for oi in range(0, max(1, len(oc) - 1), 50):
+                seg_c = oc[oi : min(len(oc), oi + 51)]
+                if len(seg_c) >= 2:
+                    opp_segs.append(LineString(seg_c))
+        if opp_segs:
+            opp_tree = STRtree(opp_segs)
+
     def _extract_ray_points(geom):
         pts = []
         if geom.is_empty:
@@ -3198,64 +3419,68 @@ def snap_bankline_to_outer_wet_boundary(
 
     for i in range(n):
         p_curr = coords[i]
-        pt = Point(p_curr)
+        px, py = float(p_curr[0]), float(p_curr[1])
+        pt = Point(px, py)
 
-        cand_indices = water_tree.query(pt.buffer(effective_max_dist))
+        cand_indices = water_ext_tree.query(
+            box(px - effective_max_dist, py - effective_max_dist, px + effective_max_dist, py + effective_max_dist)
+        )
         if len(cand_indices) == 0:
             no_hit_count += 1
             new_coords.append(p_curr)
             continue
 
-        best_poly = None
+        best_ext = None
         min_d_ext = float("inf")
-        cand_polys = []
+        cand_exts = []
         for idx in cand_indices:
-            p = water_polys[int(idx)]
-            if not hasattr(p, "exterior") or p.exterior is None:
-                continue
-            cand_polys.append(p)
-            d_ext = float(p.exterior.distance(pt))
+            ext = water_exteriors[int(idx)]
+            cand_exts.append(ext)
+            d_ext = float(ext.distance(pt))
             if d_ext < min_d_ext:
                 min_d_ext = d_ext
-                best_poly = p
+                best_ext = ext
 
         if min_d_ext <= tolerance_m:
             within_tol_count += 1
             new_coords.append(p_curr)
             continue
 
-        if min_d_ext > effective_max_dist or best_poly is None:
+        if min_d_ext > effective_max_dist or best_ext is None:
             no_hit_count += 1
             new_coords.append(p_curr)
             continue
 
         # Compute local transverse ray normal
-        s_curr = float(guide_line.project(pt)) if has_guide else 0.0
-        if has_guide:
-            p_a = guide_line.interpolate(min(g_len, s_curr + 25.0))
-            p_b = guide_line.interpolate(max(0.0, s_curr - 25.0))
-            vx, vy = p_a.x - p_b.x, p_a.y - p_b.y
+        if guide_kdtree is not None:
+            _, g_idx = guide_kdtree.query((px, py))
+            s_curr = float(guide_stns[int(g_idx)])
+            vx, vy = float(guide_tangents[int(g_idx), 0]), float(guide_tangents[int(g_idx), 1])
+            v_norm = 1.0
         else:
+            s_curr = 0.0
             p_a = coords[min(n - 1, i + 1)]
             p_b = coords[max(0, i - 1)]
             vx, vy = p_a[0] - p_b[0], p_a[1] - p_b[1]
-        v_norm = math.hypot(vx, vy)
+            v_norm = math.hypot(vx, vy)
         p_near = None
 
         if v_norm > 1e-6:
             nx, ny = -vy / v_norm, vx / v_norm
             ray = LineString([
-                (p_curr[0] - nx * effective_max_dist, p_curr[1] - ny * effective_max_dist),
-                (p_curr[0] + nx * effective_max_dist, p_curr[1] + ny * effective_max_dist),
+                (px - nx * effective_max_dist, py - ny * effective_max_dist),
+                (px + nx * effective_max_dist, py + ny * effective_max_dist),
             ])
             ray_hits = []
-            for cp in cand_polys:
-                if ray.intersects(cp.exterior):
-                    for hp in _extract_ray_points(ray.intersection(cp.exterior)):
+            for ext in cand_exts:
+                if ray.intersects(ext):
+                    for hp in _extract_ray_points(ray.intersection(ext)):
                         d_hp = float(hp.distance(pt))
                         if d_hp <= effective_max_dist:
-                            if has_guide and abs(float(guide_line.project(hp)) - s_curr) > long_drift_cap:
-                                continue
+                            if guide_kdtree is not None:
+                                _, hp_idx = guide_kdtree.query((hp.x, hp.y))
+                                if abs(float(guide_stns[int(hp_idx)]) - s_curr) > long_drift_cap:
+                                    continue
                             ray_hits.append((d_hp, hp))
             if ray_hits:
                 ray_hits.sort(key=lambda item: item[0])
@@ -3263,10 +3488,14 @@ def snap_bankline_to_outer_wet_boundary(
 
         # Controlled exterior-only nearest fallback when oblique bend angle misses strict normal ray
         if p_near is None:
-            _, cand_near = nearest_points(pt, best_poly.exterior)
+            _, cand_near = nearest_points(pt, best_ext)
             if cand_near.distance(pt) <= effective_max_dist:
-                if (not has_guide) or abs(float(guide_line.project(cand_near)) - s_curr) <= long_drift_cap:
+                if guide_kdtree is None:
                     p_near = cand_near
+                else:
+                    _, cn_idx = guide_kdtree.query((cand_near.x, cand_near.y))
+                    if abs(float(guide_stns[int(cn_idx)]) - s_curr) <= long_drift_cap:
+                        p_near = cand_near
 
         if p_near is None:
             no_hit_count += 1
@@ -3274,10 +3503,13 @@ def snap_bankline_to_outer_wet_boundary(
             continue
 
         # Clearance constraint against opposite bank
-        if opposite_bank is not None and opposite_bank.distance(p_near) < float(min_opposite_clearance_m):
-            clearance_count += 1
-            new_coords.append(p_curr)
-            continue
+        if opp_tree is not None:
+            nx_p, ny_p = float(p_near.x), float(p_near.y)
+            opp_hits = opp_tree.query(box(nx_p - eff_clr, ny_p - eff_clr, nx_p + eff_clr, ny_p + eff_clr))
+            if any(opp_segs[int(ok_i)].distance(p_near) < eff_clr for ok_i in opp_hits):
+                clearance_count += 1
+                new_coords.append(p_curr)
+                continue
 
         # Acute spike prevention relative to actual snap distance moved
         if i > 0 and i < n - 1:
@@ -4614,7 +4846,49 @@ def _splice_chunk_polygons(
         return polys[0]
     if len(cand_polys) == 1:
         return cand_polys[0]
-    return max(cand_polys, key=lambda p: (p.intersection(guide_line).length, p.area))
+
+    # Deterministic corridor seam welding: preserve all disconnected reach chunks
+    # (e.g. frozen Tibet headwaters or narrow gorge seams) rather than silently
+    # dropping everything except the single largest polygon component.
+    corridor_comps = [
+        p for p in cand_polys
+        if p.area >= 50_000.0 and (p.intersects(guide_line) or guide_line.distance(p) <= float(corridor_half_width_m))
+    ]
+    if not corridor_comps:
+        corridor_comps = cand_polys
+    corridor_comps.sort(key=lambda p: p.area, reverse=True)
+    merged_main: Any = corridor_comps[0]
+    remaining = list(corridor_comps[1:])
+    welded_count = 0
+    while remaining:
+        remaining.sort(key=lambda c: merged_main.distance(c))
+        comp = remaining.pop(0)
+        p1, p2 = nearest_points(merged_main, comp)
+        gap_d = float(p1.distance(p2))
+        if gap_d <= 5000.0:
+            weld_poly = LineString([p1, p2]).buffer(max(40.0, min(150.0, 0.05 * gap_d)))
+        else:
+            s1 = float(guide_line.project(p1))
+            s2 = float(guide_line.project(p2))
+            s_lo, s_hi = min(s1, s2), max(s1, s2)
+            parts_w = [
+                LineString([p1, guide_line.interpolate(s1)]).buffer(60.0),
+                LineString([p2, guide_line.interpolate(s2)]).buffer(60.0),
+            ]
+            if s_hi - s_lo > 10.0:
+                parts_w.append(substring(guide_line, s_lo, s_hi).buffer(60.0))
+            weld_poly = unary_union(parts_w)
+        merged_main = unary_union([merged_main, comp, weld_poly])
+        if not merged_main.is_valid:
+            merged_main = merged_main.buffer(0)
+        welded_count += 1
+
+    if welded_count > 0:
+        log_msg(f"Welded {welded_count} disconnected chunk polygon component(s) during corridor splice.")
+    final_parts = [p for p in _iter_polygons_local(merged_main) if not p.is_empty and p.area > 0]
+    if not final_parts:
+        return cand_polys[0]
+    return max(final_parts, key=lambda p: (p.intersection(guide_line).length, p.area))
 
 
 def _build_guide_offset_banks(guide_line: LineString, half_offset_m: float) -> Tuple[LineString, LineString]:

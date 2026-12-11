@@ -704,8 +704,10 @@ def _vectorize_tile_mask_to_3857(
 def _dissolve_overlapping_polygons(polys: List[Polygon]) -> List[Polygon]:
     if len(polys) <= 1:
         return polys
-    tree = STRtree(polys)
-    parent = list(range(len(polys)))
+    # Process largest polygons first so prepared geometry predicates cache massive perimeters.
+    ordered = sorted(polys, key=lambda p: p.area, reverse=True)
+    tree = STRtree(ordered)
+    parent = list(range(len(ordered)))
 
     def find(x: int) -> int:
         while parent[x] != x:
@@ -718,13 +720,21 @@ def _dissolve_overlapping_polygons(polys: List[Polygon]) -> List[Polygon]:
         if ra != rb:
             parent[rb] = ra
 
-    for i, pg in enumerate(polys):
-        for j in tree.query(pg):
-            j_idx = int(j)
-            if j_idx > i and pg.intersects(polys[j_idx]):
-                union(i, j_idx)
+    for i, pg in enumerate(ordered):
+        cands = [int(j) for j in tree.query(pg) if int(j) > i and find(int(j)) != find(i)]
+        if not cands:
+            continue
+        if len(cands) >= 2:
+            p_pg = prep(pg)
+            for j in cands:
+                if find(j) != find(i) and p_pg.intersects(ordered[j]):
+                    union(i, j)
+        else:
+            j = cands[0]
+            if pg.intersects(ordered[j]):
+                union(i, j)
     groups: Dict[int, List[Polygon]] = {}
-    for i, pg in enumerate(polys):
+    for i, pg in enumerate(ordered):
         groups.setdefault(find(i), []).append(pg)
     dissolved: List[Polygon] = []
     for grp in groups.values():
@@ -1019,7 +1029,14 @@ def _run_9step_slice(
     """Execute Steps 1 (dissolve) through 9 on one river corridor slice."""
     pe.set_active_river_config(cfg_slice)
 
-    step1_polys = _dissolve_overlapping_polygons(raw_polys)
+    adaptive_corridor = pe.build_adaptive_corridor_polygon(guide_slice, config=cfg_slice)
+    if excl_union is not None:
+        adaptive_corridor = adaptive_corridor.difference(excl_union)
+    prep_corr = prep(adaptive_corridor)
+
+    raw_in_corr = [p for p in raw_polys if prep_corr.intersects(p)]
+    step1_polys = _dissolve_overlapping_polygons(raw_in_corr)
+    logger.info("[9-Step %d] Slice Step 1 dissolved %d -> %d polys", year, len(raw_in_corr), len(step1_polys))
     if excl_union is not None:
         cleaned_s1: List[Polygon] = []
         for p in step1_polys:
@@ -1028,11 +1045,6 @@ def _run_9step_slice(
             else:
                 cleaned_s1.append(p)
         step1_polys = cleaned_s1
-
-    adaptive_corridor = pe.build_adaptive_corridor_polygon(guide_slice, config=cfg_slice)
-    if excl_union is not None:
-        adaptive_corridor = adaptive_corridor.difference(excl_union)
-    prep_corr = prep(adaptive_corridor)
 
     s2_polys: List[Polygon] = []
     for p in step1_polys:
@@ -1048,7 +1060,8 @@ def _run_9step_slice(
             span_m = (max(st_vals) - min(st_vals)) if st_vals else 0.0
             stn_p = float(guide_slice.project(part.centroid))
             reg_p = cfg_slice.get_regime_at_station(stn_p * scale_ground)
-            lat_ok = guide_slice.distance(part) <= max(float(reg_p.corridor_half_width_m), float(reg_p.step2_max_prox_m))
+            lat_lim = max(float(reg_p.corridor_half_width_m), float(reg_p.step2_max_prox_m))
+            lat_ok = (guide_slice.distance(part.representative_point()) <= lat_lim) or (guide_slice.distance(part) <= lat_lim)
             if (span_m >= 300.0 or part.area >= 250_000.0) and lat_ok:
                 s2_polys.append(part)
 
@@ -1074,28 +1087,88 @@ def _run_9step_slice(
         )
         regime_name = str(regime_info.get("regime", "Alluvial_Plain"))
         is_mountain_gorge = bool(regime_info.get("is_mountain_gorge", False))
-        max_hw_dem = max(float(r.corridor_half_width_m) for r in cfg_slice.geomorphic_regimes)
+        def _dem_hw_m(s_m: float) -> float:
+            return min(8000.0, float(cfg_slice.get_regime_at_station(s_m * scale_ground).corridor_half_width_m))
+
         raw_barrier = build_topographic_barrier_polygon(
             guide_line=guide_slice,
             dem_path=dem_vrt,
             proj_crs=metric_crs,
             barrier_relief_m=barrier_relief_m,
             relief_mode=relief_mode,
-            corridor_half_width_m=max_hw_dem,
+            corridor_half_width_m=_dem_hw_m,
             water_polys=s2_polys,
         )
         if raw_barrier is not None and not raw_barrier.is_empty:
-            mountain_barrier = raw_barrier.difference(unary_union(s2_polys).buffer(30.0))
-            if not mountain_barrier.is_valid:
-                mountain_barrier = mountain_barrier.buffer(0)
+            bar_parts = _iter_polygons(raw_barrier)
+            bar_tree = STRtree(bar_parts) if bar_parts else None
+            s2_bufs: List[Any] = []
+            s2_buf_preps: List[Any] = []
+            if bar_tree is not None:
+                for p in s2_polys:
+                    bx0, by0, bx1, by1 = p.bounds
+                    if len(bar_tree.query(box(bx0 - 35.0, by0 - 35.0, bx1 + 35.0, by1 + 35.0))) == 0:
+                        continue
+                    p_s = p.simplify(15.0, preserve_topology=True)
+                    p_b = (p_s if not p_s.is_empty else p).buffer(30.0, quad_segs=1)
+                    if not p_b.is_empty:
+                        s2_bufs.append(p_b)
+                        s2_buf_preps.append(prep(p_b))
+            s2_buf_tree = STRtree(s2_bufs) if s2_bufs else None
+            carved_parts: List[Polygon] = []
+            for bp in bar_parts:
+                if s2_buf_tree is not None:
+                    cand_hits = s2_buf_tree.query(bp)
+                    real_clips: List[Any] = []
+                    if len(cand_hits) > 0:
+                        bminx, bminy, bmaxx, bmaxy = bp.bounds
+                        for h in cand_hits:
+                            hi = int(h)
+                            if s2_buf_preps[hi].intersects(bp):
+                                w_clip = shapely.clip_by_rect(s2_bufs[hi], bminx - 1.0, bminy - 1.0, bmaxx + 1.0, bmaxy + 1.0)
+                                if not w_clip.is_empty:
+                                    real_clips.append(w_clip)
+                    if real_clips:
+                        local_w = unary_union(real_clips) if len(real_clips) > 1 else real_clips[0]
+                        diff_bp = pe._safe_poly_difference(bp, local_w)
+                        carved_parts.extend(_iter_polygons(diff_bp))
+                        continue
+                carved_parts.append(bp)
+            if len(carved_parts) > 1:
+                mountain_barrier = MultiPolygon(carved_parts)
+            elif carved_parts:
+                mountain_barrier = carved_parts[0]
+            else:
+                mountain_barrier = Polygon()
+    logger.info(
+        "[9-Step %d] Slice DEM barrier ready (parts=%d); entering Step 4 bridging",
+        year,
+        len(_iter_polygons(mountain_barrier)) if mountain_barrier is not None else 0,
+    )
 
     s2_tree = STRtree(s2_polys)
     clean_s3: List[Polygon] = []
     for g in s3_polys:
-        reg = cfg_slice.get_regime_at_station(float(guide_slice.project(g.centroid)) * scale_ground)
-        is_braid = (reg.confinement_type == "braided") or (reg.corridor_half_width_m >= 8000.0)
+        ext_coords = list(g.exterior.coords) if hasattr(g, "exterior") and g.exterior is not None else []
+        sample_pts = [g.centroid]
+        if ext_coords:
+            stride = max(1, len(ext_coords) // 16)
+            sample_pts.extend(Point(c) for c in ext_coords[::stride])
+        is_braid = False
+        for pt in sample_pts:
+            reg = cfg_slice.get_regime_at_station(float(guide_slice.project(pt)) * scale_ground)
+            if (reg.confinement_type == "braided") or (reg.corridor_half_width_m >= 8000.0):
+                is_braid = True
+                break
         if g.area >= 500_000.0 and not is_braid:
-            g_sl = pe.slice_distributary_mouths(g, guide_slice, primary_water=s2_tree, preserve_holes=True)
+            mouth_step = max(2, len(ext_coords) // 5000)
+            g_sl = pe.slice_distributary_mouths(
+                g,
+                guide_slice,
+                primary_water=s2_tree,
+                step_val=mouth_step,
+                preserve_holes=True,
+            )
             clean_s3.extend(_iter_polygons(g_sl))
         else:
             clean_s3.append(g)
@@ -1651,6 +1724,23 @@ def _persist_stream_cleanup_from_tif(
     return poly_cache_path
 
 
+def _estimate_bank_uncertainty_m(
+    year: int,
+    target_resolution_m: Union[float, str],
+    sensor_type: str,
+) -> float:
+    """Estimate sub-pixel bankline positional uncertainty (0.5 px floor) from epoch sensor/resolution."""
+    st_low = str(sensor_type or "").strip().lower()
+    if int(year) <= 2016 or ("landsat" in st_low and "sentinel" not in st_low and "auto" not in st_low):
+        return 15.0
+    if isinstance(target_resolution_m, str):
+        token = target_resolution_m.strip().lower()
+        res_m = 20.0 if token == "adaptive" else float(token)
+    else:
+        res_m = float(target_resolution_m)
+    return round(max(5.0, 0.5 * res_m), 1)
+
+
 def extract_banklines(
     guide_polyline: Optional[str] = None,
     *,
@@ -1845,6 +1935,7 @@ def extract_banklines(
                     water_index_method=water_index_method,
                     hls_harmonize=hls_harmonize,
                     min_corridor_missing_pct=min_corridor_missing_pct,
+                    corridor_seed_radius_m=min(15000.0, max(6000.0, float(tinfo.get("half_width_m") or 6000.0))),
                     raster_storage_mode=storage_mode,
                     early_stop_coverage_pct=early_stop_coverage_pct,
                     min_scenes_early_stop=min_scenes_early_stop,
@@ -1982,6 +2073,7 @@ def extract_banklines(
         utm_cl_len_km = round(DynamicUTMTransformer(out_crs).compute_polyline_utm_length_m(list(rep["centerline"].coords)) / 1000.0, 3)
 
         survey_date_str = f"15/10/{yr}"
+        uncy_m = _estimate_bank_uncertainty_m(yr, target_resolution_m, sensor_type)
         poly_geom = rep["polygon"]
         poly_geoms.append(poly_geom)
         poly_recs.append({
@@ -1990,12 +2082,12 @@ def extract_banklines(
         })
         lb_geoms.append(rep["left_bank"])
         lb_recs.append({
-            "Year": yr, "Bank_Side": "Left", "Date": survey_date_str, "Uncy_m": 3.0 if yr >= 2016 else 10.0,
+            "Year": yr, "Bank_Side": "Left", "Date": survey_date_str, "Uncy_m": uncy_m,
             "Length_UTM_km": rep["qa_left"]["utm_len_km"], "Source_Mode": mode,
         })
         rb_geoms.append(rep["right_bank"])
         rb_recs.append({
-            "Year": yr, "Bank_Side": "Right", "Date": survey_date_str, "Uncy_m": 3.0 if yr >= 2016 else 10.0,
+            "Year": yr, "Bank_Side": "Right", "Date": survey_date_str, "Uncy_m": uncy_m,
             "Length_UTM_km": rep["qa_right"]["utm_len_km"], "Source_Mode": mode,
         })
         cl_geoms.append(rep["centerline"])

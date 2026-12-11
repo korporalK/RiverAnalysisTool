@@ -1270,6 +1270,64 @@ def test_nogee_stac_historical_landsat5_and_l7_slcoff_median(tmp_path, monkeypat
     assert int(rows_22_ls[0]["n_scenes"]) == 1
 
 
+def test_splice_corridor_chunks_welds_disconnected_polygons() -> None:
+    """Disconnected chunk polygons across a seam gap must be welded, never dropped."""
+    from shapely.geometry import LineString, box
+    from river_analysis import _polygon_engine as pe
+
+    guide = LineString([(0.0, 0.0), (100_000.0, 0.0)])
+    poly_up = box(0.0, -400.0, 48_000.0, 400.0)
+    poly_dn = box(54_000.0, -900.0, 100_000.0, 900.0)
+    c1 = {
+        "polygon": poly_up,
+        "left_bank": LineString([(0.0, 400.0), (48_000.0, 400.0)]),
+        "right_bank": LineString([(0.0, -400.0), (48_000.0, -400.0)]),
+        "centerline": LineString([(0.0, 0.0), (48_000.0, 0.0)]),
+    }
+    c2 = {
+        "polygon": poly_dn,
+        "left_bank": LineString([(54_000.0, 900.0), (100_000.0, 900.0)]),
+        "right_bank": LineString([(54_000.0, -900.0), (100_000.0, -900.0)]),
+        "centerline": LineString([(54_000.0, 0.0), (100_000.0, 0.0)]),
+    }
+
+    spliced = pe.splice_corridor_chunks([c1, c2], guide_line=guide, seams=[50_000.0], min_clearance_m=10.0)
+    poly_out = spliced["polygon"]
+    assert poly_out.geom_type == "Polygon"
+    assert poly_out.area >= (poly_up.area + poly_dn.area) * 0.99
+    assert poly_out.bounds[0] <= 1.0 and poly_out.bounds[2] >= 99_999.0
+
+
+def test_safe_poly_overlays_strip_mixed_dimension_geometries() -> None:
+    """2D overlay guards must sanitize GeometryCollections and bowties without GEOSException."""
+    from shapely.geometry import GeometryCollection, LineString, Point, Polygon
+    from river_analysis import _polygon_engine as pe
+
+    mixed = GeometryCollection([
+        Polygon([(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]),
+        LineString([(110.0, 0.0), (120.0, 50.0)]),
+        Point(130.0, 25.0),
+    ])
+    bowtie = Polygon([(40.0, 40.0), (80.0, 80.0), (80.0, 40.0), (40.0, 80.0), (40.0, 40.0)])
+
+    cleaned = pe._to_valid_polygonal(mixed)
+    assert cleaned.geom_type in ("Polygon", "MultiPolygon")
+    assert cleaned.is_valid
+    assert cleaned.area == pytest.approx(10_000.0)
+
+    diff = pe._safe_poly_difference(mixed, bowtie)
+    assert diff.geom_type in ("Polygon", "MultiPolygon")
+    assert diff.is_valid
+    assert 9_100.0 < diff.area < 9_300.0
+
+    inter = pe._safe_poly_intersection(mixed, bowtie)
+    assert inter.geom_type in ("Polygon", "MultiPolygon")
+    assert inter.is_valid
+    assert 700.0 < inter.area < 900.0
+
+
+
+
 
 
 
