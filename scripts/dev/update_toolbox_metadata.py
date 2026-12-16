@@ -44,14 +44,29 @@ TOOL_DOC_SLUGS: Dict[str, str] = {
 
 
 def _load_pyt_module(pyt_path: str = PYT_PATH) -> Any:
-    """Loads `RiverAnalysisTools.pyt` cleanly with Python 3.9-3.13 compatibility."""
-    loader = importlib.machinery.SourceFileLoader("river_analysis_tools_pyt", pyt_path)
-    spec = importlib.util.spec_from_loader("river_analysis_tools_pyt", loader)
-    if spec is None:
-        raise RuntimeError(f"Could not create module spec for {pyt_path}")
-    mod = importlib.util.module_from_spec(spec)
-    loader.exec_module(mod)
-    return mod
+    """Loads `RiverAnalysisTools.pyt` cleanly with canonical GP parameter datatypes."""
+    import types
+
+    prev_arcpy = sys.modules.get("arcpy")
+    shim_arcpy = types.ModuleType("arcpy")
+    shim_arcpy.env = types.SimpleNamespace(overwriteOutput=True, workspace=None, scratchFolder=None)
+    shim_arcpy.AddMessage = lambda m: None
+    shim_arcpy.AddWarning = lambda m: None
+    shim_arcpy.AddError = lambda m: None
+    sys.modules["arcpy"] = shim_arcpy
+    try:
+        loader = importlib.machinery.SourceFileLoader("river_analysis_tools_pyt", pyt_path)
+        spec = importlib.util.spec_from_loader("river_analysis_tools_pyt", loader)
+        if spec is None:
+            raise RuntimeError(f"Could not create module spec for {pyt_path}")
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+        return mod
+    finally:
+        if prev_arcpy is None:
+            sys.modules.pop("arcpy", None)
+        else:
+            sys.modules["arcpy"] = prev_arcpy
 
 
 def _format_datatype(dt: Any) -> str:
@@ -377,6 +392,18 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "Writes a clean, shareable YAML profile you can reload in future ArcGIS Pro, CLI, or Python runs for exact reproducibility.",
             "export_config_yaml='C:/Projects/my_river_config.yaml'",
         ),
+        "auto_calibrate_regimes": _make_doc(
+            "Automatically discovers optimal river reach widths, braiding thresholds, bridging distances, and mountain gorge confinement directly from the observed water channel and optional DEM.",
+            "Value list: 'auto', 'always', or 'off'.",
+            "auto",
+            "Adapts extraction settings dynamically to any river size or morphology without manual YAML tuning while keeping explicit user overrides intact.",
+            "auto_calibrate_regimes='auto'",
+            options=[
+                ("auto", "Auto-discover optimal regimes when running from a guide polyline without a YAML config (keeps explicit YAML/overrides unchanged)."),
+                ("always", "Auto-discover and refine geomorphic regimes from observed water & DEM even when a River Config YAML is loaded."),
+                ("off", "Disable auto-discovery and use only explicit YAML or fixed corridor defaults."),
+            ],
+        ),
         "show_advanced_options": _make_doc(
             "Unlocks expert controls below for corridor geometry, metric CRS, spectral water indices, optional 3D DEM valley barriers, CPU parallelism, raster storage, and optional Planetary Computer keys.",
             "Boolean (Checked = True, Unchecked = False).",
@@ -562,10 +589,10 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             ],
         ),
         "parallel_cores": _make_doc(
-            "Number of CPU workers used for parallel corridor-tile processing. Set to -1 to auto-detect (also honors ArcGIS Pro's parallelProcessingFactor environment when -1).",
-            "Integer: -1 (auto) or >= 1. Enabled when Show Advanced Options is checked.",
-            "-1 (auto-detect)",
-            "Increasing speeds up multi-tile corridors; lowering (e.g., 2 or 4) reduces RAM usage on memory-constrained machines.",
+            "Hardware-aware worker cap for multi-year, corridor chunk, and tile/raster extraction pools. Set to -1 to auto-size all pools from live CPU cores and RAM (honors ArcGIS Pro's parallelProcessingFactor environment when set).",
+            "Integer: -1 (hardware-aware auto) or >= 1. Enabled when Show Advanced Options is checked.",
+            "-1 (hardware-aware auto)",
+            "Auto-sizing (-1) saturates available CPU cores across parallel years and corridor chunks while capping remote STAC downloads safely; lowering (e.g., 2 or 4) reduces RAM usage on memory-constrained machines.",
             "parallel_cores=4",
         ),
         "raster_storage_mode": _make_doc(
