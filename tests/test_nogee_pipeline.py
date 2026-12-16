@@ -2074,6 +2074,366 @@ def test_dynamic_dispatch_governor_adapts_slots_phases_and_ram():
     assert dec_tail is not None and dec_tail.chunk_workers == 4
 
 
+def _orch_test_fetch(payload):
+    import os
+    import time
+    from river_analysis._orchestrator import Stage1Result
+
+    t0 = time.perf_counter()
+    sleep_s = float(payload.get("sleep_s", 0.05))
+    time.sleep(sleep_s)
+    tdir = str(payload["tiles_dir"])
+    os.makedirs(tdir, exist_ok=True)
+    with open(os.path.join(tdir, "fetched.flag"), "w", encoding="utf-8") as f:
+        f.write("ok")
+    return Stage1Result(
+        year=int(payload["year"]),
+        provider=str(payload["provider"]),
+        status="ok",
+        tiles_dir=tdir,
+        wall_s=round(time.perf_counter() - t0, 3),
+        peak_rss_gb=1.2,
+        tile_events=[(str(payload["provider"]), max(0.05, sleep_s), True, False)],
+    )
+
+
+def _orch_test_extract(payload):
+    import time
+    from river_analysis._orchestrator import Stage2Result
+
+    t0 = time.perf_counter()
+    time.sleep(float(payload.get("extract_sleep_s", 0.05)))
+    return Stage2Result(
+        year=int(payload["year"]),
+        provider=str(payload["provider"]),
+        status="ok",
+        wall_s=round(time.perf_counter() - t0, 3),
+        peak_rss_gb=1.8,
+        result={
+            "year": int(payload["year"]),
+            "chunk_workers": int(payload["max_chunk_workers"]),
+            "inner_threads": int(payload["inner_threads"]),
+            "gdal_cache_mb": int(payload["gdal_cache_mb"]),
+            "tiles_dir": str(payload.get("tiles_dir", "")),
+        },
+    )
+
+
+def test_adaptive_provider_controller_aimd_scaling_and_backoff():
+    from river_analysis._resources import AdaptiveProviderController, HardwareProfile
+
+    now_t = {"t": 1000.0}
+    hw32 = HardwareProfile(
+        physical_cores=32,
+        logical_cores=64,
+        total_ram_gb=128.0,
+        available_ram_gb=100.0,
+        free_disk_gb=500.0,
+    )
+    ctrl = AdaptiveProviderController(clock=lambda: now_t["t"])
+
+    # Proportional startup well above legacy 3/4 caps on a 32-core host
+    assert ctrl.current_streams("s2", hw32) == 16
+
+    # First healthy window sets baseline and probes +1 (16 -> 17)
+    for _ in range(16):
+        ctrl.record_tile_result("s2", elapsed_s=2.0, ok=True, backpressure=False, hw=hw32)
+    assert ctrl.current_streams("s2", hw32) == 17
+
+    # Second healthy window with >=0.95x aggregate throughput probes +1 (17 -> 18)
+    for _ in range(17):
+        ctrl.record_tile_result("s2", elapsed_s=2.0, ok=True, backpressure=False, hw=hw32)
+    assert ctrl.current_streams("s2", hw32) == 18
+
+    # Degraded throughput window (<0.95x aggregate TPS) holds steady without overshooting
+    for _ in range(18):
+        ctrl.record_tile_result("s2", elapsed_s=5.0, ok=True, backpressure=False, hw=hw32)
+    assert ctrl.current_streams("s2", hw32) == 18
+
+    # HTTP 429 / backpressure triggers multiplicative decrease (floor(18 * 0.7) = 12) + cooldown
+    after_bp1 = ctrl.record_tile_result("s2", elapsed_s=1.0, ok=False, backpressure=True, hw=hw32)
+    assert after_bp1 == 12
+    assert ctrl.in_cooldown("s2") is True
+
+    # Repeated backpressure further reduces streams (floor(12 * 0.7) = 8)
+    after_bp2 = ctrl.record_tile_result("s2", elapsed_s=1.0, ok=False, backpressure=True, hw=hw32)
+    assert after_bp2 == 8
+    assert ctrl.in_cooldown("s2") is True
+
+    # Once cooldown expires and healthy tiles return, AIMD probes back up
+    now_t["t"] += 200.0
+    assert ctrl.in_cooldown("s2") is False
+    for _ in range(max(4, after_bp2)):
+        ctrl.record_tile_result("s2", elapsed_s=1.5, ok=True, backpressure=False, hw=hw32)
+    assert ctrl.current_streams("s2", hw32) == 9
+
+
+def test_adaptive_memory_budget_ewma_headroom_and_gdal_cache():
+    import pytest
+    from river_analysis._resources import AdaptiveMemoryBudget, HardwareProfile
+
+    now_t = {"t": 50.0}
+    hw128 = HardwareProfile(
+        physical_cores=32,
+        logical_cores=64,
+        total_ram_gb=128.0,
+        available_ram_gb=20.0,
+        free_disk_gb=500.0,
+    )
+    hw40 = HardwareProfile(
+        physical_cores=10,
+        logical_cores=16,
+        total_ram_gb=40.0,
+        available_ram_gb=24.0,
+        free_disk_gb=250.0,
+    )
+    budget = AdaptiveMemoryBudget(startup_reserve_ttl_s=25.0, clock=lambda: now_t["t"])
+
+    # Proportional 10% headroom removes fixed 5.5 GB upper cap
+    assert budget.headroom_gb(hw128) == pytest.approx(12.8)
+    assert budget.estimate_gb("fetch", "s2", 20.0) == pytest.approx(3.6)
+
+    # Empirical RSS EWMA replaces initial prior (6.0 -> 0.65*6.0 + 0.35*8.0 = 6.7)
+    budget.observe_rss("fetch", "s2", 6.0)
+    budget.observe_rss("fetch", "s2", 8.0)
+    assert budget.estimate_gb("fetch", "s2", 20.0) == pytest.approx(6.7)
+
+    # Active admission allows 1 job (20.0 - 6.7 = 13.3 >= 12.8) and blocks burst after reservation
+    admit1, est1 = budget.can_admit(hw128, "fetch", "s2", active_count=1)
+    assert admit1 is True and est1 == pytest.approx(6.7)
+    budget.record_launch(("fetch", 2025), est1)
+    assert budget.effective_available_gb(hw128) == pytest.approx(13.3)
+    admit2, _ = budget.can_admit(hw128, "fetch", "s2", active_count=2)
+    assert admit2 is False
+
+    # Reservation expires after TTL
+    now_t["t"] += 30.0
+    assert budget.pending_reserve_gb() == pytest.approx(0.0)
+    admit3, _ = budget.can_admit(hw128, "fetch", "s2", active_count=2)
+    assert admit3 is True
+
+    # Dynamic GDAL cache budget scales across 64..1024 MB by active worker count
+    assert budget.gdal_cache_mb(hw128, 1) == 1024
+    assert budget.gdal_cache_mb(hw40, 16) == 256
+    assert budget.gdal_cache_mb(hw40, 200) == 64
+
+
+def test_pipelined_corridor_orchestrator_overlap_high_core_chunks_and_disk_backpressure(tmp_path, monkeypatch):
+    import importlib
+    import os
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from river_analysis._orchestrator import PipelineTask, PipelinedCorridorOrchestrator
+    from river_analysis._resources import HardwareProfile
+
+    hw64 = HardwareProfile(
+        physical_cores=32,
+        logical_cores=64,
+        total_ram_gb=128.0,
+        available_ram_gb=96.0,
+        free_disk_gb=500.0,
+    )
+
+    # 1. Real Windows spawn ProcessPoolExecutor round-trip using a lightweight helper module
+    mod_name = f"_tiny_orch_spawn_{os.getpid()}"
+    helper_file = tmp_path / f"{mod_name}.py"
+    helper_file.write_text(
+        "\n".join(
+            [
+                "import os, time",
+                "from river_analysis._orchestrator import Stage1Result, Stage2Result",
+                "def spawn_fetch(p):",
+                "    t0 = time.perf_counter()",
+                "    time.sleep(float(p.get('sleep_s', 0.02)))",
+                "    os.makedirs(str(p['tiles_dir']), exist_ok=True)",
+                "    return Stage1Result(",
+                "        year=int(p['year']),",
+                "        provider=str(p['provider']),",
+                "        status='ok',",
+                "        tiles_dir=str(p['tiles_dir']),",
+                "        wall_s=round(time.perf_counter() - t0, 3),",
+                "        peak_rss_gb=1.2,",
+                "        tile_events=[(str(p['provider']), 0.2, True, False)],",
+                "    )",
+                "def spawn_extract(p):",
+                "    t0 = time.perf_counter()",
+                "    time.sleep(float(p.get('extract_sleep_s', 0.02)))",
+                "    return Stage2Result(",
+                "        year=int(p['year']),",
+                "        provider=str(p['provider']),",
+                "        status='ok',",
+                "        wall_s=round(time.perf_counter() - t0, 3),",
+                "        peak_rss_gb=1.8,",
+                "        result={",
+                "            'year': int(p['year']),",
+                "            'chunk_workers': int(p['max_chunk_workers']),",
+                "            'inner_threads': int(p['inner_threads']),",
+                "            'gdal_cache_mb': int(p['gdal_cache_mb']),",
+                "        },",
+                "    )",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    prev_pp = os.environ.get("PYTHONPATH", "")
+    monkeypatch.setenv("PYTHONPATH", f"{tmp_path}{os.pathsep}{prev_pp}" if prev_pp else str(tmp_path))
+    spawn_mod = importlib.import_module(mod_name)
+
+    orch_spawn = PipelinedCorridorOrchestrator(
+        fetch_fn=spawn_mod.spawn_fetch,
+        extract_fn=spawn_mod.spawn_extract,
+        work_dir=str(tmp_path),
+        min_free_gb=15.0,
+        hw_provider=lambda: hw64,
+        disk_provider=lambda: 500.0,
+    )
+    spawn_res, spawn_abort = orch_spawn.run(
+        [
+            PipelineTask(
+                year=2025,
+                provider="s2",
+                resolution_m=20.0,
+                est_chunks=8,
+                payload={"year": 2025, "provider": "s2", "tiles_dir": str(tmp_path / "spawn2025"), "sleep_s": 0.02, "extract_sleep_s": 0.02},
+            )
+        ]
+    )
+    assert spawn_abort is False
+    assert len(spawn_res) == 1 and spawn_res[0].status == "ok"
+    assert spawn_res[0].result["chunk_workers"] == 8
+    assert spawn_res[0].result["gdal_cache_mb"] >= 64 and spawn_res[0].result["inner_threads"] >= 1
+
+    # Use ThreadPoolExecutor for fast deterministic concurrency overlap & backpressure checks
+    monkeypatch.setattr(
+        "river_analysis._orchestrator.make_process_pool",
+        lambda max_workers, max_tasks_per_child=None: ThreadPoolExecutor(max_workers=max(1, int(max_workers))),
+    )
+
+    # 2. Stage 1 + Stage 2 overlap + >4 chunk_workers on 32P/64L/128GB host
+    s1_done_ts = {}
+    s2_disp_ts = {}
+    tasks = [
+        PipelineTask(
+            year=2025,
+            provider="s2",
+            resolution_m=20.0,
+            est_chunks=8,
+            payload={"year": 2025, "provider": "s2", "tiles_dir": str(tmp_path / "t2025"), "sleep_s": 0.02, "extract_sleep_s": 0.25},
+        ),
+        PipelineTask(
+            year=2024,
+            provider="s2",
+            resolution_m=20.0,
+            est_chunks=8,
+            payload={"year": 2024, "provider": "s2", "tiles_dir": str(tmp_path / "t2024"), "sleep_s": 0.35, "extract_sleep_s": 0.02},
+        ),
+        PipelineTask(
+            year=2016,
+            provider="pc",
+            resolution_m=30.0,
+            est_chunks=8,
+            payload={"year": 2016, "provider": "pc", "tiles_dir": str(tmp_path / "t2016"), "sleep_s": 0.35, "extract_sleep_s": 0.02},
+        ),
+    ]
+    orch = PipelinedCorridorOrchestrator(
+        fetch_fn=_orch_test_fetch,
+        extract_fn=_orch_test_extract,
+        work_dir=str(tmp_path),
+        min_free_gb=15.0,
+        hw_provider=lambda: hw64,
+        disk_provider=lambda: 500.0,
+        on_stage1_done=lambda r: s1_done_ts.__setitem__(r.year, time.monotonic()),
+        on_stage2_dispatch=lambda t, p: s2_disp_ts.__setitem__(t.year, time.monotonic()),
+    )
+    results, low_disk = orch.run(tasks)
+    assert low_disk is False
+    assert sorted(r.year for r in results) == [2016, 2024, 2025]
+    assert all(r.status == "ok" for r in results)
+    assert s2_disp_ts[2025] < max(s1_done_ts.values())
+    assert all(r.result["chunk_workers"] > 4 for r in results)
+    assert all(r.result["gdal_cache_mb"] >= 64 and r.result["inner_threads"] >= 1 for r in results)
+
+    # 3. skip_stage1=True (local_tiles) skips Stage 1 completely
+    s1_skipped = []
+    orch_local = PipelinedCorridorOrchestrator(
+        fetch_fn=_orch_test_fetch,
+        extract_fn=_orch_test_extract,
+        work_dir=str(tmp_path),
+        skip_stage1=True,
+        hw_provider=lambda: hw64,
+        disk_provider=lambda: 500.0,
+        on_stage1_dispatch=lambda t, p: s1_skipped.append(t.year),
+    )
+    local_res, local_abort = orch_local.run(
+        [
+            PipelineTask(
+                year=2023,
+                provider="local",
+                resolution_m=20.0,
+                est_chunks=8,
+                payload={"year": 2023, "provider": "local", "tiles_dir": str(tmp_path / "t2023"), "extract_sleep_s": 0.02},
+            )
+        ]
+    )
+    assert local_abort is False
+    assert s1_skipped == []
+    assert len(local_res) == 1 and local_res[0].result["chunk_workers"] == 8
+
+    # 4. Disk-space backpressure pauses Stage 1 until Stage 2 drains and frees disk
+    disk_state = {"gb": 50.0}
+    events_order = []
+
+    def _bp_s1_dispatch(t, _p):
+        events_order.append(("s1_disp", t.year))
+
+    def _bp_s1_done(r):
+        events_order.append(("s1_done", r.year))
+        if r.year == 2025:
+            disk_state["gb"] = 5.0
+
+    def _bp_s2_done(r):
+        events_order.append(("s2_done", r.year))
+        if r.year == 2025:
+            disk_state["gb"] = 50.0
+
+    orch_bp = PipelinedCorridorOrchestrator(
+        fetch_fn=_orch_test_fetch,
+        extract_fn=_orch_test_extract,
+        work_dir=str(tmp_path),
+        min_free_gb=15.0,
+        requested_s2_downloads=1,
+        hw_provider=lambda: hw64,
+        disk_provider=lambda: disk_state["gb"],
+        on_stage1_dispatch=_bp_s1_dispatch,
+        on_stage1_done=_bp_s1_done,
+        on_stage2_done=_bp_s2_done,
+    )
+    bp_res, bp_abort = orch_bp.run(
+        [
+            PipelineTask(year=2025, provider="s2", resolution_m=20.0, est_chunks=8, payload={"year": 2025, "provider": "s2", "tiles_dir": str(tmp_path / "bp2025"), "sleep_s": 0.02, "extract_sleep_s": 0.10}),
+            PipelineTask(year=2024, provider="s2", resolution_m=20.0, est_chunks=8, payload={"year": 2024, "provider": "s2", "tiles_dir": str(tmp_path / "bp2024"), "sleep_s": 0.02, "extract_sleep_s": 0.02}),
+        ]
+    )
+    assert bp_abort is False
+    assert sorted(r.year for r in bp_res) == [2024, 2025]
+    assert events_order.index(("s2_done", 2025)) < events_order.index(("s1_disp", 2024))
+
+    # Sustained low disk with nothing draining aborts cleanly
+    orch_abort = PipelinedCorridorOrchestrator(
+        fetch_fn=_orch_test_fetch,
+        extract_fn=_orch_test_extract,
+        work_dir=str(tmp_path),
+        min_free_gb=15.0,
+        hw_provider=lambda: hw64,
+        disk_provider=lambda: 5.0,
+    )
+    abort_res, abort_flag = orch_abort.run(tasks[:1])
+    assert abort_flag is True
+    assert abort_res == []
+
+
+
 
 
 
