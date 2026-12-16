@@ -460,6 +460,7 @@ def _run_single_year_worker(job: Dict[str, Any]) -> Dict[str, Any]:
     max_workers = int(job["max_workers"])
     max_chunk_workers = job.get("max_chunk_workers")
     download_semaphore = job.get("download_semaphore")
+    phase_tracker = job.get("phase_tracker")
     auto_calibrate_regimes = str(job.get("auto_calibrate_regimes") or "auto")
     barrier_cache_dir = job.get("barrier_cache_dir")
     excl_arg = job.get("excl_arg")
@@ -498,6 +499,7 @@ def _run_single_year_worker(job: Dict[str, Any]) -> Dict[str, Any]:
             barrier_cache_dir=barrier_cache_dir,
             parallel_years=1,
             download_semaphore=download_semaphore,
+            phase_tracker=phase_tracker,
         )
         wall_s = round(time.perf_counter() - t0, 2)
         qa = (res.qa_reports or {}).get(yr) or {}
@@ -605,6 +607,11 @@ def _run_single_year_worker(job: Dict[str, Any]) -> Dict[str, Any]:
             "error_summary": f"{type(exc).__name__}: {exc}",
         }
     finally:
+        if phase_tracker is not None:
+            try:
+                phase_tracker.pop(yr, None)
+            except Exception:
+                pass
         root_logger.removeHandler(fh)
         try:
             fh.close()
@@ -615,6 +622,7 @@ def _run_single_year_worker(job: Dict[str, Any]) -> Dict[str, Any]:
 
 def run_sequence(args: argparse.Namespace) -> int:
     from river_analysis._resources import (
+        DynamicDispatchGovernor,
         apply_worker_thread_limits,
         compute_tail_chunk_workers,
         compute_worker_plan,
@@ -746,7 +754,10 @@ def run_sequence(args: argparse.Namespace) -> int:
         yr: int,
         chunk_workers_override: Optional[int] = None,
         inner_threads_override: Optional[int] = None,
+        tile_workers_override: Optional[int] = None,
+        band_workers_override: Optional[int] = None,
         dl_semaphore: Optional[Any] = None,
+        phase_tracker: Optional[Any] = None,
     ) -> Dict[str, Any]:
         eff_cw = (
             int(req_chunk_workers)
@@ -754,6 +765,8 @@ def run_sequence(args: argparse.Namespace) -> int:
             else int(chunk_workers_override if chunk_workers_override is not None else plan.chunk_workers)
         )
         eff_it = int(inner_threads_override if inner_threads_override is not None else plan.inner_threads)
+        eff_tw = int(tile_workers_override if tile_workers_override is not None else eff_tile_workers)
+        eff_bw = int(band_workers_override if band_workers_override is not None else eff_band_workers)
         return {
             "year": yr,
             "config_path": (str(config_path) if config_path else None),
@@ -763,11 +776,12 @@ def run_sequence(args: argparse.Namespace) -> int:
             "tiles_root": str(tiles_root),
             "dem_path": local_dem_vrt,
             "excl_arg": excl_arg,
-            "max_tile_workers": eff_tile_workers,
-            "max_workers": eff_band_workers,
+            "max_tile_workers": eff_tw,
+            "max_workers": eff_bw,
             "max_chunk_workers": eff_cw,
             "inner_threads": eff_it,
             "download_semaphore": dl_semaphore,
+            "phase_tracker": phase_tracker,
             "auto_calibrate_regimes": str(getattr(args, "auto_calibrate_regimes", "auto")),
             "barrier_cache_dir": barrier_cache_dir,
             "keep_tiles": bool(args.keep_tiles),
@@ -839,86 +853,125 @@ def run_sequence(args: argparse.Namespace) -> int:
     else:
         pc_queue: List[int] = sorted([y for y in pending if y <= 2016], reverse=True)
         s2_queue: List[int] = sorted([y for y in pending if y >= 2017], reverse=True)
-        max_pc_dl = int(plan.max_pc_downloads)
-        max_s2_dl = int(plan.max_s2_downloads)
-        active_futs: Dict[Any, tuple[int, str]] = {}
-        dispatch_turn = 0
+        governor = DynamicDispatchGovernor(
+            work_dir=str(out_root),
+            source_mode=source_mode,
+            requested_parallel_years=req_par_years,
+            requested_pc_downloads=req_pc_dl,
+            requested_s2_downloads=req_s2_dl,
+            requested_tile_workers=req_tile_workers,
+            requested_band_workers=req_band_workers,
+            requested_chunk_workers=req_chunk_workers,
+        )
+        active_futs: Dict[Any, int] = {}
+        active_state: Dict[int, tuple[str, str]] = {}
         low_disk_abort = False
 
+        init_pc_cap, init_s2_cap = governor.download_caps(plan.hw, len(pc_queue), len(s2_queue))
         print(
-            f"[POOL] Launching decoupled ProcessPoolExecutor (cpu_slots={par_years}, "
-            f"dl_slots=(pc={max_pc_dl}, s2={max_s2_dl}), tile_workers={eff_tile_workers}, band_workers={eff_band_workers}) "
-            f"for {len(pending)} pending year(s) ({len(pc_queue)} Landsat + {len(s2_queue)} S2, LJF interleaved).",
+            f"[POOL] Launching live DynamicDispatchGovernor (max_pool={governor.max_pool_workers}, "
+            f"init_dl_caps=(pc={init_pc_cap}, s2={init_s2_cap}), headroom={governor.min_headroom_gb(plan.hw):.1f}GB) "
+            f"for {len(pending)} pending year(s) ({len(pc_queue)} Landsat + {len(s2_queue)} S2).",
             flush=True,
         )
 
         ctx = get_worker_mp_context()
-        mgr = ctx.Manager() if (source_mode != "local_tiles" and ctx is not None) else None
-        pc_sem = mgr.Semaphore(max_pc_dl) if mgr is not None else None
-        s2_sem = mgr.Semaphore(max_s2_dl) if mgr is not None else None
+        mgr = ctx.Manager() if ctx is not None else None
+        phase_map = mgr.dict() if mgr is not None else None
         try:
-            with make_process_pool(par_years, max_tasks_per_child=1) as pool:
+            with make_process_pool(governor.max_pool_workers, max_tasks_per_child=1) as pool:
                 while pc_queue or s2_queue or active_futs:
-                    while not low_disk_abort and len(active_futs) < par_years and (pc_queue or s2_queue):
-                        if s2_queue and pc_queue:
-                            if dispatch_turn % 3 != 2:
-                                yr = s2_queue.pop(0)
-                                provider = "s2"
-                            else:
-                                yr = pc_queue.pop(0)
-                                provider = "pc"
-                            dispatch_turn += 1
-                        elif s2_queue:
-                            yr = s2_queue.pop(0)
-                            provider = "s2"
-                        else:
-                            yr = pc_queue.pop(0)
-                            provider = "pc"
+                    if phase_map is not None:
+                        for act_yr, (act_prov, prev_ph) in list(active_state.items()):
+                            try:
+                                cur_ph = phase_map.get(act_yr)
+                                if cur_ph in ("downloading", "extracting") and cur_ph != prev_ph:
+                                    active_state[act_yr] = (act_prov, cur_ph)
+                                    if cur_ph == "extracting":
+                                        print(
+                                            f"[PHASE] {act_yr} ({act_prov.upper()}) finished STAC download -> entering CPU extraction",
+                                            flush=True,
+                                        )
+                            except Exception:
+                                pass
+
+                    while not low_disk_abort and (pc_queue or s2_queue):
+                        dec = governor.pick_next_dispatch(
+                            s2_queue,
+                            pc_queue,
+                            active_state,
+                            max_chunks=4,
+                            s2_res_m=20.0,
+                            pc_res_m=30.0,
+                        )
+                        if dec is None:
+                            break
 
                         free_before = _free_disk_gb(out_root)
                         if free_before < float(args.min_free_gb):
                             print(
-                                f"[ABORT] {yr} free disk {free_before:.2f} GB < safety threshold {args.min_free_gb:.2f} GB; "
+                                f"[ABORT] free disk {free_before:.2f} GB < safety threshold {args.min_free_gb:.2f} GB; "
                                 "draining active workers...",
                                 flush=True,
                             )
-                            if provider == "pc":
-                                pc_queue.insert(0, yr)
-                            else:
-                                s2_queue.insert(0, yr)
                             low_disk_abort = True
                             break
 
-                        remaining_total = len(pc_queue) + len(s2_queue) + len(active_futs) + 1
-                        yr_cw = (
-                            int(req_chunk_workers)
-                            if req_chunk_workers is not None
-                            else compute_tail_chunk_workers(remaining_total, max(par_years, plan.effective_cpu_workers), max_chunks=4)
-                        )
-                        yr_inner = max(1, min(4, plan.hw.logical_cores // max(1, min(par_years, remaining_total) * yr_cw)))
-                        yr_sem = (s2_sem if provider == "s2" else pc_sem)
+                        if dec.provider == "s2" or (dec.provider == "local" and s2_queue):
+                            yr = s2_queue.pop(0)
+                            prov = "s2" if dec.provider != "local" else "local"
+                        else:
+                            yr = pc_queue.pop(0)
+                            prov = "pc" if dec.provider != "local" else "local"
+
+                        init_phase = "extracting" if source_mode == "local_tiles" else "downloading"
+                        if phase_map is not None:
+                            phase_map[int(yr)] = init_phase
 
                         prof = _year_profile(yr)
                         records[yr]["status"] = "running"
                         records[yr]["free_gb"] = round(free_before, 2)
                         fut = pool.submit(
                             _run_single_year_worker,
-                            _make_job(yr, chunk_workers_override=yr_cw, inner_threads_override=yr_inner, dl_semaphore=yr_sem),
+                            _make_job(
+                                yr,
+                                chunk_workers_override=dec.chunk_workers,
+                                inner_threads_override=dec.inner_threads,
+                                tile_workers_override=dec.tile_workers,
+                                band_workers_override=dec.band_workers,
+                                dl_semaphore=None,
+                                phase_tracker=phase_map,
+                            ),
                         )
-                        active_futs[fut] = (yr, provider)
+                        active_futs[fut] = int(yr)
+                        active_state[int(yr)] = (prov, init_phase)
+                        governor.record_dispatch(int(yr), dec.est_ram_gb)
                         _write_progress(out_root, records, args.start_year, args.end_year)
+                        s2_dl_now = sum(1 for p, ph in active_state.values() if p == "s2" and ph == "downloading")
+                        pc_dl_now = sum(1 for p, ph in active_state.values() if p == "pc" and ph == "downloading")
+                        cpu_now = sum(1 for _, ph in active_state.values() if ph == "extracting")
                         print(
-                            f"[DISPATCH] {yr} ({provider.upper()}) | era={prof['era']} | res={prof['target_resolution_m']}m | "
-                            f"active={len(active_futs)}/{par_years} | chunk_workers={yr_cw} | inner_threads={yr_inner} | free={free_before:.2f}GB",
+                            f"[DISPATCH] {yr} ({prov.upper()}) | era={prof['era']} | "
+                            f"active={len(active_futs)}/{governor.max_pool_workers} "
+                            f"(dl: s2={s2_dl_now}/{dec.s2_dl_cap}, pc={pc_dl_now}/{dec.pc_dl_cap}, cpu={cpu_now}) | "
+                            f"tile_w={dec.tile_workers} | band_w={dec.band_workers} | chunk_w={dec.chunk_workers} | "
+                            f"avail_ram={dec.avail_ram_gb:.1f}GB | free={free_before:.2f}GB",
                             flush=True,
                         )
 
                     if not active_futs:
                         break
 
-                    done_set, _ = wait(list(active_futs.keys()), return_when=FIRST_COMPLETED)
+                    done_set, _ = wait(list(active_futs.keys()), timeout=2.0, return_when=FIRST_COMPLETED)
                     for fut in done_set:
-                        yr, provider = active_futs.pop(fut)
+                        yr = active_futs.pop(fut)
+                        active_state.pop(yr, None)
+                        governor.clear_reservation(yr)
+                        if phase_map is not None:
+                            try:
+                                phase_map.pop(yr, None)
+                            except Exception:
+                                pass
                         try:
                             res_dict = fut.result()
                         except Exception as exc:

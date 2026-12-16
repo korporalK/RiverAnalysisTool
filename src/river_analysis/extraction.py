@@ -25,7 +25,7 @@ import shutil
 import sys
 import threading
 import time
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, ThreadPoolExecutor, as_completed, wait
 from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
@@ -55,6 +55,7 @@ from urllib3.util import Retry
 from river_analysis import _polygon_engine as pe
 from river_analysis._auto_calibrate import auto_calibrate_geomorphic_regimes
 from river_analysis._resources import (
+    DynamicDispatchGovernor,
     apply_worker_thread_limits,
     can_spawn_worker_processes,
     compute_tail_chunk_workers,
@@ -2156,6 +2157,7 @@ def _extract_single_year_subprocess(payload: Dict[str, Any]) -> Dict[str, Any]:
         barrier_cache_dir=payload["barrier_cache_dir"],
         parallel_years=1,
         download_semaphore=payload.get("download_semaphore"),
+        phase_tracker=payload.get("phase_tracker"),
     )
     try:
         vl_p = read_vector(sub_gpkg, layer=str(payload["out_polygon"]))
@@ -2238,6 +2240,7 @@ def extract_banklines(
     barrier_cache_dir: Optional[str] = None,
     parallel_years: Optional[int] = None,
     download_semaphore: Optional[Any] = None,
+    phase_tracker: Optional[Any] = None,
 ) -> ExtractionResult:
     """
     Tool 1.1: Extract annual River Polygons, Left/Right Banklines, and Centerlines
@@ -2389,38 +2392,50 @@ def extract_banklines(
             s2_q = sorted([y for y in years if y >= 2016 and "landsat" not in s_low], reverse=True)
             pc_q = sorted([y for y in years if y not in s2_q], reverse=True)
             year_results: Dict[int, Dict[str, Any]] = {}
+            governor = DynamicDispatchGovernor(
+                work_dir=os.path.dirname(target_out),
+                source_mode=mode,
+                requested_parallel_years=parallel_years,
+                requested_tile_workers=max_tile_workers,
+                requested_band_workers=max_workers,
+                requested_chunk_workers=max_chunk_workers,
+            )
             ctx = get_worker_mp_context()
-            mgr = ctx.Manager() if (mode != "local_tiles" and ctx is not None) else None
-            pc_sem = mgr.Semaphore(wplan.max_pc_downloads) if mgr is not None else None
-            s2_sem = mgr.Semaphore(wplan.max_s2_downloads) if mgr is not None else None
+            mgr = ctx.Manager() if ctx is not None else None
+            phase_map = mgr.dict() if mgr is not None else None
             try:
-                with make_process_pool(wplan.parallel_years, max_tasks_per_child=1) as ypool:
+                with make_process_pool(governor.max_pool_workers, max_tasks_per_child=1) as ypool:
                     active_futs: Dict[Any, int] = {}
-                    dl_turn = 0
+                    active_state: Dict[int, Tuple[str, str]] = {}
                     while s2_q or pc_q or active_futs:
-                        while (s2_q or pc_q) and len(active_futs) < wplan.parallel_years:
-                            if s2_q and pc_q:
-                                if dl_turn % 3 != 2:
-                                    yr = s2_q.pop(0)
-                                    yr_sem = s2_sem
-                                else:
-                                    yr = pc_q.pop(0)
-                                    yr_sem = pc_sem
-                                dl_turn += 1
-                            elif s2_q:
+                        if phase_map is not None:
+                            for act_yr, (act_prov, _) in list(active_state.items()):
+                                try:
+                                    cur_ph = phase_map.get(act_yr)
+                                    if cur_ph in ("downloading", "extracting"):
+                                        active_state[act_yr] = (act_prov, cur_ph)
+                                except Exception:
+                                    pass
+                        while s2_q or pc_q:
+                            dec = governor.pick_next_dispatch(
+                                s2_q,
+                                pc_q,
+                                active_state,
+                                max_chunks=est_chunks,
+                                s2_res_m=target_resolution_m,
+                                pc_res_m=target_resolution_m,
+                            )
+                            if dec is None:
+                                break
+                            if dec.provider == "s2" or (dec.provider == "local" and s2_q):
                                 yr = s2_q.pop(0)
-                                yr_sem = s2_sem
                             else:
                                 yr = pc_q.pop(0)
-                                yr_sem = pc_sem
-                            rem_total = len(s2_q) + len(pc_q) + len(active_futs) + 1
-                            yr_cw = (
-                                int(max_chunk_workers)
-                                if (max_chunk_workers is not None and int(max_chunk_workers) > 0)
-                                else compute_tail_chunk_workers(rem_total, wplan.effective_cpu_workers, max_chunks=est_chunks)
-                            )
                             sub_gpkg = os.path.join(tmp_years_dir, f"{cfg.river.id}_{yr}.gpkg")
                             yr_tiles_arg = os.path.join(tiles_dir, str(yr)) if tiles_dir is not None else None
+                            init_phase = "extracting" if mode == "local_tiles" else "downloading"
+                            if phase_map is not None:
+                                phase_map[int(yr)] = init_phase
                             sub_payload = {
                                 "year": int(yr),
                                 "cfg": cfg,
@@ -2445,7 +2460,7 @@ def extract_banklines(
                                 "tile_length_km": float(tile_length_km),
                                 "overlap_km": float(overlap_km),
                                 "max_dates": int(max_dates),
-                                "max_workers": eff_max_workers,
+                                "max_workers": int(dec.band_workers),
                                 "kernel_radius": kernel_radius,
                                 "metric_crs_mode": metric_crs_mode,
                                 "hls_harmonize": bool(hls_harmonize),
@@ -2456,22 +2471,32 @@ def extract_banklines(
                                 "raster_storage_mode": storage_mode,
                                 "corridor_chunk_km": corridor_chunk_km,
                                 "early_stop_coverage_pct": float(early_stop_coverage_pct),
-                                "max_tile_workers": eff_tile_workers,
+                                "max_tile_workers": int(dec.tile_workers),
                                 "target_resolution_m": target_resolution_m,
                                 "min_scenes_early_stop": int(min_scenes_early_stop),
                                 "auto_calibrate_regimes": auto_calibrate_regimes,
-                                "max_chunk_workers": yr_cw,
+                                "max_chunk_workers": int(dec.chunk_workers),
                                 "barrier_cache_dir": barrier_cache_dir,
-                                "inner_threads": wplan.inner_threads,
-                                "download_semaphore": yr_sem,
+                                "inner_threads": int(dec.inner_threads),
+                                "download_semaphore": None,
+                                "phase_tracker": phase_map,
                             }
-                            active_futs[ypool.submit(_extract_single_year_subprocess, sub_payload)] = yr
+                            active_futs[ypool.submit(_extract_single_year_subprocess, sub_payload)] = int(yr)
+                            active_state[int(yr)] = (dec.provider, init_phase)
+                            governor.record_dispatch(int(yr), dec.est_ram_gb)
                         if not active_futs:
                             break
-                        for fut in as_completed(list(active_futs.keys())):
+                        done_set, _ = wait(list(active_futs.keys()), timeout=2.0, return_when=FIRST_COMPLETED)
+                        for fut in done_set:
                             yr_done = active_futs.pop(fut)
+                            active_state.pop(yr_done, None)
+                            governor.clear_reservation(yr_done)
+                            if phase_map is not None:
+                                try:
+                                    phase_map.pop(yr_done, None)
+                                except Exception:
+                                    pass
                             year_results[yr_done] = fut.result()
-                            break
             finally:
                 if mgr is not None:
                     try:
@@ -2612,6 +2637,11 @@ def extract_banklines(
                     sensor_type=sensor_type,
                 )
 
+            if phase_tracker is not None:
+                try:
+                    phase_tracker[int(yr)] = "downloading"
+                except Exception:
+                    pass
             if download_semaphore is not None:
                 logger.info("[%d] Waiting for provider download slot (semaphore)...", yr)
                 download_semaphore.acquire()
@@ -2632,11 +2662,21 @@ def extract_banklines(
                             done_cnt += 1
                             logger.info("[%d] Tile %d/%d (%s) complete in %.1fs -> %s", yr, done_cnt, len(tiles), tlabel, time.perf_counter() - t_sub, os.path.basename(out_tile_p))
             finally:
+                if phase_tracker is not None:
+                    try:
+                        phase_tracker[int(yr)] = "extracting"
+                    except Exception:
+                        pass
                 if download_semaphore is not None:
                     download_semaphore.release()
                     logger.info("[%d] Released provider download slot; proceeding to CPU 9-Step extraction.", yr)
         elif mode == "m2m_download":
             bbox = get_polyline_bbox_wgs84(guide_wgs, buffer_km=buffer_km)
+            if phase_tracker is not None:
+                try:
+                    phase_tracker[int(yr)] = "downloading"
+                except Exception:
+                    pass
             if download_semaphore is not None:
                 logger.info("[%d] Waiting for M2M/CDSE download slot (semaphore)...", yr)
                 download_semaphore.acquire()
@@ -2686,6 +2726,11 @@ def extract_banklines(
                         usgs.download_bands(scenes[0].get("entityId", ""), os.path.join(yr_tiles_dir, "landsat_bands"))
                     usgs.logout()
             finally:
+                if phase_tracker is not None:
+                    try:
+                        phase_tracker[int(yr)] = "extracting"
+                    except Exception:
+                        pass
                 if download_semaphore is not None:
                     download_semaphore.release()
                     logger.info("[%d] Released M2M/CDSE download slot; proceeding to CPU 9-Step extraction.", yr)

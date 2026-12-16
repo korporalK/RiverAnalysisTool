@@ -16,9 +16,10 @@ import multiprocessing
 import os
 import shutil
 import sys
+import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Optional, Union
+from typing import Any, Callable, Dict, Optional, Sequence, Tuple, Union
 
 
 @dataclass(frozen=True)
@@ -423,3 +424,220 @@ def compute_tail_chunk_workers(remaining_years: int, total_cpu_slots: int, max_c
     rem = max(1, int(remaining_years))
     slots = max(1, int(total_cpu_slots))
     return max(1, min(int(max_chunks), slots // rem))
+
+
+@dataclass(frozen=True)
+class DispatchDecision:
+    """Live per-job concurrency decision produced by :class:`DynamicDispatchGovernor`."""
+
+    provider: str
+    chunk_workers: int
+    tile_workers: int
+    band_workers: int
+    inner_threads: int
+    est_ram_gb: float
+    avail_ram_gb: float
+    effective_avail_ram_gb: float
+    active_s2_dl: int
+    active_pc_dl: int
+    s2_dl_cap: int
+    pc_dl_cap: int
+
+
+class DynamicDispatchGovernor:
+    """
+    Live hardware- and phase-aware dispatcher for multi-year extraction pools.
+
+    Separately tracks per-provider active downloads (never blocking pool worker slots
+    with sleeping semaphore waiters), monitors live available RAM with anti-burst
+    startup reservations, and boosts unused-provider concurrency or tail chunking
+    as queues drain.
+    """
+
+    def __init__(
+        self,
+        *,
+        work_dir: Optional[str] = None,
+        source_mode: str = "nogee_stac",
+        requested_parallel_years: Optional[int] = None,
+        requested_pc_downloads: Optional[int] = None,
+        requested_s2_downloads: Optional[int] = None,
+        requested_tile_workers: Optional[int] = None,
+        requested_band_workers: Optional[int] = None,
+        requested_chunk_workers: Optional[int] = None,
+        startup_reserve_ttl_s: float = 25.0,
+        hw_provider: Optional[Callable[[], HardwareProfile]] = None,
+        clock: Optional[Callable[[], float]] = None,
+    ) -> None:
+        self.work_dir = work_dir
+        self.source_mode = str(source_mode or "nogee_stac").strip().lower()
+        self.requested_parallel_years = requested_parallel_years
+        self.requested_pc_downloads = requested_pc_downloads
+        self.requested_s2_downloads = requested_s2_downloads
+        self.requested_tile_workers = requested_tile_workers
+        self.requested_band_workers = requested_band_workers
+        self.requested_chunk_workers = requested_chunk_workers
+        self.startup_reserve_ttl_s = max(0.0, float(startup_reserve_ttl_s))
+        self._hw_provider = hw_provider or (lambda: detect_hardware_profile(self.work_dir))
+        self._clock = clock or time.monotonic
+        self._reservations: Dict[int, Tuple[float, float]] = {}
+
+        hw0 = self._hw_provider()
+        logical = max(1, int(hw0.logical_cores))
+        physical = max(1, int(hw0.physical_cores))
+        if logical <= 2:
+            cpu_budget = 1
+        elif logical <= 4:
+            cpu_budget = logical - 1
+        else:
+            cpu_budget = max(physical, min(logical - 2, int(round(physical * 1.25))))
+        total_ram_slots = max(1, int(float(hw0.total_ram_gb) // 2.2))
+
+        spawn_ok = can_spawn_worker_processes() if hw_provider is None else True
+        if requested_parallel_years is not None:
+            self.max_pool_workers = max(1, int(requested_parallel_years)) if spawn_ok else 1
+        elif spawn_ok:
+            self.max_pool_workers = max(1, min(cpu_budget, total_ram_slots))
+        else:
+            self.max_pool_workers = 1
+
+    def _pending_reserve_gb(self, now: float) -> float:
+        expired = [yr for yr, (ts, _) in self._reservations.items() if (now - ts) >= self.startup_reserve_ttl_s]
+        for yr in expired:
+            self._reservations.pop(yr, None)
+        return sum(est for _, est in self._reservations.values())
+
+    def record_dispatch(self, year: int, est_ram_gb: float) -> None:
+        self._reservations[int(year)] = (float(self._clock()), float(est_ram_gb))
+
+    def clear_reservation(self, year: int) -> None:
+        self._reservations.pop(int(year), None)
+
+    def download_caps(self, hw: HardwareProfile, pc_queued: int, s2_queued: int) -> Tuple[int, int]:
+        phys = max(1, int(hw.physical_cores))
+        pc_dl = (
+            max(1, int(self.requested_pc_downloads))
+            if self.requested_pc_downloads is not None
+            else max(1, min(4, phys // 2))
+        )
+        s2_dl = (
+            max(1, int(self.requested_s2_downloads))
+            if self.requested_s2_downloads is not None
+            else max(1, min(3, max(1, phys // 3)))
+        )
+        if (
+            self.requested_s2_downloads is None
+            and pc_queued == 0
+            and s2_queued > s2_dl
+            and phys >= 8
+            and float(hw.available_ram_gb) >= 12.0
+        ):
+            s2_dl = min(4, s2_dl + 1)
+        if (
+            self.requested_pc_downloads is None
+            and s2_queued == 0
+            and pc_queued > pc_dl
+            and phys >= 8
+            and float(hw.available_ram_gb) >= 10.0
+        ):
+            pc_dl = min(5, pc_dl + 1)
+        return (min(self.max_pool_workers, pc_dl), min(self.max_pool_workers, s2_dl))
+
+    def estimate_job_ram_gb(self, provider: str, target_resolution_m: Union[float, str]) -> float:
+        if self.source_mode == "local_tiles" or provider == "local":
+            return 2.4
+        if isinstance(target_resolution_m, str):
+            tok = target_resolution_m.strip().lower()
+            res_m = 20.0 if tok == "adaptive" else float(tok)
+        else:
+            res_m = float(target_resolution_m)
+        if provider == "s2":
+            if res_m <= 12.0:
+                return 4.2
+            if res_m <= 22.0:
+                return 3.6
+            return 2.8
+        if res_m <= 12.0:
+            return 3.5
+        if res_m <= 22.0:
+            return 2.8
+        return 2.0
+
+    @staticmethod
+    def min_headroom_gb(hw: HardwareProfile) -> float:
+        return max(3.5, min(5.5, 0.12 * float(hw.total_ram_gb)))
+
+    def pick_next_dispatch(
+        self,
+        s2_queue: Sequence[int],
+        pc_queue: Sequence[int],
+        active_jobs: Dict[int, Tuple[str, str]],
+        *,
+        max_chunks: int = 4,
+        s2_res_m: Union[float, str] = 20.0,
+        pc_res_m: Union[float, str] = 30.0,
+    ) -> Optional[DispatchDecision]:
+        if len(active_jobs) >= self.max_pool_workers or (not s2_queue and not pc_queue):
+            return None
+
+        hw = self._hw_provider()
+        now = float(self._clock())
+        effective_avail = max(0.0, float(hw.available_ram_gb) - self._pending_reserve_gb(now))
+        headroom = self.min_headroom_gb(hw)
+        pc_cap, s2_cap = self.download_caps(hw, len(pc_queue), len(s2_queue))
+        active_s2_dl = sum(1 for prov, phase in active_jobs.values() if prov == "s2" and phase == "downloading")
+        active_pc_dl = sum(1 for prov, phase in active_jobs.values() if prov == "pc" and phase == "downloading")
+
+        candidates: list[Tuple[str, float, int]] = []
+        if self.source_mode == "local_tiles":
+            if s2_queue:
+                candidates.append(("local", self.estimate_job_ram_gb("local", s2_res_m), 0))
+            elif pc_queue:
+                candidates.append(("local", self.estimate_job_ram_gb("local", pc_res_m), 0))
+        else:
+            if s2_queue and active_s2_dl < s2_cap:
+                candidates.append(("s2", self.estimate_job_ram_gb("s2", s2_res_m), active_s2_dl))
+            if pc_queue and active_pc_dl < pc_cap:
+                candidates.append(("pc", self.estimate_job_ram_gb("pc", pc_res_m), active_pc_dl))
+
+        for prov, est_ram, active_prov_dl in candidates:
+            if len(active_jobs) > 0 and (effective_avail - est_ram) < headroom:
+                continue
+
+            remaining_total = len(s2_queue) + len(pc_queue) + len(active_jobs)
+            if self.requested_chunk_workers is not None:
+                cw = max(1, int(self.requested_chunk_workers)) if can_spawn_worker_processes() else 1
+            else:
+                cw_tail = compute_tail_chunk_workers(remaining_total, self.max_pool_workers, max_chunks=max_chunks)
+                extra_ram = max(0.0, (effective_avail - est_ram) - headroom)
+                ram_cw = 1 + int(extra_ram // 1.5)
+                cw = max(1, min(cw_tail, ram_cw))
+
+            tile_workers = (
+                max(1, int(self.requested_tile_workers))
+                if self.requested_tile_workers is not None
+                else max(3, min(6, 12 // (active_prov_dl + 1)))
+            )
+            active_total = len(active_jobs)
+            band_workers = (
+                max(1, int(self.requested_band_workers))
+                if self.requested_band_workers is not None
+                else max(2, min(4, int(hw.logical_cores) // max(1, active_total + 1)))
+            )
+            inner_threads = max(1, min(4, int(hw.logical_cores) // max(1, (active_total + 1) * cw)))
+            return DispatchDecision(
+                provider=prov,
+                chunk_workers=cw,
+                tile_workers=tile_workers,
+                band_workers=band_workers,
+                inner_threads=inner_threads,
+                est_ram_gb=round(est_ram, 2),
+                avail_ram_gb=round(float(hw.available_ram_gb), 2),
+                effective_avail_ram_gb=round(effective_avail, 2),
+                active_s2_dl=active_s2_dl,
+                active_pc_dl=active_pc_dl,
+                s2_dl_cap=s2_cap,
+                pc_dl_cap=pc_cap,
+            )
+
+        return None

@@ -2002,6 +2002,79 @@ def test_worker_mp_context_arcgis_host_and_semaphore_pool(tmp_path, monkeypatch)
     assert sorted(res) == [0, 2, 4, 6]
 
 
+def test_dynamic_dispatch_governor_adapts_slots_phases_and_ram():
+    from river_analysis._resources import DynamicDispatchGovernor, HardwareProfile
+
+    live_ram = {"gb": 24.0}
+    now_t = {"t": 100.0}
+
+    def _hw():
+        return HardwareProfile(
+            physical_cores=10,
+            logical_cores=16,
+            total_ram_gb=39.73,
+            available_ram_gb=live_ram["gb"],
+            free_disk_gb=250.0,
+        )
+
+    gov = DynamicDispatchGovernor(
+        source_mode="nogee_stac",
+        hw_provider=_hw,
+        clock=lambda: now_t["t"],
+        startup_reserve_ttl_s=25.0,
+    )
+    assert gov.max_pool_workers == 12
+
+    # 1. Zero head-of-line starvation: 3 S2 downloading -> immediately dispatches PC years (up to 4)
+    s2_q = [2025, 2024, 2023, 2022, 2021]
+    pc_q = [2016, 2015, 2014, 2013, 2012]
+    active = {}
+    dispatched_order = []
+    for _ in range(7):
+        dec = gov.pick_next_dispatch(s2_q, pc_q, active, max_chunks=4, s2_res_m=20.0, pc_res_m=30.0)
+        assert dec is not None
+        yr = s2_q.pop(0) if dec.provider == "s2" else pc_q.pop(0)
+        active[yr] = (dec.provider, "downloading")
+        gov.record_dispatch(yr, dec.est_ram_gb)
+        dispatched_order.append((dec.provider, yr))
+
+    assert [p for p, _ in dispatched_order[:3]] == ["s2", "s2", "s2"]
+    assert [p for p, _ in dispatched_order[3:]] == ["pc", "pc", "pc", "pc"]
+    assert gov.pick_next_dispatch(s2_q, pc_q, active) is None
+
+    # 2. Phase transition backfill: S2 finishes download -> enters extracting -> unlocks new S2 slot (>7 active!)
+    active[2025] = ("s2", "extracting")
+    live_ram["gb"] = 20.0
+    now_t["t"] = 200.0  # past startup reserve TTL so OS RAM reflects real usage
+    dec_backfill = gov.pick_next_dispatch(s2_q, pc_q, active, max_chunks=4, s2_res_m=20.0, pc_res_m=30.0)
+    assert dec_backfill is not None and dec_backfill.provider == "s2"
+    yr_bf = s2_q.pop(0)
+    active[yr_bf] = ("s2", "downloading")
+    gov.record_dispatch(yr_bf, dec_backfill.est_ram_gb)
+    assert len(active) == 8
+
+    # 3. Live RAM safety + anti-burst reserve: blocks heavy S2 (3.6GB) near headroom (~4.77GB), admits lighter PC (2.0GB), stops at floor
+    active[2016] = ("pc", "extracting")
+    live_ram["gb"] = 7.4  # minus reserve (~0 or burst): headroom=4.77 -> 7.4 - 3.6 = 3.8 < 4.77 (S2 blocked), 7.4 - 2.0 = 5.4 >= 4.77 (PC fits!)
+    now_t["t"] = 300.0
+    dec_ram = gov.pick_next_dispatch([2020], [2011], active, max_chunks=4, s2_res_m=20.0, pc_res_m=30.0)
+    assert dec_ram is not None and dec_ram.provider == "pc"
+    gov.record_dispatch(2011, dec_ram.est_ram_gb)
+    # Within TTL reserve (7.4 - 2.0 = 5.4 effective avail), neither S2 (3.6) nor PC (2.0) fits above 4.77 GB headroom
+    assert gov.pick_next_dispatch([2020], [2010], active, max_chunks=4, s2_res_m=20.0, pc_res_m=30.0) is None
+    # Empty active_jobs always admits at least 1 job
+    assert gov.pick_next_dispatch([2020], [2010], {}, max_chunks=4, s2_res_m=20.0, pc_res_m=30.0) is not None
+
+    # 4. Unused-provider boost & tail chunk ramp-up
+    live_ram["gb"] = 22.0
+    now_t["t"] = 400.0
+    _, s2_boosted = gov.download_caps(_hw(), pc_queued=0, s2_queued=5)
+    assert s2_boosted == 4
+    dec_tail = gov.pick_next_dispatch([2019, 2018], [], {}, max_chunks=4, s2_res_m=20.0, pc_res_m=30.0)
+    assert dec_tail is not None and dec_tail.chunk_workers == 4
+
+
+
 
 
 
