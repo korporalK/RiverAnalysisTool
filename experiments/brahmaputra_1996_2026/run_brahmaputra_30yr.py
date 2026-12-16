@@ -403,18 +403,26 @@ def _run_single_year_worker(job: Dict[str, Any]) -> Dict[str, Any]:
     if str(SRC_DIR) not in sys.path:
         sys.path.insert(0, str(SRC_DIR))
 
-    from river_analysis._resources import apply_worker_thread_limits
+    from river_analysis._resources import apply_worker_resource_limits
     from river_analysis.config import load_river_config
     from river_analysis.extraction import extract_banklines
 
-    apply_worker_thread_limits(int(job.get("inner_threads", 2)))
+    apply_worker_resource_limits(
+        int(job.get("inner_threads", 2)),
+        gdal_cache_mb=job.get("gdal_cache_mb"),
+    )
     yr = int(job["year"])
     prof = _year_profile(yr)
     source_mode = str(job.get("source_mode") or "nogee_stac")
+    orig_source_mode = str(job.get("orig_source_mode") or source_mode)
+    archive_from_local = bool(job.get("archive_from_local_tiles", False))
+    should_archive_cleanup = (source_mode != "local_tiles") or archive_from_local
     out_root = Path(job.get("out_root") or OUT_ROOT)
     tiles_root = Path(job.get("tiles_root") or TILES_ROOT)
     yr_dir = out_root / str(yr)
-    if source_mode == "local_tiles":
+    if job.get("tiles_dir"):
+        yr_tiles = Path(str(job["tiles_dir"]))
+    elif source_mode == "local_tiles":
         if (tiles_root / str(yr)).is_dir():
             yr_tiles = tiles_root / str(yr)
         elif tiles_root.is_dir():
@@ -440,7 +448,8 @@ def _run_single_year_worker(job: Dict[str, Any]) -> Dict[str, Any]:
             h.close()
         except Exception:
             pass
-    fh = logging.FileHandler(str(log_path), mode="w", encoding="utf-8")
+    log_mode = str(job.get("log_mode") or "w")
+    fh = logging.FileHandler(str(log_path), mode=log_mode, encoding="utf-8")
     fh.setFormatter(
         logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
     )
@@ -455,7 +464,7 @@ def _run_single_year_worker(job: Dict[str, Any]) -> Dict[str, Any]:
     keep_tiles = bool(job.get("keep_tiles", False))
     keep_water_masks = bool(job.get("keep_water_masks", True))
     write_intermediate = bool(job.get("write_intermediate", True))
-    storage_mode = "compact" if (keep_water_masks and source_mode != "local_tiles") else "stream_cleanup"
+    storage_mode = "compact" if (keep_water_masks and should_archive_cleanup) else "stream_cleanup"
     max_tile_workers = int(job["max_tile_workers"])
     max_workers = int(job["max_workers"])
     max_chunk_workers = job.get("max_chunk_workers")
@@ -521,12 +530,12 @@ def _run_single_year_worker(job: Dict[str, Any]) -> Dict[str, Any]:
 
         status = "qa_failed" if area_km2 < min_area_km2 else "ok"
         mask_info: Dict[str, Any] = {}
-        if status == "ok" and source_mode != "local_tiles":
+        if status == "ok" and should_archive_cleanup:
             if keep_water_masks:
                 mask_info = _archive_water_masks_and_build_vrts(yr_tiles, yr_dir, yr)
             if not keep_tiles and yr_tiles.exists():
                 shutil.rmtree(yr_tiles, ignore_errors=True)
-        elif source_mode == "local_tiles" and not had_chunks_before and (yr_tiles / "chunks").exists():
+        elif source_mode == "local_tiles" and not archive_from_local and not had_chunks_before and (yr_tiles / "chunks").exists():
             shutil.rmtree(yr_tiles / "chunks", ignore_errors=True)
         free_after = _free_disk_gb(out_root)
 
@@ -540,13 +549,13 @@ def _run_single_year_worker(job: Dict[str, Any]) -> Dict[str, Any]:
             "finished_utc": _utc_now(),
             "wall_seconds": wall_s,
             "gpkg_mb": gpkg_mb,
-            "tiles_deleted": (status == "ok" and not keep_tiles and source_mode != "local_tiles"),
+            "tiles_deleted": (status == "ok" and not keep_tiles and should_archive_cleanup),
             "free_gb_after": round(free_after, 2),
             "water_masks_mb": mask_info.get("water_masks_mb"),
             "water_masks_vrts": mask_info.get("water_masks_vrts"),
             "params": {
                 "config_path": str(job["config_path"]),
-                "source_mode": source_mode,
+                "source_mode": orig_source_mode,
                 "sensor_type": prof["sensor_type"],
                 "raster_storage_mode": storage_mode,
                 "keep_water_masks": keep_water_masks,
@@ -620,14 +629,198 @@ def _run_single_year_worker(job: Dict[str, Any]) -> Dict[str, Any]:
         gc.collect()
 
 
+def _stage1_fetch_year_worker(payload: Dict[str, Any]) -> Any:
+    """Windows-spawn-safe Stage 1 worker downloading remote imagery tiles for one year."""
+    if str(SRC_DIR) not in sys.path:
+        sys.path.insert(0, str(SRC_DIR))
+
+    import threading
+    import pyproj
+    from shapely.ops import transform as shp_transform, unary_union
+
+    from river_analysis._orchestrator import Stage1Result
+    from river_analysis._resources import apply_worker_resource_limits, get_current_process_rss_gb
+    from river_analysis.config import load_river_config
+    from river_analysis.credentials import CredentialsConfig
+    from river_analysis.extraction import (
+        TF_4326_TO_3857,
+        _build_ad_hoc_river_config,
+        _ensure_single_linestring,
+        _fetch_year_imagery_tiles,
+        _load_neg_controls,
+        apply_river_config_overrides,
+        resolve_corridor_metric_crs,
+    )
+    from river_analysis.io import read_vector
+
+    apply_worker_resource_limits(
+        int(payload.get("inner_threads", 2)),
+        gdal_cache_mb=payload.get("gdal_cache_mb"),
+    )
+    yr = int(payload["year"])
+    prof = _year_profile(yr)
+    provider = str(payload.get("provider") or ("s2" if yr >= 2017 else "pc"))
+    source_mode = str(payload.get("source_mode") or "nogee_stac")
+    out_root = Path(payload.get("out_root") or OUT_ROOT)
+    tiles_root = Path(payload.get("tiles_root") or TILES_ROOT)
+    yr_dir = out_root / str(yr)
+    yr_tiles = Path(str(payload["tiles_dir"])) if payload.get("tiles_dir") else (tiles_root / str(yr))
+    log_path = yr_dir / f"run_{yr}.log"
+
+    yr_dir.mkdir(parents=True, exist_ok=True)
+    yr_tiles.mkdir(parents=True, exist_ok=True)
+
+    root_logger = logging.getLogger()
+    root_logger.setLevel(logging.INFO)
+    for h in list(root_logger.handlers):
+        root_logger.removeHandler(h)
+        try:
+            h.close()
+        except Exception:
+            pass
+    fh = logging.FileHandler(str(log_path), mode="w", encoding="utf-8")
+    fh.setFormatter(
+        logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
+    )
+    root_logger.addHandler(fh)
+
+    t0 = time.perf_counter()
+    events: List[tuple[str, float, bool, bool]] = []
+    ev_lock = threading.Lock()
+
+    def _on_tile(ev_prov: str, elapsed_s: float, ok: bool, bp: bool) -> None:
+        with ev_lock:
+            events.append((str(ev_prov), float(elapsed_s), bool(ok), bool(bp)))
+
+    try:
+        cfg_arg = payload.get("config_path")
+        guide_arg = payload.get("guide_path")
+        if cfg_arg:
+            cfg = load_river_config(str(cfg_arg))
+            cl_path = cfg.resolve_path(cfg.datum.centerline_geojson)
+            vl = read_vector(cl_path, target_crs="EPSG:4326")
+            guide_wgs = _ensure_single_linestring(unary_union([g for g in vl.geometries if g is not None]))
+            guide_3857 = shp_transform(TF_4326_TO_3857, guide_wgs)
+        elif guide_arg:
+            cfg, guide_wgs, guide_3857 = _build_ad_hoc_river_config(str(guide_arg), buffer_km=10.0)
+        else:
+            raise ValueError("Either config_path or guide_path must be supplied to Stage 1 worker.")
+
+        cfg = apply_river_config_overrides(
+            cfg,
+            exclusion_polygons=payload.get("excl_arg"),
+            default_half_width_m=max(1500.0, 10.0 * 1000.0),
+        )
+        creds = CredentialsConfig.resolve()
+        creds.validate_for_provider(source_mode)
+        metric_spec = resolve_corridor_metric_crs(guide_wgs, metric_crs_mode="dynamic_utm")
+        tf_wgs_to_work = pyproj.Transformer.from_crs("EPSG:4326", metric_spec.crs, always_xy=True).transform
+        neg_controls, _ = _load_neg_controls(cfg, tf_wgs_to_work)
+
+        keep_water_masks = bool(payload.get("keep_water_masks", True))
+        storage_mode = "compact" if keep_water_masks else "stream_cleanup"
+
+        _fetch_year_imagery_tiles(
+            yr=yr,
+            mode=source_mode,
+            cfg=cfg,
+            guide_wgs=guide_wgs,
+            guide_3857=guide_3857,
+            metric_crs=metric_spec.crs,
+            neg_controls=neg_controls,
+            yr_tiles_dir=str(yr_tiles),
+            sensor_type=str(prof["sensor_type"]),
+            buffer_km=10.0,
+            water_offset=0.0,
+            min_area_m2=15000.0,
+            enable_landsat_infill=True,
+            water_index_method="Ensemble Consensus (MNDWI + AWEI + NDWI)",
+            creds=creds,
+            tile_length_km=50.0,
+            overlap_km=5.0,
+            max_dates=int(prof["max_dates"]),
+            eff_tile_workers=int(payload["max_tile_workers"]),
+            eff_max_workers=int(payload["max_workers"]),
+            kernel_radius=None,
+            hls_harmonize=True,
+            min_corridor_missing_pct=0.5,
+            storage_mode=storage_mode,
+            early_stop_coverage_pct=99.0,
+            min_scenes_early_stop=int(prof["min_scenes_early_stop"]),
+            target_resolution_m=float(prof["target_resolution_m"]),
+            river_config_provided=(cfg_arg is not None),
+            telemetry_cb=_on_tile,
+        )
+        wall_s = round(time.perf_counter() - t0, 2)
+        return Stage1Result(
+            year=yr,
+            provider=provider,
+            status="ok",
+            tiles_dir=str(yr_tiles),
+            wall_s=wall_s,
+            peak_rss_gb=get_current_process_rss_gb(),
+            tile_events=events,
+            extra={"stage1_wall_s": wall_s},
+        )
+    except Exception as exc:
+        logging.getLogger(__name__).exception("[%d] Stage 1 fetch failed", yr)
+        return Stage1Result(
+            year=yr,
+            provider=provider,
+            status="error",
+            tiles_dir=str(yr_tiles),
+            wall_s=round(time.perf_counter() - t0, 2),
+            peak_rss_gb=get_current_process_rss_gb(),
+            tile_events=events,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+    finally:
+        root_logger.removeHandler(fh)
+        try:
+            fh.close()
+        except Exception:
+            pass
+        gc.collect()
+
+
+def _stage2_extract_year_worker(payload: Dict[str, Any]) -> Any:
+    """Windows-spawn-safe Stage 2 worker executing CPU extraction from local/Stage 1 tiles."""
+    if str(SRC_DIR) not in sys.path:
+        sys.path.insert(0, str(SRC_DIR))
+
+    from river_analysis._orchestrator import Stage2Result
+    from river_analysis._resources import get_current_process_rss_gb
+
+    job = dict(payload)
+    orig_source_mode = str(job.get("orig_source_mode") or job.get("source_mode") or "nogee_stac")
+    job["orig_source_mode"] = orig_source_mode
+    job["source_mode"] = "local_tiles"
+    job["archive_from_local_tiles"] = orig_source_mode != "local_tiles"
+    job["log_mode"] = "a" if orig_source_mode != "local_tiles" else "w"
+
+    res_dict = _run_single_year_worker(job)
+    stage1_wall_s = float((payload.get("stage1_extra") or {}).get("stage1_wall_s") or 0.0)
+    stage2_wall_s = float(res_dict.get("wall_seconds") or 0.0)
+    res_dict["stage1_wall_seconds"] = round(stage1_wall_s, 2)
+    res_dict["stage2_wall_seconds"] = round(stage2_wall_s, 2)
+    res_dict["wall_seconds"] = round(stage1_wall_s + stage2_wall_s, 2)
+
+    return Stage2Result(
+        year=int(res_dict["year"]),
+        provider=str(payload.get("provider") or "local"),
+        status=str(res_dict["status"]),
+        wall_s=stage2_wall_s,
+        peak_rss_gb=get_current_process_rss_gb(),
+        result=res_dict,
+        error=res_dict.get("error_summary"),
+    )
+
+
 def run_sequence(args: argparse.Namespace) -> int:
+    from river_analysis._orchestrator import PipelineTask, PipelinedCorridorOrchestrator
     from river_analysis._resources import (
-        DynamicDispatchGovernor,
-        apply_worker_thread_limits,
-        compute_tail_chunk_workers,
+        apply_worker_resource_limits,
         compute_worker_plan,
-        get_worker_mp_context,
-        make_process_pool,
         parse_auto_int,
     )
     from river_analysis.config import load_river_config
@@ -826,7 +1019,7 @@ def run_sequence(args: argparse.Namespace) -> int:
 
     had_error = False
     if par_years <= 1 or len(pending) <= 1:
-        apply_worker_thread_limits(plan.inner_threads)
+        apply_worker_resource_limits(plan.inner_threads)
         for yr in pending:
             free_before = _free_disk_gb(out_root)
             if free_before < float(args.min_free_gb):
@@ -851,151 +1044,119 @@ def run_sequence(args: argparse.Namespace) -> int:
             if _record_result(_run_single_year_worker(_make_job(yr, chunk_workers_override=cw_single))):
                 had_error = True
     else:
-        pc_queue: List[int] = sorted([y for y in pending if y <= 2016], reverse=True)
-        s2_queue: List[int] = sorted([y for y in pending if y >= 2017], reverse=True)
-        governor = DynamicDispatchGovernor(
+        tasks: List[PipelineTask] = []
+        s2_count = 0
+        pc_count = 0
+        for yr in sorted(pending, reverse=True):
+            prof = _year_profile(yr)
+            prov = "local" if source_mode == "local_tiles" else ("s2" if yr >= 2017 else "pc")
+            if prov == "s2":
+                s2_count += 1
+            elif prov == "pc":
+                pc_count += 1
+            job_payload = _make_job(yr)
+            job_payload["provider"] = prov
+            job_payload["orig_source_mode"] = source_mode
+            tasks.append(
+                PipelineTask(
+                    year=int(yr),
+                    provider=prov,
+                    resolution_m=float(prof["target_resolution_m"]),
+                    est_chunks=4,
+                    payload=job_payload,
+                )
+            )
+
+        completed_years: set[int] = set()
+        had_error_box = {"err": False}
+
+        print(
+            f"[POOL] Launching PipelinedCorridorOrchestrator (two-stage I/O + CPU pipeline, AIMD + live RSS) "
+            f"for {len(pending)} pending year(s) ({pc_count} Landsat + {s2_count} S2).",
+            flush=True,
+        )
+
+        def _on_s1_dispatch(task: PipelineTask, job_p: Dict[str, Any]) -> None:
+            yr = int(task.year)
+            prof = _year_profile(yr)
+            free_now = round(_free_disk_gb(out_root), 2)
+            records[yr]["status"] = "fetching"
+            records[yr]["free_gb"] = free_now
+            _write_progress(out_root, records, args.start_year, args.end_year)
+            print(
+                f"[DISPATCH-S1] {yr} ({task.provider.upper()}) | era={prof['era']} | "
+                f"tile_w={job_p.get('max_tile_workers')} | band_w={job_p.get('max_workers')} | "
+                f"gdal_mb={job_p.get('gdal_cache_mb')} | free={free_now:.2f}GB",
+                flush=True,
+            )
+
+        def _on_s1_done(s1_res: Any) -> None:
+            tag = "FETCH-OK" if str(s1_res.status) == "ok" else "FETCH-ERR"
+            err_note = f" | {s1_res.error}" if s1_res.error else ""
+            print(
+                f"[{tag}] {s1_res.year} ({str(s1_res.provider).upper()}) | "
+                f"wall={s1_res.wall_s:.1f}s | rss={s1_res.peak_rss_gb:.2f}GB | "
+                f"tiles={len(s1_res.tile_events)}{err_note}",
+                flush=True,
+            )
+
+        def _on_s2_dispatch(task: PipelineTask, job_p: Dict[str, Any]) -> None:
+            yr = int(task.year)
+            prof = _year_profile(yr)
+            free_now = round(_free_disk_gb(out_root), 2)
+            records[yr]["status"] = "extracting"
+            records[yr]["free_gb"] = free_now
+            _write_progress(out_root, records, args.start_year, args.end_year)
+            print(
+                f"[DISPATCH-S2] {yr} ({task.provider.upper()}) | era={prof['era']} | "
+                f"chunk_w={job_p.get('max_chunk_workers')} | inner_threads={job_p.get('inner_threads')} | "
+                f"gdal_mb={job_p.get('gdal_cache_mb')} | free={free_now:.2f}GB",
+                flush=True,
+            )
+
+        def _on_s2_done(s2_res: Any) -> None:
+            yr = int(s2_res.year)
+            completed_years.add(yr)
+            if isinstance(s2_res.result, dict):
+                res_dict = s2_res.result
+            else:
+                res_dict = {
+                    "year": yr,
+                    "status": str(s2_res.status or "error"),
+                    "wall_seconds": round(float(s2_res.wall_s or 0.0), 2),
+                    "free_gb": round(_free_disk_gb(out_root), 2),
+                    "error_summary": s2_res.error or "unknown error",
+                }
+            if _record_result(res_dict):
+                had_error_box["err"] = True
+
+        orchestrator = PipelinedCorridorOrchestrator(
+            fetch_fn=_stage1_fetch_year_worker,
+            extract_fn=_stage2_extract_year_worker,
             work_dir=str(out_root),
-            source_mode=source_mode,
+            min_free_gb=float(args.min_free_gb),
             requested_parallel_years=req_par_years,
             requested_pc_downloads=req_pc_dl,
             requested_s2_downloads=req_s2_dl,
             requested_tile_workers=req_tile_workers,
             requested_band_workers=req_band_workers,
             requested_chunk_workers=req_chunk_workers,
+            skip_stage1=(source_mode == "local_tiles"),
+            on_stage1_dispatch=_on_s1_dispatch,
+            on_stage1_done=_on_s1_done,
+            on_stage2_dispatch=_on_s2_dispatch,
+            on_stage2_done=_on_s2_done,
         )
-        active_futs: Dict[Any, int] = {}
-        active_state: Dict[int, tuple[str, str]] = {}
-        low_disk_abort = False
-
-        init_pc_cap, init_s2_cap = governor.download_caps(plan.hw, len(pc_queue), len(s2_queue))
-        print(
-            f"[POOL] Launching live DynamicDispatchGovernor (max_pool={governor.max_pool_workers}, "
-            f"init_dl_caps=(pc={init_pc_cap}, s2={init_s2_cap}), headroom={governor.min_headroom_gb(plan.hw):.1f}GB) "
-            f"for {len(pending)} pending year(s) ({len(pc_queue)} Landsat + {len(s2_queue)} S2).",
-            flush=True,
-        )
-
-        ctx = get_worker_mp_context()
-        mgr = ctx.Manager() if ctx is not None else None
-        phase_map = mgr.dict() if mgr is not None else None
-        try:
-            with make_process_pool(governor.max_pool_workers, max_tasks_per_child=1) as pool:
-                while pc_queue or s2_queue or active_futs:
-                    if phase_map is not None:
-                        for act_yr, (act_prov, prev_ph) in list(active_state.items()):
-                            try:
-                                cur_ph = phase_map.get(act_yr)
-                                if cur_ph in ("downloading", "extracting") and cur_ph != prev_ph:
-                                    active_state[act_yr] = (act_prov, cur_ph)
-                                    if cur_ph == "extracting":
-                                        print(
-                                            f"[PHASE] {act_yr} ({act_prov.upper()}) finished STAC download -> entering CPU extraction",
-                                            flush=True,
-                                        )
-                            except Exception:
-                                pass
-
-                    while not low_disk_abort and (pc_queue or s2_queue):
-                        dec = governor.pick_next_dispatch(
-                            s2_queue,
-                            pc_queue,
-                            active_state,
-                            max_chunks=4,
-                            s2_res_m=20.0,
-                            pc_res_m=30.0,
-                        )
-                        if dec is None:
-                            break
-
-                        free_before = _free_disk_gb(out_root)
-                        if free_before < float(args.min_free_gb):
-                            print(
-                                f"[ABORT] free disk {free_before:.2f} GB < safety threshold {args.min_free_gb:.2f} GB; "
-                                "draining active workers...",
-                                flush=True,
-                            )
-                            low_disk_abort = True
-                            break
-
-                        if dec.provider == "s2" or (dec.provider == "local" and s2_queue):
-                            yr = s2_queue.pop(0)
-                            prov = "s2" if dec.provider != "local" else "local"
-                        else:
-                            yr = pc_queue.pop(0)
-                            prov = "pc" if dec.provider != "local" else "local"
-
-                        init_phase = "extracting" if source_mode == "local_tiles" else "downloading"
-                        if phase_map is not None:
-                            phase_map[int(yr)] = init_phase
-
-                        prof = _year_profile(yr)
-                        records[yr]["status"] = "running"
-                        records[yr]["free_gb"] = round(free_before, 2)
-                        fut = pool.submit(
-                            _run_single_year_worker,
-                            _make_job(
-                                yr,
-                                chunk_workers_override=dec.chunk_workers,
-                                inner_threads_override=dec.inner_threads,
-                                tile_workers_override=dec.tile_workers,
-                                band_workers_override=dec.band_workers,
-                                dl_semaphore=None,
-                                phase_tracker=phase_map,
-                            ),
-                        )
-                        active_futs[fut] = int(yr)
-                        active_state[int(yr)] = (prov, init_phase)
-                        governor.record_dispatch(int(yr), dec.est_ram_gb)
-                        _write_progress(out_root, records, args.start_year, args.end_year)
-                        s2_dl_now = sum(1 for p, ph in active_state.values() if p == "s2" and ph == "downloading")
-                        pc_dl_now = sum(1 for p, ph in active_state.values() if p == "pc" and ph == "downloading")
-                        cpu_now = sum(1 for _, ph in active_state.values() if ph == "extracting")
-                        print(
-                            f"[DISPATCH] {yr} ({prov.upper()}) | era={prof['era']} | "
-                            f"active={len(active_futs)}/{governor.max_pool_workers} "
-                            f"(dl: s2={s2_dl_now}/{dec.s2_dl_cap}, pc={pc_dl_now}/{dec.pc_dl_cap}, cpu={cpu_now}) | "
-                            f"tile_w={dec.tile_workers} | band_w={dec.band_workers} | chunk_w={dec.chunk_workers} | "
-                            f"avail_ram={dec.avail_ram_gb:.1f}GB | free={free_before:.2f}GB",
-                            flush=True,
-                        )
-
-                    if not active_futs:
-                        break
-
-                    done_set, _ = wait(list(active_futs.keys()), timeout=2.0, return_when=FIRST_COMPLETED)
-                    for fut in done_set:
-                        yr = active_futs.pop(fut)
-                        active_state.pop(yr, None)
-                        governor.clear_reservation(yr)
-                        if phase_map is not None:
-                            try:
-                                phase_map.pop(yr, None)
-                            except Exception:
-                                pass
-                        try:
-                            res_dict = fut.result()
-                        except Exception as exc:
-                            res_dict = {
-                                "year": yr,
-                                "status": "error",
-                                "wall_seconds": 0.0,
-                                "free_gb": round(_free_disk_gb(out_root), 2),
-                                "error_summary": f"{type(exc).__name__}: {exc}",
-                            }
-                        if _record_result(res_dict):
-                            had_error = True
-        finally:
-            if mgr is not None:
-                try:
-                    mgr.shutdown()
-                except Exception:
-                    pass
+        _, low_disk_abort = orchestrator.run(tasks)
+        if had_error_box["err"]:
+            had_error = True
 
         if low_disk_abort:
             free_now = round(_free_disk_gb(out_root), 2)
-            for rem_yr in pc_queue + s2_queue:
-                records[rem_yr]["status"] = "aborted_low_disk"
-                records[rem_yr]["free_gb"] = free_now
+            for rem_yr in pending:
+                if rem_yr not in completed_years:
+                    records[rem_yr]["status"] = "aborted_low_disk"
+                    records[rem_yr]["free_gb"] = free_now
             _write_progress(out_root, records, args.start_year, args.end_year)
             return 2
 

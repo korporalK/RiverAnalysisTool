@@ -54,12 +54,20 @@ from urllib3.util import Retry
 
 from river_analysis import _polygon_engine as pe
 from river_analysis._auto_calibrate import auto_calibrate_geomorphic_regimes
+from river_analysis._orchestrator import (
+    PipelineTask,
+    PipelinedCorridorOrchestrator,
+    Stage1Result,
+    Stage2Result,
+)
 from river_analysis._resources import (
     DynamicDispatchGovernor,
+    apply_worker_resource_limits,
     apply_worker_thread_limits,
     can_spawn_worker_processes,
     compute_tail_chunk_workers,
     compute_worker_plan,
+    get_current_process_rss_gb,
     get_worker_mp_context,
     make_process_pool,
 )
@@ -2100,6 +2108,386 @@ def _estimate_bank_uncertainty_m(
     return round(max(5.0, 0.5 * res_m), 1)
 
 
+def _resolve_year_tiles_dir(
+    target_out: str,
+    river_id: str,
+    yr: int,
+    tiles_dir: Optional[str],
+) -> Tuple[str, bool]:
+    """Return ``(yr_tiles_dir, is_auto_temp_dir)`` for a single year."""
+    if tiles_dir:
+        return tiles_dir, False
+    out_parent = os.path.dirname(target_out)
+    is_repo_root = os.path.isfile(os.path.join(out_parent, "pyproject.toml")) and os.path.isdir(
+        os.path.join(out_parent, "src", "river_analysis")
+    )
+    if is_repo_root:
+        return os.path.join(out_parent, "data", "tiles", f"{river_id}_{yr}_tiles"), True
+    return os.path.join(out_parent, f"{river_id}_{yr}_tiles"), True
+
+
+def _fetch_year_imagery_tiles(
+    *,
+    yr: int,
+    mode: str,
+    cfg: RiverConfig,
+    guide_wgs: LineString,
+    guide_3857: LineString,
+    metric_crs: Any,
+    neg_controls: Sequence[Dict[str, Any]],
+    yr_tiles_dir: str,
+    sensor_type: str,
+    buffer_km: float,
+    water_offset: float,
+    min_area_m2: float,
+    enable_landsat_infill: bool,
+    water_index_method: str,
+    creds: CredentialsConfig,
+    tile_length_km: float,
+    overlap_km: float,
+    max_dates: int,
+    eff_tile_workers: int,
+    eff_max_workers: int,
+    kernel_radius: Optional[int],
+    hls_harmonize: bool,
+    min_corridor_missing_pct: float,
+    storage_mode: str,
+    early_stop_coverage_pct: float,
+    min_scenes_early_stop: int,
+    target_resolution_m: Union[float, str],
+    river_config_provided: bool,
+    telemetry_cb: Optional[Any] = None,
+) -> None:
+    """Execute Stage 1 remote STAC or M2M/CDSE tile acquisition into ``yr_tiles_dir``."""
+    os.makedirs(yr_tiles_dir, exist_ok=True)
+    w_start, w_end = compute_season_window(
+        yr, cfg.year_defaults.season_start_mm_dd, cfg.year_defaults.season_end_mm_dd
+    )
+    logger.info("[%d] Season window %s..%s | tile cache dir: %s", yr, w_start, w_end, yr_tiles_dir)
+
+    if mode == "nogee_stac":
+        if river_config_provided and cfg.datum.centerline_geojson and os.path.exists(cfg.resolve_path(cfg.datum.centerline_geojson)):
+            tiles = generate_corridor_tiles(cfg, tile_length_km=tile_length_km, overlap_km=overlap_km)
+        else:
+            coords_wgs = [(float(c[0]), float(c[1])) for c in guide_wgs.coords]
+            if len(coords_wgs) >= 2:
+                try:
+                    tiles = generate_corridor_tiles_from_coords(
+                        coords_wgs,
+                        tile_length_km=tile_length_km,
+                        overlap_km=overlap_km,
+                        corridor_buffer_km=buffer_km,
+                        cfg=cfg,
+                    )
+                except ValueError:
+                    bbox = get_polyline_bbox_wgs84(guide_wgs, buffer_km=buffer_km)
+                    _, epsg = DynamicUTMTransformer.get_zone_and_epsg(0.5 * (bbox[0] + bbox[2]), 0.5 * (bbox[1] + bbox[3]))
+                    tiles = [{"label": "tile_01", "bbox": list(bbox), "crs": f"EPSG:{epsg}", "half_width_m": float(buffer_km) * 1000.0}]
+            else:
+                bbox = get_polyline_bbox_wgs84(guide_wgs, buffer_km=buffer_km)
+                _, epsg = DynamicUTMTransformer.get_zone_and_epsg(0.5 * (bbox[0] + bbox[2]), 0.5 * (bbox[1] + bbox[3]))
+                tiles = [{"label": "tile_01", "bbox": list(bbox), "crs": f"EPSG:{epsg}", "half_width_m": float(buffer_km) * 1000.0}]
+
+        rails = (float(cfg.year_defaults.adaptive_otsu_rails[0]), float(cfg.year_defaults.adaptive_otsu_rails[1]))
+        tile_workers = max(1, min(int(eff_tile_workers), len(tiles)))
+        logger.info("[%d] STAC ingestion partitioned into %d corridor tile(s) (workers=%d).", yr, len(tiles), tile_workers)
+
+        def _ingest_tile(tinfo: Dict[str, Any]) -> Tuple[str, str]:
+            return run_nogee_stac_tile(
+                label=tinfo["label"],
+                bbox_wgs84=tinfo["bbox"],
+                crs_epsg=int(str(tinfo["crs"]).split(":")[-1]),
+                start_date=w_start,
+                end_date=w_end,
+                out_dir=yr_tiles_dir,
+                year=yr,
+                guide_line_3857=shp_transform(TF_4326_TO_3857, guide_wgs),
+                max_cloud_pct=float(cfg.year_defaults.max_cloud_cover_pct),
+                max_dates=max_dates,
+                max_workers=eff_max_workers,
+                rail_mndwi=rails,
+                water_offset=water_offset,
+                enable_landsat_infill=enable_landsat_infill,
+                pc_subscription_key=creds.pc_subscription_key,
+                water_index_method=water_index_method,
+                hls_harmonize=hls_harmonize,
+                min_corridor_missing_pct=min_corridor_missing_pct,
+                corridor_seed_radius_m=min(15000.0, max(6000.0, float(tinfo.get("half_width_m") or 6000.0))),
+                raster_storage_mode=storage_mode,
+                early_stop_coverage_pct=early_stop_coverage_pct,
+                min_scenes_early_stop=min_scenes_early_stop,
+                target_resolution_m=target_resolution_m,
+                tile_half_width_m=tinfo.get("half_width_m"),
+                stream_target_crs=metric_crs,
+                stream_neg_controls=neg_controls,
+                stream_kernel_radius=kernel_radius,
+                stream_min_area_m2=min_area_m2,
+                sensor_type=sensor_type,
+                telemetry_cb=telemetry_cb,
+            )
+
+        if tile_workers == 1 or len(tiles) == 1:
+            for idx, tinfo in enumerate(tiles, start=1):
+                t_tile = time.perf_counter()
+                out_tile_p, _ = _ingest_tile(tinfo)
+                logger.info("[%d] Tile %d/%d (%s) complete in %.1fs -> %s", yr, idx, len(tiles), tinfo["label"], time.perf_counter() - t_tile, os.path.basename(out_tile_p))
+        else:
+            with ThreadPoolExecutor(max_workers=tile_workers) as pool:
+                fut_map = {pool.submit(_ingest_tile, tinfo): (tinfo["label"], time.perf_counter()) for tinfo in tiles}
+                done_cnt = 0
+                for fut in as_completed(fut_map):
+                    tlabel, t_sub = fut_map[fut]
+                    out_tile_p, _ = fut.result()
+                    done_cnt += 1
+                    logger.info("[%d] Tile %d/%d (%s) complete in %.1fs -> %s", yr, done_cnt, len(tiles), tlabel, time.perf_counter() - t_sub, os.path.basename(out_tile_p))
+    elif mode == "m2m_download":
+        bbox = get_polyline_bbox_wgs84(guide_wgs, buffer_km=buffer_km)
+        if creds.has_cdse() and yr >= 2016 and "landsat" not in sensor_type.lower():
+            cdse = CopernicusCDSEClient(
+                username=creds.cdse_username,
+                password=creds.cdse_password,
+                client_id=creds.cdse_client_id,
+                client_secret=creds.cdse_client_secret,
+            )
+            raw_tif = os.path.join(yr_tiles_dir, f"cdse_s2_{yr}_raw.tif")
+            if cdse.fetch_sentinel2_process_api(
+                bbox,
+                w_start,
+                w_end,
+                raw_tif,
+                max_cloud=int(round(cfg.year_defaults.max_cloud_cover_pct)),
+            ):
+                mask_out = os.path.join(yr_tiles_dir, f"cdse_s2_{yr}_masks.tif")
+                logger.info("[%d] Generating water mask from CDSE Sentinel-2 composite...", yr)
+                compute_water_mask_from_local_raster(
+                    raw_tif,
+                    mask_out,
+                    water_offset=water_offset,
+                    water_index_method=water_index_method,
+                    raster_storage_mode="compact" if storage_mode == "stream_cleanup" else storage_mode,
+                )
+                if storage_mode == "stream_cleanup":
+                    _persist_stream_cleanup_from_tif(
+                        mask_out,
+                        os.path.join(yr_tiles_dir, f"cdse_s2_{yr}_nogee_polys.geojson"),
+                        os.path.join(yr_tiles_dir, f"cdse_s2_{yr}_nogee_stats.json"),
+                        label="cdse_s2",
+                        year=yr,
+                        target_crs=metric_crs,
+                        neg_controls=neg_controls,
+                        kernel_radius=kernel_radius,
+                        min_area_m2=min_area_m2,
+                        delete_tif=True,
+                    )
+        if creds.has_usgs() and (yr < 2016 or "landsat" in sensor_type.lower() or not glob.glob(os.path.join(yr_tiles_dir, "*_masks.tif"))):
+            usgs = USGSM2MClient(creds.usgs_username, creds.usgs_token)
+            scenes = usgs.search_scenes(bbox, w_start, w_end, max_cloud=int(cfg.year_defaults.max_cloud_cover_pct))
+            if scenes:
+                usgs.download_bands(scenes[0].get("entityId", ""), os.path.join(yr_tiles_dir, "landsat_bands"))
+            usgs.logout()
+
+
+def _stage1_fetch_year_subprocess(payload: Dict[str, Any]) -> Stage1Result:
+    """Windows-spawn-safe Stage 1 worker executing remote imagery download for one year."""
+    if not logging.getLogger().handlers:
+        logging.basicConfig(
+            level=logging.INFO,
+            format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+            stream=sys.stdout,
+        )
+    apply_worker_resource_limits(
+        int(payload.get("inner_threads", 2)),
+        gdal_cache_mb=payload.get("gdal_cache_mb"),
+    )
+    t0 = time.perf_counter()
+    yr = int(payload["year"])
+    provider = str(payload.get("provider") or "s2")
+    yr_tiles_dir = str(payload["tiles_dir"])
+    events: List[Tuple[str, float, bool, bool]] = []
+    ev_lock = threading.Lock()
+
+    def _on_tile(ev_prov: str, elapsed_s: float, ok: bool, bp: bool) -> None:
+        with ev_lock:
+            events.append((str(ev_prov), float(elapsed_s), bool(ok), bool(bp)))
+
+    try:
+        cfg = payload["cfg"]
+        cl_path = cfg.resolve_path(cfg.datum.centerline_geojson)
+        vl = read_vector(cl_path, target_crs="EPSG:4326")
+        guide_wgs = _ensure_single_linestring(unary_union([g for g in vl.geometries if g is not None]))
+        guide_3857 = shp_transform(TF_4326_TO_3857, guide_wgs)
+        metric_spec = resolve_corridor_metric_crs(guide_wgs, metric_crs_mode=str(payload["metric_crs_mode"]))
+        tf_wgs_to_work = pyproj.Transformer.from_crs("EPSG:4326", metric_spec.crs, always_xy=True).transform
+        neg_controls, _ = _load_neg_controls(cfg, tf_wgs_to_work)
+
+        _fetch_year_imagery_tiles(
+            yr=yr,
+            mode=str(payload["source_mode"]),
+            cfg=cfg,
+            guide_wgs=guide_wgs,
+            guide_3857=guide_3857,
+            metric_crs=metric_spec.crs,
+            neg_controls=neg_controls,
+            yr_tiles_dir=yr_tiles_dir,
+            sensor_type=str(payload["sensor_type"]),
+            buffer_km=float(payload["buffer_km"]),
+            water_offset=float(payload["water_offset"]),
+            min_area_m2=float(payload["min_area_m2"]),
+            enable_landsat_infill=bool(payload["enable_landsat_infill"]),
+            water_index_method=str(payload["water_index_method"]),
+            creds=payload["credentials"],
+            tile_length_km=float(payload["tile_length_km"]),
+            overlap_km=float(payload["overlap_km"]),
+            max_dates=int(payload["max_dates"]),
+            eff_tile_workers=int(payload["max_tile_workers"]),
+            eff_max_workers=int(payload["max_workers"]),
+            kernel_radius=payload["kernel_radius"],
+            hls_harmonize=bool(payload["hls_harmonize"]),
+            min_corridor_missing_pct=float(payload["min_corridor_missing_pct"]),
+            storage_mode=str(payload["raster_storage_mode"]),
+            early_stop_coverage_pct=float(payload["early_stop_coverage_pct"]),
+            min_scenes_early_stop=int(payload["min_scenes_early_stop"]),
+            target_resolution_m=payload["target_resolution_m"],
+            river_config_provided=bool(payload.get("river_config_provided", True)),
+            telemetry_cb=_on_tile,
+        )
+        return Stage1Result(
+            year=yr,
+            provider=provider,
+            status="ok",
+            tiles_dir=yr_tiles_dir,
+            wall_s=round(time.perf_counter() - t0, 2),
+            peak_rss_gb=get_current_process_rss_gb(),
+            tile_events=events,
+        )
+    except Exception as exc:
+        return Stage1Result(
+            year=yr,
+            provider=provider,
+            status="error",
+            tiles_dir=yr_tiles_dir,
+            wall_s=round(time.perf_counter() - t0, 2),
+            peak_rss_gb=get_current_process_rss_gb(),
+            tile_events=events,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+
+
+def _stage2_extract_year_subprocess(payload: Dict[str, Any]) -> Stage2Result:
+    """Windows-spawn-safe Stage 2 worker running 9-Step extraction on prepared tiles."""
+    if not logging.getLogger().handlers:
+        logging.basicConfig(
+            level=logging.INFO,
+            format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+            stream=sys.stdout,
+        )
+    apply_worker_resource_limits(
+        int(payload.get("inner_threads", 1)),
+        gdal_cache_mb=payload.get("gdal_cache_mb"),
+    )
+    t0 = time.perf_counter()
+    yr = int(payload["year"])
+    provider = str(payload.get("provider") or "s2")
+    sub_gpkg = str(payload["sub_gpkg"])
+    yr_tiles_dir = payload.get("tiles_dir")
+    try:
+        res = extract_banklines(
+            river_config=payload["cfg"],
+            source_mode="local_tiles",
+            start_year=yr,
+            end_year=yr,
+            sensor_type=str(payload["sensor_type"]),
+            buffer_km=float(payload["buffer_km"]),
+            trim_km=float(payload["trim_km"]),
+            water_offset=float(payload["water_offset"]),
+            min_area_ha=float(payload["min_area_ha"]),
+            out_path=sub_gpkg,
+            out_left_bank=str(payload["out_left_bank"]),
+            out_right_bank=str(payload["out_right_bank"]),
+            out_centerline=str(payload["out_centerline"]),
+            out_polygon=str(payload["out_polygon"]),
+            tiles_dir=yr_tiles_dir,
+            dem_path=payload["dem_path"],
+            use_dem_barrier=bool(payload["use_dem_barrier"]),
+            barrier_relief_m=float(payload["barrier_relief_m"]),
+            enable_landsat_infill=bool(payload["enable_landsat_infill"]),
+            water_index_method=str(payload["water_index_method"]),
+            credentials=payload["credentials"],
+            tile_length_km=float(payload["tile_length_km"]),
+            overlap_km=float(payload["overlap_km"]),
+            max_dates=int(payload["max_dates"]),
+            max_workers=payload.get("max_workers"),
+            kernel_radius=payload["kernel_radius"],
+            write_intermediate_layers=False,
+            metric_crs_mode=str(payload["metric_crs_mode"]),
+            hls_harmonize=bool(payload["hls_harmonize"]),
+            min_corridor_missing_pct=float(payload["min_corridor_missing_pct"]),
+            voronoi_step_m=payload["voronoi_step_m"],
+            relief_mode=str(payload["relief_mode"]),
+            snap_search_dist_m=payload["snap_search_dist_m"],
+            raster_storage_mode=str(payload["raster_storage_mode"]),
+            corridor_chunk_km=payload["corridor_chunk_km"],
+            early_stop_coverage_pct=float(payload["early_stop_coverage_pct"]),
+            max_tile_workers=payload.get("max_tile_workers"),
+            target_resolution_m=payload["target_resolution_m"],
+            min_scenes_early_stop=int(payload["min_scenes_early_stop"]),
+            auto_calibrate_regimes=payload["auto_calibrate_regimes"],
+            max_chunk_workers=payload["max_chunk_workers"],
+            barrier_cache_dir=payload["barrier_cache_dir"],
+            parallel_years=1,
+        )
+        qa_rep = dict(res.qa_reports[yr])
+        if payload.get("source_tag"):
+            qa_rep["source_tag"] = str(payload["source_tag"])
+        vl_p = read_vector(sub_gpkg, layer=str(payload["out_polygon"]))
+        vl_l = read_vector(sub_gpkg, layer=str(payload["out_left_bank"]))
+        vl_r = read_vector(sub_gpkg, layer=str(payload["out_right_bank"]))
+        vl_c = read_vector(sub_gpkg, layer=str(payload["out_centerline"]))
+        out_dict = {
+            "year": yr,
+            "poly_wkb": vl_p.geometries[0].wkb,
+            "poly_rec": dict(vl_p.records[0]),
+            "lb_wkb": vl_l.geometries[0].wkb,
+            "lb_rec": dict(vl_l.records[0]),
+            "rb_wkb": vl_r.geometries[0].wkb,
+            "rb_rec": dict(vl_r.records[0]),
+            "cl_wkb": vl_c.geometries[0].wkb,
+            "cl_rec": dict(vl_c.records[0]),
+            "qa_report": qa_rep,
+        }
+        return Stage2Result(
+            year=yr,
+            provider=provider,
+            status="ok",
+            wall_s=round(time.perf_counter() - t0, 2),
+            peak_rss_gb=get_current_process_rss_gb(),
+            result=out_dict,
+        )
+    except Exception as exc:
+        return Stage2Result(
+            year=yr,
+            provider=provider,
+            status="error",
+            wall_s=round(time.perf_counter() - t0, 2),
+            peak_rss_gb=get_current_process_rss_gb(),
+            error=f"{type(exc).__name__}: {exc}",
+        )
+    finally:
+        if os.path.exists(sub_gpkg):
+            try:
+                os.remove(sub_gpkg)
+            except OSError:
+                pass
+        if (
+            bool(payload.get("cleanup_auto_tiles_dir", False))
+            and yr_tiles_dir
+            and os.path.isdir(str(yr_tiles_dir))
+        ):
+            shutil.rmtree(str(yr_tiles_dir), ignore_errors=True)
+
+
 def _extract_single_year_subprocess(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Subprocess entrypoint extracting one year for multi-year ProcessPoolExecutor."""
     if not logging.getLogger().handlers:
@@ -2389,120 +2777,84 @@ def extract_banklines(
         os.makedirs(tmp_years_dir, exist_ok=True)
         try:
             s_low = str(sensor_type or "").lower()
-            s2_q = sorted([y for y in years if y >= 2016 and "landsat" not in s_low], reverse=True)
-            pc_q = sorted([y for y in years if y not in s2_q], reverse=True)
-            year_results: Dict[int, Dict[str, Any]] = {}
-            governor = DynamicDispatchGovernor(
+            s2_years = {y for y in years if y >= 2016 and "landsat" not in s_low}
+            res_num = 20.0 if str(target_resolution_m).strip().lower() == "adaptive" else float(target_resolution_m)
+            pipe_tasks: List[PipelineTask] = []
+            for yr in years:
+                prov = "s2" if (yr in s2_years and mode != "local_tiles") else ("local" if mode == "local_tiles" else "pc")
+                yr_tiles_arg, is_auto_tiles = _resolve_year_tiles_dir(target_out, cfg.river.id, yr, tiles_dir)
+                sub_gpkg = os.path.join(tmp_years_dir, f"{cfg.river.id}_{yr}.gpkg")
+                base_payload = {
+                    "year": int(yr),
+                    "provider": prov,
+                    "cfg": cfg,
+                    "source_mode": mode,
+                    "source_tag": mode.upper(),
+                    "river_config_provided": (river_config is not None),
+                    "sensor_type": sensor_type,
+                    "buffer_km": float(buffer_km),
+                    "trim_km": float(trim_km),
+                    "water_offset": float(water_offset),
+                    "min_area_ha": float(min_area_ha),
+                    "min_area_m2": float(min_area_m2),
+                    "sub_gpkg": sub_gpkg,
+                    "out_left_bank": out_left_bank,
+                    "out_right_bank": out_right_bank,
+                    "out_centerline": out_centerline,
+                    "out_polygon": out_polygon,
+                    "tiles_dir": yr_tiles_arg,
+                    "cleanup_auto_tiles_dir": bool(is_auto_tiles and storage_mode == "stream_cleanup"),
+                    "dem_path": dem_path,
+                    "use_dem_barrier": bool(use_dem_barrier),
+                    "barrier_relief_m": float(barrier_relief_m),
+                    "enable_landsat_infill": bool(enable_landsat_infill),
+                    "water_index_method": water_index_method,
+                    "credentials": creds,
+                    "tile_length_km": float(tile_length_km),
+                    "overlap_km": float(overlap_km),
+                    "max_dates": int(max_dates),
+                    "kernel_radius": kernel_radius,
+                    "metric_crs_mode": metric_crs_mode,
+                    "hls_harmonize": bool(hls_harmonize),
+                    "min_corridor_missing_pct": float(min_corridor_missing_pct),
+                    "voronoi_step_m": voronoi_step_m,
+                    "relief_mode": relief_mode,
+                    "snap_search_dist_m": snap_search_dist_m,
+                    "raster_storage_mode": storage_mode,
+                    "corridor_chunk_km": corridor_chunk_km,
+                    "early_stop_coverage_pct": float(early_stop_coverage_pct),
+                    "target_resolution_m": target_resolution_m,
+                    "min_scenes_early_stop": int(min_scenes_early_stop),
+                    "auto_calibrate_regimes": auto_calibrate_regimes,
+                    "barrier_cache_dir": barrier_cache_dir,
+                }
+                pipe_tasks.append(
+                    PipelineTask(
+                        year=int(yr),
+                        provider=prov,
+                        resolution_m=res_num,
+                        est_chunks=est_chunks,
+                        payload=base_payload,
+                    )
+                )
+
+            orchestrator = PipelinedCorridorOrchestrator(
+                fetch_fn=_stage1_fetch_year_subprocess,
+                extract_fn=_stage2_extract_year_subprocess,
                 work_dir=os.path.dirname(target_out),
-                source_mode=mode,
+                min_free_gb=0.0,
                 requested_parallel_years=parallel_years,
                 requested_tile_workers=max_tile_workers,
                 requested_band_workers=max_workers,
                 requested_chunk_workers=max_chunk_workers,
+                skip_stage1=(mode == "local_tiles"),
             )
-            ctx = get_worker_mp_context()
-            mgr = ctx.Manager() if ctx is not None else None
-            phase_map = mgr.dict() if mgr is not None else None
-            try:
-                with make_process_pool(governor.max_pool_workers, max_tasks_per_child=1) as ypool:
-                    active_futs: Dict[Any, int] = {}
-                    active_state: Dict[int, Tuple[str, str]] = {}
-                    while s2_q or pc_q or active_futs:
-                        if phase_map is not None:
-                            for act_yr, (act_prov, _) in list(active_state.items()):
-                                try:
-                                    cur_ph = phase_map.get(act_yr)
-                                    if cur_ph in ("downloading", "extracting"):
-                                        active_state[act_yr] = (act_prov, cur_ph)
-                                except Exception:
-                                    pass
-                        while s2_q or pc_q:
-                            dec = governor.pick_next_dispatch(
-                                s2_q,
-                                pc_q,
-                                active_state,
-                                max_chunks=est_chunks,
-                                s2_res_m=target_resolution_m,
-                                pc_res_m=target_resolution_m,
-                            )
-                            if dec is None:
-                                break
-                            if dec.provider == "s2" or (dec.provider == "local" and s2_q):
-                                yr = s2_q.pop(0)
-                            else:
-                                yr = pc_q.pop(0)
-                            sub_gpkg = os.path.join(tmp_years_dir, f"{cfg.river.id}_{yr}.gpkg")
-                            yr_tiles_arg = os.path.join(tiles_dir, str(yr)) if tiles_dir is not None else None
-                            init_phase = "extracting" if mode == "local_tiles" else "downloading"
-                            if phase_map is not None:
-                                phase_map[int(yr)] = init_phase
-                            sub_payload = {
-                                "year": int(yr),
-                                "cfg": cfg,
-                                "source_mode": mode,
-                                "sensor_type": sensor_type,
-                                "buffer_km": float(buffer_km),
-                                "trim_km": float(trim_km),
-                                "water_offset": float(water_offset),
-                                "min_area_ha": float(min_area_ha),
-                                "sub_gpkg": sub_gpkg,
-                                "out_left_bank": out_left_bank,
-                                "out_right_bank": out_right_bank,
-                                "out_centerline": out_centerline,
-                                "out_polygon": out_polygon,
-                                "tiles_dir": yr_tiles_arg,
-                                "dem_path": dem_path,
-                                "use_dem_barrier": bool(use_dem_barrier),
-                                "barrier_relief_m": float(barrier_relief_m),
-                                "enable_landsat_infill": bool(enable_landsat_infill),
-                                "water_index_method": water_index_method,
-                                "credentials": creds,
-                                "tile_length_km": float(tile_length_km),
-                                "overlap_km": float(overlap_km),
-                                "max_dates": int(max_dates),
-                                "max_workers": int(dec.band_workers),
-                                "kernel_radius": kernel_radius,
-                                "metric_crs_mode": metric_crs_mode,
-                                "hls_harmonize": bool(hls_harmonize),
-                                "min_corridor_missing_pct": float(min_corridor_missing_pct),
-                                "voronoi_step_m": voronoi_step_m,
-                                "relief_mode": relief_mode,
-                                "snap_search_dist_m": snap_search_dist_m,
-                                "raster_storage_mode": storage_mode,
-                                "corridor_chunk_km": corridor_chunk_km,
-                                "early_stop_coverage_pct": float(early_stop_coverage_pct),
-                                "max_tile_workers": int(dec.tile_workers),
-                                "target_resolution_m": target_resolution_m,
-                                "min_scenes_early_stop": int(min_scenes_early_stop),
-                                "auto_calibrate_regimes": auto_calibrate_regimes,
-                                "max_chunk_workers": int(dec.chunk_workers),
-                                "barrier_cache_dir": barrier_cache_dir,
-                                "inner_threads": int(dec.inner_threads),
-                                "download_semaphore": None,
-                                "phase_tracker": phase_map,
-                            }
-                            active_futs[ypool.submit(_extract_single_year_subprocess, sub_payload)] = int(yr)
-                            active_state[int(yr)] = (dec.provider, init_phase)
-                            governor.record_dispatch(int(yr), dec.est_ram_gb)
-                        if not active_futs:
-                            break
-                        done_set, _ = wait(list(active_futs.keys()), timeout=2.0, return_when=FIRST_COMPLETED)
-                        for fut in done_set:
-                            yr_done = active_futs.pop(fut)
-                            active_state.pop(yr_done, None)
-                            governor.clear_reservation(yr_done)
-                            if phase_map is not None:
-                                try:
-                                    phase_map.pop(yr_done, None)
-                                except Exception:
-                                    pass
-                            year_results[yr_done] = fut.result()
-            finally:
-                if mgr is not None:
-                    try:
-                        mgr.shutdown()
-                    except Exception:
-                        pass
+            s2_results, _ = orchestrator.run(pipe_tasks)
+            year_results: Dict[int, Dict[str, Any]] = {}
+            for s2r in s2_results:
+                if s2r.status != "ok" or s2r.result is None:
+                    raise RuntimeError(f"Extraction failed for year {s2r.year}: {s2r.error or 'unknown error'}")
+                year_results[int(s2r.year)] = s2r.result
 
             for yr in years:
                 yres = year_results[yr]
