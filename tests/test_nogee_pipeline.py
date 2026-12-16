@@ -1079,7 +1079,7 @@ def test_chunk_checkpoint_write_and_resume(tmp_path, monkeypatch):
         cfg=cfg, guide_3857=guide_3857, year=2022, source_tag="NOGEE_STAC",
         tiles_dir=str(tiles_dir), out_path=str(tmp_path / "out1.gpkg"),
         use_dem_barrier=False, write_intermediate_layers=False, guide_wgs84=guide_wgs,
-        corridor_chunk_km=12.0, corridor_overlap_km=2.0,
+        corridor_chunk_km=12.0, corridor_overlap_km=2.0, max_chunk_workers=1,
     )
     assert slice_calls["n"] >= 2
     assert (tiles_dir / "chunks" / "chunk_00.json").exists()
@@ -1091,7 +1091,7 @@ def test_chunk_checkpoint_write_and_resume(tmp_path, monkeypatch):
         cfg=cfg, guide_3857=guide_3857, year=2022, source_tag="NOGEE_STAC",
         tiles_dir=str(tiles_dir), out_path=str(tmp_path / "out2.gpkg"),
         use_dem_barrier=False, write_intermediate_layers=False, guide_wgs84=guide_wgs,
-        corridor_chunk_km=12.0, corridor_overlap_km=2.0,
+        corridor_chunk_km=12.0, corridor_overlap_km=2.0, max_chunk_workers=1,
     )
     assert slice_calls["n"] == 0
 
@@ -1324,6 +1324,687 @@ def test_safe_poly_overlays_strip_mixed_dimension_geometries() -> None:
     assert inter.geom_type in ("Polygon", "MultiPolygon")
     assert inter.is_valid
     assert 700.0 < inter.area < 900.0
+
+
+def test_derive_medial_axis_bridges_disconnected_voronoi_components() -> None:
+    """Narrow gorge constrictions that split Voronoi must bridge along guide, never truncate."""
+    import math
+    from shapely.geometry import LineString, Point, Polygon as _Poly
+    from shapely.ops import unary_union
+    from river_analysis import _polygon_engine as pe
+
+    # Build a U-bend corridor (~50 km path, ~10 km neck distance) with a tiny pinch at the apex
+    pts = []
+    for i in range(61):
+        ang = math.pi * i / 60.0
+        pts.append((5_000.0 * math.cos(ang), 18_000.0 * math.sin(ang)))
+    guide = LineString([(5_000.0, -5_000.0)] + pts + [(-5_000.0, -5_000.0)])
+
+    up_poly = guide.buffer(450.0)
+    # Force a narrow bottleneck at the apex (~32 m wide) inside the curved river
+    pinch_pt = guide.interpolate(0.5, normalized=True)
+    # Narrow the apex only on the two perpendicular sides of the gorge
+    neck_cut_a = _Poly([(pinch_pt.x - 1000, pinch_pt.y + 18), (pinch_pt.x + 1000, pinch_pt.y + 18),
+                        (pinch_pt.x + 1000, pinch_pt.y + 800), (pinch_pt.x - 1000, pinch_pt.y + 800)])
+    neck_cut_b = _Poly([(pinch_pt.x - 1000, pinch_pt.y - 800), (pinch_pt.x + 1000, pinch_pt.y - 800),
+                        (pinch_pt.x + 1000, pinch_pt.y - 18), (pinch_pt.x - 1000, pinch_pt.y - 18)])
+    pinched = up_poly.difference(unary_union([neck_cut_a, neck_cut_b]))
+    if pinched.geom_type != "Polygon":
+        pinched = max(pinched.geoms, key=lambda g: g.area)
+
+    cl = pe.derive_medial_axis_centerline(pinched, guide, cell_size_m=40.0, sample_spacing=200.0)
+    assert guide.project(Point(cl.coords[0])) <= 2_500.0
+    assert guide.project(Point(cl.coords[-1])) >= guide.length - 2_500.0
+    assert cl.length >= 0.90 * guide.length
+
+
+def test_connect_corridor_components_preserves_disjoint_reaches() -> None:
+    """Disconnected upstream/downstream reaches within a chunk must be welded along guide, not dropped."""
+    from shapely.geometry import LineString, MultiPolygon, Point
+    from shapely.ops import substring
+    from river_analysis import _polygon_engine as pe
+
+    guide = LineString([(0.0, 0.0), (40_000.0, 20_000.0), (80_000.0, 0.0)])
+    p_up = substring(guide, 0.0, 25_000.0).buffer(300.0)
+    p_dn = substring(guide, 65_000.0, guide.length).buffer(300.0)
+    bar = substring(guide, 35_000.0, 45_000.0).buffer(2_000.0)
+
+    out = pe.connect_corridor_components(
+        MultiPolygon([p_up, p_dn]),
+        guide_line=guide,
+        bridge_half_width_m=50.0,
+        mountain_barrier=bar,
+    )
+    assert out.geom_type == "Polygon"
+    assert out.intersects(Point(guide.coords[0]).buffer(500.0))
+    assert out.intersects(Point(guide.coords[-1]).buffer(500.0))
+    assert out.contains(guide.interpolate(0.5, normalized=True))
+
+
+def test_repair_crossings_with_local_guide_no_bend_aliasing() -> None:
+    """Repairing a crossing on one leg of a hairpin bend must never slice off the opposite bend leg."""
+    import math
+    from shapely.geometry import LineString, Point
+    from river_analysis import _polygon_engine as pe
+
+    # Sharp hairpin bend: ~70 km curve with upstream and downstream legs passing within ~14 km in XY
+    arc = [(6_000.0 * math.cos(math.pi * i / 80.0), 22_000.0 * math.sin(math.pi * i / 80.0)) for i in range(81)]
+    pts = [(6_000.0, -8_000.0)] + arc + [(-6_000.0, -8_000.0)]
+    raw_guide = LineString(pts)
+    n_pts = 400
+    g_pts = [raw_guide.interpolate(raw_guide.length * i / (n_pts - 1)) for i in range(n_pts)]
+    guide = LineString([(p.x, p.y) for p in g_pts])
+
+    lb_base = guide.parallel_offset(150.0, "left", join_style=2)
+    rb_base = guide.parallel_offset(150.0, "right", join_style=2)
+    # Orient both downstream and densify collinear legs to <= 250 m
+    def _densify(line: LineString, step: float = 250.0) -> LineString:
+        if guide.project(Point(line.coords[0])) > guide.project(Point(line.coords[-1])):
+            line = LineString(list(line.coords)[::-1])
+        n = max(10, int(line.length / step) + 1)
+        return LineString([line.interpolate(line.length * i / n) for i in range(n + 1)])
+
+    lb_base = _densify(lb_base)
+    rb_base = _densify(rb_base)
+
+    # Inject a crossing strictly on the downstream leg (~85% along the bend)
+    rb_c = list(rb_base.coords)
+    cross_target = lb_base.interpolate(0.85, normalized=True)
+    mid_r = min(range(len(rb_c)), key=lambda i: Point(rb_c[i]).distance(cross_target))
+    rb_c[mid_r] = (cross_target.x - 40.0, cross_target.y)
+    rb_crossed = LineString(rb_c)
+
+    lb_rep, rb_rep = pe._repair_crossings_with_local_guide(lb_base, rb_crossed, guide, min_clearance_m=20.0)
+    assert lb_rep.is_simple and rb_rep.is_simple
+    assert lb_rep.distance(rb_rep) >= 20.0
+    assert lb_rep.length >= 0.95 * guide.length
+    assert lb_rep.distance(Point(0.0, 22_000.0)) < 500.0
+    max_seg = max(
+        math.hypot(b[0] - a[0], b[1] - a[1])
+        for a, b in zip(list(lb_rep.coords)[:-1], list(lb_rep.coords)[1:])
+    )
+    assert max_seg < 2_500.0
+
+
+def test_splice_chunk_linestrings_routes_gaps_along_guide() -> None:
+    """Disconnected chunk endpoints across a bend gap must bridge along guide_line, not a straight chord."""
+    import math
+    from shapely.geometry import LineString
+    from shapely.ops import substring
+    from river_analysis import _polygon_engine as pe
+
+    arc = [(12_000.0 * math.cos(math.pi * i / 60.0), 30_000.0 * math.sin(math.pi * i / 60.0)) for i in range(61)]
+    guide = LineString([(12_000.0, -5_000.0)] + arc + [(-12_000.0, -5_000.0)])
+
+    up_cl = substring(guide, 0.0, 22_000.0)
+    dn_cl = substring(guide, guide.length - 22_000.0, guide.length)
+    spliced = pe._splice_chunk_linestrings([up_cl, dn_cl], guide, seams=[guide.length * 0.5])
+
+    max_seg = max(
+        math.hypot(b[0] - a[0], b[1] - a[1])
+        for a, b in zip(list(spliced.coords)[:-1], list(spliced.coords)[1:])
+    )
+    assert max_seg <= 5_100.0
+    assert spliced.length >= 0.95 * guide.length
+
+
+def test_bridge_channel_gaps_rejects_distant_floodplain_ponds_keeps_anabranch() -> None:
+    """Isolated small floodplain ponds far from mainstem must not be bridged, while parallel anabranches connect cleanly."""
+    from shapely.geometry import LineString, Point, Polygon
+    from river_analysis import _polygon_engine as pe
+
+    guide = LineString([(0.0, 0.0), (12_000.0, 0.0)])
+    mainstem = Polygon([(0.0, -400.0), (12_000.0, -400.0), (12_000.0, 400.0), (0.0, 400.0)])
+    # Isolated 0.105 km2 pond 5 km north of mainstem (exceeds 800m proximity; short s_span=350m)
+    pond = Polygon([(5_000.0, 5_400.0), (5_350.0, 5_400.0), (5_350.0, 5_700.0), (5_000.0, 5_700.0)])
+    # Parallel 5.6 km2 anabranch 2 km south of mainstem (s_span=7000m)
+    anabranch = Polygon([(2_000.0, -3_200.0), (9_000.0, -3_200.0), (9_000.0, -2_400.0), (2_000.0, -2_400.0)])
+
+    unified, connectors, records = pe.bridge_channel_gaps(
+        channel_polygons=[mainstem, pond, anabranch],
+        guide_line=guide,
+        bridge_width_m=2_000.0,
+        welding_buffer_m=15.0,
+        max_bridge_gap_m=10_000.0,
+        max_braid_gap_m=15_000.0,
+        max_braid_dist_from_guide_m=22_000.0,
+        return_records=True,
+    )
+    main_poly = max(unified.geoms, key=lambda g: g.area) if hasattr(unified, "geoms") else unified
+    assert main_poly.intersects(Point(6_000.0, 0.0))
+    assert main_poly.intersects(anabranch.centroid)
+    assert not main_poly.intersects(pond.centroid)
+    lat_recs = [r for r in records if r["connector_type"] == "Lateral_Braid"]
+    assert len(lat_recs) == 1
+    assert lat_recs[0]["area_m2"] / max(1.0, lat_recs[0]["gap_length_m"]) <= 230.0
+
+
+def test_constrain_polygon_to_pruned_banks_trims_tributaries_and_sliver_holes() -> None:
+    """constrain_polygon_to_pruned_banks trims off-stem tributaries and tiny holes while preserving 100 km2 islands."""
+    from shapely.geometry import LineString, Point, Polygon
+    from river_analysis import _polygon_engine as pe
+
+    guide = LineString([(0.0, 0.0), (30_000.0, 0.0)])
+    outer_coords = [
+        (0.0, -8_000.0),
+        (30_000.0, -8_000.0),
+        (30_000.0, 8_000.0),
+        (15_500.0, 8_000.0),
+        (15_500.0, 18_000.0),
+        (14_500.0, 18_000.0),
+        (14_500.0, 8_000.0),
+        (0.0, 8_000.0),
+    ]
+    large_island = [(5_000.0, -5_000.0), (15_000.0, -5_000.0), (15_000.0, 5_000.0), (5_000.0, 5_000.0), (5_000.0, -5_000.0)]
+    sliver_holes = []
+    for k in range(20):
+        x0 = 17_000.0 + k * 500.0
+        sliver_holes.append([(x0, -30.0), (x0 + 60.0, -30.0), (x0 + 60.0, 30.0), (x0, 30.0), (x0, -30.0)])
+
+    poly = Polygon(outer_coords, [large_island] + sliver_holes)
+    lb = LineString([(x, 8_000.0) for x in np.linspace(0.0, 30_000.0, 61)])
+    rb = LineString([(x, -8_000.0) for x in np.linspace(0.0, 30_000.0, 61)])
+
+    pe.set_active_river_config(None)
+    pruned = pe.constrain_polygon_to_pruned_banks(poly, lb, rb, guide)
+    assert not pruned.intersects(Point(15_000.0, 14_000.0))
+    assert not pruned.intersects(Point(10_000.0, 0.0))
+    hole_areas_km2 = [Polygon(r).area / 1e6 for r in pruned.interiors]
+    assert len(hole_areas_km2) == 1 and hole_areas_km2[0] > 90.0
+
+
+def test_corridor_filtered_wet_snap_ignores_severed_tributary() -> None:
+    """Wet snapping against bank-corridor-filtered water must not snap back up a severed tributary."""
+    from shapely.geometry import LineString, Polygon
+    from river_analysis import _polygon_engine as pe
+
+    guide = LineString([(0.0, 0.0), (10_000.0, 0.0)])
+    water_main = Polygon([(0.0, -1_000.0), (10_000.0, -1_000.0), (10_000.0, 1_000.0), (0.0, 1_000.0)])
+    water_trib = Polygon([(4_700.0, 1_000.0), (5_300.0, 1_000.0), (5_300.0, 6_000.0), (4_700.0, 6_000.0)])
+    water_union = water_main.union(water_trib)
+    s2_polys = [water_union]
+
+    lb_pruned = LineString([(x, 1_050.0) for x in np.linspace(0.0, 10_000.0, 101)])
+    rb_pruned = LineString([(x, -1_000.0) for x in np.linspace(0.0, 10_000.0, 101)])
+    belt = pe.build_bank_corridor_polygon(lb_pruned, rb_pruned, guide_line=guide)
+    snap_env = belt.buffer(250.0, quad_segs=2)
+    snap_water = [pe._safe_poly_intersection(wp, snap_env) for wp in s2_polys]
+
+    lb_snapped, _ = pe.snap_bankline_to_outer_wet_boundary(
+        lb_pruned, snap_water, guide, opposite_bank=rb_pruned, bank_side="left",
+        tolerance_m=20.0, max_search_dist_m=250.0,
+    )
+    max_y = max(c[1] for c in lb_snapped.coords)
+    assert max_y <= 1_300.0
+
+
+def test_prune_dimensionless_mixed_gorge_and_alluvial_chunk() -> None:
+    """Per-station local_gorge_fn keeps bedrock meanders in gorges while severing downstream tributaries."""
+    from shapely.geometry import LineString
+    from river_analysis import _polygon_engine as pe
+
+    guide = LineString([(x, 0.0) for x in np.linspace(0.0, 120_000.0, 241)])
+    pts = []
+    # Upstream gorge [0..55 km]: broad bedrock bend protruding to +4000m across 1200m neck
+    for x in np.linspace(0.0, 19_400.0, 40):
+        pts.append((float(x), 500.0))
+    pts.extend([(19_400.0, 4_000.0), (20_600.0, 4_000.0), (20_600.0, 500.0)])
+    # Downstream alluvial [55..120 km]: narrow tributary tentacle protruding to +14,000m across 1200m mouth
+    for x in np.linspace(21_500.0, 79_400.0, 80):
+        pts.append((float(x), 500.0))
+    pts.extend([(79_400.0, 14_000.0), (80_600.0, 14_000.0), (80_600.0, 500.0)])
+    for x in np.linspace(81_500.0, 120_000.0, 60):
+        pts.append((float(x), 500.0))
+
+    lb = LineString(pts)
+    rb = LineString([(float(x), -500.0) for x in np.linspace(0.0, 120_000.0, 121)])
+
+    clean, details = pe.prune_dimensionless_confluence_loops(
+        lb,
+        guide,
+        opposite_bank=rb,
+        is_mountain_gorge=True,  # Chunk summary would have vetoed everything before
+        max_mouth_width_m=2_000.0,
+        local_gorge_fn=lambda s_m: s_m < 55_000.0,
+    )
+    assert len(details) == 1
+    assert max(y for x, y in clean.coords if x < 55_000.0) > 3_500.0
+    assert max(y for x, y in clean.coords if x > 55_000.0) < 1_000.0
+
+
+def test_prune_dimensionless_severs_skinny_100km_tributary_preserves_compact_meander() -> None:
+    """Scale-invariant compactness severs 90 km skinny tributaries while protecting broad compact meanders."""
+    import math
+    from shapely.geometry import LineString, Polygon
+    from river_analysis import _polygon_engine as pe
+
+    guide = LineString([(x, 0.0) for x in np.linspace(0.0, 80_000.0, 161)])
+    rb = LineString([(x, -600.0) for x in np.linspace(0.0, 80_000.0, 161)])
+
+    # Case 1: Skinny 90 km tributary (mouth ~3,500m, length ~91km, compactness << 0.22) filled with active water
+    trib_pts = [(x, 600.0) for x in np.linspace(0.0, 20_000.0, 41)]
+    trib_pts.extend([(20_000.0 + k * 25.0, 600.0 + k * 2_200.0) for k in range(1, 21)])
+    trib_pts.extend([(21_500.0 + k * 25.0, 44_600.0 - k * 2_200.0) for k in range(0, 20)])
+    trib_pts.extend([(23_500.0, 600.0)] + [(x, 600.0) for x in np.linspace(24_000.0, 80_000.0, 81)])
+    lb_trib = LineString(trib_pts)
+    trib_water = Polygon([(20_050.0, 500.0), (20_600.0, 44_200.0), (22_000.0, 44_200.0), (23_450.0, 500.0)])
+
+    clean_trib, details_trib = pe.prune_dimensionless_confluence_loops(
+        lb_trib,
+        guide,
+        opposite_bank=rb,
+        max_loop_length_m=180_000.0,
+        max_mouth_width_m=4_500.0,
+        step1_water=[trib_water],
+    )
+    assert len(details_trib) == 1
+    assert max(y for _, y in clean_trib.coords) < 1_500.0
+
+    # Case 2: Broad compact circular meander lobe (mouth ~3,200m, high compactness >= 0.22, water >= 3 km2)
+    r_m = 3_200.0
+    cx, cy = 40_000.0, 3_400.0
+    arc = [(cx + r_m * math.cos(a), cy + r_m * math.sin(a)) for a in np.linspace(-0.28 * math.pi, 1.28 * math.pi, 65)]
+    arc.reverse()
+    p_left = arc[0]
+    p_right = arc[-1]
+    lb_meander_pts = [(x, float(p_left[1])) for x in np.linspace(0.0, p_left[0] - 100.0, 40)] + arc + [(x, float(p_right[1])) for x in np.linspace(p_right[0] + 100.0, 80_000.0, 40)]
+    lb_meander = LineString(lb_meander_pts)
+    meander_water = Polygon(arc + [p_left])
+    assert meander_water.area > 15_000_000.0
+
+    clean_m, details_m = pe.prune_dimensionless_confluence_loops(
+        lb_meander,
+        guide,
+        opposite_bank=rb,
+        max_loop_length_m=180_000.0,
+        max_mouth_width_m=4_500.0,
+        step1_water=[meander_water],
+    )
+    assert len(details_m) == 0
+    assert max(y for _, y in clean_m.coords) > 6_000.0
+
+
+def test_auto_calibrate_geomorphic_regimes_synthetic_confined_and_braided() -> None:
+    """auto_calibrate_geomorphic_regimes discovers distinct reach widths & parameters without manual YAML."""
+    from shapely.geometry import LineString, Polygon
+    from river_analysis._auto_calibrate import auto_calibrate_geomorphic_regimes
+    from river_analysis.config import (
+        CoordinateSystemsConfig, DatumConfig, GeomorphicRegimeConfig,
+        RiverConfig, RiverMetaConfig, SpatialFiltersConfig, YearDefaultsConfig,
+    )
+
+    guide = LineString([(x, 0.0) for x in np.linspace(0.0, 200_000.0, 201)])
+    # Reach 1 (0-100 km): narrow 300 m single-thread river
+    p_narrow = Polygon([(0.0, -150.0), (100_000.0, -150.0), (100_000.0, 150.0), (0.0, 150.0)])
+    # Reach 2 (100-200 km): multi-thread wide braided belt (+/- 3500 m)
+    p_b1 = Polygon([(100_000.0, -400.0), (200_000.0, -400.0), (200_000.0, 400.0), (100_000.0, 400.0)])
+    p_b2 = Polygon([(102_000.0, 2_800.0), (198_000.0, 2_800.0), (198_000.0, 3_600.0), (102_000.0, 3_600.0)])
+    p_b3 = Polygon([(102_000.0, -3_600.0), (198_000.0, -3_600.0), (198_000.0, -2_800.0), (102_000.0, -2_800.0)])
+
+    base_cfg = RiverConfig(
+        river=RiverMetaConfig(id="custom_river", name="Custom", basin="Test", flow_direction="E", expected_flow_vector=[1.0, 0.0], expected_flow_direction_deg=90.0),
+        datum=DatumConfig(centerline_geojson="", stations_500m_geojson="", dem_mosaic_vrt="", reference_ground_length_km=200.0, coordinate_systems=CoordinateSystemsConfig(4326, 3857, [32645])),
+        geomorphic_regimes=[
+            GeomorphicRegimeConfig(
+                name="Alluvial Corridor", station_start_km=0.0, station_end_km=float("inf"), confinement_type="alluvial",
+                corridor_half_width_m=10_000.0, max_braid_proximity_m=1_000.0, max_braid_gap_m=2_000.0,
+                max_braid_dist_from_guide_m=10_000.0, macro_loop_departure_ceiling_m=10_000.0,
+                closing_longitudinal_m=180.0, closing_lateral_m=40.0, max_island_area_m2=1_500_000.0,
+                bridge_width_m=600.0, step2_max_prox_m=400.0, is_mountain_gorge=False,
+            )
+        ],
+        spatial_filters=SpatialFiltersConfig(max_transect_channel_width_m=20_000.0, min_channel_clearance_m=30.0, water_density_threshold=0.15),
+        year_defaults=YearDefaultsConfig(season_start_mm_dd="10-15", season_end_mm_dd="11-30", max_cloud_cover_pct=60.0, default_sensor="SENTINEL_2", adaptive_otsu_rails=[-0.08, 0.15]),
+    )
+
+    calib_cfg, summary = auto_calibrate_geomorphic_regimes(
+        guide, [p_narrow, p_b1, p_b2, p_b3], base_cfg=base_cfg, segment_km=100.0,
+    )
+    assert summary["calibrated"] is True
+    assert len(calib_cfg.geomorphic_regimes) == 2
+    r1, r2 = calib_cfg.geomorphic_regimes[0], calib_cfg.geomorphic_regimes[1]
+    assert r1.confinement_type == "alluvial"
+    assert r2.confinement_type == "braided"
+    assert r2.corridor_half_width_m > r1.corridor_half_width_m * 2.0
+    assert r2.max_braid_gap_m > r1.max_braid_gap_m * 2.0
+    assert r2.max_island_area_m2 > r1.max_island_area_m2 * 10.0
+
+
+def test_enforce_non_crossing_banks_avoids_global_fallback_on_natural_narrow_pinch() -> None:
+    """Non-intersecting natural pinches present in baseline geometry must not trigger global fallback."""
+    from shapely.geometry import LineString, Point
+    from river_analysis import _polygon_engine as pe
+
+    xs = np.linspace(0.0, 10_000.0, 101)
+    guide = LineString([(float(x), 0.0) for x in xs])
+    def _half_w(x: float) -> float:
+        return 3.0 if abs(x - 5_000.0) < 150.0 else 500.0
+
+    lb_raw = LineString([(float(x), _half_w(float(x))) for x in xs])
+    rb_raw = LineString([(float(x), -_half_w(float(x))) for x in xs])
+    # Slightly smoother outer banks that preserve the non-intersecting 6m natural pinch
+    lb_cur = LineString([(float(x), _half_w(float(x)) + (20.0 if abs(x - 2_000.0) < 200.0 else 0.0)) for x in xs])
+    rb_cur = LineString([(float(x), -_half_w(float(x))) for x in xs])
+
+    lb_out, rb_out, stats = pe.enforce_non_crossing_banks(
+        lb_cur, rb_cur, lb_raw=lb_raw, rb_raw=rb_raw, guide_line=guide, min_clearance_m=20.0, return_stats=True,
+    )
+    assert not lb_out.intersects(rb_out)
+    assert stats["global_fallback_triggered"] is False
+    assert lb_out.distance(Point(2_000.0, 520.0)) < 5.0
+
+
+def test_dem_barrier_cache_roundtrip_and_flat_plain_skip(tmp_path, monkeypatch) -> None:
+    """Flat-plain DEMs fast-skip to None, while mountain DEMs cache & reload WKB barriers cleanly."""
+    from osgeo import gdal, osr
+    from shapely.geometry import LineString
+    from river_analysis import _terrain as tr
+    from river_analysis._terrain import build_topographic_barrier_polygon
+
+    srs = osr.SpatialReference()
+    srs.ImportFromEPSG(32645)
+    gt = (300_000.0, 30.0, 0.0, 3_003_000.0, 0.0, -30.0)
+    guide = LineString([(300_300.0, 3_001_500.0), (302_700.0, 3_001_500.0)])
+
+    def _write_dem(path: str, arr: np.ndarray) -> None:
+        ds = gdal.GetDriverByName("GTiff").Create(path, arr.shape[1], arr.shape[0], 1, gdal.GDT_Float32)
+        ds.SetGeoTransform(gt)
+        ds.SetProjection(srs.ExportToWkt())
+        ds.GetRasterBand(1).WriteArray(arr.astype(np.float32))
+        ds.FlushCache()
+        ds = None
+
+    flat_path = str(tmp_path / "flat.tif")
+    _write_dem(flat_path, np.full((100, 100), 100.0, dtype=np.float32))
+    flat_cache = str(tmp_path / "cache_flat")
+    assert build_topographic_barrier_polygon(
+        guide, flat_path, proj_crs="EPSG:32645", barrier_relief_m=30.0, barrier_cache_dir=flat_cache,
+    ) is None
+
+    canyon_arr = np.full((100, 100), 220.0, dtype=np.float32)
+    canyon_arr[45:55, :] = 100.0
+    canyon_path = str(tmp_path / "canyon.tif")
+    _write_dem(canyon_path, canyon_arr)
+    canyon_cache = str(tmp_path / "cache_canyon")
+    b1 = build_topographic_barrier_polygon(
+        guide, canyon_path, proj_crs="EPSG:32645", barrier_relief_m=30.0, barrier_cache_dir=canyon_cache,
+    )
+    assert b1 is not None and not b1.is_empty and b1.area > 100_000.0
+
+    # Verify subsequent calls hit the persistent disk cache without invoking gdal.Open
+    monkeypatch.setattr(tr.gdal, "Open", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("Cache miss triggered gdal.Open")))
+    assert build_topographic_barrier_polygon(
+        guide, flat_path, proj_crs="EPSG:32645", barrier_relief_m=30.0, barrier_cache_dir=flat_cache,
+    ) is None
+    b2 = build_topographic_barrier_polygon(
+        guide, canyon_path, proj_crs="EPSG:32645", barrier_relief_m=30.0, barrier_cache_dir=canyon_cache,
+    )
+    assert b2 is not None and abs(b2.area - b1.area) < 1.0
+
+
+def test_auto_resource_worker_plan_scales_across_hardware():
+    from river_analysis._resources import (
+        HardwareProfile,
+        compute_tail_chunk_workers,
+        compute_worker_plan,
+        parse_auto_int,
+    )
+
+    assert parse_auto_int("auto") is None
+    assert parse_auto_int(None) is None
+    assert parse_auto_int(0) is None
+    assert parse_auto_int("6") == 6
+
+    hw_laptop = HardwareProfile(physical_cores=2, logical_cores=4, total_ram_gb=8.0, available_ram_gb=4.8, free_disk_gb=50.0)
+    plan_laptop = compute_worker_plan(
+        n_years=10,
+        n_chunks=4,
+        target_resolution_m=10.0,
+        hw=hw_laptop,
+        allow_subprocess=True,
+    )
+    assert plan_laptop.parallel_years == 1
+    assert plan_laptop.chunk_workers == 1
+
+    hw_work = HardwareProfile(physical_cores=10, logical_cores=16, total_ram_gb=39.7, available_ram_gb=24.0, free_disk_gb=250.0)
+    plan_multi = compute_worker_plan(
+        n_years=30,
+        n_chunks=4,
+        target_resolution_m=20.0,
+        hw=hw_work,
+        allow_subprocess=True,
+    )
+    assert plan_multi.parallel_years == 7
+    assert plan_multi.max_pc_downloads <= 3
+    assert plan_multi.max_s2_downloads <= 3
+    assert plan_multi.inner_threads >= 1
+
+    plan_single = compute_worker_plan(
+        n_years=1,
+        n_chunks=4,
+        target_resolution_m=30.0,
+        hw=hw_work,
+        allow_subprocess=True,
+    )
+    assert plan_single.parallel_years == 1
+    assert plan_single.chunk_workers == 4
+
+    hw_server = HardwareProfile(physical_cores=32, logical_cores=64, total_ram_gb=128.0, available_ram_gb=110.0, free_disk_gb=500.0)
+    plan_srv = compute_worker_plan(
+        n_years=30,
+        n_chunks=4,
+        target_resolution_m=20.0,
+        hw=hw_server,
+        allow_subprocess=True,
+    )
+    assert plan_srv.parallel_years == 30
+    assert plan_srv.effective_cpu_workers >= 32
+
+    assert compute_tail_chunk_workers(remaining_years=1, total_cpu_slots=8, max_chunks=4) == 4
+    assert compute_tail_chunk_workers(remaining_years=2, total_cpu_slots=8, max_chunks=4) == 4
+    assert compute_tail_chunk_workers(remaining_years=4, total_cpu_slots=8, max_chunks=4) == 2
+    assert compute_tail_chunk_workers(remaining_years=8, total_cpu_slots=8, max_chunks=4) == 1
+
+
+def test_process_chunk_worker_roundtrip_and_geos_isolation(tmp_path):
+    from osgeo import gdal, osr
+    import math
+    import pyproj
+    from shapely.geometry import LineString
+    from river_analysis.config import (
+        CoordinateSystemsConfig, DatumConfig, GeomorphicRegimeConfig,
+        RiverConfig, RiverMetaConfig, SpatialFiltersConfig, YearDefaultsConfig,
+    )
+    from river_analysis.extraction import run_9step_corridor_pure_python
+
+    guide_wgs = LineString([(90.00, 26.00), (90.06, 26.00)])
+    cfg = RiverConfig(
+        river=RiverMetaConfig(id="syn_par", name="Synthetic Parallel", basin="Test", flow_direction="E", expected_flow_vector=[1.0, 0.0], expected_flow_direction_deg=90.0),
+        datum=DatumConfig(centerline_geojson="guide.geojson", stations_500m_geojson="", dem_mosaic_vrt="", reference_ground_length_km=6.0, coordinate_systems=CoordinateSystemsConfig(4326, 3857, [32646])),
+        geomorphic_regimes=[
+            GeomorphicRegimeConfig(
+                name="r1", station_start_km=0.0, station_end_km=float("inf"), confinement_type="alluvial",
+                corridor_half_width_m=2000.0, max_braid_proximity_m=300.0, max_braid_gap_m=500.0,
+                max_braid_dist_from_guide_m=1500.0, macro_loop_departure_ceiling_m=1500.0,
+                closing_longitudinal_m=40.0, closing_lateral_m=20.0, max_island_area_m2=50_000.0,
+                bridge_width_m=200.0, step2_max_prox_m=400.0, is_mountain_gorge=False,
+            )
+        ],
+        spatial_filters=SpatialFiltersConfig(max_transect_channel_width_m=4000.0, min_channel_clearance_m=20.0, water_density_threshold=0.15),
+        year_defaults=YearDefaultsConfig(season_start_mm_dd="07-01", season_end_mm_dd="10-15", max_cloud_cover_pct=50.0, default_sensor="LANDSAT_8", adaptive_otsu_rails=[-0.15, 0.2]),
+        repo_root=str(tmp_path),
+    )
+
+    tf = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:32646", always_xy=True).transform
+    ux0, uy0 = tf(90.00, 26.00)
+    ux1, uy1 = tf(90.06, 26.00)
+    px = 25.0
+    x_origin = min(ux0, ux1) - 500.0
+    y_top = max(uy0, uy1) + 1000.0
+    nx = int(math.ceil((max(ux0, ux1) - x_origin + 500.0) / px))
+    ny = 80
+
+    tiles_dir = tmp_path / "tiles"
+    tiles_dir.mkdir()
+    mask_path = str(tiles_dir / "tile_01_ls_masks.tif")
+    srs = osr.SpatialReference()
+    srs.ImportFromEPSG(32646)
+    arr = np.zeros((2, ny, nx), dtype=np.uint8)
+    row_mid = int(round((y_top - 0.5 * (uy0 + uy1)) / px))
+    arr[0, max(5, row_mid - 10):min(ny - 5, row_mid + 10), 10:nx - 10] = 1
+    arr[1, :, :] = 3
+    ds = gdal.GetDriverByName("GTiff").Create(mask_path, nx, ny, 2, gdal.GDT_Byte)
+    ds.SetGeoTransform((x_origin, px, 0.0, y_top, 0.0, -px))
+    ds.SetProjection(srs.ExportToWkt())
+    ds.GetRasterBand(1).WriteArray(arr[0])
+    ds.GetRasterBand(2).WriteArray(arr[1])
+    ds.FlushCache()
+    ds = None
+
+    out_gpkg = str(tmp_path / "syn_par.gpkg")
+    rep = run_9step_corridor_pure_python(
+        cfg=cfg,
+        guide_3857=guide_wgs,
+        guide_wgs84=guide_wgs,
+        year=1996,
+        source_tag="LOCAL_TILES",
+        tiles_dir=str(tiles_dir),
+        out_path=out_gpkg,
+        use_dem_barrier=False,
+        write_intermediate_layers=False,
+        corridor_chunk_km=2.5,
+        corridor_overlap_km=0.2,
+        max_chunk_workers=2,
+        trim_km=0.1,
+    )
+    assert rep["n_chunks"] >= 2
+    assert rep["cross_bank_intersections"] == 0
+    assert rep["polygon"].is_valid and not rep["polygon"].is_empty
+    assert rep["left_bank"].is_simple and rep["right_bank"].is_simple
+
+
+def test_decoupled_download_semaphore_releases_before_cpu(tmp_path, monkeypatch):
+    import json
+    from shapely.geometry import LineString, Polygon
+    from river_analysis import extraction as ex
+
+    guide_path = tmp_path / "guide.geojson"
+    guide_path.write_text(
+        json.dumps(
+            {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "properties": {"id": 1},
+                        "geometry": {"type": "LineString", "coordinates": [[90.0, 26.0], [90.02, 26.0]]},
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    events = []
+
+    class _SpySem:
+        def acquire(self):
+            events.append("acquire")
+
+        def release(self):
+            events.append("release")
+
+    def _fake_ingest(**kwargs):
+        events.append("ingest")
+        p = str(tmp_path / "tile_01_masks.tif")
+        return p, p
+
+    def _fake_9step(*args, **kwargs):
+        events.append("9step")
+        return {
+            "polygon": Polygon([(0, 0), (1000, 0), (1000, 200), (0, 200)]),
+            "left_bank": LineString([(0, 200), (1000, 200)]),
+            "right_bank": LineString([(0, 0), (1000, 0)]),
+            "centerline": LineString([(0, 100), (1000, 100)]),
+            "metric_crs": "EPSG:32646",
+            "area_utm_km2": 0.2,
+            "qa_left": {"utm_len_km": 1.0, "is_simple": True, "max_seg_len_m": 1000.0, "n_tentacles": 0},
+            "qa_right": {"utm_len_km": 1.0, "is_simple": True, "max_seg_len_m": 1000.0, "n_tentacles": 0},
+            "cross_bank_intersections": 0,
+            "n_chunks": 1,
+        }
+
+    monkeypatch.setattr(ex, "run_nogee_stac_tile", _fake_ingest)
+    monkeypatch.setattr(ex, "run_9step_corridor_pure_python", _fake_9step)
+
+    out_gpkg = str(tmp_path / "out_sem.gpkg")
+    ex.extract_banklines(
+        guide_polyline=str(guide_path),
+        source_mode="nogee_stac",
+        start_year=2020,
+        end_year=2020,
+        out_path=out_gpkg,
+        tiles_dir=str(tmp_path / "tiles_sem"),
+        tile_length_km=50.0,
+        use_dem_barrier=False,
+        auto_calibrate_regimes="off",
+        download_semaphore=_SpySem(),
+    )
+    assert events == ["acquire", "ingest", "release", "9step"]
+
+
+def _test_mp_sem_worker(payload):
+    sem = payload["sem"]
+    sem.acquire()
+    try:
+        return int(payload["val"]) * 2
+    finally:
+        sem.release()
+
+
+def test_worker_mp_context_arcgis_host_and_semaphore_pool(tmp_path, monkeypatch):
+    import sys
+    from river_analysis._resources import (
+        can_spawn_worker_processes,
+        get_worker_mp_context,
+        make_process_pool,
+        resolve_worker_python_executable,
+    )
+
+    monkeypatch.delenv("RIVER_ANALYSIS_DISABLE_SUBPROCESS_POOL", raising=False)
+    fake_prefix = tmp_path / "pro_env"
+    fake_prefix.mkdir()
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "ArcGISPro.exe"))
+    monkeypatch.setattr(sys, "exec_prefix", str(fake_prefix))
+
+    # No python executable in exec_prefix -> gracefully disabled
+    assert resolve_worker_python_executable() is None
+    assert can_spawn_worker_processes() is False
+    assert get_worker_mp_context() is None
+
+    # Create paired python executable under exec_prefix -> resolves cleanly
+    py_name = "python.exe" if sys.platform.startswith("win") else "python3"
+    target_bin = fake_prefix if sys.platform.startswith("win") else (fake_prefix / "bin")
+    target_bin.mkdir(parents=True, exist_ok=True)
+    fake_py = target_bin / py_name
+    fake_py.write_text("", encoding="utf-8")
+    assert resolve_worker_python_executable() == str(fake_py)
+    assert can_spawn_worker_processes() is True
+
+    # Restore real Python executable to exercise actual spawn pool + Manager Semaphore
+    monkeypatch.undo()
+    ctx = get_worker_mp_context()
+    assert ctx is not None
+    with ctx.Manager() as mgr:
+        sem = mgr.Semaphore(2)
+        with make_process_pool(2, max_tasks_per_child=1) as pool:
+            res = [f.result() for f in [pool.submit(_test_mp_sem_worker, {"sem": sem, "val": i}) for i in range(4)]]
+    assert sorted(res) == [0, 2, 4, 6]
+
+
+
+
+
 
 
 

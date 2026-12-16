@@ -28,7 +28,7 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
 import shapely
-from shapely import wkt
+from shapely import wkb as shp_wkb, wkt
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import substring, transform, unary_union
@@ -596,10 +596,13 @@ def detect_valley_confinement(
 
         sampler = _CachedDEMSampler(dem_ds, dem_path=eff_dem_path)
         reliefs: List[float] = []
-        for i in range(1, len(stations) - 1):
+        raw_station_relief = np.zeros(len(stations), dtype=np.float64)
+        for i in range(len(stations)):
             x, y = coords_proj[i]
-            dx = coords_proj[i + 1, 0] - coords_proj[i - 1, 0]
-            dy = coords_proj[i + 1, 1] - coords_proj[i - 1, 1]
+            i0 = max(0, i - 1)
+            i1 = min(len(stations) - 1, i + 1)
+            dx = coords_proj[i1, 0] - coords_proj[i0, 0]
+            dy = coords_proj[i1, 1] - coords_proj[i0, 1]
             norm = math.hypot(dx, dy)
             if norm < 1e-3:
                 continue
@@ -618,6 +621,7 @@ def detect_valley_confinement(
                     local_offset = max(local_offset, min(float(reg.corridor_half_width_m), 0.5 * float(reg.bridge_width_m) + 300.0))
 
             probe_offsets = (local_offset, local_offset + 350.0) if width_adaptive else (local_offset,)
+            stn_sides: List[float] = []
             for side in (-1.0, 1.0):
                 side_vals: List[float] = []
                 for off_m in probe_offsets:
@@ -628,7 +632,11 @@ def detect_valley_confinement(
                     if math.isfinite(z_flank):
                         side_vals.append(max(0.0, float(z_flank) - float(z_river)))
                 if side_vals:
-                    reliefs.append(max(side_vals))
+                    s_max = max(side_vals)
+                    reliefs.append(s_max)
+                    stn_sides.append(s_max)
+            if stn_sides:
+                raw_station_relief[i] = max(stn_sides)
     finally:
         dem_ds = None
 
@@ -642,13 +650,51 @@ def detect_valley_confinement(
     else:
         regime, rec_closing = "Unconfined_Alluvial_Plain", 800.0
 
+    r_win = min(len(raw_station_relief), 5)
+    if r_win >= 3 and r_win % 2 == 0:
+        r_win -= 1
+    smooth_relief = (
+        median_filter(raw_station_relief, size=r_win, mode="nearest")
+        if r_win >= 3
+        else raw_station_relief
+    )
+
     return {
         "regime": regime,
         "mean_relief_m": round(mean_relief, 1),
         "max_relief_m": round(max_relief, 1),
         "is_mountain_gorge": is_gorge,
         "recommended_closing_m": rec_closing,
+        "stations_m": [round(float(s), 2) for s in stations],
+        "station_relief_m": [round(float(v), 2) for v in smooth_relief],
+        "local_gorge_mask": [bool(float(v) >= 50.0) for v in smooth_relief],
     }
+
+
+def build_local_gorge_lookup(
+    regime_info: Optional[Dict[str, Any]],
+    relief_threshold_m: float = 50.0,
+) -> Optional[Callable[[float], bool]]:
+    """Build a station-indexed local gorge predicate from `detect_valley_confinement` output."""
+    if not isinstance(regime_info, dict):
+        return None
+    stns = regime_info.get("stations_m")
+    rels = regime_info.get("station_relief_m")
+    if not stns or not rels or len(stns) != len(rels):
+        fallback = bool(regime_info.get("is_mountain_gorge", False))
+        return lambda _s_m: fallback
+    s_arr = np.asarray(stns, dtype=np.float64)
+    r_arr = np.asarray(rels, dtype=np.float64)
+    order = np.argsort(s_arr)
+    s_arr = s_arr[order]
+    r_arr = r_arr[order]
+    thr = float(relief_threshold_m)
+
+    def _is_gorge_at(s_m: float) -> bool:
+        val = float(np.interp(float(s_m), s_arr, r_arr))
+        return val >= thr
+
+    return _is_gorge_at
 
 
 def compute_flow_conditioned_hand(
@@ -896,6 +942,8 @@ def build_topographic_barrier_polygon(
     relief_mode: str = "hand",
     corridor_half_width_m: Optional[Union[float, Callable[[float], float]]] = None,
     water_polys: Optional[Sequence[BaseGeometry]] = None,
+    target_hand_res_m: float = 90.0,
+    barrier_cache_dir: Optional[str] = None,
 ) -> Optional[Union[Polygon, MultiPolygon]]:
     """
     Constructs 2D Topographic Barrier Polygon where local relief >= `barrier_relief_m`.
@@ -904,6 +952,10 @@ def build_topographic_barrier_polygon(
       - `relief_mode="hand"` (default): hydrological flow/stream-conditioned HAND
         normalization preventing cross-divide elevation bleed.
       - `relief_mode="euclidean"`: legacy nearest-station cKDTree difference.
+      - `target_hand_res_m`: automatic coarse resolution downsampling on large grids
+        for faster HAND ridge extraction without altering valley-wall boundaries.
+      - `barrier_cache_dir`: optional persistent static cache keyed by DEM path, guide
+        geometry, relief parameters, and corridor width profile across multi-year runs.
     """
     eff_dem_path = _resolve_dem_input(dem_path, guide_line, proj_crs)
     if not eff_dem_path:
@@ -912,12 +964,44 @@ def build_topographic_barrier_polygon(
         coords = [pt for part in guide_line.geoms for pt in part.coords]
         guide_line = LineString(coords)
 
+    eff_mode = str(relief_mode or "hand").strip().lower()
+
+    cache_file: Optional[str] = None
+    if barrier_cache_dir and corridor_bbox_proj is None and str(barrier_cache_dir).strip():
+        try:
+            os.makedirs(barrier_cache_dir, exist_ok=True)
+            h = hashlib.sha256()
+            dem_id = eff_dem_path if is_virtual_or_remote_dem(eff_dem_path) and str(eff_dem_path).startswith(("/vsi", "http")) else os.path.abspath(eff_dem_path)
+            h.update(str(dem_id).encode("utf-8"))
+            h.update(guide_line.wkb)
+            h.update(str(proj_crs).encode("utf-8"))
+            h.update(f"{float(barrier_relief_m):.2f}|{eff_mode}|{float(target_hand_res_m):.1f}|{float(min_barrier_area_m2):.1f}".encode("utf-8"))
+            if callable(corridor_half_width_m):
+                hw_sig = "|".join(f"{float(corridor_half_width_m(guide_line.length * k / 10.0)):.1f}" for k in range(11))
+            elif corridor_half_width_m is not None:
+                hw_sig = f"{float(corridor_half_width_m):.1f}"
+            else:
+                hw_sig = "default"
+            h.update(hw_sig.encode("utf-8"))
+            cache_file = os.path.join(barrier_cache_dir, f"dem_barrier_{h.hexdigest()[:16]}.wkb")
+            if os.path.isfile(cache_file):
+                with open(cache_file, "rb") as cf:
+                    wkb_bytes = cf.read()
+                return shp_wkb.loads(wkb_bytes) if wkb_bytes else None
+        except Exception as cache_err:
+            _log(f"DEM barrier cache lookup skipped ({cache_err})", level="WARNING")
+            cache_file = None
+
     if callable(corridor_half_width_m):
         pad_m = max(3500.0, float(corridor_half_width_m(0.5 * guide_line.length)) + 1000.0)
     elif corridor_half_width_m is not None:
         pad_m = max(3500.0, float(corridor_half_width_m) + 1000.0)
     else:
         pad_m = 4000.0
+
+    # When building a static multi-year cached barrier, omit year-specific water_polys
+    # (caller carves year-specific water channels out afterward).
+    active_water = None if cache_file is not None else water_polys
 
     if guide_line.length > 80_000.0 and corridor_bbox_proj is None:
         chunk_size_m = 50_000.0
@@ -940,13 +1024,16 @@ def build_topographic_barrier_polygon(
                 min_barrier_area_m2=min_barrier_area_m2,
                 relief_mode=relief_mode,
                 corridor_half_width_m=chunk_pad - 1000.0,
-                water_polys=water_polys,
+                water_polys=active_water,
+                target_hand_res_m=target_hand_res_m,
+                barrier_cache_dir=None,
             )
             if b_chunk is not None and not b_chunk.is_empty:
                 barriers.append(b_chunk)
-        if not barriers:
-            return None
-        return _safe_union_polygons(barriers)
+        result_barrier = _safe_union_polygons(barriers) if barriers else None
+        if cache_file is not None:
+            _atomic_write_barrier_cache(cache_file, result_barrier)
+        return result_barrier
 
     if corridor_bbox_proj is None:
         minx, miny, maxx, maxy = guide_line.buffer(pad_m).bounds
@@ -1003,6 +1090,8 @@ def build_topographic_barrier_polygon(
     if nodata_val is not None and math.isfinite(float(nodata_val)):
         valid_dem &= (sub_dem != float(nodata_val))
     sub_dem[~valid_dem] = np.nan
+    if not np.any(valid_dem):
+        return None
 
     sub_gt = (gt[0] + px0 * gt[1], gt[1], gt[2], gt[3] + py0 * gt[5], gt[4], gt[5])
     rows_n, cols_n = sub_dem.shape
@@ -1015,7 +1104,20 @@ def build_topographic_barrier_polygon(
     _, nearest_idx = tree.query(np.c_[mesh_x.ravel(), mesh_y.ravel()])
     z_river_surface = z_talweg[nearest_idx].reshape(sub_dem.shape)
 
-    eff_mode = str(relief_mode or "hand").strip().lower()
+    # Flat-plain fast-skip: when maximum elevation above local riverbed stays well below
+    # barrier_relief_m across the whole window, skip graph routing completely.
+    max_raw_relief = float(np.nanmax(np.where(valid_dem, sub_dem - z_river_surface, -1e9)))
+    if max_raw_relief < 0.75 * float(barrier_relief_m):
+        if cache_file is not None:
+            try:
+                tmp_c = f"{cache_file}.tmp.{os.getpid()}"
+                with open(tmp_c, "wb") as cf:
+                    cf.write(b"")
+                os.replace(tmp_c, cache_file)
+            except Exception:
+                pass
+        return None
+
     if eff_mode == "hand":
         drain_mask = np.zeros(sub_dem.shape, dtype=bool)
         for cx, cy in coords_proj:
@@ -1025,9 +1127,9 @@ def build_topographic_barrier_polygon(
             if 0 <= px_c < cols_n and 0 <= py_c < rows_n:
                 drain_mask[py_c, px_c] = True
 
-        if water_polys:
+        if active_water:
             chunk_box = box(minx, miny, maxx, maxy)
-            local_water = [wp for wp in water_polys if wp is not None and not wp.is_empty and wp.intersects(chunk_box)]
+            local_water = [wp for wp in active_water if wp is not None and not wp.is_empty and wp.intersects(chunk_box)]
             if local_water:
                 w_mask = _rasterize_polys_mask(local_water, sub_gt, cols_n, rows_n, dem_proj_wkt, geom_to_dem=proj_to_dem)
                 drain_mask |= w_mask
@@ -1042,25 +1144,61 @@ def build_topographic_barrier_polygon(
             res_x_m = abs(float(sub_gt[1]))
             res_y_m = abs(float(sub_gt[5]))
 
-        # Restrict HAND graph routing to corridor active window if bbox is much larger
+        # Coarse-grid downsampling on large corridors for fast HAND barrier routing
+        work_dem = sub_dem
+        work_drain = drain_mask
+        work_z_riv = z_river_surface
+        work_valid = valid_dem
+        work_gt = sub_gt
+        work_rows, work_cols = rows_n, cols_n
+        work_rx, work_ry = res_x_m, res_y_m
+        if (rows_n * cols_n) > 150_000 and float(target_hand_res_m) > max(res_x_m, res_y_m) * 1.4:
+            ds = max(1, min(4, int(round(float(target_hand_res_m) / max(1.0, min(res_x_m, res_y_m))))))
+            if ds > 1 and (rows_n // ds) >= 10 and (cols_n // ds) >= 10:
+                rh = (rows_n // ds) * ds
+                cw = (cols_n // ds) * ds
+                bh, bw = rows_n // ds, cols_n // ds
+                v_blk = valid_dem[:rh, :cw].reshape(bh, ds, bw, ds)
+                work_valid = np.any(v_blk, axis=(1, 3))
+                d_blk = np.where(v_blk, sub_dem[:rh, :cw].reshape(bh, ds, bw, ds), 0.0)
+                cnt = np.maximum(1, np.sum(v_blk, axis=(1, 3)))
+                work_dem = np.where(work_valid, np.sum(d_blk, axis=(1, 3)) / cnt, np.nan)
+                z_blk = z_river_surface[:rh, :cw].reshape(bh, ds, bw, ds)
+                work_z_riv = np.nanmean(z_blk, axis=(1, 3))
+                work_drain = np.any(drain_mask[:rh, :cw].reshape(bh, ds, bw, ds), axis=(1, 3)) & work_valid
+                work_gt = (sub_gt[0], sub_gt[1] * ds, sub_gt[2], sub_gt[3], sub_gt[4], sub_gt[5] * ds)
+                work_rows, work_cols = bh, bw
+                work_rx = res_x_m * ds
+                work_ry = res_y_m * ds
+
         rel_relief = compute_flow_conditioned_hand(
-            sub_dem=sub_dem,
-            drain_mask=drain_mask,
-            z_drain=z_river_surface,
-            res_x_m=res_x_m,
-            res_y_m=res_y_m,
-            valid_mask=valid_dem,
+            sub_dem=work_dem,
+            drain_mask=work_drain,
+            z_drain=work_z_riv,
+            res_x_m=work_rx,
+            res_y_m=work_ry,
+            valid_mask=work_valid,
         )
         barrier_mask = (np.isfinite(rel_relief) & (rel_relief >= float(barrier_relief_m))).astype(np.uint8)
+        out_gt, out_rows, out_cols = work_gt, work_rows, work_cols
     else:
         barrier_mask = (valid_dem & ((sub_dem - z_river_surface) >= float(barrier_relief_m))).astype(np.uint8)
+        out_gt, out_rows, out_cols = sub_gt, rows_n, cols_n
 
     if np.sum(barrier_mask) == 0:
+        if cache_file is not None:
+            try:
+                tmp_c = f"{cache_file}.tmp.{os.getpid()}"
+                with open(tmp_c, "wb") as cf:
+                    cf.write(b"")
+                os.replace(tmp_c, cache_file)
+            except Exception:
+                pass
         return None
 
     mem_drv = gdal.GetDriverByName("MEM")
-    mask_ds = mem_drv.Create("", cols_n, rows_n, 1, gdal.GDT_Byte)
-    mask_ds.SetGeoTransform(sub_gt)
+    mask_ds = mem_drv.Create("", out_cols, out_rows, 1, gdal.GDT_Byte)
+    mask_ds.SetGeoTransform(out_gt)
     mask_ds.GetRasterBand(1).WriteArray(barrier_mask)
 
     ogr_ds = ogr.GetDriverByName("Memory").CreateDataSource("")
@@ -1080,6 +1218,28 @@ def build_topographic_barrier_polygon(
                 barrier_geoms.append(p_proj)
     mask_ds = None
     ogr_ds = None
-    if not barrier_geoms:
-        return None
-    return _safe_union_polygons(barrier_geoms)
+    result_poly = _safe_union_polygons(barrier_geoms) if barrier_geoms else None
+    if cache_file is not None:
+        _atomic_write_barrier_cache(cache_file, result_poly)
+    return result_poly
+
+
+def _atomic_write_barrier_cache(cache_file: str, geom: Optional[BaseGeometry]) -> None:
+    """Atomically write a WKB barrier cache file, tolerating sibling worker races on Windows."""
+    tmp_c = f"{cache_file}.tmp.{os.getpid()}"
+    try:
+        with open(tmp_c, "wb") as cf:
+            cf.write(geom.wkb if geom is not None and not geom.is_empty else b"")
+        os.replace(tmp_c, cache_file)
+    except (PermissionError, FileExistsError) as write_err:
+        if os.path.isfile(cache_file) and os.path.getsize(cache_file) > 0:
+            return
+        _log(f"DEM barrier cache write failed ({write_err})", level="WARNING")
+    except Exception as write_err:
+        _log(f"DEM barrier cache write failed ({write_err})", level="WARNING")
+    finally:
+        if os.path.exists(tmp_c):
+            try:
+                os.remove(tmp_c)
+            except OSError:
+                pass
