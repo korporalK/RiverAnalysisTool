@@ -1234,5 +1234,55 @@ def test_legacy_dsas_date_and_uncy_backward_compat(tmp_path: Path) -> None:
     assert (i_df["Uncy_m"] == 4.0).all()
 
 
+def test_right_bank_baseline_wide_migration_selects_outer_flank_and_chunks(tmp_path):
+    """
+    When multi-year migration widens the buffered right-bank corridor at mid-reach
+    so a single midpoint probe falls closer to the inner corridor wall, the
+    baseline must still select the outer right flank and chunk long polylines cleanly.
+    """
+    import math
+    import numpy as np
+    from river_analysis.change import analyze_bank_change
+    from river_analysis.io import read_vector, write_vector
+
+    ys = np.linspace(0.0, 2000.0, 201)  # >64 vertices to exercise chunking
+    # Flowing North (+y): Left bank is West (lower x), Right bank is East (higher x).
+    # In 2010 Right bank bows far East (+350 m at mid-reach) while 2024 sits at x=600,
+    # placing the 2024 +100 m midpoint probe closer to the inner corridor edge (x~500)
+    # than the outer right corridor edge (x~1050).
+    rb_2010 = LineString([(600.0 + 350.0 * math.exp(-((float(y) - 1000.0) / 350.0) ** 2), float(y)) for y in ys])
+    lb_2010 = LineString([(420.0, float(y)) for y in ys])
+    rb_2024 = LineString([(600.0, float(y)) for y in ys])
+    lb_2024 = LineString([(460.0, float(y)) for y in ys])
+
+    store = tmp_path / "wide_mig.gpkg"
+    write_vector(store, [lb_2010, lb_2024], [{"Date": "2010-01-15", "Uncy_m": 5.0}, {"Date": "2024-01-15", "Uncy_m": 5.0}], crs="EPSG:32645", layer="LB")
+    write_vector(store, [rb_2010, rb_2024], [{"Date": "2010-01-15", "Uncy_m": 5.0}, {"Date": "2024-01-15", "Uncy_m": 5.0}], crs="EPSG:32645", layer="RB")
+
+    res = analyze_bank_change(
+        left_bank=str(store),
+        right_bank=str(store),
+        left_layer="LB",
+        right_layer="RB",
+        date_field="Date",
+        transect_spacing=200.0,
+        baseline_offset_m=100.0,
+        baseline_smoothing_m=200.0,
+        transect_length_m=700.0,
+        out_transects=str(store),
+        out_baseline=str(store),
+        out_intersects=str(store),
+        transects_layer="Transects",
+        baseline_layer="Baseline",
+        intersects_layer="Intersects",
+    )
+    assert res.n_transects >= 6
+    assert res.years == [2010, 2024]
+    bl_vl = read_vector(store, layer="Baseline")
+    mid_bl = bl_vl.geometries[0].interpolate(bl_vl.geometries[0].length * 0.5)
+    assert mid_bl.x > 950.0, f"Baseline picked inner flank instead of outer right flank: x={mid_bl.x}"
+
+
+
 
 

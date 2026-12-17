@@ -20,7 +20,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pyproj
@@ -217,6 +217,59 @@ VALID_RASTER_STORAGE_MODES: Tuple[str, ...] = ("full", "compact", "stream_cleanu
 
 _SESSION_LOCK = threading.Lock()
 _SHARED_STAC_SESSION: Optional[requests.Session] = None
+_HOST_RATE_LOCK = threading.Lock()
+_HOST_LAST_CALL: Dict[str, float] = {}
+_PC_SAS_LOCK = threading.Lock()
+_PC_SAS_CACHE: Dict[str, Tuple[str, float]] = {}
+
+
+def _rate_limit_host(host_key: str, min_interval_s: float) -> None:
+    """Thread-safe per-host call pacer so high-concurrency STAC bursts avoid HTTP 429s."""
+    if min_interval_s <= 0.0:
+        return
+    with _HOST_RATE_LOCK:
+        now = time.monotonic()
+        last = _HOST_LAST_CALL.get(host_key, 0.0)
+        wait_s = (last + float(min_interval_s)) - now
+        if wait_s > 0.0:
+            time.sleep(wait_s)
+        _HOST_LAST_CALL[host_key] = time.monotonic()
+
+
+def _get_pc_sas_token(
+    http: requests.Session,
+    pc_subscription_key: str = "",
+    use_cache: bool = True,
+) -> str:
+    """Fetch and cache the Planetary Computer SAS token for ``landsat-c2-l2``."""
+    cache_key = pc_subscription_key or ""
+    if use_cache:
+        with _PC_SAS_LOCK:
+            cached = _PC_SAS_CACHE.get(cache_key)
+            if cached is not None and time.monotonic() < cached[1]:
+                return cached[0]
+
+    headers = {"Ocp-Apim-Subscription-Key": pc_subscription_key} if pc_subscription_key else {}
+    if use_cache:
+        _rate_limit_host("planetarycomputer", 0.25)
+    tok_r = http.get(PC_SAS_TOKEN_URL, headers=headers, timeout=20)
+    if tok_r.status_code != 200:
+        return ""
+    payload = tok_r.json() or {}
+    sas = str(payload.get("token") or "")
+    if sas and use_cache:
+        ttl_s = 1500.0
+        exp_raw = payload.get("msft:expiry")
+        if exp_raw:
+            try:
+                exp_dt = datetime.datetime.fromisoformat(str(exp_raw).replace("Z", "+00:00"))
+                rem = (exp_dt - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
+                ttl_s = min(1500.0, max(60.0, rem - 600.0))
+            except Exception:
+                ttl_s = 1500.0
+        with _PC_SAS_LOCK:
+            _PC_SAS_CACHE[cache_key] = (sas, time.monotonic() + ttl_s)
+    return sas
 
 
 def normalize_raster_storage_mode(mode: Optional[str]) -> str:
@@ -232,8 +285,8 @@ def normalize_raster_storage_mode(mode: Optional[str]) -> str:
 def create_stac_http_session(
     max_retries: int = 5,
     backoff_factor: float = 1.5,
-    pool_connections: int = 16,
-    pool_maxsize: int = 32,
+    pool_connections: int = 32,
+    pool_maxsize: int = 64,
 ) -> requests.Session:
     """Create a pooled ``requests.Session`` with exponential backoff on HTTP 429/5xx."""
     session = requests.Session()
@@ -302,12 +355,19 @@ def configure_gdal_vsicurl() -> None:
         ("GDAL_HTTP_CONNECTTIMEOUT", "15"),
         ("GDAL_HTTP_LOW_SPEED_LIMIT", "1024"),
         ("GDAL_HTTP_LOW_SPEED_TIME", "30"),
-        ("GDAL_HTTP_MAX_RETRY", "5"),
-        ("GDAL_HTTP_RETRY_DELAY", "2"),
+        ("GDAL_HTTP_MAX_RETRY", "6"),
+        ("GDAL_HTTP_RETRY_DELAY", "3"),
         ("VSI_CACHE", "TRUE"),
         ("VSI_CACHE_SIZE", "67108864"),
     ):
         gdal.SetConfigOption(k, v)
+    env_cm = os.environ.get("GDAL_CACHEMAX", "").strip()
+    if env_cm:
+        try:
+            mb = max(32, int(env_cm))
+            gdal.SetCacheMax(mb * 1024 * 1024)
+        except Exception:
+            pass
 
 
 def resolve_tile_resolution_m(
@@ -410,6 +470,8 @@ def _search_s2_stac(
     for _ in range(15):
         if next_url is None:
             break
+        if session is None:
+            _rate_limit_host("element84", 0.10)
         resp = (
             http.post(next_url, json=next_body, timeout=30)
             if next_method == "POST"
@@ -546,8 +608,9 @@ def _warp_cog_to_grid(
     src_nodata: float = 0.0,
     band_name: Optional[str] = None,
     is_categorical: bool = False,
-    max_retries: int = 3,
+    max_retries: int = 5,
     retry_delay_s: float = 1.5,
+    backpressure_flag: Optional[List[bool]] = None,
 ) -> Optional[np.ndarray]:
     configure_gdal_vsicurl()
     eff_resample = (
@@ -585,6 +648,8 @@ def _warp_cog_to_grid(
         finally:
             ds = None
         if attempt < attempts - 1:
+            if is_remote and backpressure_flag is not None:
+                backpressure_flag[0] = True
             delay = float(retry_delay_s) * (2 ** attempt) + random.uniform(0.05, 0.35)
             if is_remote:
                 logger.warning(
@@ -597,6 +662,8 @@ def _warp_cog_to_grid(
                 )
             time.sleep(delay)
     if is_remote:
+        if backpressure_flag is not None:
+            backpressure_flag[0] = True
         logger.warning(
             "GDAL remote read failed after %d attempt(s) for band %s (%s).",
             attempts,
@@ -832,6 +899,7 @@ def run_nogee_stac_tile(
     stream_kernel_radius: Optional[int] = None,
     stream_min_area_m2: float = 15_000.0,
     sensor_type: Optional[str] = None,
+    telemetry_cb: Optional[Callable[[str, float, bool, bool], None]] = None,
 ) -> Tuple[str, str]:
     """
     Ingests Sentinel-2 L2A STAC COGs + optional Planetary Computer Landsat void infill
@@ -860,6 +928,111 @@ def run_nogee_stac_tile(
     use_landsat_primary = (int(year) < 2016) or (
         "landsat" in _st_low and "sentinel" not in _st_low and "auto" not in _st_low
     )
+    telem_provider = "pc" if use_landsat_primary else "s2"
+    bp_flag: List[bool] = [False]
+    tile_ok = True
+    try:
+        return _run_nogee_stac_tile_body(
+            label=label,
+            bbox_wgs84=bbox_wgs84,
+            crs_epsg=crs_epsg,
+            start_date=start_date,
+            end_date=end_date,
+            out_dir=out_dir,
+            year=year,
+            guide_line_3857=guide_line_3857,
+            max_cloud_pct=max_cloud_pct,
+            max_dates=max_dates,
+            max_workers=max_workers,
+            rail_mndwi=rail_mndwi,
+            water_offset=water_offset,
+            enable_landsat_infill=enable_landsat_infill,
+            pc_subscription_key=pc_subscription_key,
+            water_index_method=water_index_method,
+            hls_harmonize=hls_harmonize,
+            min_corridor_missing_pct=min_corridor_missing_pct,
+            corridor_seed_radius_m=corridor_seed_radius_m,
+            seed_radius_m=seed_radius_m,
+            guide_crs=guide_crs,
+            raster_storage_mode=raster_storage_mode,
+            early_stop_coverage_pct=early_stop_coverage_pct,
+            min_scenes_early_stop=min_scenes_early_stop,
+            target_resolution_m=target_resolution_m,
+            tile_half_width_m=tile_half_width_m,
+            http=http,
+            use_host_rate_limit=(session is None),
+            grid=grid,
+            use_landsat_primary=use_landsat_primary,
+            storage_mode=storage_mode,
+            out_tif=out_tif,
+            out_csv=out_csv,
+            out_poly_cache=out_poly_cache,
+            out_stats_json=out_stats_json,
+            t_tile0=t_tile0,
+            stream_target_crs=stream_target_crs,
+            stream_neg_controls=stream_neg_controls,
+            stream_kernel_radius=stream_kernel_radius,
+            stream_min_area_m2=stream_min_area_m2,
+            sensor_type=sensor_type,
+            bp_flag=bp_flag,
+        )
+    except Exception:
+        tile_ok = False
+        bp_flag[0] = True
+        raise
+    finally:
+        if telemetry_cb is not None:
+            try:
+                telemetry_cb(telem_provider, time.perf_counter() - t_tile0, tile_ok, bool(bp_flag[0]))
+            except Exception:
+                pass
+
+
+def _run_nogee_stac_tile_body(
+    *,
+    label: str,
+    bbox_wgs84: Sequence[float],
+    crs_epsg: int,
+    start_date: str,
+    end_date: str,
+    out_dir: str,
+    year: int,
+    guide_line_3857: LineString,
+    max_cloud_pct: float,
+    max_dates: int,
+    max_workers: int,
+    rail_mndwi: Tuple[float, float],
+    water_offset: float,
+    enable_landsat_infill: bool,
+    pc_subscription_key: str,
+    water_index_method: str,
+    hls_harmonize: bool,
+    min_corridor_missing_pct: float,
+    corridor_seed_radius_m: float,
+    seed_radius_m: float,
+    guide_crs: str,
+    raster_storage_mode: str,
+    early_stop_coverage_pct: float,
+    min_scenes_early_stop: int,
+    target_resolution_m: Union[float, str],
+    tile_half_width_m: Optional[float],
+    http: requests.Session,
+    use_host_rate_limit: bool,
+    grid: GridSpec,
+    use_landsat_primary: bool,
+    storage_mode: str,
+    out_tif: str,
+    out_csv: str,
+    out_poly_cache: str,
+    out_stats_json: str,
+    t_tile0: float,
+    stream_target_crs: Optional[Any],
+    stream_neg_controls: Optional[Sequence[Dict[str, Any]]],
+    stream_kernel_radius: Optional[int],
+    stream_min_area_m2: float,
+    sensor_type: Optional[str],
+    bp_flag: List[bool],
+) -> Tuple[str, str]:
     if use_landsat_primary:
         logger.info(
             "[STAC %s %d] Primary Landsat C2 L2 mode (%s): skipping S2 search.",
@@ -942,6 +1115,7 @@ def run_nogee_stac_tile(
                 src_nodata=0.0,
                 band_name="scl",
                 is_categorical=True,
+                backpressure_flag=bp_flag,
             )
             if scl is None:
                 continue
@@ -952,7 +1126,14 @@ def run_nogee_stac_tile(
 
             def _fetch_b(bname: str) -> Tuple[str, Optional[np.ndarray]]:
                 alg = _resample_alg_for_band(bname, is_categorical=False)
-                arr = _warp_cog_to_grid(assets[bname]["href"], grid, alg, src_nodata=0.0, band_name=bname)
+                arr = _warp_cog_to_grid(
+                    assets[bname]["href"],
+                    grid,
+                    alg,
+                    src_nodata=0.0,
+                    band_name=bname,
+                    backpressure_flag=bp_flag,
+                )
                 return bname, arr
 
             sc_arrs: Dict[str, np.ndarray] = {}
@@ -1039,6 +1220,8 @@ def run_nogee_stac_tile(
         )
         try:
             headers = {"Ocp-Apim-Subscription-Key": pc_subscription_key} if pc_subscription_key else {}
+            if use_host_rate_limit:
+                _rate_limit_host("planetarycomputer", 0.25)
             r = http.post(
                 PC_STAC_SEARCH_URL,
                 json={
@@ -1083,8 +1266,7 @@ def run_nogee_stac_tile(
                         float(np.mean([v[0][1] for v in kv[1].values()])),
                     ),
                 )
-                tok_r = http.get(PC_SAS_TOKEN_URL, headers=headers, timeout=20)
-                sas = tok_r.json().get("token", "") if tok_r.status_code == 200 else ""
+                sas = _get_pc_sas_token(http, pc_subscription_key=pc_subscription_key, use_cache=use_host_rate_limit)
                 ls_map = (("blue", "blue"), ("green", "green"), ("red", "red"), ("nir", "nir08"), ("swir16", "swir16"))
 
                 if ranked_dates_ls and sas:
@@ -1111,6 +1293,7 @@ def run_nogee_stac_tile(
                                     gdal.GRA_NearestNeighbour,
                                     src_nodata=1.0,
                                     band_name="qa_pixel",
+                                    backpressure_flag=bp_flag,
                                 )
                                 if qa_arr is None:
                                     continue
@@ -1131,6 +1314,7 @@ def run_nogee_stac_tile(
                                         gdal.GRA_Bilinear,
                                         src_nodata=0.0,
                                         band_name=bk,
+                                        backpressure_flag=bp_flag,
                                     )
                                     return bk, dn
 
@@ -1216,6 +1400,7 @@ def run_nogee_stac_tile(
                                 gdal.GRA_NearestNeighbour,
                                 src_nodata=1.0,
                                 band_name="qa_pixel",
+                                backpressure_flag=bp_flag,
                             )
                             if qa_arr is None:
                                 continue
@@ -1224,10 +1409,12 @@ def run_nogee_stac_tile(
                             if not np.any(ok):
                                 continue
                             ls_applied += 1
-                            for bk, pc_k in ls_map:
+
+                            def _fetch_infill(pair: Tuple[str, str]) -> Tuple[str, Optional[np.ndarray]]:
+                                bk, pc_k = pair
                                 bh = (assets.get(pc_k) or {}).get("href")
                                 if not bh:
-                                    continue
+                                    return bk, None
                                 s2 = "&" if "?" in bh else "?"
                                 dn = _warp_cog_to_grid(
                                     f"{bh}{s2}{sas}",
@@ -1235,15 +1422,20 @@ def run_nogee_stac_tile(
                                     gdal.GRA_Bilinear,
                                     src_nodata=0.0,
                                     band_name=bk,
+                                    backpressure_flag=bp_flag,
                                 )
-                                if dn is None:
-                                    continue
-                                dn_f = dn.astype(np.float32)
-                                v = ok & np.isfinite(dn_f) & (dn_f > 0.0)
-                                ls_refl = np.clip(dn_f[v] * 0.0000275 - 0.2, 0.0001, 1.0)
-                                if hls_harmonize:
-                                    ls_refl = harmonize_landsat_to_s2(ls_refl, bk)
-                                comp[bk][v] = ls_refl
+                                return bk, dn
+
+                            with ThreadPoolExecutor(max_workers=min(len(ls_map), max(1, int(max_workers)))) as pool:
+                                for bk, dn in pool.map(_fetch_infill, ls_map):
+                                    if dn is None:
+                                        continue
+                                    dn_f = dn.astype(np.float32)
+                                    v = ok & np.isfinite(dn_f) & (dn_f > 0.0)
+                                    ls_refl = np.clip(dn_f[v] * 0.0000275 - 0.2, 0.0001, 1.0)
+                                    if hls_harmonize:
+                                        ls_refl = harmonize_landsat_to_s2(ls_refl, bk)
+                                    comp[bk][v] = ls_refl
                             n_obs[ok] = 1
                             void_m = n_obs == 0
                         logger.info("[STAC %s %d] Applied %d Landsat infill scene(s).", label, year, ls_applied)
@@ -1256,8 +1448,11 @@ def run_nogee_stac_tile(
                         bool(sas),
                     )
             else:
+                if int(r.status_code) in (429, 502, 503, 504):
+                    bp_flag[0] = True
                 logger.warning("[STAC %s %d] Landsat C2 L2 search returned HTTP %s.", label, year, r.status_code)
         except Exception as exc:
+            bp_flag[0] = True
             logger.warning("[STAC %s %d] Landsat C2 L2 failed: %s", label, year, exc)
 
     b2, b3, b4, b8, b11 = comp["blue"], comp["green"], comp["red"], comp["nir"], comp["swir16"]

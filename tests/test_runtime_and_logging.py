@@ -105,8 +105,13 @@ def test_toolbox_runtime_bootstrap_and_default_output_container(monkeypatch, tmp
     mod = _load_pyt_module()
     assert mod._try_import_river_analysis() is not None
 
-    monkeypatch.setattr(mod.arcpy.env, "workspace", None, raising=False)
-    monkeypatch.setattr(mod.arcpy.env, "scratchGDB", None, raising=False)
+    fake_env = types.SimpleNamespace(
+        workspace=None,
+        scratchGDB=None,
+        scratchFolder=str(tmp_path),
+        overwriteOutput=True,
+    )
+    monkeypatch.setattr(mod.arcpy, "env", fake_env, raising=False)
     resolved = mod._resolve_default_output_container(None, "unit_fallback.gpkg")
     assert os.path.basename(resolved) == "unit_fallback.gpkg"
     assert os.path.isabs(resolved)
@@ -115,7 +120,7 @@ def test_toolbox_runtime_bootstrap_and_default_output_container(monkeypatch, tmp
     # Explicit GDB workspace should be honored
     fake_gdb = tmp_path / "ws.gdb"
     fake_gdb.mkdir()
-    monkeypatch.setattr(mod.arcpy.env, "workspace", str(fake_gdb), raising=False)
+    fake_env.workspace = str(fake_gdb)
     assert os.path.normpath(mod._resolve_default_output_container(None, "unit_fallback.gpkg")) == os.path.normpath(
         str(fake_gdb)
     )
