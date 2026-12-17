@@ -220,7 +220,7 @@ def _write_progress(out_root: Path, records: Dict[int, Dict[str, Any]], start_ye
     ordered = [records[y] for y in range(start_year, end_year + 1) if y in records]
     done_cnt = sum(1 for r in ordered if r.get("status") == "ok")
     err_cnt = sum(1 for r in ordered if r.get("status") in ("error", "qa_failed"))
-    run_cnt = sum(1 for r in ordered if r.get("status") == "running")
+    run_cnt = sum(1 for r in ordered if r.get("status") in ("running", "fetching", "extracting"))
     free_gb = round(_free_disk_gb(out_root), 2)
     total_gpkg_mb = round(sum(float(r.get("gpkg_mb") or 0.0) for r in ordered), 2)
 

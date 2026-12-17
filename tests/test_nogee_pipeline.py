@@ -2217,6 +2217,23 @@ def test_adaptive_memory_budget_ewma_headroom_and_gdal_cache():
     assert budget.gdal_cache_mb(hw40, 16) == 256
     assert budget.gdal_cache_mb(hw40, 200) == 64
 
+    # Lifetime baseline commitment blocks >capacity Stage 2 launches even past startup TTL
+    budget_life = AdaptiveMemoryBudget(startup_reserve_ttl_s=10.0, clock=lambda: now_t["t"])
+    hw_base = HardwareProfile(10, 16, 40.0, 28.0, 250.0)  # baseline non-worker = 12 GB, headroom = 4 GB -> 24 GB worker budget
+    budget_life.record_baseline(hw_base)
+    budget_life.observe_rss("extract", "pc", 8.0)
+    budget_life.record_launch(("extract", 2010), 8.0)
+    budget_life.record_launch(("extract", 2009), 8.0)
+    now_t["t"] += 20.0  # past startup TTL, live RAM hasn't climbed yet
+    admit_life_3, _ = budget_life.can_admit(hw_base, "extract", "pc", active_count=2)
+    assert admit_life_3 is True  # 16 committed + 8 = 24 <= 24
+    budget_life.record_launch(("extract", 2008), 8.0)
+    admit_life_4, _ = budget_life.can_admit(hw_base, "extract", "pc", active_count=3)
+    assert admit_life_4 is False  # 24 committed + 8 = 32 > 24
+    budget_life.release(("extract", 2010))
+    admit_life_after_release, _ = budget_life.can_admit(hw_base, "extract", "pc", active_count=2)
+    assert admit_life_after_release is True
+
 
 def test_pipelined_corridor_orchestrator_overlap_high_core_chunks_and_disk_backpressure(tmp_path, monkeypatch):
     import importlib
@@ -2353,6 +2370,26 @@ def test_pipelined_corridor_orchestrator_overlap_high_core_chunks_and_disk_backp
     assert s2_disp_ts[2025] < max(s1_done_ts.values())
     assert all(r.result["chunk_workers"] > 4 for r in results)
     assert all(r.result["gdal_cache_mb"] >= 64 and r.result["inner_threads"] >= 1 for r in results)
+
+    # 2b. Stage 1 cache-hit fast-skips (tile_events=[]) must not poison download RSS prior
+    from river_analysis._orchestrator import Stage1Result as _S1Res
+
+    def _cache_hit_fetch(p):
+        return _S1Res(year=int(p["year"]), provider="s2", status="ok", tiles_dir=str(p["tiles_dir"]), wall_s=0.01, peak_rss_gb=0.25, tile_events=[])
+
+    orch_cache = PipelinedCorridorOrchestrator(
+        fetch_fn=_cache_hit_fetch,
+        extract_fn=_orch_test_extract,
+        work_dir=str(tmp_path),
+        hw_provider=lambda: hw64,
+        disk_provider=lambda: 500.0,
+    )
+    prior_before = orch_cache.memory.estimate_gb("fetch", "s2", 20.0)
+    cache_res, _ = orch_cache.run(
+        [PipelineTask(year=2022, provider="s2", resolution_m=20.0, est_chunks=8, payload={"year": 2022, "provider": "s2", "tiles_dir": str(tmp_path / "c2022"), "extract_sleep_s": 0.01})]
+    )
+    assert len(cache_res) == 1 and cache_res[0].status == "ok"
+    assert orch_cache.memory.estimate_gb("fetch", "s2", 20.0) == pytest.approx(prior_before)
 
     # 3. skip_stage1=True (local_tiles) skips Stage 1 completely
     s1_skipped = []
