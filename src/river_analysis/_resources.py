@@ -503,7 +503,12 @@ class AdaptiveMemoryBudget:
         self.startup_reserve_ttl_s = max(0.0, float(startup_reserve_ttl_s))
         self._clock = clock or time.monotonic
         self._reservations: Dict[Any, Tuple[float, float]] = {}
+        self._active_committed_gb: Dict[Any, float] = {}
+        self._baseline_non_worker_gb: Optional[float] = None
         self._observed_gb: Dict[Tuple[str, str], float] = {}
+
+    def record_baseline(self, hw: HardwareProfile) -> None:
+        self._baseline_non_worker_gb = max(0.0, float(hw.total_ram_gb) - float(hw.available_ram_gb))
 
     @staticmethod
     def headroom_gb(hw: HardwareProfile) -> float:
@@ -573,9 +578,14 @@ class AdaptiveMemoryBudget:
 
     def record_launch(self, key: Any, est_gb: float) -> None:
         self._reservations[key] = (float(self._clock()), float(est_gb))
+        self._active_committed_gb[key] = float(est_gb)
 
     def release(self, key: Any) -> None:
         self._reservations.pop(key, None)
+        self._active_committed_gb.pop(key, None)
+
+    def active_committed_gb(self) -> float:
+        return sum(self._active_committed_gb.values())
 
     def effective_available_gb(self, hw: HardwareProfile) -> float:
         return max(0.0, float(hw.available_ram_gb) - self.pending_reserve_gb())
@@ -591,8 +601,15 @@ class AdaptiveMemoryBudget:
         est = self.estimate_gb(stage, provider, resolution_m)
         if int(active_count) <= 0:
             return (True, round(est, 2))
-        eff_avail = self.effective_available_gb(hw)
-        return ((eff_avail - est) >= self.headroom_gb(hw), round(est, 2))
+        live_ok = (self.effective_available_gb(hw) - est) >= self.headroom_gb(hw)
+        committed_ok = True
+        if self._baseline_non_worker_gb is not None:
+            used_now = max(0.0, float(hw.total_ram_gb) - float(hw.available_ram_gb))
+            if used_now < self._baseline_non_worker_gb:
+                self._baseline_non_worker_gb = used_now
+            committed_remaining = (float(hw.total_ram_gb) - self._baseline_non_worker_gb) - self.active_committed_gb()
+            committed_ok = (committed_remaining - est) >= self.headroom_gb(hw)
+        return (bool(live_ok and committed_ok), round(est, 2))
 
     @staticmethod
     def gdal_cache_mb(hw: HardwareProfile, active_workers: int) -> int:

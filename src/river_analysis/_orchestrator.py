@@ -192,6 +192,7 @@ class PipelinedCorridorOrchestrator:
             return ([], False)
 
         hw0 = self._hw_provider()
+        self.memory.record_baseline(hw0)
         spawn_ok = True if self._custom_hw else can_spawn_worker_processes()
         s2_q: List[PipelineTask] = []
         pc_q: List[PipelineTask] = []
@@ -235,7 +236,7 @@ class PipelinedCorridorOrchestrator:
                         break
 
                     s2_cores_used = sum(c for _, c in s2_futs.values())
-                    raw_free_cpu = int(hw.logical_cores) - int(round(0.4 * len(s1_futs))) - s2_cores_used
+                    raw_free_cpu = int(hw.physical_cores) - int(round(0.4 * len(s1_futs))) - s2_cores_used
                     if len(s2_futs) > 0 and raw_free_cpu < 1:
                         break
                     free_cpu = max(1, raw_free_cpu)
@@ -250,7 +251,7 @@ class PipelinedCorridorOrchestrator:
                         ram_cw = 1 + int(extra_ram // 1.5)
                         cw = max(1, min(cw_cpu, ram_cw)) if spawn_ok else 1
 
-                    inner_threads = max(1, free_cpu // max(1, (len(s2_futs) + 1) * cw))
+                    inner_threads = max(1, int(hw.logical_cores) // max(1, (len(s2_futs) + 1) * cw))
                     gdal_mb = self.memory.gdal_cache_mb(hw, active_total + 1)
 
                     ready_for_cpu.pop(0)
@@ -334,7 +335,8 @@ class PipelinedCorridorOrchestrator:
                                 peak_rss_gb=0.0,
                                 error=f"{type(exc).__name__}: {exc}",
                             )
-                        self.memory.observe_rss("fetch", task.provider, s1_res.peak_rss_gb)
+                        if s1_res.tile_events:
+                            self.memory.observe_rss("fetch", task.provider, s1_res.peak_rss_gb)
                         for ev_prov, ev_elapsed, ev_ok, ev_bp in s1_res.tile_events:
                             self.provider_ctrl.record_tile_result(
                                 ev_prov, ev_elapsed, ev_ok, backpressure=ev_bp, hw=hw_after
