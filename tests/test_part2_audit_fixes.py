@@ -739,3 +739,96 @@ def test_tool22_year_only_period_combinations_resolve_non_jan1_dates(tmp_path: P
             period_combinations=[("2020", "2021")],
             write_output=False,
         )
+
+
+def test_tool22_to_24_in_memory_sparse_first_transect_preserves_all_periods(tmp_path: Path) -> None:
+    """When Transect 1 misses a bank hit in a custom period, Tool 2.4 still discovers & classifies it in memory."""
+    gpkg = tmp_path / "sparse_t1.gpkg"
+    t_geoms = [
+        LineString([(500000.0, 3000000.0), (500500.0, 3000000.0)]),
+        LineString([(500000.0, 3000200.0), (500500.0, 3000200.0)]),
+    ]
+    write_vector(
+        str(gpkg),
+        t_geoms,
+        [
+            {
+                "TransectID": 1,
+                "NBM_1996_2025_L_m": 10.0,
+                "NBM_1996_2025_R_m": 12.0,
+                "Width_1996_m": 200.0,
+                "Width_2000_m": 210.0,
+                "Width_2025_m": 220.0,
+                "Hickin_Rc_W": 2.5,
+                "Reach_Planform_Hint": "Meandering",
+            },
+            {
+                "TransectID": 2,
+                "NBM_1996_2025_L_m": 15.0,
+                "NBM_1996_2025_R_m": 18.0,
+                "Width_1996_m": 200.0,
+                "Width_2000_m": 210.0,
+                "Width_2025_m": 220.0,
+                "Hickin_Rc_W": 2.5,
+                "Reach_Planform_Hint": "Meandering",
+            },
+        ],
+        crs="EPSG:32645",
+        layer="Transects",
+    )
+    write_vector(
+        str(gpkg),
+        [LineString([(500000.0, 2999900.0), (500000.0, 3000300.0)])],
+        [{"Name": "BL"}],
+        crs="EPSG:32645",
+        layer="Baseline",
+    )
+    # Transect 1 is missing the 2000 Right bank hit; Transect 2 has all hits
+    i_geoms = [
+        Point(500100.0, 3000000.0), Point(500300.0, 3000000.0),
+        Point(500320.0, 3000000.0),
+        Point(500100.0, 3000200.0), Point(500300.0, 3000200.0),
+        Point(500130.0, 3000200.0), Point(500330.0, 3000200.0),
+    ]
+    i_recs = [
+        {"TransectID": 1, "Bank_Side": "Right", "Date": "15/10/1996", "Uncy_m": 10.0},
+        {"TransectID": 1, "Bank_Side": "Left", "Date": "15/10/1996", "Uncy_m": 10.0},
+        {"TransectID": 1, "Bank_Side": "Left", "Date": "15/10/2000", "Uncy_m": 10.0},
+        {"TransectID": 2, "Bank_Side": "Right", "Date": "15/10/1996", "Uncy_m": 10.0},
+        {"TransectID": 2, "Bank_Side": "Left", "Date": "15/10/1996", "Uncy_m": 10.0},
+        {"TransectID": 2, "Bank_Side": "Right", "Date": "15/10/2000", "Uncy_m": 10.0},
+        {"TransectID": 2, "Bank_Side": "Left", "Date": "15/10/2000", "Uncy_m": 10.0},
+    ]
+    write_vector(str(gpkg), i_geoms, i_recs, crs="EPSG:32645", layer="Intersects")
+
+    cp_res = calculate_custom_period_change(
+        transects=str(gpkg),
+        intersects=str(gpkg),
+        baseline=str(gpkg),
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+        baseline_layer="Baseline",
+        date_field="Date",
+        period_combinations=[("1996", "2000")],
+        write_output=False,
+    )
+    t_vl = cp_res["transects_vl"]
+    # Rectangular schema: even Transect 1 has every created key initialized
+    assert "NBM_1996_2000_R_m" in t_vl.records[0]
+    assert t_vl.records[0]["NBM_1996_2000_R_m"] is None
+
+    dyn_res = classify_channel_dynamics(
+        transects=str(gpkg),
+        period_mode="User-Specified Custom Period Pairs",
+        period_combinations=[("1996", "2000")],
+        date_field="Date",
+        write_output=False,
+        _transects_vl=t_vl,
+    )
+    out_vl = dyn_res["transects_vl"]
+    all_keys = {k for rec in out_vl.records for k in rec.keys()}
+    assert "Migration_1996_2000_m" in all_keys
+    assert "Process_1996_2000" in all_keys
+    assert "Fluvial_Regime_1996_2000" in all_keys
+    assert "Stability_Hazard_1996_2000" in all_keys
+    assert out_vl.records[1]["Fluvial_Regime_1996_2000"] is not None

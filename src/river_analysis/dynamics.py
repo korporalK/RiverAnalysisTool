@@ -677,7 +677,7 @@ def classify_channel_dynamics(
             logger.warning(warn_msg)
             warnings.warn(warn_msg, UserWarning, stacklevel=2)
 
-    field_names = list(t_vl.records[0].keys())
+    field_names = list(dict.fromkeys(k for rec in t_vl.records for k in rec.keys()))
     available_pairs = parse_available_nbm_periods(field_names)
     if not available_pairs:
         raise ValueError(

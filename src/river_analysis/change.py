@@ -2008,7 +2008,7 @@ def calculate_custom_period_change(
     actual_date_field = resolve_date_field(i_cols, date_field)
     uncy_field = resolve_uncy_field(i_cols)
 
-    t_cols = list(t_vl.records[0].keys()) if t_vl.records else []
+    t_cols = list(dict.fromkeys(k for rec in t_vl.records for k in rec.keys()))
     t_tid_field = _find_field_ci(t_cols, ["TransectID", "Transect_ID", "TransectId"], ["transect"])
 
     # Build transect ray basis and local scale factors
@@ -2183,6 +2183,8 @@ def calculate_custom_period_change(
         created_fields.extend([nl, nr, el, er, ul_f, ur_f, epr_unc_f])
         time_years = (e_date - s_date).days / 365.25
         for rec in t_vl.records:
+            for fname in (nl, nr, el, er, ul_f, ur_f, epr_unc_f):
+                rec.setdefault(fname, None)
             tid_val = rec.get(t_tid_field)
             if tid_val is None:
                 continue
