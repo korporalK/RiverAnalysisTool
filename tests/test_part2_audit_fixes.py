@@ -644,3 +644,98 @@ def test_hickin_peak_constants_exported_and_linked() -> None:
     assert HICKIN_PEAK_MAX == 3.2
     assert DEFAULT_DYNAMICS_CONFIG["hickin_lower"] == HICKIN_PEAK_MIN
     assert DEFAULT_DYNAMICS_CONFIG["hickin_upper"] == HICKIN_PEAK_MAX
+
+
+def test_tool22_year_only_period_combinations_resolve_non_jan1_dates(tmp_path: Path) -> None:
+    """Year-only tokens resolve against unique non-Jan-1 dates; ambiguous/unmatched raise ValueError."""
+    gpkg = tmp_path / "year_only.gpkg"
+    t_geoms = [LineString([(500000.0, 3000000.0), (500500.0, 3000000.0)])]
+    write_vector(str(gpkg), t_geoms, [{"TransectID": 1}], crs="EPSG:32645", layer="Transects")
+    write_vector(
+        str(gpkg),
+        [LineString([(500000.0, 2999900.0), (500000.0, 3000100.0)])],
+        [{"Name": "BL"}],
+        crs="EPSG:32645",
+        layer="Baseline",
+    )
+    i_geoms = [
+        Point(500100.0, 3000000.0), Point(500300.0, 3000000.0),
+        Point(500140.0, 3000000.0), Point(500320.0, 3000000.0),
+    ]
+    i_recs = [
+        {"TransectID": 1, "Bank_Side": "Right", "Date": "15/10/1996", "Uncy_m": 10.0},
+        {"TransectID": 1, "Bank_Side": "Left", "Date": "15/10/1996", "Uncy_m": 10.0},
+        {"TransectID": 1, "Bank_Side": "Right", "Date": "15/10/2000", "Uncy_m": 10.0},
+        {"TransectID": 1, "Bank_Side": "Left", "Date": "15/10/2000", "Uncy_m": 10.0},
+    ]
+    write_vector(str(gpkg), i_geoms, i_recs, crs="EPSG:32645", layer="Intersects")
+
+    res = calculate_custom_period_change(
+        transects=str(gpkg),
+        intersects=str(gpkg),
+        baseline=str(gpkg),
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+        baseline_layer="Baseline",
+        date_field="Date",
+        period_combinations=[("1996", "2000")],
+        write_output=False,
+    )
+    assert res["periods"] == [("1996-10-15", "2000-10-15")]
+    rec = res["transects_vl"].records[0]
+    for col in (
+        "NBM_1996_2000_L_m",
+        "NBM_1996_2000_R_m",
+        "EPR_1996_2000_L_m_yr",
+        "EPR_1996_2000_R_m_yr",
+        "LoD_1996_2000_L_m",
+        "LoD_1996_2000_R_m",
+    ):
+        assert col in rec and rec[col] is not None
+
+    with pytest.raises(ValueError, match="Available survey dates"):
+        calculate_custom_period_change(
+            transects=str(gpkg),
+            intersects=str(gpkg),
+            baseline=str(gpkg),
+            transects_layer="Transects",
+            intersects_layer="Intersects",
+            baseline_layer="Baseline",
+            date_field="Date",
+            period_combinations=[("1980", "1985")],
+            write_output=False,
+        )
+
+    # Ambiguous year-only token when two dates exist in 2020
+    gpkg_amb = tmp_path / "ambig.gpkg"
+    write_vector(str(gpkg_amb), t_geoms, [{"TransectID": 1}], crs="EPSG:32645", layer="Transects")
+    write_vector(
+        str(gpkg_amb),
+        [LineString([(500000.0, 2999900.0), (500000.0, 3000100.0)])],
+        [{"Name": "BL"}],
+        crs="EPSG:32645",
+        layer="Baseline",
+    )
+    amb_geoms = [
+        Point(500100.0, 3000000.0), Point(500300.0, 3000000.0),
+        Point(500120.0, 3000000.0), Point(500310.0, 3000000.0),
+    ]
+    amb_recs = [
+        {"TransectID": 1, "Bank_Side": "Right", "Date": "2020-03-15", "Uncy_m": 10.0},
+        {"TransectID": 1, "Bank_Side": "Left", "Date": "2020-03-15", "Uncy_m": 10.0},
+        {"TransectID": 1, "Bank_Side": "Right", "Date": "2020-10-15", "Uncy_m": 10.0},
+        {"TransectID": 1, "Bank_Side": "Left", "Date": "2020-10-15", "Uncy_m": 10.0},
+    ]
+    write_vector(str(gpkg_amb), amb_geoms, amb_recs, crs="EPSG:32645", layer="Intersects")
+    with pytest.raises(ValueError, match="Ambiguous year-only period token"):
+        calculate_custom_period_change(
+            transects=str(gpkg_amb),
+            intersects=str(gpkg_amb),
+            baseline=str(gpkg_amb),
+            transects_layer="Transects",
+            intersects_layer="Intersects",
+            baseline_layer="Baseline",
+            date_field="Date",
+            period_combinations=[("2020", "2021")],
+            write_output=False,
+        )

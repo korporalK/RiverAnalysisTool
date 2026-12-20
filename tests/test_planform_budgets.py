@@ -197,3 +197,54 @@ def test_compute_braiding_intensity_returns_nan_with_warning_on_empty_or_failed(
         bi_err = _compute_braiding_intensity(valid_poly, valid_axis, approx_width_m=50.0)
     assert math.isnan(bi_err)
     assert any("intersection failed" in rec.message for rec in caplog.records)
+
+
+def test_planform_year_only_period_combinations_and_errors(tmp_path: Path) -> None:
+    """Year-only period_combinations resolve non-Jan-1 dates; ambiguous/unmatched raise ValueError."""
+    x0, y0 = 500000.0, 2700000.0
+    p1 = Polygon([(x0, y0), (x0 + 200, y0), (x0 + 200, y0 + 1000), (x0, y0 + 1000)])
+    p2 = Polygon([(x0 + 50, y0), (x0 + 250, y0), (x0 + 250, y0 + 1000), (x0 + 50, y0 + 1000)])
+    gpkg = tmp_path / "year_only_pf.gpkg"
+    write_vector(
+        str(gpkg),
+        [p1, p2],
+        [{"Date": "15/10/1996"}, {"Date": "15/10/2000"}],
+        crs="EPSG:32645",
+        layer="polys",
+    )
+
+    res = analyze_planform_budget(
+        river_polygons=str(gpkg),
+        polygons_layer="polys",
+        date_field="Date",
+        period_combinations=[("1996", "2000")],
+    )
+    assert len(res.period_budgets_df) == 1
+    assert res.period_budgets_df.iloc[0]["Period"] == "1996_2000"
+    assert res.period_budgets_df.iloc[0]["Start_Date"] == "1996-10-15"
+    assert res.period_budgets_df.iloc[0]["End_Date"] == "2000-10-15"
+
+    with pytest.raises(ValueError, match="Available survey dates"):
+        analyze_planform_budget(
+            river_polygons=str(gpkg),
+            polygons_layer="polys",
+            date_field="Date",
+            period_combinations=[("1980", "1985")],
+        )
+
+    # Ambiguous year-only token (two dates in 2020)
+    gpkg_amb = tmp_path / "ambig_pf.gpkg"
+    write_vector(
+        str(gpkg_amb),
+        [p1, p2],
+        [{"Date": "2020-03-15"}, {"Date": "2020-10-15"}],
+        crs="EPSG:32645",
+        layer="polys",
+    )
+    with pytest.raises(ValueError, match="Ambiguous year-only period token"):
+        analyze_planform_budget(
+            river_polygons=str(gpkg_amb),
+            polygons_layer="polys",
+            date_field="Date",
+            period_combinations=[("2020", "2021")],
+        )

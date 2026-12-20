@@ -53,6 +53,7 @@ from river_analysis.crs import compute_local_scale_factors
 from river_analysis.io import (
     parse_date_value,
     read_vector,
+    resolve_period_date,
     split_vector_target,
     write_table,
     write_vector,
@@ -444,9 +445,19 @@ def analyze_planform_budget(
     raw_pairs: List[Tuple[datetime.date, datetime.date]] = []
     if period_combinations:
         for s_raw, e_raw in period_combinations:
-            s_d, e_d = parse_date_value(s_raw), parse_date_value(e_raw)
+            s_d = resolve_period_date(s_raw, dates_sorted)
+            e_d = resolve_period_date(e_raw, dates_sorted)
             if s_d and e_d and s_d < e_d and s_d in wetted_by_date and e_d in wetted_by_date:
                 raw_pairs.append((s_d, e_d))
+            else:
+                logger.warning(
+                    "Skipping unmatched or invalid custom period pair (%r, %r) -> (%s, %s); available dates include %s",
+                    s_raw,
+                    e_raw,
+                    s_d,
+                    e_d,
+                    [d.isoformat() for d in dates_sorted[:5]],
+                )
     elif len(dates_sorted) >= 2:
         m_low = str(period_mode or "Consecutive").strip().lower()
         if "recent" in m_low:
@@ -466,6 +477,12 @@ def analyze_planform_budget(
         if pair not in seen_p:
             seen_p.add(pair)
             unique_pairs.append(pair)
+    if period_combinations and not unique_pairs:
+        sample = [d.isoformat() for d in dates_sorted[:5]]
+        raise ValueError(
+            f"No valid custom period_combinations matched available river polygon dates. "
+            f"Available survey dates include: {sample}"
+        )
 
     years_unique = len({d.year for d in dates_sorted}) == len(dates_sorted)
 

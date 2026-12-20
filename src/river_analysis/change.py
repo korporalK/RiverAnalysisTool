@@ -41,6 +41,7 @@ from river_analysis.io import (
     parse_linear_unit,
     read_vector,
     reproject_geometries,
+    resolve_period_date,
     split_vector_target,
     validate_field_count_for_format,
     write_vector,
@@ -2078,26 +2079,32 @@ def calculate_custom_period_change(
     if len(available_dates) < 2:
         raise ValueError("At least two distinct survey dates are required in intersects.")
 
-    def _map_requested_date(d_req: datetime.date) -> datetime.date:
-        if d_req in date_map:
-            return date_map[d_req]
-        if d_req in available_dates:
-            return d_req
-        # Match nearest paired date within tolerance if complementary pairing shifted rep date
-        if epoch_pair_tolerance_days > 0 and available_dates:
-            nearest = min(available_dates, key=lambda ad: abs((ad - d_req).days))
-            if abs((nearest - d_req).days) <= epoch_pair_tolerance_days:
-                return nearest
-        return d_req
-
     raw_pairs: List[Tuple[datetime.date, datetime.date]] = []
     if period_combinations:
         for s_raw, e_raw in period_combinations:
-            s_d, e_d = parse_date_value(s_raw), parse_date_value(e_raw)
-            if s_d and e_d:
-                s_m, e_m = _map_requested_date(s_d), _map_requested_date(e_d)
-                if s_m < e_m:
-                    raw_pairs.append((s_m, e_m))
+            s_m = resolve_period_date(
+                s_raw,
+                available_dates,
+                date_map=date_map,
+                tolerance_days=epoch_pair_tolerance_days,
+            )
+            e_m = resolve_period_date(
+                e_raw,
+                available_dates,
+                date_map=date_map,
+                tolerance_days=epoch_pair_tolerance_days,
+            )
+            if s_m is None or e_m is None or s_m >= e_m:
+                logger.warning(
+                    "Skipping unmatched or invalid custom period pair (%r, %r) -> (%s, %s); available dates include %s",
+                    s_raw,
+                    e_raw,
+                    s_m,
+                    e_m,
+                    [d.isoformat() for d in available_dates[:5]],
+                )
+                continue
+            raw_pairs.append((s_m, e_m))
     else:
         m_low = str(period_mode).lower()
         if "consecutive" in m_low:
@@ -2118,7 +2125,11 @@ def calculate_custom_period_change(
             seen.add(p)
             unique_pairs.append(p)
     if not unique_pairs:
-        raise ValueError("No valid period combinations with Start Date < End Date were found.")
+        sample = [d.isoformat() for d in available_dates[:5]]
+        raise ValueError(
+            f"No valid period combinations with Start Date < End Date were found. "
+            f"Available survey dates include: {sample}"
+        )
 
     # Pre-validate target format column limit BEFORE building or writing any columns!
     target = out_transects or transects

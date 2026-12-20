@@ -1411,6 +1411,78 @@ def parse_date_value(val: Any) -> Optional[datetime.date]:
     return None
 
 
+def resolve_period_date(
+    raw_val: Any,
+    available_dates: Sequence[datetime.date],
+    *,
+    date_map: Optional[Dict[datetime.date, datetime.date]] = None,
+    tolerance_days: int = 0,
+) -> Optional[datetime.date]:
+    """
+    Resolves a user-supplied period endpoint (full date or year-only token) against
+    the actual available survey dates.
+
+    - Year-only tokens (``int`` / ``np.integer`` excluding ``bool``, whole float in
+      ``[1900, 2150]``, or 4-digit string like ``"1996"``) match the unique available
+      survey date in that calendar year. If multiple dates exist in that year, raises
+      ``ValueError`` requiring explicit ``YYYY-MM-DD`` dates. Returns ``None`` if no
+      survey date exists in that year.
+    - Full dates are parsed with ``parse_date_value()`` and matched via ``date_map``,
+      exact membership in ``available_dates``, or nearest date within
+      ``tolerance_days``. Returns ``None`` when unmatched (never returns an absent date).
+    """
+    if raw_val is None or isinstance(raw_val, bool):
+        return None
+    if isinstance(raw_val, (float, np.floating)) and math.isnan(float(raw_val)):
+        return None
+
+    year_only: Optional[int] = None
+    if isinstance(raw_val, (int, np.integer)):
+        yr = int(raw_val)
+        if 1900 <= yr <= 2150:
+            year_only = yr
+        else:
+            return None
+    elif isinstance(raw_val, (float, np.floating)):
+        fv = float(raw_val)
+        if fv.is_integer() and 1900 <= int(fv) <= 2150:
+            year_only = int(fv)
+        else:
+            return None
+    elif isinstance(raw_val, str):
+        s_clean = raw_val.strip().strip("'\"")
+        if re.fullmatch(r"\d{4}", s_clean):
+            yr = int(s_clean)
+            if 1900 <= yr <= 2150:
+                year_only = yr
+            else:
+                return None
+
+    if year_only is not None:
+        matches = sorted({d for d in available_dates if d.year == year_only})
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise ValueError(
+                f"Ambiguous year-only period token {raw_val!r}: multiple survey dates exist in "
+                f"{year_only} ({[d.isoformat() for d in matches]}). Specify exact dates (YYYY-MM-DD)."
+            )
+        return None
+
+    d_req = parse_date_value(raw_val)
+    if d_req is None:
+        return None
+    if date_map and d_req in date_map:
+        return date_map[d_req]
+    if d_req in available_dates:
+        return d_req
+    if tolerance_days > 0 and available_dates:
+        nearest = min(available_dates, key=lambda ad: abs((ad - d_req).days))
+        if abs((nearest - d_req).days) <= tolerance_days:
+            return nearest
+    return None
+
+
 def parse_linear_unit(val: Any, default_val: float = 100.0) -> float:
     """
     Parses a numeric distance or ArcGIS-style linear unit string (e.g. `'100 Meters'`,
