@@ -493,34 +493,75 @@ def _resolve_local_width(df: pd.DataFrame) -> np.ndarray:
     return np.full(n, np.nan, dtype=np.float64)
 
 
+def _build_transect_rays(transects_vl: Optional[VectorLayer]) -> Dict[int, Tuple[float, float, float, float]]:
+    """Build (ox, oy, ux, uy) ray basis per TransectID matching change.py."""
+    rays: Dict[int, Tuple[float, float, float, float]] = {}
+    if transects_vl is None or not transects_vl.geometries or not transects_vl.records:
+        return rays
+    t_cols = list(transects_vl.records[0].keys())
+    tid_col = next((c for c in ("TransectID", "Transect_ID", "TransectId", "tid", "TRANSECT_ID") if c in t_cols), None)
+    for idx, (geom, rec) in enumerate(zip(transects_vl.geometries, transects_vl.records)):
+        if geom is None or geom.is_empty:
+            continue
+        raw_tid = rec.get(tid_col) if tid_col else (idx + 1)
+        try:
+            tid_i = int(round(float(raw_tid)))
+        except (TypeError, ValueError):
+            continue
+        line = geom.geoms[0] if hasattr(geom, "geoms") and len(geom.geoms) > 0 else geom
+        coords = list(getattr(line, "coords", ()))
+        if len(coords) < 2:
+            continue
+        x0, y0 = float(coords[0][0]), float(coords[0][1])
+        x1, y1 = float(coords[-1][0]), float(coords[-1][1])
+        tlen = math.hypot(x1 - x0, y1 - y0)
+        if tlen > 1e-9:
+            rays[tid_i] = (x0, y0, (x1 - x0) / tlen, (y1 - y0) / tlen)
+    return rays
+
+
 def _parse_intersects_panel(
     intersects: Union[str, VectorLayer, pd.DataFrame, None],
     tids_valid: set[int],
     scale_k_map: Dict[int, float],
     default_uncy_m: float = 10.0,
+    transects_vl: Optional[VectorLayer] = None,
 ) -> Optional[pd.DataFrame]:
     """
     Loads and normalizes the multi-epoch intersection layer into a clean DataFrame
     with columns: ``tid, side, date, year_float, dist_m, uncy_m``.
+
+    When no explicit distance column is present (e.g., Tool 2.1 GeoPackages),
+    projects ``Selected == 1`` point geometries onto each transect's ray basis
+    (matching ``change.py``'s signed ``ray_dist`` convention).
     """
     if intersects is None:
         return None
+    i_geoms: Optional[List[Any]] = None
     if isinstance(intersects, pd.DataFrame):
         idf = intersects.copy()
     elif isinstance(intersects, VectorLayer):
-        idf = intersects.to_dataframe(include_geometry=False)
+        idf = intersects.to_dataframe(include_geometry=False).copy()
+        i_geoms = list(intersects.geometries) if intersects.geometries else None
     else:
-        idf = read_vector(os.fspath(intersects)).to_dataframe(include_geometry=False)
+        target_crs = transects_vl.crs if (transects_vl is not None and transects_vl.crs is not None) else None
+        i_vl = read_vector(os.fspath(intersects), target_crs=target_crs)
+        idf = i_vl.to_dataframe(include_geometry=False).copy()
+        i_geoms = list(i_vl.geometries) if i_vl.geometries else None
 
     if idf.empty:
         return None
 
-    # Keep only Selected == 1 rows when the column exists
+    # Keep only Selected == 1 rows when the column exists (keeping geometry aligned)
     if "Selected" in idf.columns:
-        sel = pd.to_numeric(idf["Selected"], errors="coerce").fillna(0)
-        idf = idf.loc[sel == 1].copy()
+        sel_mask = (pd.to_numeric(idf["Selected"], errors="coerce").fillna(0) == 1).to_numpy()
+        idf = idf.loc[sel_mask].reset_index(drop=True)
+        if i_geoms is not None and len(i_geoms) == len(sel_mask):
+            i_geoms = [g for g, keep in zip(i_geoms, sel_mask) if keep]
         if idf.empty:
             return None
+    else:
+        idf = idf.reset_index(drop=True)
 
     tid_col = next((c for c in ("TransectID", "tid", "TRANSECT_ID") if c in idf.columns), None)
     side_col = next((c for c in ("Bank_Side", "Side", "bank_side") if c in idf.columns), None)
@@ -528,15 +569,34 @@ def _parse_intersects_panel(
     dist_col = next((c for c in ("ray_dist", "Distance_m", "Dist_m", "distance", "Distance") if c in idf.columns), None)
     uncy_col = next((c for c in ("Uncy_m", "Uncertainty", "uncy") if c in idf.columns), None)
 
-    if not (tid_col and side_col and date_col and dist_col):
+    tids = pd.to_numeric(idf[tid_col], errors="coerce") if tid_col else None
+    dists: Optional[pd.Series] = None
+    if dist_col is not None:
+        dists = pd.to_numeric(idf[dist_col], errors="coerce")
+    elif tid_col and side_col and date_col and i_geoms is not None and transects_vl is not None:
+        rays = _build_transect_rays(transects_vl)
+        if rays:
+            proj_vals = np.full(len(idf), np.nan, dtype=np.float64)
+            tid_arr = tids.to_numpy(dtype=np.float64) if tids is not None else np.array([], dtype=np.float64)
+            for idx, (tid_v, geom) in enumerate(zip(tid_arr.tolist(), i_geoms)):
+                if geom is None or geom.is_empty or not math.isfinite(tid_v):
+                    continue
+                ray = rays.get(int(round(tid_v)))
+                if ray is None:
+                    continue
+                pt = geom if geom.geom_type == "Point" else geom.centroid
+                ox, oy, ux, uy = ray
+                proj_vals[idx] = (float(pt.x) - ox) * ux + (float(pt.y) - oy) * uy
+            if np.any(np.isfinite(proj_vals)):
+                dists = pd.Series(proj_vals, index=idf.index)
+
+    if not (tid_col and side_col and date_col and dists is not None):
         logger.warning(
             "Intersects layer missing required columns (found=%s); skipping MK/jump detectors.",
             list(idf.columns),
         )
         return None
 
-    tids = pd.to_numeric(idf[tid_col], errors="coerce")
-    dists = pd.to_numeric(idf[dist_col], errors="coerce")
     uncies = pd.to_numeric(idf[uncy_col], errors="coerce") if uncy_col else pd.Series(default_uncy_m, index=idf.index)
     uncies = uncies.where(np.isfinite(uncies) & (uncies > 0.0), default_uncy_m)
 
@@ -635,16 +695,25 @@ def _make_poi_row(
 def _extract_planform_tables(planform_budget: Any) -> Tuple[Optional[pd.DataFrame], Optional[pd.DataFrame]]:
     if planform_budget is None:
         return None, None
+    _EPOCH_SIG_COLS = (
+        "Mean_Effective_Width_m",
+        "Effective_Width_m",
+        "Braiding_Intensity_Index",
+        "Braiding_Intensity",
+        "Wetted_Water_Area_km2",
+        "Wetted_Area_km2",
+        "Mean_Bank_to_Bank_Width_m",
+    )
     if isinstance(planform_budget, pd.DataFrame):
         df = planform_budget
-        if "Effective_Width_m" in df.columns or "Braiding_Intensity" in df.columns:
+        if any(c in df.columns for c in _EPOCH_SIG_COLS):
             return df, None
         return None, df
     if isinstance(planform_budget, (str, os.PathLike)):
         p = os.fspath(planform_budget)
         if os.path.isfile(p) and p.lower().endswith(".csv"):
             df = pd.read_csv(p)
-            if "Effective_Width_m" in df.columns or "Braiding_Intensity" in df.columns:
+            if any(c in df.columns for c in _EPOCH_SIG_COLS):
                 return df, None
             return None, df
         return None, None
@@ -759,8 +828,14 @@ def detect_anomalies_and_pois(
     maup_note = " Reach_ID auto-blocked at 10 km (MAUP caveat)." if reach_auto_blocked else ""
     poi_rows: List[Dict[str, Any]] = []
 
-    # Load intersects panel once if supplied
-    idf = _parse_intersects_panel(intersects, set(tid_to_row.keys()), scale_k_map, default_uncy_m=default_uncy_m)
+    # Load intersects panel once if supplied (falls back to geometry ray_dist projection)
+    idf = _parse_intersects_panel(
+        intersects,
+        set(tid_to_row.keys()),
+        scale_k_map,
+        default_uncy_m=default_uncy_m,
+        transects_vl=vl,
+    )
 
     # ------------------------------------------------------------------
     # STAGE 0: QA GATE (ALWAYS FIRST — flagged transects never become POIs)
@@ -1249,16 +1324,31 @@ def detect_anomalies_and_pois(
     ep_df, bg_df = _extract_planform_tables(planform_budget)
     pettitt_candidates: List[Dict[str, Any]] = []
 
-    def _run_pettitt_table(tbl: pd.DataFrame, metrics: Sequence[Tuple[str, str]], time_col: str) -> None:
+    def _run_pettitt_table(
+        tbl: pd.DataFrame,
+        metric_specs: Sequence[Tuple[Tuple[str, ...], str]],
+        time_col: str,
+        *,
+        dedupe_shortest_dt: bool = False,
+    ) -> None:
         if tbl is None or tbl.empty or time_col not in tbl.columns:
             return
         r_col = "Reach_ID" if "Reach_ID" in tbl.columns else None
         groups = tbl.groupby(r_col, sort=True) if r_col else [("ALL", tbl)]
         for r_id, g in groups:
-            g_sorted = g.sort_values(time_col)
+            if dedupe_shortest_dt and "dt_years" in g.columns:
+                g_sorted = (
+                    g.assign(_dt_num=pd.to_numeric(g["dt_years"], errors="coerce"))
+                    .sort_values([time_col, "_dt_num"], kind="mergesort")
+                    .drop_duplicates(subset=[time_col], keep="first")
+                    .drop(columns=["_dt_num"])
+                )
+            else:
+                g_sorted = g.sort_values(time_col)
             t_labels = g_sorted[time_col].astype(str).tolist()
-            for col_name, unit_lbl in metrics:
-                if col_name not in g_sorted.columns:
+            for col_candidates, unit_lbl in metric_specs:
+                col_name = next((c for c in col_candidates if c in g_sorted.columns), None)
+                if col_name is None:
                     continue
                 vals = pd.to_numeric(g_sorted[col_name], errors="coerce").to_numpy(dtype=np.float64)
                 fin = np.isfinite(vals)
@@ -1286,10 +1376,11 @@ def detect_anomalies_and_pois(
         _run_pettitt_table(
             ep_df,
             (
-                ("Effective_Width_m", "m"),
-                ("Braiding_Intensity", "dimensionless"),
-                ("Island_Area_Fraction", "fraction"),
-                ("Wetted_Area_km2", "km2"),
+                (("Mean_Effective_Width_m", "Effective_Width_m"), "m"),
+                (("Mean_Bank_to_Bank_Width_m",), "m"),
+                (("Braiding_Intensity_Index", "Braiding_Intensity"), "dimensionless"),
+                (("Island_Area_Fraction",), "fraction"),
+                (("Wetted_Water_Area_km2", "Wetted_Area_km2"), "km2"),
             ),
             "Date" if "Date" in ep_df.columns else "Year",
         )
@@ -1297,11 +1388,12 @@ def detect_anomalies_and_pois(
         _run_pettitt_table(
             bg_df,
             (
-                ("Mean_Lateral_Mobility_m_yr", "m/yr"),
-                ("Channel_Turnover_Rate_per_yr", "1/yr"),
-                ("Net_Area_Change_km2", "km2"),
+                (("Mean_Lateral_Mobility_m_yr",), "m/yr"),
+                (("Channel_Turnover_Rate_per_yr",), "1/yr"),
+                (("Net_Area_Change_km2",), "km2"),
             ),
             "Start_Date" if "Start_Date" in bg_df.columns else "Period",
+            dedupe_shortest_dt=True,
         )
 
     if pettitt_candidates:

@@ -419,3 +419,85 @@ def test_cli_anomalies_help_and_zero_arcpy() -> None:
         elif isinstance(node, ast.ImportFrom):
             m = node.module or ""
             assert not (m == "arcpy" or m.startswith("arcpy."))
+
+
+def test_anomalies_tool21_geometry_ray_dist_and_tool25_canonical_pettitt(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Tool 2.1 Intersects (no distance col) projects ray_dist; Tool 2.5 canonical cols feed Pettitt."""
+    import logging
+    from shapely.geometry import Point
+    from river_analysis.anomalies import detect_anomalies_and_pois
+    from river_analysis.io import VectorLayer
+    from river_analysis.planform import PlanformBudgetResult
+
+    n_t = 30
+    vl = _make_transects_vl(n_transects=n_t)
+    # Build Tool 2.1-schema Intersects VectorLayer with NO Distance column (only geometry)
+    geoms, recs = [], []
+    rng = np.random.default_rng(123)
+    for yr in range(2010, 2022):
+        for i in range(n_t):
+            y = float(i * 200.0)
+            # Right bank retreats steadily on transects 10..15; abrupt jump at 2018 on transect 25
+            dx_r = -18.0 * (yr - 2010) if 10 <= i <= 15 else 0.0
+            if i == 25 and yr >= 2018:
+                dx_r -= 200.0
+            x_r = 200.0 + dx_r + float(rng.normal(0.0, 1.5))
+            x_l = 600.0 + float(rng.normal(0.0, 1.5))
+            geoms.append(Point(x_r, y))
+            recs.append({"TransectID": i + 1, "Bank_Side": "Right", "Date": f"{yr}-10-15", "Uncy_m": 4.0, "Selected": 1})
+            geoms.append(Point(x_l, y))
+            recs.append({"TransectID": i + 1, "Bank_Side": "Left", "Date": f"{yr}-10-15", "Uncy_m": 4.0, "Selected": 1})
+            # Unselected decoy hit far away must be ignored
+            geoms.append(Point(5000.0, y))
+            recs.append({"TransectID": i + 1, "Bank_Side": "Right", "Date": f"{yr}-10-15", "Uncy_m": 4.0, "Selected": 0})
+    i_vl = VectorLayer(geometries=geoms, records=recs, crs=vl.crs, layer_name="Intersects", geom_type="Point")
+
+    # Tool 2.5 canonical columns + mixed-span bg_df (consecutive + 5-yr sharing Start_Date)
+    ep_df = pd.DataFrame({
+        "Reach_ID": ["R1"] * 16,
+        "Date": [f"{2008 + k}-10-15" for k in range(16)],
+        "Mean_Effective_Width_m": [200.0 + (k % 2) for k in range(8)] + [480.0 + (k % 2) for k in range(8)],
+        "Braiding_Intensity_Index": [1.5] * 16,
+        "Wetted_Water_Area_km2": [10.0] * 8 + [24.0] * 8,
+    })
+    bg_rows = []
+    for k in range(15):
+        bg_rows.append({
+            "Reach_ID": "R1",
+            "Period": f"{2008 + k}_{2009 + k}",
+            "Start_Date": f"{2008 + k}-10-15",
+            "dt_years": 1.0,
+            "Mean_Lateral_Mobility_m_yr": 10.0 if k < 7 else 95.0,
+        })
+    # Multi-year row sharing Start_Date=2008-10-15 should be deduplicated out in favor of dt_years=1.0
+    bg_rows.append({
+        "Reach_ID": "R1",
+        "Period": "2008_2018",
+        "Start_Date": "2008-10-15",
+        "dt_years": 10.0,
+        "Mean_Lateral_Mobility_m_yr": 500.0,
+    })
+    pf_res = PlanformBudgetResult(epoch_metrics_df=ep_df, period_budgets_df=pd.DataFrame(bg_rows))
+
+    with caplog.at_level(logging.WARNING, logger="river_analysis.anomalies"):
+        caplog.clear()
+        res = detect_anomalies_and_pois(
+            transects=vl,
+            intersects=i_vl,
+            planform_budget=pf_res,
+            n_permutations=199,
+            seed=42,
+        )
+
+    assert not any("skipping MK/jump detectors" in r.message for r in caplog.records)
+    pdf = res.pois_df
+    cats = set(pdf["POI_Category"].astype(str))
+    assert any("Mann-Kendall" in c for c in cats) or any("Trend" in c for c in cats)
+    assert "Abrupt Single-Interval Bank Jump" in cats
+    pet = pdf[pdf["POI_Category"] == "Reach-Scale Structural Break (Pettitt)"]
+    assert not pet.empty
+    pet_metrics = set(pet["Metric_Name"].astype(str))
+    assert "Mean_Effective_Width_m_Median_Shift" in pet_metrics
+    assert "Mean_Lateral_Mobility_m_yr_Median_Shift" in pet_metrics
