@@ -37,6 +37,10 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
         "tests/test_utils_config.py",
         "tests/test_utils_crs.py",
         "tests/test_exclude_months.py",
+        "tests/test_part2_audit_fixes.py",
+        "tests/test_planform_budgets.py",
+        "tests/test_part3_audit_fixes.py",
+        "tests/test_anomalies_and_reporting.py",
     ),
     "docs": ("tests/test_docs_site_build.py",),
     "toolbox": (
@@ -55,9 +59,13 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
     "analysis": (
         "tests/test_utils_crs.py",
         "tests/test_brahmaputra_static_datum.py",
+        "tests/test_part2_audit_fixes.py",
+        "tests/test_planform_budgets.py",
         "tests/test_pylib_zero_arcpy.py",
     ),
     "forecast": (
+        "tests/test_part3_audit_fixes.py",
+        "tests/test_anomalies_and_reporting.py",
         "tests/test_pylib_zero_arcpy.py",
         "tests/test_pylib_vs_toolbox_parity.py",
     ),
@@ -77,6 +85,10 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
         "tests/test_native_config_and_ux.py",
         "tests/test_nogee_pipeline.py",
         "tests/test_brahmaputra_static_datum.py",
+        "tests/test_part2_audit_fixes.py",
+        "tests/test_planform_budgets.py",
+        "tests/test_part3_audit_fixes.py",
+        "tests/test_anomalies_and_reporting.py",
         "tests/test_pylib_zero_arcpy.py",
         "tests/test_pylib_vs_toolbox_parity.py",
     ),
@@ -92,6 +104,10 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
         "tests/test_native_config_and_ux.py",
         "tests/test_nogee_pipeline.py",
         "tests/test_brahmaputra_static_datum.py",
+        "tests/test_part2_audit_fixes.py",
+        "tests/test_planform_budgets.py",
+        "tests/test_part3_audit_fixes.py",
+        "tests/test_anomalies_and_reporting.py",
         "tests/test_pylib_zero_arcpy.py",
         "tests/test_pylib_vs_toolbox_parity.py",
         "tests/test_dual_track_9step.py",
@@ -104,6 +120,12 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
 
 def _configure_env() -> Dict[str, str]:
     env = os.environ.copy()
+    # Prevent OpenMP/BLAS N×N thread oversubscription and GNU libgomp futex thrashing under xdist/parallel workers
+    env["OMP_NUM_THREADS"] = "1"
+    env["OPENBLAS_NUM_THREADS"] = "1"
+    env["MKL_NUM_THREADS"] = "1"
+    env["NUMEXPR_NUM_THREADS"] = "1"
+    env["OMP_WAIT_POLICY"] = "PASSIVE"
     arcgis_gdaldata = Path(r"C:\Program Files\ArcGIS\Pro\Resources\pedata\gdaldata")
     if os.name == "nt" and arcgis_gdaldata.is_dir():
         env["PROJ_DATA"] = str(arcgis_gdaldata)
@@ -153,10 +175,10 @@ def detect_affected_files(changed_paths: Iterable[str]) -> Tuple[List[str], Opti
             selected.append("tests/test_data_pack.py")
         elif p.startswith(("src/river_analysis/extraction.py", "src/river_analysis/_polygon_engine.py", "src/river_analysis/_stac_ingest.py", "src/river_analysis/_terrain.py", "src/river_analysis/config.py", "scripts/arcpy_engines/", "scripts/pipelines/")):
             selected.extend(["tests/test_utils_config.py", "tests/test_native_config_and_ux.py", "tests/test_nogee_pipeline.py"])
-        elif p.startswith(("src/river_analysis/change.py", "src/river_analysis/morphometrics.py", "src/river_analysis/dynamics.py", "src/river_analysis/crs.py")):
-            selected.extend(["tests/test_utils_crs.py", "tests/test_brahmaputra_static_datum.py"])
-        elif p.startswith(("src/river_analysis/forecasting.py", "src/river_analysis/reporting.py", "src/river_analysis/pipeline.py")):
-            selected.extend(["tests/test_pylib_zero_arcpy.py", "tests/test_pylib_vs_toolbox_parity.py"])
+        elif p.startswith(("src/river_analysis/change.py", "src/river_analysis/morphometrics.py", "src/river_analysis/dynamics.py", "src/river_analysis/planform.py", "src/river_analysis/crs.py")):
+            selected.extend(["tests/test_utils_crs.py", "tests/test_brahmaputra_static_datum.py", "tests/test_part2_audit_fixes.py", "tests/test_planform_budgets.py"])
+        elif p.startswith(("src/river_analysis/forecasting.py", "src/river_analysis/reporting.py", "src/river_analysis/anomalies.py", "src/river_analysis/pipeline.py")):
+            selected.extend(["tests/test_part3_audit_fixes.py", "tests/test_anomalies_and_reporting.py", "tests/test_pylib_zero_arcpy.py", "tests/test_pylib_vs_toolbox_parity.py"])
         elif p.startswith(("src/river_analysis/_logging.py", "src/river_analysis/cli.py", "src/river_analysis/credentials.py")):
             selected.append("tests/test_runtime_and_logging.py")
 
@@ -173,9 +195,21 @@ def detect_affected_files(changed_paths: Iterable[str]) -> Tuple[List[str], Opti
     return ordered, "not local_data"
 
 
+def _detect_physical_cpu_count() -> int:
+    try:
+        import psutil  # type: ignore
+
+        phys = psutil.cpu_count(logical=False)
+        if phys and int(phys) >= 1:
+            return int(phys)
+    except Exception:
+        pass
+    return max(1, int(os.cpu_count() or 2))
+
+
 def _resolve_worker_count(raw_workers: str) -> int:
     if raw_workers == "auto":
-        return max(1, min(6, (os.cpu_count() or 2)))
+        return max(1, min(6, _detect_physical_cpu_count()))
     return max(1, int(raw_workers))
 
 

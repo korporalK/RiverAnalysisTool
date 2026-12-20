@@ -185,8 +185,8 @@
     "pyt_cli_command": "python scripts/run_toolbox_cli.py dynamics",
     "python_api": "river_analysis.classify_channel_dynamics(...) / RiverPipeline.dynamics(...)",
     "usage": [
-      "Classifies every transect and NBM period into 14 channel behavior regimes (such as Stable, Uniform Lateral Shift, Widening, Narrowing, Asymmetric Erosion) and a 5-level Bank Stability Hazard rating.",
-      "Uses Level-of-Detection (`LoD = hypot(u1, u2)`) thresholds so minor sub-pixel mapping noise is not labeled as active erosion.",
+      "Classifies every transect and NBM period into fluvial process regimes and a 5-level Bank Stability Hazard rating using Physical LoD propagation and `Reach_Planform_Hint` gating, with honest labels (e.g., elevated cut-off potential, overbank channeling indicator, high-curvature active bend, and planform quasi-equilibrium).",
+      "Uses Level-of-Detection (`LoD = hypot(u1, u2)`) thresholds (`Width_Change` LoD = `sqrt(2)*LoD`, `Migration` LoD = `LoD/sqrt(2)`) so minor sub-pixel mapping noise is not labeled as active erosion. Note on All-Pairwise format limits: Shapefiles support up to 250 fields and GeoPackages up to 1,950 fields.",
       "Adds classification fields directly to the Transects layer for immediate map styling in ArcGIS Pro or QGIS."
     ],
     "environments": {
@@ -219,6 +219,49 @@
       }
     ]
   },
+  "PlanformBudgetAnalyzer": {
+    "number": "2.5",
+    "slug": "2-5-planform-budget-analyzer",
+    "part": "Part 2 — Historical Change & Morphometric Analysis",
+    "short_title": "Planform Budget & Braiding",
+    "cli_command": "river-analysis planform-budget",
+    "pyt_cli_command": "python scripts/run_toolbox_cli.py planform-budget",
+    "python_api": "river_analysis.analyze_planform_budget(...) / RiverPipeline.planform_budget(...)",
+    "usage": [
+      "Computes polygon-first planform budgets directly from multi-epoch wetted river channel polygons with true local areal and linear projection scale correction.",
+      "Reports envelope area, wetted area, enclosed island area, island-excluded effective width, braiding intensity, erosion/accretion/reworked area budgets, lateral mobility, and turnover rate.",
+      "Applies optional morphological-opening Level-of-Detection filtering (`lod_m`) to suppress narrow registration slivers before summarizing change areas."
+    ],
+    "environments": {
+      "honored": [
+        {"name": "workspace", "note": "Resolves relative output dataset names."},
+        {"name": "scratchGDB", "note": "Used for temporary geometry staging."},
+        {"name": "overwriteOutput", "note": "Controls overwriting of existing budget tables and change polygons."},
+        {"name": "outputCoordinateSystem", "note": "Reprojects output change polygons when explicitly set."}
+      ],
+      "ignored": [
+        {"name": "extent", "note": "Full multi-epoch polygon extent is analyzed."},
+        {"name": "mask", "note": "Pure vector polygon analysis."},
+        {"name": "cellSize", "note": "Not applicable."},
+        {"name": "snapRaster", "note": "Not applicable."}
+      ]
+    },
+    "syntax_cli": "river-analysis planform-budget \\\n  --polygons <river.gpkg/Annual_River_Polygons> \\\n  --date-field Date --period-mode Consecutive --lod-m 15.0 \\\n  --out-budget-table <out.gpkg/Planform_Budget_Table> \\\n  --out-change-polygons <out.gpkg/Planform_Change_Polygons> \\\n  --out-csv <outputs/planform_budget.csv>",
+    "syntax_python": "from river_analysis import analyze_planform_budget\n\nres = analyze_planform_budget(\n    river_polygons='outputs/river.gpkg/Annual_River_Polygons',\n    date_field='Date',\n    period_mode='Consecutive',\n    lod_m=15.0,\n    out_budget_table='outputs/river.gpkg/Planform_Budget_Table',\n    out_change_polygons='outputs/river.gpkg/Planform_Change_Polygons',\n    out_csv_path='outputs/planform_budget.csv',\n)",
+    "syntax_arcpy": "arcpy.ImportToolbox('toolbox/RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.PlanformBudgetAnalyzer(\n    in_polygons, date_field, period_mode, period_combinations, in_centerlines, in_reach_segments, lod_m, ...\n)",
+    "code_samples": [
+      {
+        "title": "CLI — Compute Consecutive Planform Budgets",
+        "lang": "bash",
+        "code": "river-analysis planform-budget \\\n  --polygons outputs/river.gpkg/Annual_River_Polygons \\\n  --date-field Date --period-mode Consecutive --lod-m 15.0 \\\n  --out-csv outputs/planform_budget.csv"
+      },
+      {
+        "title": "Python API — RiverPipeline.planform_budget",
+        "lang": "python",
+        "code": "res = pipe.planform_budget(\n    river_polygons='outputs/river.gpkg/Annual_River_Polygons',\n    date_field='Date',\n    period_mode='Consecutive',\n    lod_m=15.0,\n)\nprint(res.period_budgets_df.head())"
+      }
+    ]
+  },
   "RiverMigrationForecaster": {
     "number": "3.1",
     "slug": "3-1-river-migration-forecaster",
@@ -228,10 +271,10 @@
     "pyt_cli_command": "python scripts/run_toolbox_cli.py forecast",
     "python_api": "river_analysis.forecast_migration(...) / RiverPipeline.forecast(...)",
     "usage": [
-      "Forecasts future Left/Right banklines, centerlines, wetted river polygons, 68%/95% uncertainty corridors, and 3-level erosion risk zones for target years (e.g., `2026;2030;2035;2040;2050`).",
+      "Forecasts future Left/Right banklines, centerlines, wetted river polygons, indicative 68%/95% Prediction Interval (PI) migration corridors (screen-level; requires hydraulic/geotechnical and embankment review), and multi-tier risk zones for target years (e.g., `2026;2030;2035;2040;2050`).",
       "Predicts centerline shift and log-width together (`C ± W/2`) with a width-scaled floor (`min_width_ratio=0.10`), so predicted banks never cross on narrow 40 m streams or wide 10 km rivers.",
-      "Recomputes predictors strictly from past data (`strict_causal_features=True`) and compares 6 models (`Persistence`, `Ridge`, `Random Forest`, `HistGBR`, `Kinematic Kalman Filter`, `MLP`) using 5-fold spatial cross-validation.",
-      "Uses Conformalized Quantile Regression (`CQR`) by default so 68% and 95% setback corridors widen naturally with longer forecast horizons."
+      "Recomputes predictors strictly from past data (`strict_causal_features=True`) and compares 8 base models (`Zero-Change Persistence`, `Velocity Extrapolation (1-Step)`, `CMZ Historical Envelope (HMZ)`, `Ridge Regression`, `Random Forest`, `Gradient Boosting (HistGBR)`, `Kinematic Kalman Filter (KF)`, `Multi-Layer Perceptron (MLP)`) plus 2 optional extended models (`Conformal Quantile (CQR)`, `EKF-Hybrid (KF + HistGBR)`) using blocked spatio-temporal and multi-step rolling-origin CV with Skill Score vs Zero-Change Persistence.",
+      "Uses horizon-stratified weighted Conformal Quantile Regression (`CQR`) by default, writes `forecast_diagnostics.json` and `Multi_Horizon_CV_Metrics`, and widens indicative 68%/95% PI corridors with forecast lead time."
     ],
     "environments": {
       "honored": [

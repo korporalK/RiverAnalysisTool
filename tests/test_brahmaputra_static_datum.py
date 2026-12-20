@@ -247,7 +247,8 @@ def test_part2_epsg3857_auto_reprojection_at_45n(tmp_path):
         classify_channel_dynamics(transects=str(out_p), transects_layer="Transects")
         df = read_vector(str(out_p), layer="Transects").to_dataframe(include_geometry=False)
         results[tag] = df
-        assert np.allclose(df["Scale_Correction_k"].to_numpy(), 1.0, atol=1e-9)
+        # True local UTM scale factor at central meridian is ~0.9996 (not naive 1.0)
+        assert np.allclose(df["Scale_Correction_k"].to_numpy(), 0.9996, atol=1e-3)
 
     assert abs(float(results["wm"]["Mean_Width_m"].mean()) - 200.0) < 0.1
     assert abs(float(results["wm"]["Mean_Width_m"].mean()) - float(results["utm"]["Mean_Width_m"].mean())) < 1e-3
@@ -348,9 +349,11 @@ def test_part2_omega_multihit_and_bank_orientation_guard(tmp_path):
     )
     df = read_vector(str(om_p), layer="Transects").to_dataframe(include_geometry=False)
     tid4 = df[df["TransectID"] == 4].iloc[0]
-    assert abs(float(tid4["NBM_2016_2022_L_m"]) - (-20.0)) < 1e-6
-    assert abs(float(tid4["W_curr_m"]) - 100.0) < 1e-6
-    assert abs(float(tid4["C_curr_m"]) - 170.0) < 1e-6
+    k4 = float(tid4["Scale_Correction_k"])
+    assert 0.999 <= k4 <= 1.01
+    assert abs(float(tid4["NBM_2016_2022_L_m"]) - (-20.0 / k4)) < 1e-4
+    assert abs(float(tid4["W_curr_m"]) - (100.0 / k4)) < 1e-4
+    assert abs(float(tid4["C_curr_m"]) - (170.0 / k4)) < 1e-4
     assert tid4["Historical_LRR_R2"] is None or np.isnan(tid4["Historical_LRR_R2"])
     assert tid4["Accel_C_m_yr2"] is None or np.isnan(tid4["Accel_C_m_yr2"])
 
@@ -417,8 +420,9 @@ def test_part2_fractional_dates_lod_narrowing_and_scripts_parity(tmp_path, monke
     )
     assert len(m_res["dates"]) == 3
     df = read_vector(str(sub_out), layer="Transects").to_dataframe(include_geometry=False)
-    assert np.allclose(df["EPR_R_m_yr"].to_numpy(), 10.0, atol=1e-3)
-    assert np.allclose(df["Vel_C_m_yr"].to_numpy(), 10.0, atol=1e-2)
+    k_sub = df["Scale_Correction_k"].to_numpy(dtype=np.float64)
+    assert np.allclose(df["EPR_R_m_yr"].to_numpy() * k_sub, 10.0, atol=1e-3)
+    assert np.allclose(df["Vel_C_m_yr"].to_numpy() * k_sub, 10.0, atol=1e-2)
     assert np.allclose(df["Disp_Volatility"].to_numpy(), 0.0, atol=1e-2)
 
     # Tool 2.4: Narrowing excluded from positive erosion-hazard points + renamed label + physical LoD

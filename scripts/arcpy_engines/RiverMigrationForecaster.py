@@ -25,21 +25,32 @@ import pandas as pd
 _ENGINES_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.dirname(os.path.dirname(_ENGINES_DIR))
 _SRC_DIR = os.path.join(_REPO_ROOT, "src")
-for _p in (_SCRIPTS_DIR, _SRC_DIR):
+for _p in (_ENGINES_DIR, _SRC_DIR):
     if _p not in sys.path and os.path.isdir(_p):
         sys.path.insert(0, _p)
 
 from BanklineMorphometrics import calculate_bankline_morphometrics  # noqa: E402
 from river_analysis.forecasting import (  # noqa: E402
+    DIAGNOSTICS_FILENAME,
+    HMZ_MODEL,
     MORPH_FIELDS,
+    PREDICTABILITY_LIMITS,
+    VEL_EXTRAP_MODEL,
+    ZERO_CHANGE_MODEL,
     KinematicKalmanFilter,
     _compute_causal_morph_features,
+    _compute_hmz_predictions,
+    _compute_latest_historical_lrr,
     _get_uncy_series,
     _predict_cqr_halfwidths,
     _reconstruct_width,
     _resolve_min_buffer_floors,
     _resolve_min_width_m,
+    _save_forecast_diagnostics_json,
+    build_prediction_features,
     build_training_matrix as _core_build_training_matrix,
+    parse_forecast_horizons,
+    resolve_model_name,
     train_and_benchmark as _core_train_and_benchmark,
 )
 
@@ -169,6 +180,7 @@ def save_benchmark_to_gdb_table(df_benchmark: pd.DataFrame, table_path: str) -> 
         ("Bankline_Mean_Error_m", "DOUBLE", "Bilateral Bankline Mean Error (meters)", None),
         ("Hausdorff_Distance_m", "DOUBLE", "Bilateral Hausdorff Distance (meters)", None),
         ("Polygon_IoU", "DOUBLE", "Channel Polygon IoU", None),
+        ("Skill_Score_vs_ZeroChange", "DOUBLE", "Forecast Skill Score vs Zero-Change", None),
     ]
     existing_fields = [f.name.lower() for f in arcpy.ListFields(table_path)]
     for f_name, f_type, f_alias, f_len in fields:
@@ -178,6 +190,7 @@ def save_benchmark_to_gdb_table(df_benchmark: pd.DataFrame, table_path: str) -> 
     insert_cols = [f[0] for f in fields]
     with arcpy.da.InsertCursor(table_path, insert_cols) as cur:
         for _, row in df_benchmark.iterrows():
+            ss = row.get("Skill_Score_vs_ZeroChange")
             cur.insertRow([
                 str(row.get("Model", "")),
                 float(row.get("Train_Time_s", 0.0)),
@@ -189,6 +202,7 @@ def save_benchmark_to_gdb_table(df_benchmark: pd.DataFrame, table_path: str) -> 
                 float(row.get("Bankline_Mean_Error_m", 0.0)),
                 float(row.get("Hausdorff_Distance_m", 0.0)),
                 float(row.get("Polygon_IoU", 0.0)),
+                float(ss) if (ss is not None and math.isfinite(float(ss))) else None,
             ])
 
 
@@ -220,12 +234,8 @@ def run_river_migration_forecaster(
 ) -> Dict[str, Any]:
     """Main ArcPy execution workflow for Tool 3.1: River Migration Forecaster."""
     arcpy.env.overwriteOutput = True
-
-    if isinstance(forecast_horizons, str):
-        horizons = [int(h.strip()) for h in forecast_horizons.replace(",", ";").split(";") if h.strip().isdigit()]
-    else:
-        horizons = [int(h) for h in forecast_horizons]
-    horizons = sorted(set(horizons))
+    canonical_model = resolve_model_name(model_family)
+    parsed_horizons = parse_forecast_horizons(forecast_horizons)
 
     morph_res = calculate_bankline_morphometrics(in_transects, in_intersects, in_baseline, None, date_field)
     sorted_tids = morph_res["sorted_tids"]
@@ -233,10 +243,11 @@ def run_river_migration_forecaster(
     years = morph_res["years"]
     recent_yr = years[-1]
     prev_yr = years[-2] if len(years) > 1 else recent_yr
+    horizons = parse_forecast_horizons(parsed_horizons, recent_year=recent_yr)
 
-    c_curr_arr = morph_res["c_curr_arr"]
-    w_curr_arr = morph_res["w_curr_arr"]
-    v_curr_arr = morph_res["v_curr"]
+    c_curr_arr = np.asarray(morph_res["c_curr_arr"], dtype=np.float64)
+    w_curr_arr = np.asarray(morph_res["w_curr_arr"], dtype=np.float64)
+    v_curr_arr = np.nan_to_num(np.asarray(morph_res["v_curr"], dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
     w_floor = _resolve_min_width_m(min_width_m, min_width_ratio, w_curr_arr)
     floor_68, floor_95 = _resolve_min_buffer_floors(min_buffer_m, min_buffer_ratio, w_curr_arr)
 
@@ -249,8 +260,8 @@ def run_river_migration_forecaster(
     fit_res = train_and_benchmark(
         df_samples,
         morph_res,
-        model_family,
-        min_width_m=w_floor,
+        canonical_model,
+        min_width_m=min_width_m,
         min_width_ratio=min_width_ratio,
         use_log_width=use_log_width,
         sample_weight_mode=sample_weight_mode,
@@ -281,40 +292,69 @@ def run_river_migration_forecaster(
     base_rmse = float(fit_res["best_rmse_c"])
     dt_ref = max(1.0, float(recent_yr - prev_yr)) if len(years) > 1 else 4.0
     u_method = str(uncertainty_method or "cqr").strip().lower()
+    c_curr_safe = np.nan_to_num(c_curr_arr, nan=0.0, posinf=0.0, neginf=0.0)
+    w_curr_safe = np.maximum(w_floor, np.nan_to_num(w_curr_arr, nan=w_floor, posinf=w_floor, neginf=w_floor))
+    w_prev_arr = (
+        pd.to_numeric(morph_res["p_width"][prev_yr], errors="coerce").to_numpy(dtype=np.float64)
+        if (len(years) > 1 and prev_yr in morph_res["p_width"].columns)
+        else w_curr_safe
+    )
+    dt_r_latest = max(1.0 / 365.25, float(recent_yr - prev_yr)) if recent_yr != prev_yr else 1.0
+    vw_curr_arr = np.where(np.isfinite(w_prev_arr) & (w_prev_arr > 0.0), (w_curr_safe - w_prev_arr) / dt_r_latest, 0.0)
+    lrr_latest = _compute_latest_historical_lrr(morph_res) if canonical_model == HMZ_MODEL else np.zeros(n_transects)
+
+    need_kf = bool(fit_res.get("is_kalman") or fit_res.get("is_ekf_hybrid") or u_method == "ekf_hybrid")
+    kf_c_eng = KinematicKalmanFilter(q_var=None, r_var=400.0)
+    kf_w_eng = KinematicKalmanFilter(q_var=None, r_var=1600.0)
+    kf_states_c, kf_states_w = [], []
+    if need_kf:
+        for tid in sorted_tids:
+            tid_i = int(tid)
+            r_c = _get_uncy_series(morph_res, tid_i, years)
+            r_w = [4.0 * r for r in r_c]
+            kf_states_c.append(kf_c_eng.fit_state(years, morph_res["p_center"].loc[tid_i, years].to_numpy(dtype=np.float64), r_vars=r_c))
+            kf_states_w.append(kf_w_eng.fit_state(years, morph_res["p_width"].loc[tid_i, years].to_numpy(dtype=np.float64), r_vars=r_w))
 
     forecast_outputs: Dict[int, Dict[str, Any]] = {}
+    horizon_rows = []
     for fut_yr in horizons:
         dt_fut = float(fut_yr - recent_yr)
         if dt_fut <= 0:
             continue
 
-        X_pred = []
-        for i, tid in enumerate(sorted_tids):
-            c1, w1, vc = float(c_curr_arr[i]), float(w_curr_arr[i]), float(v_curr_arr[i])
-            vw = (w1 - float(morph_res["p_width"][prev_yr].iloc[i])) / max(1.0, float(recent_yr - prev_yr))
-            i_up1, i_dn1 = max(0, i - 1), min(n_transects - 1, i + 1)
-            c_up1, c_dn1 = float(c_curr_arr[i_up1]), float(c_curr_arr[i_dn1])
-            c_curv = c1 - (c_up1 + c_dn1) / 2.0
-            w_up1, w_dn1 = float(w_curr_arr[i_up1]), float(w_curr_arr[i_dn1])
-            has_pv = 1.0 if len(years) >= 2 else 0.0
-            feat = [c1, w1, vc, vw, dt_fut, c_up1, c_dn1, c_curv, w_up1, w_dn1] + causal_recent.get(tid, [0.0] * len(MORPH_FIELDS)) + [has_pv]
-            X_pred.append([float(v) if math.isfinite(float(v)) else 0.0 for v in feat])
-        X_arr = np.array(X_pred, dtype=np.float64)
+        X_arr = build_prediction_features(morph_res, causal_recent, dt_fut, w_floor)
+        kf_c_arr = np.zeros(n_transects, dtype=np.float64)
+        kf_w_arr = np.zeros(n_transects, dtype=np.float64)
+        kf_std_arr = np.zeros(n_transects, dtype=np.float64)
+        if need_kf:
+            for i in range(n_transects):
+                cp, _, c_std = kf_c_eng.propagate_state(*kf_states_c[i], dt_fut)
+                wp, _, _ = kf_w_eng.propagate_state(*kf_states_w[i], dt_fut)
+                kf_c_arr[i] = cp
+                kf_w_arr[i] = max(w_floor, wp)
+                kf_std_arr[i] = c_std
 
-        if fit_res.get("is_kalman", False):
-            kf_c, kf_w = KinematicKalmanFilter(q_var=3.0, r_var=400.0), KinematicKalmanFilter(q_var=3.0, r_var=400.0)
-            c_future = np.zeros(n_transects, dtype=np.float64)
-            w_future = np.zeros(n_transects, dtype=np.float64)
-            for i, tid in enumerate(sorted_tids):
-                r_seq = _get_uncy_series(morph_res, int(tid), years)
-                cp, _, _ = kf_c.filter_and_forecast(years, [float(morph_res["p_center"].loc[tid, yr]) for yr in years], dt_fut, r_vars=r_seq)
-                wp, _, _ = kf_w.filter_and_forecast(years, [float(morph_res["p_width"].loc[tid, yr]) for yr in years], dt_fut, r_vars=r_seq)
-                c_future[i] = cp
-                w_future[i] = max(w_floor, wp)
+        if canonical_model == ZERO_CHANGE_MODEL:
+            c_future, w_future = c_curr_safe.copy(), w_curr_safe.copy()
+        elif canonical_model == VEL_EXTRAP_MODEL:
+            c_future = c_curr_safe + v_curr_arr * dt_fut
+            w_future = np.maximum(w_floor, w_curr_safe + vw_curr_arr * dt_fut)
+        elif canonical_model == HMZ_MODEL:
+            c_future, w_future = _compute_hmz_predictions(c_curr_safe, w_curr_safe, np.full(n_transects, dt_fut), lrr_latest, w_floor)
+        elif fit_res.get("is_kalman", False):
+            c_future, w_future = kf_c_arr, kf_w_arr
         else:
             X_eval = fit_res["scaler"].transform(X_arr) if fit_res["use_scaled"] else X_arr
-            c_future = c_curr_arr + fit_res["prod_model_c"].predict(X_eval)
-            w_future = _reconstruct_width(w_curr_arr, fit_res["prod_model_w"].predict(X_eval), w_floor, use_log_width)
+            c_ml = c_curr_safe + fit_res["prod_model_c"].predict(X_eval)
+            w_ml = _reconstruct_width(w_curr_safe, fit_res["prod_model_w"].predict(X_eval), w_floor, use_log_width)
+            if fit_res.get("is_ekf_hybrid", False):
+                c_future = 0.5 * (kf_c_arr + c_ml)
+                w_future = np.maximum(w_floor, 0.5 * (kf_w_arr + w_ml))
+            else:
+                c_future, w_future = c_ml, w_ml
+
+        c_future = np.where(np.isfinite(c_future), c_future, c_curr_safe)
+        w_future = np.maximum(w_floor, np.where(np.isfinite(w_future), w_future, w_curr_safe))
 
         pts_c, pts_lb, pts_rb = [], [], []
         for i, tid in enumerate(sorted_tids):
@@ -330,11 +370,19 @@ def run_river_migration_forecaster(
             rmse_h = float(np.sqrt(np.mean(h68_arr ** 2)))
             buf_68 = float(np.mean(h68_arr))
             buf_dist = float(np.mean(h95_arr))
+        elif u_method == "ekf_hybrid":
+            kf_scale = max(0.5, base_rmse / max(1.0, float(np.mean(kf_std_arr)))) if (math.isfinite(base_rmse) and base_rmse > 0) else 1.0
+            h68_arr = np.maximum(floor_68, kf_std_arr * min(2.0, kf_scale))
+            h95_arr = np.maximum(floor_95, 1.96 * h68_arr)
+            rmse_h = float(np.sqrt(np.mean(h68_arr ** 2)))
+            buf_68 = float(np.mean(h68_arr))
+            buf_dist = float(np.mean(h95_arr))
         else:
-            rmse_h = max(1.0, base_rmse) * math.sqrt(max(0.25, dt_fut / dt_ref))
+            rmse_h = max(1.0, base_rmse if math.isfinite(base_rmse) else 10.0) * math.sqrt(max(0.25, dt_fut / dt_ref))
             buf_68 = max(floor_68, 1.0 * rmse_h)
             buf_dist = max(floor_95, 1.96 * rmse_h)
 
+        shift = np.abs(c_future - c_curr_safe)
         forecast_outputs[fut_yr] = {
             "dt": dt_fut,
             "c_future": c_future,
@@ -346,6 +394,18 @@ def run_river_migration_forecaster(
             "buf_68": buf_68,
             "buf_dist": buf_dist,
         }
+        horizon_rows.append({
+            "Year": int(fut_yr),
+            "Horizon_dt": float(dt_fut),
+            "Mean_Width_m": round(float(np.mean(w_future)), 2),
+            "Std_Width_m": round(float(np.std(w_future)), 2),
+            "Mean_Shift_m": round(float(np.mean(shift)), 2),
+            "Max_Shift_m": round(float(np.max(shift)), 2),
+            "RMSE_m": round(rmse_h, 1),
+            "Buf_68_m": round(buf_68, 1),
+            "Buf_95_m": round(buf_dist, 1),
+            "Uncertainty_Method": u_method.upper(),
+        })
 
     sr = arcpy.Describe(in_transects).spatialReference
 
@@ -381,6 +441,10 @@ def run_river_migration_forecaster(
             for fut_yr, data in forecast_outputs.items():
                 ring_pts = data["pts_lb"] + data["pts_rb"][::-1]
                 poly_geom = arcpy.Polygon(arcpy.Array([arcpy.Point(p[0], p[1]) for p in ring_pts]), sr)
+                try:
+                    poly_geom = poly_geom.buffer(0) if not getattr(poly_geom, "isValid", True) else poly_geom
+                except Exception:
+                    pass
                 cur.insertRow([poly_geom, fut_yr, poly_geom.area / 1e6])
 
     if out_hazard_corridor and forecast_outputs:
@@ -389,15 +453,19 @@ def run_river_migration_forecaster(
             ("Year", "LONG", "Forecast Year"),
             ("Horizon_dt", "DOUBLE", "Horizon Duration (Years)"),
             ("RMSE_m", "DOUBLE", "Horizon Calibrated RMSE (m)"),
-            ("Buffer_m", "DOUBLE", "95% CI Buffer Distance (m)"),
+            ("Buffer_m", "DOUBLE", "95% PI Buffer Distance (m)"),
             ("Area_sqkm", "DOUBLE", "Hazard Zone Area (sq km)"),
-            ("Hazard_Zone", "TEXT", "Hazard Zone Description", 100),
+            ("Hazard_Zone", "TEXT", "Hazard Zone Description", 120),
         ])
         all_buffered_geoms = []
         with arcpy.da.InsertCursor(out_hazard_corridor, ["SHAPE@", "Year", "Horizon_dt", "RMSE_m", "Buffer_m", "Area_sqkm", "Hazard_Zone"]) as cur:
             for fut_yr, data in forecast_outputs.items():
                 ring_pts = data["pts_lb"] + data["pts_rb"][::-1]
                 poly_geom = arcpy.Polygon(arcpy.Array([arcpy.Point(p[0], p[1]) for p in ring_pts]), sr)
+                try:
+                    poly_geom = poly_geom.buffer(0) if not getattr(poly_geom, "isValid", True) else poly_geom
+                except Exception:
+                    pass
                 buffered_poly = poly_geom.buffer(float(data["buf_dist"]))
                 all_buffered_geoms.append(buffered_poly)
                 cur.insertRow([
@@ -407,7 +475,7 @@ def run_river_migration_forecaster(
                     round(float(data["rmse_h"]), 1),
                     round(float(data["buf_dist"]), 1),
                     round(buffered_poly.area / 1e6, 2),
-                    f"95% Confidence Interval Hazard Corridor ({fut_yr})",
+                    f"95% Prediction Interval (PI) Hazard Corridor ({fut_yr})",
                 ])
             if all_buffered_geoms:
                 master_env = all_buffered_geoms[0]
@@ -423,7 +491,7 @@ def run_river_migration_forecaster(
                     round(max_rmse, 1),
                     round(max_buf, 1),
                     round(master_env.area / 1e6, 2),
-                    f"Cumulative Maximum Setback Envelope ({min(forecast_outputs.keys())}-{max_yr})",
+                    f"Cumulative Maximum Indicative Corridor ({min(forecast_outputs.keys())}-{max_yr})",
                 ])
 
         max_yr = max(forecast_outputs.keys())
@@ -437,12 +505,48 @@ def run_river_migration_forecaster(
             ("Description", "TEXT", "Planning Description", 254),
         ])
         poly_max = arcpy.Polygon(arcpy.Array([arcpy.Point(p[0], p[1]) for p in (d_max["pts_lb"] + d_max["pts_rb"][::-1])]), sr)
+        try:
+            poly_max = poly_max.buffer(0) if not getattr(poly_max, "isValid", True) else poly_max
+        except Exception:
+            pass
         poly_tier2 = poly_max.buffer(float(d_max["buf_68"]))
         poly_tier3 = poly_max.buffer(float(d_max["buf_dist"]))
         with arcpy.da.InsertCursor(out_risk_zoning, ["SHAPE@", "Tier_Level", "Tier_Name", "Buffer_m", "Area_sqkm", "Description"]) as z_cur:
             z_cur.insertRow([poly_max, 1, "Tier 1: Projected Wetted Channel", 0.0, round(poly_max.area / 1e6, 2), f"Projected outer wetted channel boundary for {max_yr}."])
-            z_cur.insertRow([poly_tier2, 2, "Tier 2: 1-Sigma Moderate Hazard (68% CI)", round(float(d_max["buf_68"]), 1), round(poly_tier2.area / 1e6, 2), f"High probability of lateral erosion by {max_yr}."])
-            z_cur.insertRow([poly_tier3, 3, "Tier 3: 2-Sigma Regulatory Setback (95% CI)", round(float(d_max["buf_dist"]), 1), round(poly_tier3.area / 1e6, 2), f"Statutory setback corridor where permanent construction should be restricted by {max_yr}."])
+            z_cur.insertRow([poly_tier2, 2, "Tier 2: 1-Sigma Moderate Hazard (68% PI)", round(float(d_max["buf_68"]), 1), round(poly_tier2.area / 1e6, 2), f"Indicative moderate lateral erosion zone (68% Prediction Interval) by {max_yr}."])
+            z_cur.insertRow([poly_tier3, 3, "Tier 3: 2-Sigma Indicative Corridor (95% PI)", round(float(d_max["buf_dist"]), 1), round(poly_tier3.area / 1e6, 2), f"Indicative migration corridor (screen-level; requires hydraulic/geotechnical & embankment review) by {max_yr}."])
+
+    diag_written = None
+    diag_dir = out_figures_dir or (os.path.dirname(target_gdb) if target_gdb else None)
+    if diag_dir:
+        try:
+            diag_written = _save_forecast_diagnostics_json(
+                os.path.join(diag_dir, DIAGNOSTICS_FILENAME),
+                {
+                    "schema_version": "1.0",
+                    "benchmark_df": df_benchmark,
+                    "horizon_summary_df": pd.DataFrame(horizon_rows),
+                    "cv_df": fit_res.get("spatial_cv_df", pd.DataFrame()),
+                    "horizon_cv_df": fit_res.get("horizon_cv_df", pd.DataFrame()),
+                    "train_scores": list(fit_res.get("train_scores") or []),
+                    "val_scores": list(fit_res.get("val_scores") or []),
+                    "feature_importances": fit_res.get("feature_importance_df", pd.DataFrame()),
+                    "holdout_y_true": list(fit_res.get("holdout_y_true") or []),
+                    "holdout_y_pred": list(fit_res.get("holdout_y_pred") or []),
+                    "holdout_tids": list(fit_res.get("holdout_tids") or []),
+                    "validation_summary": fit_res.get("validation_summary", {}),
+                    "model_metadata": {
+                        "chosen_model_name": model_family,
+                        "effective_model_name": canonical_model,
+                        "uncertainty_method": u_method,
+                        "horizons": horizons,
+                        "train_loss_label": "Holdout MSE Trajectory",
+                    },
+                    "predictability_limits": PREDICTABILITY_LIMITS,
+                },
+            )
+        except Exception as exc:
+            arcpy.AddWarning(f"Could not write {DIAGNOSTICS_FILENAME}: {exc}")
 
     if out_figures_dir:
         try:
@@ -453,6 +557,7 @@ def run_river_migration_forecaster(
                 benchmark_df=df_benchmark,
                 train_scores=fit_res.get("train_scores") or None,
                 val_scores=fit_res.get("val_scores") or None,
+                diagnostics_json_path=diag_written,
             )
         except Exception as exc:
             arcpy.AddWarning(f"Could not generate performance figures: {exc}")

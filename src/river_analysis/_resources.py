@@ -11,6 +11,7 @@ exceeding memory budgets or remote STAC provider rate limits.
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import math
 import multiprocessing
@@ -296,6 +297,106 @@ def get_current_process_rss_gb() -> float:
         return round(float(psutil.Process().memory_info().rss) / float(1024 ** 3), 4)
     except Exception:
         return 0.0
+
+
+@dataclass(frozen=True)
+class AnalyticsWorkerPlan:
+    """Resolved outer/inner concurrency budget for Part 2/3 analytics."""
+
+    outer_workers: int
+    inner_threads: int
+    mode: str
+    physical_cores: int
+    logical_cores: int
+    available_ram_gb: float
+
+
+def compute_analytics_worker_plan(
+    n_tasks: int,
+    n_rows: int = 0,
+    mode: str = "thread_geos",
+    est_gb_per_worker: float = 0.5,
+    work_dir: Optional[str] = None,
+    hw: Optional[HardwareProfile] = None,
+) -> AnalyticsWorkerPlan:
+    """
+    Compute hardware-aware outer-worker and inner-thread counts for Part 2/3
+    analytics without arbitrary hardcoded caps.
+
+    Honors caller-pinned ``RIVER_ANALYSIS_MAX_WORKERS`` and ``OMP_NUM_THREADS``
+    environment variables when present.
+    """
+    hw_prof = hw or detect_hardware_profile(work_dir)
+    phys = max(1, int(hw_prof.physical_cores))
+    logical = max(1, int(hw_prof.logical_cores))
+    tasks = max(1, int(n_tasks))
+    rows = max(0, int(n_rows))
+    mode_norm = str(mode or "thread_geos").strip().lower()
+
+    headroom = max(2.0, 0.10 * float(hw_prof.total_ram_gb))
+    ram_slots = max(
+        1,
+        int((float(hw_prof.available_ram_gb) - headroom) // max(float(est_gb_per_worker), 0.05)),
+    )
+
+    raw_max_workers = os.environ.get("RIVER_ANALYSIS_MAX_WORKERS")
+    env_max: Optional[int] = None
+    if raw_max_workers is not None and raw_max_workers.strip():
+        try:
+            env_max = parse_auto_int(raw_max_workers)
+        except ValueError:
+            env_max = None
+
+    raw_omp = os.environ.get("OMP_NUM_THREADS")
+    env_omp: Optional[int] = None
+    if raw_omp is not None and raw_omp.strip():
+        try:
+            env_omp = parse_auto_int(raw_omp)
+        except ValueError:
+            env_omp = None
+
+    effective_max_outer = max(1, min(phys, ram_slots, tasks))
+    if env_max is not None:
+        effective_max_outer = max(1, min(effective_max_outer, env_max))
+
+    if mode_norm == "ml_cv":
+        outer_workers = effective_max_outer
+        if rows < 2000 or outer_workers >= phys:
+            inner_threads = 1
+        else:
+            inner_threads = max(1, phys // max(1, outer_workers))
+    else:
+        mode_norm = "thread_geos"
+        outer_workers = effective_max_outer
+        inner_threads = 1
+
+    if env_omp is not None:
+        inner_threads = max(1, min(inner_threads, env_omp))
+
+    return AnalyticsWorkerPlan(
+        outer_workers=outer_workers,
+        inner_threads=inner_threads,
+        mode=mode_norm,
+        physical_cores=phys,
+        logical_cores=logical,
+        available_ram_gb=float(hw_prof.available_ram_gb),
+    )
+
+
+@contextlib.contextmanager
+def scoped_thread_limits(inner_threads: int):
+    """
+    Temporarily cap OpenMP/BLAS thread pools in the current process using
+    ``threadpoolctl.threadpool_limits`` (graceful no-op if unavailable).
+    """
+    t = max(1, int(inner_threads))
+    try:
+        from threadpoolctl import threadpool_limits  # type: ignore
+    except Exception:
+        yield t
+        return
+    with threadpool_limits(limits=t):
+        yield t
 
 
 def apply_worker_resource_limits(inner_threads: int, gdal_cache_mb: Optional[int] = None) -> int:

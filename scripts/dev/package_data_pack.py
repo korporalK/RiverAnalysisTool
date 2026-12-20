@@ -60,15 +60,42 @@ def collect_data_pack_files(
             if f.is_file() and not f.name.lower().endswith(".lock"):
                 collected.append((f, f.relative_to(repo_root).as_posix()))
 
-    # 2. Multi-river & multi-year GeoPackages and metadata JSONs/CSVs under outputs/global_v1/ and outputs/brahmaputra_1996_2026/
-    for sub in ("global_v1", "brahmaputra_1996_2026"):
-        sub_dir = outputs_dir / sub
-        if sub_dir.is_dir():
-            for f in sorted(sub_dir.rglob("*")):
+    # 2. Multi-river outputs/global_v1/ (10 rivers)
+    global_dir = outputs_dir / "global_v1"
+    if global_dir.is_dir():
+        for f in sorted(global_dir.rglob("*")):
+            if f.is_file() and f.suffix.lower() in (".gpkg", ".json", ".csv", ".md"):
+                collected.append((f, f.relative_to(repo_root).as_posix()))
+
+    # 3. Consolidated 30-year Brahmaputra Tool 1 output (zero raw imagery/yearly subfolders)
+    brahma_v3_dir = outputs_dir / "brahmaputra_1996_2026_v3"
+    brahma_v3_merged = brahma_v3_dir / "brahmaputra_1996_2025_merged.gpkg"
+    if brahma_v3_merged.is_file():
+        for f in sorted(brahma_v3_dir.iterdir()):
+            if f.is_file() and (
+                f.suffix.lower() == ".gpkg" or f.name in ("PROGRESS.md", "PROGRESS.json")
+            ):
+                collected.append((f, f.relative_to(repo_root).as_posix()))
+    else:
+        brahma_legacy_dir = outputs_dir / "brahmaputra_1996_2026"
+        if brahma_legacy_dir.is_dir():
+            for f in sorted(brahma_legacy_dir.rglob("*")):
                 if f.is_file() and f.suffix.lower() in (".gpkg", ".json", ".csv", ".md"):
                     collected.append((f, f.relative_to(repo_root).as_posix()))
 
-    # 3. Root River_Migration.aprx project file
+    # 4. Full Tools 2 & 3 Brahmaputra analysis outputs (4 reaches + basin_wide/)
+    analysis_dir = outputs_dir / "brahmaputra_1996_2025_analysis_v1"
+    if analysis_dir.is_dir():
+        for f in sorted(analysis_dir.rglob("*")):
+            if f.is_file() and f.suffix.lower() in (".gpkg", ".csv", ".geojson", ".png", ".json", ".md"):
+                collected.append((f, f.relative_to(repo_root).as_posix()))
+
+    # 5. Optional pack guide README inside outputs/
+    pack_readme = outputs_dir / "README_DATA_PACK.md"
+    if pack_readme.is_file():
+        collected.append((pack_readme, pack_readme.relative_to(repo_root).as_posix()))
+
+    # 6. Root River_Migration.aprx project file
     aprx = repo_root / "River_Migration.aprx"
     if include_aprx and aprx.is_file():
         collected.append((aprx, "River_Migration.aprx"))

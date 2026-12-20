@@ -28,20 +28,21 @@ Execute parts in order; each part produces the layers consumed by the next.
    - Done when: all target years appear in the JSON summary (`years`) and all 4 output layers exist with non-empty geometry.
    - Read [`references/extraction.md`](references/extraction.md) for Cloud STAC sources, native River Config options vs YAML, raster storage modes, DEM barrier, and mega-corridor chunking.
 
-2. **Part 2 — Historical Change, Morphometrics & Dynamics (Tools 2.1–2.4)**
+2. **Part 2 — Historical Change, Morphometrics, Dynamics & Planform Budgets (Tools 2.1–2.5)**
    - Run in sequence:
-     1. `river-analysis change` (`analyze_bank_change`) -> creates `transects`, `baseline`, `intersects` with migration rates (`NBM`, `EPR`, `LRR`, `WLR`) and widths.
-     2. `river-analysis custom-period` (`calculate_custom_period_change`) -> appends pairwise or explicit period `NBM`/`EPR` fields (and `LoD`).
-     3. `river-analysis morphometrics` (`compute_morphometrics`) -> appends planform morphodynamic/kinematic fields + `Normal_Wetted_Width_m` (orthogonal bank-to-bank wetted width).
-     4. `river-analysis dynamics` (`classify_channel_dynamics`) -> appends fluvial regime, stability hazard, and planform mechanism classifications.
-   - Done when: enriched `transects` layer contains bank migration rates, `NBM_*` period fields, morphometric fields, and `Fluvial_Regime_*` / `Stability_Hazard_*` / `Planform_Mech_*` columns.
+     1. `river-analysis change` (`analyze_bank_change`) -> creates `transects`, `baseline`, `intersects` with migration rates (`NBM`, `EPR`, `LRR`, `WLR`, `TheilSen`, `SCE`, HAC SE), `min_dates` screening, local `Scale_Correction_k`, and widths.
+     2. `river-analysis custom-period` (`calculate_custom_period_change`) -> appends pairwise or explicit period `NBM`/`EPR`/`EPR_unc`/`LoD` fields (with `lod_multiplier`; pre-validates Shapefile ~250 / GPKG ~1,950 field limits).
+     3. `river-analysis morphometrics` (`compute_morphometrics`) -> appends planform morphodynamic/kinematic fields + `Normal_Wetted_Width_m`, `Accel_Speed_m_yr2`, `Cross_Bank_Flag`, and `Reach_Planform_Hint`.
+     4. `river-analysis dynamics` (`classify_channel_dynamics`) -> appends honest fluvial regime, stability hazard, and planform mechanism classifications with physical LoD propagation.
+     5. `river-analysis planform-budget` (`analyze_planform_budget`) -> optional polygon-first planform budget (envelope/wetted/island area, effective width, braiding intensity, erosion/accretion/reworked polygons, turnover rate with `lod_m` sliver filter).
+   - Done when: enriched `transects` layer contains bank migration rates, `NBM_*` period fields, morphometric fields, and `Fluvial_Regime_*` / `Stability_Hazard_*` / `Planform_Mech_*` columns (and optional Tool 2.5 budget table/change polygons).
    - Read [`references/analysis.md`](references/analysis.md) for flags, period modes, width-normalized parameterization, and the 29-field schema.
 
 3. **Part 3 — Forecasting & Reporting (Tools 3.1–3.2)**
-   - Run `river-analysis forecast` (`forecast_migration`) on `transects` + `intersects` (+ optional `baseline`) to benchmark 6 ML/KF models and project future banklines, centerlines, polygons, 95% CI hazard corridors, and benchmark metrics.
-   - Run `river-analysis summarize` (`generate_summary_statistics` + `generate_insight_plots`) on the enriched `transects` to write summary tables (CSV and/or `.gpkg`/`.gdb`) and 300-DPI PNG insight plots.
+   - Run `river-analysis forecast` (`forecast_migration`) on `transects` + `intersects` (+ optional `baseline`) to benchmark 8 base models (incl. `Zero-Change Persistence`, `Velocity Extrapolation (1-Step)`, `CMZ Historical Envelope (HMZ)`) + 2 optional extended models (`Conformal Quantile (CQR)`, `EKF-Hybrid (KF + HistGBR)`) using blocked spatio-temporal and multi-step rolling-origin CV, projecting future banklines, centerlines, polygons, indicative 68%/95% Prediction Interval (PI) corridors, `Multi_Horizon_CV_Metrics`, and `forecast_diagnostics.json`.
+   - Run `river-analysis summarize` (`generate_summary_statistics` + `generate_insight_plots`) on the enriched `transects` (auto-discovers `forecast_diagnostics.json` or pass `--forecast-diagnostics`) to write summary tables (CSV and/or `.gpkg`/`.gdb`) and 8 300-DPI PNG insight plots.
    - Done when: forecast vectors/metrics and summary tables + PNG plots are written and non-empty.
-   - Read [`references/forecasting.md`](references/forecasting.md) for model families, horizons, causal/CQR options, and exact table/figure filenames.
+   - Read [`references/forecasting.md`](references/forecasting.md) for model families, horizons, causal/CQR options, predictability limits, and exact table/figure filenames.
 
 ## Python Orchestration Shortcut
 
@@ -71,7 +72,7 @@ pipe.summarize(chg.transects_path, forecast_result=fc)
 Load only the reference matching your current branch:
 
 - **Extraction (`extract`, Tool 1.1, STAC, River Config, storage/tiling):** [`references/extraction.md`](references/extraction.md)
-- **Historical Analysis (`change`, `custom-period`, `morphometrics`, `dynamics`, Tools 2.1–2.4):** [`references/analysis.md`](references/analysis.md)
+- **Historical Analysis (`change`, `custom-period`, `morphometrics`, `dynamics`, `planform-budget`, Tools 2.1–2.5):** [`references/analysis.md`](references/analysis.md)
 - **Forecasting & Reporting (`forecast`, `summarize`, Tools 3.1–3.2):** [`references/forecasting.md`](references/forecasting.md)
 - **Diagnostics & Fixes (`doctor`, `check-credentials`, credentials, GeoPackage `main.`, memory/tiling, `GpMessages/`):** [`references/troubleshooting.md`](references/troubleshooting.md)
 - **Google Drive Results Packs (install from Downloads, relink ArcGIS Pro `.aprx`, package results):** [`references/data-packs.md`](references/data-packs.md)

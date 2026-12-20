@@ -3,43 +3,66 @@
 river_analysis.forecasting
 ==========================
 
-Tool 5: Pure-Python (ZERO ArcPy) River Channel Migration Forecasting &
+Tool 3.1: Pure-Python (ZERO ArcPy) River Channel Migration Forecasting &
 Comparative Benchmarking Engine.
 Implements:
-  - Causal multi-interval training matrix (`strict_causal_features=True` default,
-    `has_prior_vel` indicator, `inverse_dt_overlap` sample weighting, optional
-    log-width parameterization `Delta ln W` with scale-relative width floor).
-  - 6-model hindcast benchmark (`Persistence`, `Ridge Regression`, `Random Forest`,
-    `Gradient Boosting (HistGBR)`, `Kinematic Kalman Filter (KF)`,
-    `Multi-Layer Perceptron (MLP)`) with optional extended models
-    (`Conformal Quantile (CQR)`, `EKF-Hybrid (KF + HistGBR)`).
-  - Bilateral Left + Right bank error, Modified Hausdorff, and Polygon IoU metrics.
-  - Spatio-Temporal Blocked Cross-Validation (reach-block CV with spatial buffer
-    gap >= 5 transects + rolling-origin temporal CV).
-  - Conformalized Quantile Regression (CQR) & adaptive horizon uncertainty with
-    anisotropic per-transect hazard corridors and 3-tier planning risk zoning.
+  - Vectorized causal multi-interval training matrix (`strict_causal_features=True`
+    default, translation-invariant displacement/curvature/width features with
+    `Vel_C_x_dt` interaction, `Has_Prior_Vel` indicator, `inverse_dt_overlap`
+    sample weighting, optional log-width parameterization `Delta ln W`, and
+    horizon-stratified pair cap for continental-scale corridors).
+  - 8-model base hindcast benchmark (`Zero-Change Persistence`,
+    `Velocity Extrapolation (1-Step)`, `CMZ Historical Envelope (HMZ)`,
+    `Ridge Regression`, `Random Forest`, `Gradient Boosting (HistGBR)`,
+    `Kinematic Kalman Filter (KF)`, `Multi-Layer Perceptron (MLP)`) with
+    optional extended models (`Conformal Quantile (CQR)`,
+    `EKF-Hybrid (KF + HistGBR)`), plus Forecast Skill Score vs. zero-change.
+  - O(N log N) `cKDTree` bilateral Left + Right bank error, Modified Hausdorff
+    (Dubuisson & Jain, 1994), and per-epoch Polygon IoU metrics.
+  - Multi-step Spatio-Temporal Blocked Cross-Validation with width-scaled
+    physical buffer gap (Roberts et al., 2017) and rolling-origin horizons
+    `h in (1, 3, 5, 10, 15)` years bounded by available span.
+  - Non-exchangeable, horizon-stratified Conformalized Quantile Regression (CQR)
+    prediction intervals (Romano et al., 2019; Barber et al., 2023; Xu & Xie,
+    2021/2023) with quantile rearrangement, combined centerline+width variance
+    for bankline PIs, honest small-N NaN reporting, and `forecast_diagnostics.json`
+    persistence for standalone reporting/plotting.
 """
 
 from __future__ import annotations
 
 import inspect
+import json
 import logging
 import math
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
-from scipy.spatial.distance import directed_hausdorff
-from shapely.geometry import LineString, Polygon
+from scipy.spatial import cKDTree
+from shapely.geometry import LineString, MultiPolygon, Polygon
 from shapely.ops import unary_union
 
+from river_analysis._resources import compute_analytics_worker_plan, scoped_thread_limits
 from river_analysis.io import read_vector, split_vector_target, write_table, write_vector
-from river_analysis.morphometrics import _compute_menger_curvature, compute_morphometrics
+from river_analysis.morphometrics import (
+    _compute_menger_curvature,
+    _cumulative_arc_length,
+    compute_morphometrics,
+)
+
+try:
+    from river_analysis.morphometrics import _compute_smoothed_spline_curvature
+except ImportError:  # pragma: no cover - backward guard
+    _compute_smoothed_spline_curvature = None
 
 logger = logging.getLogger(__name__)
+
+DIAGNOSTICS_FILENAME = "forecast_diagnostics.json"
 
 MORPH_FIELDS: List[str] = [
     "Curv_Center_1_m", "Radius_Rc_m", "Hickin_Rc_W", "Curv_LB_1_m", "Curv_RB_1_m",
@@ -49,16 +72,267 @@ MORPH_FIELDS: List[str] = [
     "Disp_Volatility", "Historical_LRR_R2", "Spatial_Var_Disp",
 ]
 
-FEATURE_NAMES: List[str] = (
-    ["C_curr", "W_curr", "Vel_C", "Vel_W", "Horizon_dt", "C_up1", "C_dn1", "C_curv", "W_up1", "W_dn1"]
-    + MORPH_FIELDS
-    + ["Has_Prior_Vel"]
+# Translation-invariant core features (raw absolute C_curr / C_up1 / C_dn1 removed)
+CORE_FEATURE_NAMES: List[str] = [
+    "C_rel_up1",
+    "C_rel_dn1",
+    "W_curr",
+    "Vel_C",
+    "Vel_W",
+    "Horizon_dt",
+    "Vel_C_x_dt",
+    "C_curv",
+    "W_up1_rel",
+    "W_dn1_rel",
+]
+
+FEATURE_NAMES: List[str] = CORE_FEATURE_NAMES + MORPH_FIELDS + ["Has_Prior_Vel"]
+
+IDX_C_REL_UP1 = 0
+IDX_C_REL_DN1 = 1
+IDX_W_CURR = 2
+IDX_VEL_C = 3
+IDX_VEL_W = 4
+IDX_DT = 5
+IDX_VEL_C_X_DT = 6
+IDX_C_CURV = 7
+IDX_W_UP1_REL = 8
+IDX_W_DN1_REL = 9
+
+ZERO_CHANGE_MODEL = "Zero-Change Persistence"
+VEL_EXTRAP_MODEL = "Velocity Extrapolation (1-Step)"
+HMZ_MODEL = "CMZ Historical Envelope (HMZ)"
+RIDGE_MODEL = "Ridge Regression"
+RF_MODEL = "Random Forest"
+HISTGBR_MODEL = "Gradient Boosting (HistGBR)"
+KF_MODEL = "Kinematic Kalman Filter (KF)"
+MLP_MODEL = "Multi-Layer Perceptron (MLP)"
+CQR_MODEL = "Conformal Quantile (CQR)"
+EKF_HYBRID_MODEL = "EKF-Hybrid (KF + HistGBR)"
+
+BASE_MODEL_NAMES: Tuple[str, ...] = (
+    ZERO_CHANGE_MODEL,
+    VEL_EXTRAP_MODEL,
+    HMZ_MODEL,
+    RIDGE_MODEL,
+    RF_MODEL,
+    HISTGBR_MODEL,
+    KF_MODEL,
+    MLP_MODEL,
 )
+
+EXTENDED_MODEL_NAMES: Tuple[str, ...] = (
+    CQR_MODEL,
+    EKF_HYBRID_MODEL,
+)
+
+MODEL_ALIASES: Dict[str, str] = {
+    "Persistence (Velocity Extrapolation)": VEL_EXTRAP_MODEL,
+    "Persistence": ZERO_CHANGE_MODEL,
+    "Zero-Change": ZERO_CHANGE_MODEL,
+    "HMZ": HMZ_MODEL,
+    "CMZ": HMZ_MODEL,
+    "Ridge": RIDGE_MODEL,
+    "HistGBR": HISTGBR_MODEL,
+    "KF": KF_MODEL,
+    "MLP": MLP_MODEL,
+    "CQR": CQR_MODEL,
+    "EKF-Hybrid": EKF_HYBRID_MODEL,
+}
+
+BASELINE_MODEL_SET = frozenset({ZERO_CHANGE_MODEL, VEL_EXTRAP_MODEL, HMZ_MODEL})
+VALID_MODEL_NAMES = frozenset(BASE_MODEL_NAMES + EXTENDED_MODEL_NAMES)
+
+PREDICTABILITY_LIMITS: List[str] = [
+    (
+        "Extreme monsoon flood peaks and interannual discharge/sediment-wave shocks "
+        "(e.g., seismic sediment pulses; Sarker et al., 2014) are not predictable from "
+        "annual optical banklines alone."
+    ),
+    (
+        "Sudden bar/anabranch switching and full-belt avulsions on braided/anabranching "
+        "rivers (Bristow, 1987; Thorne et al., 1993; Kleinhans, 2010) represent regime "
+        "jumps outside smooth extrapolation or historical residual variance."
+    ),
+    (
+        "Future human interventions (revetments, spurs, guide bunds, dredging, upstream "
+        "dams or diversions) alter boundary conditions abruptly and are unmodeled."
+    ),
+    (
+        "Stage-dependent wetted-edge fluctuations in satellite imagery may introduce "
+        "apparent bankline shifts unrelated to true bankfull erosion or accretion."
+    ),
+    (
+        "Single-bend meander migration theory (Ikeda et al., 1981; Howard & Knutson, 1984; "
+        "Sylvester et al., 2019) degrades rapidly beyond a few years on multi-thread "
+        "braided corridors; multi-decade corridors are indicative screen-level envelopes "
+        "only and require hydraulic, geotechnical, and embankment review."
+    ),
+]
+
+MULTISTEP_HORIZON_TARGETS: Tuple[int, ...] = (1, 3, 5, 10, 15)
+
+
+def resolve_model_name(model_family: str) -> str:
+    """Normalizes known aliases and raises a clear ValueError for unrecognized model names."""
+    raw = str(model_family or "").strip()
+    if raw in VALID_MODEL_NAMES:
+        return raw
+    if raw in MODEL_ALIASES:
+        return MODEL_ALIASES[raw]
+    valid_list = ", ".join(BASE_MODEL_NAMES + EXTENDED_MODEL_NAMES)
+    raise ValueError(f"Unknown model_family={model_family!r}. Valid options: {valid_list}.")
+
+
+def parse_forecast_horizons(
+    forecast_horizons: Union[str, Sequence[int]],
+    recent_year: Optional[float] = None,
+) -> List[int]:
+    """Parses forecast horizon years strictly, raising clear ValueError on malformed or past-only inputs."""
+    if isinstance(forecast_horizons, str):
+        tokens = [tok.strip() for tok in forecast_horizons.replace(",", ";").split(";") if tok.strip()]
+        if not tokens:
+            raise ValueError("forecast_horizons cannot be empty.")
+        parsed: List[int] = []
+        invalid: List[str] = []
+        for tok in tokens:
+            try:
+                val = int(tok)
+            except ValueError:
+                invalid.append(tok)
+                continue
+            if val < 1900 or val > 2500:
+                invalid.append(tok)
+                continue
+            parsed.append(val)
+        if invalid:
+            raise ValueError(
+                f"Invalid forecast horizon token(s): {invalid}. "
+                "Provide semicolon- or comma-separated calendar years (e.g., '2026;2030;2040')."
+            )
+    else:
+        parsed = []
+        for item in forecast_horizons:
+            try:
+                val = int(item)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Invalid forecast horizon value: {item!r}") from exc
+            if val < 1900 or val > 2500:
+                raise ValueError(f"Forecast horizon year out of range [1900, 2500]: {val}")
+            parsed.append(val)
+        if not parsed:
+            raise ValueError("forecast_horizons cannot be empty.")
+
+    horizons = sorted(set(parsed))
+    if recent_year is not None:
+        future_only = [yr for yr in horizons if float(yr) > float(recent_year)]
+        if not future_only:
+            raise ValueError(
+                f"All requested forecast horizons {horizons} are <= most recent survey year ({recent_year}). "
+                "Provide at least one future calendar year."
+            )
+        horizons = future_only
+    return horizons
+
+
+def _extract_valid_polygon(geom: Any) -> Polygon:
+    """Repairs invalid polygons and extracts polygonal area from MultiPolygon/GeometryCollection safely."""
+    if geom is None or geom.is_empty:
+        return Polygon()
+    if not geom.is_valid:
+        geom = geom.buffer(0)
+    if geom is None or geom.is_empty:
+        return Polygon()
+    if isinstance(geom, (Polygon, MultiPolygon)):
+        return geom
+    polys: List[Any] = []
+    if hasattr(geom, "geoms"):
+        for part in geom.geoms:
+            if isinstance(part, (Polygon, MultiPolygon)) and not part.is_empty and part.area > 0.0:
+                polys.append(part)
+    if not polys:
+        return Polygon()
+    merged = unary_union(polys)
+    if not merged.is_valid:
+        merged = merged.buffer(0)
+    return merged if isinstance(merged, (Polygon, MultiPolygon)) else Polygon()
+
+
+def _safe_quantile(values: np.ndarray, q: float, method: str = "higher") -> float:
+    """Version-safe numpy quantile compatible with NumPy < 1.22 and >= 1.22."""
+    arr = np.asarray(values, dtype=np.float64)
+    arr = arr[np.isfinite(arr)]
+    if len(arr) == 0:
+        return float("nan")
+    q_clip = min(1.0, max(0.0, float(q)))
+    try:
+        return float(np.quantile(arr, q_clip, method=method))
+    except TypeError:
+        return float(np.quantile(arr, q_clip, interpolation=method))
+
+
+def _weighted_conformal_quantile(
+    scores: np.ndarray,
+    alpha: float,
+    weights: Optional[np.ndarray] = None,
+) -> float:
+    """
+    Computes finite-sample (optionally weighted) conformal quantile at level `1 - alpha`
+    (Romano et al., 2019; Barber et al., 2023).
+    """
+    s = np.asarray(scores, dtype=np.float64)
+    valid = np.isfinite(s)
+    if not np.any(valid):
+        return float("nan")
+    s = s[valid]
+    m = len(s)
+    if weights is None:
+        level = min(1.0, math.ceil((m + 1) * (1.0 - alpha)) / float(m))
+        return _safe_quantile(s, level, method="higher")
+    w = np.asarray(weights, dtype=np.float64)[valid]
+    w = np.where(np.isfinite(w) & (w > 0.0), w, 0.0)
+    w_sum = float(np.sum(w))
+    if w_sum <= 1e-12:
+        level = min(1.0, math.ceil((m + 1) * (1.0 - alpha)) / float(m))
+        return _safe_quantile(s, level, method="higher")
+    # Include +inf-equivalent unit mass 1.0 (normalized by mean weight) per Barber et al. (2023)
+    w_mean = w_sum / float(m)
+    w_norm = w / (w_sum + w_mean)
+    order = np.argsort(s)
+    s_sorted = s[order]
+    cdf = np.cumsum(w_norm[order])
+    target = 1.0 - float(alpha)
+    idx = int(np.searchsorted(cdf, target, side="left"))
+    if idx >= m:
+        return float(s_sorted[-1])
+    return float(s_sorted[idx])
+
+
+def _json_sanitize(obj: Any) -> Any:
+    """Recursively converts NaN/Inf and NumPy scalars into valid JSON primitives."""
+    if obj is None or isinstance(obj, (bool, str)):
+        return obj
+    if isinstance(obj, (np.bool_,)):
+        return bool(obj)
+    if isinstance(obj, (int, np.integer)):
+        return int(obj)
+    if isinstance(obj, (float, np.floating)):
+        fv = float(obj)
+        return fv if math.isfinite(fv) else None
+    if isinstance(obj, dict):
+        return {str(k): _json_sanitize(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_sanitize(v) for v in obj]
+    if isinstance(obj, np.ndarray):
+        return [_json_sanitize(v) for v in obj.tolist()]
+    if isinstance(obj, pd.DataFrame):
+        return _json_sanitize(obj.to_dict(orient="records"))
+    return str(obj)
 
 
 @dataclass
 class ForecastResult:
-    """Structured output returned by `forecast_migration` (Tool 5)."""
+    """Structured output returned by `forecast_migration` (Tool 3.1)."""
 
     benchmark_df: pd.DataFrame
     horizon_summary_df: pd.DataFrame
@@ -71,12 +345,16 @@ class ForecastResult:
     out_hazard_corridor: Optional[str] = None
     out_risk_zoning: Optional[str] = None
     out_metrics_table: Optional[str] = None
+    out_diagnostics_json: Optional[str] = None
     figures: Dict[str, str] = field(default_factory=dict)
     forecast_outputs: Dict[int, Dict[str, Any]] = field(default_factory=dict, repr=False)
     train_scores: List[float] = field(default_factory=list, repr=False)
     val_scores: List[float] = field(default_factory=list, repr=False)
     spatial_cv_df: pd.DataFrame = field(default_factory=pd.DataFrame)
+    horizon_cv_df: pd.DataFrame = field(default_factory=pd.DataFrame)
     validation_summary: Dict[str, Any] = field(default_factory=dict)
+    model_metadata: Dict[str, Any] = field(default_factory=dict)
+    predictability_limits: List[str] = field(default_factory=list)
     uncertainty_method: str = "cqr"
     min_width_used_m: float = 1.0
     holdout_y_true: List[float] = field(default_factory=list, repr=False)
@@ -115,11 +393,163 @@ class ForecastResult:
 
 
 class KinematicKalmanFilter:
-    """1D Kinematic State-Space Kalman Filter tracking [position, velocity]^T."""
+    """
+    1D Kinematic State-Space Kalman Filter tracking [position, velocity]^T.
+    Uses Joseph-form covariance updates for numerical stability across long records,
+    deduplicates same-timestamp measurements safely, supports empirical innovation-based
+    process noise (`q_var=None`), and exposes `fit_state` / `propagate_state` so each
+    transect is filtered once and propagated across all forecast horizons.
+    """
 
-    def __init__(self, q_var: float = 3.0, r_var: float = 400.0):
-        self.q_var = float(q_var)
-        self.r_var = float(r_var)
+    def __init__(self, q_var: Optional[float] = None, r_var: float = 400.0):
+        self.q_var = float(q_var) if q_var is not None else None
+        self.r_var = max(0.25, float(r_var))
+
+    @staticmethod
+    def _estimate_empirical_q_var(
+        times: np.ndarray,
+        values: np.ndarray,
+        r_seq: np.ndarray,
+    ) -> float:
+        """Estimates continuous white-noise acceleration spectral density q_var from series innovations."""
+        n = len(times)
+        if n < 3:
+            return 3.0
+        dts = np.diff(times)
+        valid_dt = dts > 1e-6
+        if valid_dt.sum() < 2:
+            return 3.0
+        vels = np.diff(values)[valid_dt] / dts[valid_dt]
+        if len(vels) < 2:
+            return 3.0
+        dt_pair = 0.5 * (dts[valid_dt][1:] + dts[valid_dt][:-1])
+        dv = np.diff(vels)
+        # Subtract expected measurement-noise contribution to velocity-difference variance
+        r_v = r_seq[:-1][valid_dt] + r_seq[1:][valid_dt]
+        v_var_obs = r_v / np.maximum(dts[valid_dt] ** 2, 1e-4)
+        dv_var_noise = np.mean(v_var_obs[1:] + v_var_obs[:-1])
+        q_est_arr = (dv ** 2 - dv_var_noise) / np.maximum(dt_pair, 0.25)
+        med_q = float(np.median(q_est_arr)) if len(q_est_arr) > 0 else 3.0
+        if not math.isfinite(med_q) or med_q <= 0.0:
+            # Fallback to robust lower-bound empirical velocity variance per unit time
+            raw_q = float(np.median((dv ** 2) / np.maximum(dt_pair, 0.25))) * 0.25
+            med_q = raw_q if (math.isfinite(raw_q) and raw_q > 0.0) else 3.0
+        return float(np.clip(med_q, 0.1, 1e6))
+
+    @staticmethod
+    def _clean_observations(
+        times: Sequence[float],
+        measurements: Sequence[float],
+        r_vars: Optional[Sequence[float]],
+        default_r: float,
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        t_raw = np.asarray(times, dtype=np.float64)
+        z_raw = np.asarray(measurements, dtype=np.float64)
+        if r_vars is not None and len(r_vars) == len(t_raw):
+            r_raw = np.array([max(0.25, float(r)) if math.isfinite(float(r)) else default_r for r in r_vars], dtype=np.float64)
+        else:
+            r_raw = np.full(len(t_raw), default_r, dtype=np.float64)
+
+        finite = np.isfinite(t_raw) & np.isfinite(z_raw)
+        if not np.any(finite):
+            return np.zeros(0), np.zeros(0), np.zeros(0)
+        t_f = t_raw[finite]
+        z_f = z_raw[finite]
+        r_f = r_raw[finite]
+
+        order = np.argsort(t_f, kind="mergesort")
+        t_f, z_f, r_f = t_f[order], z_f[order], r_f[order]
+
+        # Collapse duplicate timestamps via inverse-variance weighted mean (no fake dt=0.25)
+        t_out: List[float] = []
+        z_out: List[float] = []
+        r_out: List[float] = []
+        i = 0
+        m = len(t_f)
+        while i < m:
+            j = i + 1
+            while j < m and abs(t_f[j] - t_f[i]) <= 1e-9:
+                j += 1
+            if j == i + 1:
+                t_out.append(float(t_f[i]))
+                z_out.append(float(z_f[i]))
+                r_out.append(float(r_f[i]))
+            else:
+                w = 1.0 / np.maximum(r_f[i:j], 0.25)
+                w_sum = float(np.sum(w))
+                t_out.append(float(t_f[i]))
+                z_out.append(float(np.sum(w * z_f[i:j]) / w_sum))
+                r_out.append(max(0.25, 1.0 / w_sum))
+            i = j
+        return np.asarray(t_out, dtype=np.float64), np.asarray(z_out, dtype=np.float64), np.asarray(r_out, dtype=np.float64)
+
+    def fit_state(
+        self,
+        times: Sequence[float],
+        measurements: Sequence[float],
+        r_vars: Optional[Sequence[float]] = None,
+    ) -> Tuple[np.ndarray, np.ndarray, float]:
+        """Filters observation sequence once and returns `(x_state, P_cov, effective_q_var)`."""
+        t_arr, z_arr, r_seq = self._clean_observations(times, measurements, r_vars, self.r_var)
+        n = len(t_arr)
+        q_eff = self.q_var if self.q_var is not None else self._estimate_empirical_q_var(t_arr, z_arr, r_seq)
+        if n == 0:
+            return np.array([0.0, 0.0], dtype=np.float64), np.diag([self.r_var, 50.0]), q_eff
+        if n == 1:
+            return np.array([float(z_arr[0]), 0.0], dtype=np.float64), np.diag([float(r_seq[0]), 50.0]), q_eff
+
+        dt0 = max(float(t_arr[1] - t_arr[0]), 1e-3)
+        v0 = (float(z_arr[1]) - float(z_arr[0])) / dt0
+        x = np.array([float(z_arr[1]), v0], dtype=np.float64)
+        vel_var0 = max(50.0, (float(r_seq[0]) + float(r_seq[1])) / (dt0 * dt0))
+        P = np.diag([float(r_seq[1]), vel_var0]).astype(np.float64)
+
+        eye2 = np.eye(2, dtype=np.float64)
+        H = np.array([[1.0, 0.0]], dtype=np.float64)
+
+        # Start assimilation at index 2 so measurements[1] is never double-counted.
+        for k in range(2, n):
+            dt = float(t_arr[k] - t_arr[k - 1])
+            if dt <= 1e-9:
+                continue
+            F = np.array([[1.0, dt], [0.0, 1.0]], dtype=np.float64)
+            Q = q_eff * np.array(
+                [[dt ** 3 / 3.0, dt ** 2 / 2.0], [dt ** 2 / 2.0, dt]],
+                dtype=np.float64,
+            )
+            x_pred = F @ x
+            P_pred = F @ P @ F.T + Q
+
+            z = float(z_arr[k])
+            r_k = float(r_seq[k])
+            y = z - float((H @ x_pred)[0])
+            S = max(1e-9, float((H @ P_pred @ H.T)[0, 0] + r_k))
+            K = (P_pred @ H.T) / S
+            x = x_pred + (K * y).reshape(2)
+            # Joseph-form covariance update (guarantees symmetry & positive semi-definiteness)
+            I_KH = eye2 - K @ H
+            P = I_KH @ P_pred @ I_KH.T + (K * r_k) @ K.T
+            P = 0.5 * (P + P.T)
+
+        return x, P, q_eff
+
+    @staticmethod
+    def propagate_state(
+        x: np.ndarray,
+        P: np.ndarray,
+        q_eff: float,
+        forecast_dt: float,
+    ) -> Tuple[float, float, float]:
+        """Propagates a filtered `(x, P)` state forward by `forecast_dt` years."""
+        dt_f = max(float(forecast_dt), 0.0)
+        F_fore = np.array([[1.0, dt_f], [0.0, 1.0]], dtype=np.float64)
+        Q_fore = float(q_eff) * np.array(
+            [[dt_f ** 3 / 3.0, dt_f ** 2 / 2.0], [dt_f ** 2 / 2.0, dt_f]],
+            dtype=np.float64,
+        )
+        x_fore = F_fore @ x
+        P_fore = F_fore @ P @ F_fore.T + Q_fore
+        return float(x_fore[0]), float(x_fore[1]), math.sqrt(max(float(P_fore[0, 0]), 1.0))
 
     def filter_and_forecast(
         self,
@@ -128,42 +558,10 @@ class KinematicKalmanFilter:
         forecast_dt: float,
         r_vars: Optional[Sequence[float]] = None,
     ) -> Tuple[float, float, float]:
-        n = len(times)
-        if n < 2:
-            return float(measurements[-1]), 0.0, math.sqrt(max(self.r_var, 1.0))
-
-        r_seq = [max(0.25, float(r)) for r in r_vars] if (r_vars is not None and len(r_vars) == n) else [self.r_var] * n
-        dt0 = max(float(times[1] - times[0]), 0.5)
-        v0 = (float(measurements[1]) - float(measurements[0])) / dt0
-        x = np.array([float(measurements[1]), v0], dtype=np.float64)
-        vel_var0 = max(50.0, (r_seq[0] + r_seq[1]) / (dt0 * dt0))
-        P = np.diag([r_seq[1], vel_var0])
-
-        # Start assimilation at index 2 so measurements[1] is never double-counted.
-        for k in range(2, n):
-            dt = max(float(times[k] - times[k - 1]), 0.25)
-            F = np.array([[1.0, dt], [0.0, 1.0]], dtype=np.float64)
-            Q = self.q_var * np.array([[dt ** 3 / 3.0, dt ** 2 / 2.0], [dt ** 2 / 2.0, dt]], dtype=np.float64)
-            x_pred = F @ x
-            P_pred = F @ P @ F.T + Q
-
-            z = float(measurements[k])
-            H = np.array([[1.0, 0.0]], dtype=np.float64)
-            y = z - (H @ x_pred)[0]
-            S = float((H @ P_pred @ H.T)[0, 0] + r_seq[k])
-            K = (P_pred @ H.T) / S
-            x = x_pred + (K * y).flatten()
-            P = (np.eye(2) - K @ H) @ P_pred
-
-        dt_f = max(float(forecast_dt), 0.0)
-        F_fore = np.array([[1.0, dt_f], [0.0, 1.0]], dtype=np.float64)
-        Q_fore = self.q_var * np.array(
-            [[dt_f ** 3 / 3.0, dt_f ** 2 / 2.0], [dt_f ** 2 / 2.0, dt_f]],
-            dtype=np.float64,
-        )
-        x_fore = F_fore @ x
-        P_fore = F_fore @ P @ F_fore.T + Q_fore
-        return float(x_fore[0]), float(x_fore[1]), math.sqrt(max(float(P_fore[0, 0]), 1.0))
+        if len(times) == 0 or len(measurements) == 0:
+            return 0.0, 0.0, math.sqrt(max(self.r_var, 1.0))
+        x, P, q_eff = self.fit_state(times, measurements, r_vars=r_vars)
+        return self.propagate_state(x, P, q_eff, forecast_dt)
 
 
 def _resolve_min_width_m(
@@ -192,7 +590,7 @@ def _resolve_min_buffer_floors(
     min_buffer_ratio: float,
     w_values: np.ndarray,
 ) -> Tuple[float, float]:
-    """Computes scale-relative (68%, 95%) setback buffer floors."""
+    """Computes scale-relative (68%, 95%) corridor buffer floors."""
     ratio = float(min_buffer_ratio)
     if ratio < 0.0:
         raise ValueError(f"min_buffer_ratio must be >= 0.0, got {min_buffer_ratio}")
@@ -210,125 +608,485 @@ def _resolve_min_buffer_floors(
     return floor_68, floor_95
 
 
+def _estimate_transect_spacing_m(t_data: Dict[int, Dict[str, Any]], sorted_tids: Sequence[int]) -> float:
+    """Computes median physical distance between consecutive transect origins."""
+    if len(sorted_tids) < 2:
+        return 100.0
+    xs = np.array([float(t_data[tid]["origin_x"]) for tid in sorted_tids], dtype=np.float64)
+    ys = np.array([float(t_data[tid]["origin_y"]) for tid in sorted_tids], dtype=np.float64)
+    diffs = np.hypot(np.diff(xs), np.diff(ys))
+    valid = diffs[np.isfinite(diffs) & (diffs > 1e-6)]
+    return float(np.median(valid)) if len(valid) > 0 else 100.0
+
+
+def _compute_effective_spatial_buffer(
+    requested_buf: int,
+    n_t: int,
+    n_folds: int,
+    spacing_m: float,
+    w_values: np.ndarray,
+) -> Tuple[int, int]:
+    """
+    Computes width-scaled physical buffer gap `max(requested, ceil(5 * W_med / spacing))`
+    (Roberts et al., 2017), bounded safely when reach length is shorter than 5*W multiples.
+    Returns `(applied_buffer_transects, physical_target_transects)`.
+    """
+    w_arr = np.asarray(w_values, dtype=np.float64)
+    w_valid = w_arr[np.isfinite(w_arr) & (w_arr > 0.0)]
+    w_med = float(np.median(w_valid)) if len(w_valid) > 0 else 0.0
+    phys_target = int(math.ceil(5.0 * w_med / max(spacing_m, 1e-3))) if w_med > 0.0 else int(requested_buf)
+    raw_buf = max(int(requested_buf), phys_target)
+
+    if n_t < 25:
+        applied = max(1, min(int(requested_buf), max(1, n_t // 8)))
+    else:
+        # Guarantee each training fold retains substantial reach samples even on short wide braided patches
+        max_safe = max(int(requested_buf), n_t // max(4, 2 * n_folds))
+        applied = max(int(requested_buf), min(raw_buf, max_safe))
+    return applied, max(int(requested_buf), phys_target)
+
+
+def _extract_reach_ids_from_morph(
+    morph_res: Dict[str, Any],
+    sorted_tids: Sequence[int],
+) -> Optional[np.ndarray]:
+    """
+    Extracts per-transect `Reach_ID` string array aligned with `sorted_tids`
+    ONLY when `Reach_ID` exists in `morph_res["records_df"]` with >= 2 unique
+    non-empty reaches. Returns `None` otherwise for zero overhead / parity.
+    """
+    records_df = morph_res.get("records_df")
+    if records_df is None or records_df.empty or "Reach_ID" not in records_df.columns:
+        return None
+    n_t = len(sorted_tids)
+    if n_t == 0:
+        return None
+
+    reach_arr = np.full(n_t, "", dtype=object)
+    raw_rids = records_df["Reach_ID"]
+    if "TransectID" in records_df.columns:
+        tid_to_pos = {int(tid): i for i, tid in enumerate(sorted_tids)}
+        rec_tids = pd.to_numeric(records_df["TransectID"], errors="coerce").to_numpy()
+        for tv, rv in zip(rec_tids, raw_rids.tolist()):
+            if np.isfinite(tv) and rv is not None and not (isinstance(rv, float) and math.isnan(rv)):
+                s_val = str(rv).strip()
+                if s_val:
+                    pos = tid_to_pos.get(int(tv))
+                    if pos is not None:
+                        reach_arr[pos] = s_val
+    elif len(records_df) == n_t:
+        for i, rv in enumerate(raw_rids.tolist()):
+            if rv is not None and not (isinstance(rv, float) and math.isnan(rv)):
+                reach_arr[i] = str(rv).strip()
+    else:
+        return None
+
+    uniq = {v for v in reach_arr.tolist() if v}
+    if len(uniq) < 2:
+        return None
+    return np.where(reach_arr == "", "_default_", reach_arr)
+
+
+def _vectorized_ols_slope_and_r2(
+    c_mat: np.ndarray,
+    yrs_arr: np.ndarray,
+    *,
+    compute_r2: bool = False,
+) -> Tuple[np.ndarray, Optional[np.ndarray]]:
+    """
+    Closed-form vectorized masked OLS across `(N, T)` trajectories.
+    Returns `(slope, r2)` where `r2` is computed only when `compute_r2=True`.
+    """
+    n_t, n_y = c_mat.shape
+    if n_t == 0 or n_y < 2:
+        r2_empty = np.ones(n_t, dtype=np.float64) if compute_r2 else None
+        return np.zeros(n_t, dtype=np.float64), r2_empty
+
+    yrs = np.asarray(yrs_arr, dtype=np.float64)
+    yr_finite = np.isfinite(yrs)
+    if not np.any(yr_finite):
+        r2_empty = np.ones(n_t, dtype=np.float64) if compute_r2 else None
+        return np.zeros(n_t, dtype=np.float64), r2_empty
+
+    t0 = float(yrs[yr_finite][0])
+    t_shifted = np.where(yr_finite, yrs - t0, 0.0)
+
+    valid = np.isfinite(c_mat) & yr_finite[None, :]
+    cnt = valid.sum(axis=1)
+    denom_cnt = np.maximum(cnt, 1).astype(np.float64)
+
+    t_v = np.where(valid, t_shifted[None, :], 0.0)
+    c_v = np.where(valid, c_mat, 0.0)
+
+    t_mean = t_v.sum(axis=1) / denom_cnt
+    c_mean = c_v.sum(axis=1) / denom_cnt
+
+    dt_m = np.where(valid, t_v - t_mean[:, None], 0.0)
+    dc_m = np.where(valid, c_v - c_mean[:, None], 0.0)
+
+    ss_xx = np.einsum("ij,ij->i", dt_m, dt_m)
+    ss_xy = np.einsum("ij,ij->i", dt_m, dc_m)
+    ok_slope = (cnt >= 2) & (ss_xx > 1e-12)
+    slope = np.where(ok_slope, ss_xy / np.maximum(ss_xx, 1e-12), 0.0)
+
+    if not compute_r2:
+        return slope, None
+
+    ss_yy = np.einsum("ij,ij->i", dc_m, dc_m)
+    r2 = np.ones(n_t, dtype=np.float64)
+    ok_r2 = (cnt >= 3) & (ss_xx > 1e-12) & (ss_yy > 1e-12)
+    if np.any(ok_r2):
+        r2_vals = (ss_xy[ok_r2] * ss_xy[ok_r2]) / (ss_xx[ok_r2] * ss_yy[ok_r2])
+        r2[ok_r2] = np.clip(r2_vals, 0.0, 1.0)
+    return slope, r2
+
+
+def _compute_bend_rel_pos_with_deadband(
+    curv_c: np.ndarray,
+    s_mono: np.ndarray,
+    mean_w: float,
+    *,
+    min_bend_curv_w: float = 0.01,
+    min_bend_arc_w: float = 0.5,
+) -> np.ndarray:
+    """
+    Computes arc-length normalized relative bend position between curvature
+    inflections using `morphometrics.py`'s dimensionless deadband so tiny
+    floating-point / GDB quantization noise (~1e-13) cannot flip 0.0 <-> 1.0.
+    """
+    n_s = len(curv_c)
+    bend_rel = np.full(n_s, 0.5, dtype=np.float64)
+    if n_s < 2:
+        return bend_rel
+
+    curv_deadband = float(min_bend_curv_w) / max(mean_w, 1e-3)
+    min_bend_m = float(min_bend_arc_w) * mean_w
+    inflections = [0]
+    last_sig_sign = 0
+    last_sig_idx = 0
+    for j in range(n_s):
+        kj = float(curv_c[j])
+        if abs(kj) >= curv_deadband:
+            sgn = 1 if kj > 0.0 else -1
+            if last_sig_sign != 0 and sgn != last_sig_sign:
+                bracket = range(last_sig_idx, j + 1)
+                j_inf = min(bracket, key=lambda idx_k: abs(float(curv_c[idx_k])))
+                if (s_mono[j_inf] - s_mono[inflections[-1]]) >= min_bend_m and (
+                    s_mono[-1] - s_mono[j_inf]
+                ) >= min_bend_m:
+                    inflections.append(j_inf)
+            last_sig_sign = sgn
+            last_sig_idx = j
+    inflections.append(n_s - 1)
+    for b in range(len(inflections) - 1):
+        i0, i1 = inflections[b], inflections[b + 1]
+        s_span = max(float(s_mono[i1] - s_mono[i0]), 1e-3)
+        bend_rel[i0 : i1 + 1] = (s_mono[i0 : i1 + 1] - s_mono[i0]) / s_span
+    return bend_rel
+
+
 def _compute_causal_morph_features(
     morph_res: Dict[str, Any],
-    up_to_year: int,
-) -> Dict[int, List[float]]:
-    """Computes the 21 `MORPH_FIELDS` strictly using epochs `<= up_to_year`."""
-    years_sub = [yr for yr in morph_res["years"] if yr <= up_to_year]
-    sorted_tids = morph_res["sorted_tids"]
+    up_to_year: Any,
+) -> np.ndarray:
+    """
+    Computes the 21 `MORPH_FIELDS` strictly using epochs `<= up_to_year` as a
+    `(n_transects, 21)` float64 NumPy array.
+    Aligned with `morphometrics.py` (smoothed spline curvature with `1.0 * W`
+    window, deadband-filtered `Bend_Rel_Pos`, W-normalized lags, sinuosity, neck
+    distance via `cKDTree`, `Disp_Volatility` in m/yr, dynamic caps) with zero
+    cross-transect `axis=0` interpolation and zero future `bfill(axis=1)`.
+    When `Reach_ID` exists with >= 2 unique reaches, spatial/width-scaled
+    windows and `mean_w` are isolated per reach.
+    """
+    years_all = morph_res["years"]
+    years_sub = [yr for yr in years_all if yr <= up_to_year]
+    sorted_tids = list(morph_res["sorted_tids"])
     t_data = morph_res["transects_data"]
     n_t = len(sorted_tids)
+    n_m = len(MORPH_FIELDS)
+    if n_t == 0 or not years_sub:
+        return np.zeros((n_t, n_m), dtype=np.float64)
+
     p_c = morph_res["p_center"][years_sub]
     p_w = morph_res["p_width"][years_sub]
     p_l = morph_res["p_left"][years_sub]
     p_r = morph_res["p_right"][years_sub]
 
+    # Forward-fill strictly within each transect (past -> present only; zero axis=0 leakage, zero bfill!)
+    c_ff = p_c.ffill(axis=1)
+    w_ff = p_w.ffill(axis=1)
+    l_ff = p_l.ffill(axis=1)
+    r_ff = p_r.ffill(axis=1)
+
     yr_last = years_sub[-1]
     yr_prev = years_sub[-2] if len(years_sub) > 1 else yr_last
     dt_r = max(1.0 / 365.25, float(yr_last - yr_prev)) if yr_last != yr_prev else 1.0
 
-    def _finite_series_arr(df_mat: pd.DataFrame, col_key: Any, fallback_df: pd.DataFrame) -> np.ndarray:
-        s = pd.to_numeric(df_mat[col_key], errors="coerce")
-        if s.isna().any():
-            s = pd.to_numeric(fallback_df.ffill(axis=1).bfill(axis=1)[col_key], errors="coerce")
-        return s.interpolate(method="linear", limit_direction="both").fillna(0.0).to_numpy(dtype=np.float64)
+    c_arr = pd.to_numeric(c_ff[yr_last], errors="coerce").to_numpy(dtype=np.float64)
+    w_arr = pd.to_numeric(w_ff[yr_last], errors="coerce").to_numpy(dtype=np.float64)
+    l_arr = pd.to_numeric(l_ff[yr_last], errors="coerce").to_numpy(dtype=np.float64)
+    r_arr = pd.to_numeric(r_ff[yr_last], errors="coerce").to_numpy(dtype=np.float64)
+    c_prev_arr = pd.to_numeric(c_ff[yr_prev], errors="coerce").to_numpy(dtype=np.float64)
+    l_prev_arr = pd.to_numeric(l_ff[yr_prev], errors="coerce").to_numpy(dtype=np.float64)
+    r_prev_arr = pd.to_numeric(r_ff[yr_prev], errors="coerce").to_numpy(dtype=np.float64)
 
-    c_arr = _finite_series_arr(p_c, yr_last, p_c)
-    w_arr = np.maximum(1e-3, _finite_series_arr(p_w, yr_last, p_w))
-    l_arr = _finite_series_arr(p_l, yr_last, p_l)
-    r_arr = _finite_series_arr(p_r, yr_last, p_r)
-    c_prev_arr = _finite_series_arr(p_c, yr_prev, p_c)
-    l_prev_arr = _finite_series_arr(p_l, yr_prev, p_l)
-    r_prev_arr = _finite_series_arr(p_r, yr_prev, p_r)
-    v_arr = (c_arr - c_prev_arr) / dt_r
+    ox = np.array([float(t_data[tid]["origin_x"]) for tid in sorted_tids], dtype=np.float64)
+    oy = np.array([float(t_data[tid]["origin_y"]) for tid in sorted_tids], dtype=np.float64)
+    ux = np.array([float(t_data[tid]["ux"]) for tid in sorted_tids], dtype=np.float64)
+    uy = np.array([float(t_data[tid]["uy"]) for tid in sorted_tids], dtype=np.float64)
 
-    cx = np.array([t_data[tid]["origin_x"] + c_arr[i] * t_data[tid]["ux"] for i, tid in enumerate(sorted_tids)])
-    cy = np.array([t_data[tid]["origin_y"] + c_arr[i] * t_data[tid]["uy"] for i, tid in enumerate(sorted_tids)])
-    lx = np.array([t_data[tid]["origin_x"] + l_arr[i] * t_data[tid]["ux"] for i, tid in enumerate(sorted_tids)])
-    ly = np.array([t_data[tid]["origin_y"] + l_arr[i] * t_data[tid]["uy"] for i, tid in enumerate(sorted_tids)])
-    rx = np.array([t_data[tid]["origin_x"] + r_arr[i] * t_data[tid]["ux"] for i, tid in enumerate(sorted_tids)])
-    ry = np.array([t_data[tid]["origin_y"] + r_arr[i] * t_data[tid]["uy"] for i, tid in enumerate(sorted_tids)])
+    # Vectorized velocity volatility in m/yr and historical linearity R^2 (per-transect, reach-independent)
+    c_mat_sub = p_c.to_numpy(dtype=np.float64)
+    yr_vals = np.asarray(years_sub, dtype=np.float64)
+    _, r2_lin = _vectorized_ols_slope_and_r2(c_mat_sub, yr_vals, compute_r2=True)
+    assert r2_lin is not None
 
-    curv_c = _compute_menger_curvature(cx, cy)
-    curv_l = _compute_menger_curvature(lx, ly)
-    curv_r = _compute_menger_curvature(rx, ry)
-    rc = np.array([min(50000.0, 1.0 / abs(k) if abs(k) > 1e-6 else 50000.0) for k in curv_c])
-    hickin = np.array([min(50.0, rc[i] / max(1.0, w_arr[i])) for i in range(n_t)])
+    vol = np.zeros(n_t, dtype=np.float64)
+    if len(yr_vals) >= 2:
+        yr_finite = np.isfinite(yr_vals)
+        valid_c = np.isfinite(c_mat_sub) & yr_finite[None, :]
+        all_ok = valid_c.all(axis=1)
+        if np.any(all_ok):
+            step_dts_all = np.maximum(1.0 / 365.25, np.diff(yr_vals))
+            step_vels_all = np.diff(c_mat_sub[all_ok], axis=1) / step_dts_all[None, :]
+            if step_vels_all.shape[1] > 0:
+                vol[all_ok] = np.std(step_vels_all, axis=1)
+        if not np.all(all_ok):
+            for i in np.flatnonzero(~all_ok):
+                vc_mask = valid_c[i]
+                if vc_mask.sum() >= 2:
+                    cs = c_mat_sub[i, vc_mask]
+                    yrs_c = yr_vals[vc_mask]
+                    step_dts = np.maximum(1.0 / 365.25, np.diff(yrs_c))
+                    step_vels = np.diff(cs) / step_dts
+                    vol[i] = float(np.std(step_vels)) if len(step_vels) > 0 else 0.0
 
-    lags = [np.roll(curv_c, k) for k in range(1, 6)]
-    for k, lag in enumerate(lags, start=1):
-        lag[: min(k, n_t)] = curv_c[0]
-    curv_grad = np.gradient(curv_c) if n_t >= 2 else np.zeros(n_t)
+    def _compute_segment_features(idx_sel: np.ndarray) -> np.ndarray:
+        n_s = len(idx_sel)
+        w_seg = w_arr[idx_sel]
+        c_seg = c_arr[idx_sel]
+        l_seg = l_arr[idx_sel]
+        r_seg = r_arr[idx_sel]
+        c_prev_seg = c_prev_arr[idx_sel]
+        l_prev_seg = l_prev_arr[idx_sel]
+        r_prev_seg = r_prev_arr[idx_sel]
 
-    sinuosity = np.ones(n_t)
-    deflect = np.zeros(n_t)
-    k_win = 5
-    for i in range(n_t):
-        i0, i1 = max(0, i - k_win), min(n_t - 1, i + k_win)
-        seg = sum(math.hypot(cx[j + 1] - cx[j], cy[j + 1] - cy[j]) for j in range(i0, i1))
-        ch = math.hypot(cx[i1] - cx[i0], cy[i1] - cy[i0])
-        sinuosity[i] = seg / max(ch, 1.0)
-        v1 = (cx[i] - cx[i0], cy[i] - cy[i0])
-        v2 = (cx[i1] - cx[i], cy[i1] - cy[i])
-        m1, m2 = math.hypot(*v1), math.hypot(*v2)
-        if m1 > 0 and m2 > 0:
-            deflect[i] = math.degrees(math.acos(max(-1.0, min(1.0, (v1[0] * v2[0] + v1[1] * v2[1]) / (m1 * m2)))))
+        finite_w_vals = w_seg[np.isfinite(w_seg) & (w_seg > 0.0)]
+        mean_w = max(1.0, float(np.mean(finite_w_vals)) if len(finite_w_vals) > 0 else 50.0)
+        rc_cap = 50.0 * mean_w
+        neck_cap = 50.0 * mean_w
 
-    bend_rel = np.full(n_t, 0.5)
-    infl = [0] + [j for j in range(1, n_t) if curv_c[j] * curv_c[j - 1] < 0] + [n_t - 1]
-    for b in range(len(infl) - 1):
-        i0, i1 = infl[b], infl[b + 1]
-        bl = max(1, i1 - i0)
-        for j in range(i0, i1 + 1):
-            bend_rel[j] = (j - i0) / bl
+        c_safe = np.where(np.isfinite(c_seg), c_seg, 0.0)
+        w_safe = np.maximum(1e-3, np.where(np.isfinite(w_seg) & (w_seg > 0.0), w_seg, mean_w))
+        l_safe = np.where(np.isfinite(l_seg), l_seg, c_safe + 0.5 * w_safe)
+        r_safe = np.where(np.isfinite(r_seg), r_seg, c_safe - 0.5 * w_safe)
+        c_prev_safe = np.where(np.isfinite(c_prev_seg), c_prev_seg, c_safe)
+        l_prev_safe = np.where(np.isfinite(l_prev_seg), l_prev_seg, l_safe)
+        r_prev_safe = np.where(np.isfinite(r_prev_seg), r_prev_seg, r_safe)
 
-    mean_w = max(1.0, float(np.mean(w_arr)))
-    norm_w = w_arr / mean_w
-    dl = l_arr - l_prev_arr
-    dr = r_arr - r_prev_arr
-    asym = np.clip((dl + dr) / (np.abs(dl) + np.abs(dr) + 1e-3), -1.0, 1.0)
+        v_seg = (c_safe - c_prev_safe) / dt_r
 
-    neck_d = np.full(n_t, 10000.0)
-    neck_r = np.full(n_t, 50.0)
-    pts = np.column_stack([cx, cy])
-    for i in range(n_t):
-        val_idx = [j for j in range(n_t) if abs(i - j) > 15]
-        if val_idx:
-            md = float(np.min(np.hypot(*(pts[val_idx] - pts[i]).T)))
-            neck_d[i] = md
-            neck_r[i] = min(50.0, md / max(w_arr[i], 1.0))
+        ox_s, oy_s = ox[idx_sel], oy[idx_sel]
+        ux_s, uy_s = ux[idx_sel], uy[idx_sel]
+        cx = ox_s + c_safe * ux_s
+        cy = oy_s + c_safe * uy_s
+        lx = ox_s + l_safe * ux_s
+        ly = oy_s + l_safe * uy_s
+        rx = ox_s + r_safe * ux_s
+        ry = oy_s + r_safe * uy_s
 
-    vol = np.zeros(n_t)
-    r2_lin = np.ones(n_t)
-    yr_vals = np.array(years_sub, dtype=np.float64)
-    for i in range(n_t):
-        cs_raw = p_c.iloc[i].to_numpy(dtype=np.float64)
-        valid_c = np.isfinite(cs_raw) & np.isfinite(yr_vals)
-        cs = cs_raw[valid_c]
-        yrs_c = yr_vals[valid_c]
-        deltas = np.diff(cs)
-        vol[i] = float(np.std(deltas)) if len(deltas) > 0 else 0.0
-        if len(yrs_c) >= 2 and np.ptp(yrs_c) > 0:
-            sl, ic = np.polyfit(yrs_c, cs, 1)
-            yp = sl * yrs_c + ic
-            ssr = float(np.sum((cs - yp) ** 2))
-            sst = float(np.sum((cs - np.mean(cs)) ** 2))
-            r2_lin[i] = max(0.0, 1.0 - ssr / sst) if sst > 0 else 1.0
+        # Aligned with morphometrics.py default curvature_smooth_window_w=1.0
+        smooth_win_m = 1.0 * mean_w
+        if _compute_smoothed_spline_curvature is not None and n_s >= 5:
+            curv_c = _compute_smoothed_spline_curvature(cx, cy, smooth_win_m)
+            curv_l = _compute_smoothed_spline_curvature(lx, ly, smooth_win_m)
+            curv_r = _compute_smoothed_spline_curvature(rx, ry, smooth_win_m)
+        else:
+            curv_c = _compute_menger_curvature(cx, cy)
+            curv_l = _compute_menger_curvature(lx, ly)
+            curv_r = _compute_menger_curvature(rx, ry)
 
-    sp_var = np.array([float(np.var(v_arr[max(0, i - k_win) : min(n_t, i + k_win + 1)])) for i in range(n_t)])
+        abs_k = np.abs(curv_c)
+        rc = np.where(abs_k > 1e-9, np.minimum(rc_cap, 1.0 / np.maximum(abs_k, 1e-9)), rc_cap)
+        hickin = np.minimum(50.0, rc / np.maximum(1.0, w_safe))
 
-    out: Dict[int, List[float]] = {}
-    for i, tid in enumerate(sorted_tids):
-        vals = [
-            float(curv_c[i]), float(rc[i]), float(hickin[i]), float(curv_l[i]), float(curv_r[i]),
-            float(lags[0][i]), float(lags[1][i]), float(lags[2][i]), float(lags[3][i]), float(lags[4][i]),
-            float(curv_grad[i]), float(sinuosity[i]), float(deflect[i]), float(bend_rel[i]),
-            float(norm_w[i]), float(asym[i]), float(neck_d[i]), float(neck_r[i]),
-            float(vol[i]), float(r2_lin[i]), float(sp_var[i]),
-        ]
-        out[tid] = [v if math.isfinite(v) else 0.0 for v in vals]
-    return out
+        s_arc = _cumulative_arc_length(cx, cy)
+        ds_med = float(np.median(np.diff(s_arc))) if n_s >= 2 else mean_w
+        ds_med = max(1e-3, ds_med)
+
+        lags = [np.interp(np.maximum(0.0, s_arc - float(k) * mean_w), s_arc, curv_c) for k in range(1, 6)]
+        if n_s >= 2:
+            s_mono = s_arc.copy()
+            for i in range(1, n_s):
+                if s_mono[i] <= s_mono[i - 1]:
+                    s_mono[i] = s_mono[i - 1] + 1e-6
+            curv_grad = np.gradient(curv_c, s_mono)
+        else:
+            s_mono = s_arc.copy()
+            curv_grad = np.zeros(n_s, dtype=np.float64)
+
+        sinu_half_m = max(ds_med, 2.5 * mean_w)
+        i0_arr = np.searchsorted(s_arc, np.maximum(0.0, s_arc - sinu_half_m), side="left")
+        i1_arr = np.minimum(n_s - 1, np.searchsorted(s_arc, s_arc + sinu_half_m, side="right"))
+
+        seg_len = s_arc[i1_arr] - s_arc[i0_arr]
+        ch_len = np.hypot(cx[i1_arr] - cx[i0_arr], cy[i1_arr] - cy[i0_arr])
+        sinuosity = np.where(ch_len > 1.0, seg_len / np.maximum(ch_len, 1.0), 1.0)
+
+        v1x = cx - cx[i0_arr]
+        v1y = cy - cy[i0_arr]
+        v2x = cx[i1_arr] - cx
+        v2y = cy[i1_arr] - cy
+        m1 = np.hypot(v1x, v1y)
+        m2 = np.hypot(v2x, v2y)
+        denom_d = m1 * m2
+        cos_a = np.where(
+            denom_d > 1e-9,
+            np.clip((v1x * v2x + v1y * v2y) / np.maximum(denom_d, 1e-9), -1.0, 1.0),
+            1.0,
+        )
+        deflect = np.degrees(np.arccos(cos_a))
+
+        bend_rel = _compute_bend_rel_pos_with_deadband(curv_c, s_mono, mean_w)
+
+        norm_w = w_safe / mean_w
+        dl = l_safe - l_prev_safe
+        dr = r_safe - r_prev_safe
+        asym = np.clip((dl + dr) / (np.abs(dl) + np.abs(dr) + 1e-3), -1.0, 1.0)
+
+        neck_d = np.full(n_s, neck_cap, dtype=np.float64)
+        neck_r = np.full(n_s, 50.0, dtype=np.float64)
+        min_neck_arc = max(3.0 * mean_w, 5.0 * ds_med)
+        if n_s >= 4 and float(s_arc[-1]) > min_neck_arc:
+            pts = np.column_stack([cx, cy])
+            tree = cKDTree(pts)
+            k_query = min(n_s, max(16, int(math.ceil(2.0 * min_neck_arc / ds_med)) + 8))
+            dists, idxs = tree.query(pts, k=k_query)
+            if dists.ndim == 1:
+                dists = dists[:, None]
+                idxs = idxs[:, None]
+            arc_sep = np.abs(s_arc[idxs] - s_arc[:, None])
+            valid_neck = arc_sep > min_neck_arc
+            has_valid = np.any(valid_neck, axis=1)
+            if np.any(has_valid):
+                masked_d = np.where(valid_neck, dists, np.inf)
+                md_arr = np.min(masked_d, axis=1)
+                good = has_valid & np.isfinite(md_arr)
+                neck_d[good] = np.minimum(neck_cap, md_arr[good])
+                neck_r[good] = np.minimum(50.0, neck_d[good] / np.maximum(w_safe[good], 1.0))
+
+        sp_var = np.zeros(n_s, dtype=np.float64)
+        for i in range(n_s):
+            lo, hi = int(i0_arr[i]), int(i1_arr[i]) + 1
+            if hi > lo:
+                sp_var[i] = float(np.var(v_seg[lo:hi]))
+
+        return np.column_stack([
+            curv_c, rc, hickin, curv_l, curv_r,
+            lags[0], lags[1], lags[2], lags[3], lags[4],
+            curv_grad, sinuosity, deflect, bend_rel,
+            norm_w, asym, neck_d, neck_r,
+            vol[idx_sel], r2_lin[idx_sel], sp_var,
+        ]).astype(np.float64)
+
+    reach_ids = _extract_reach_ids_from_morph(morph_res, sorted_tids)
+    if reach_ids is None:
+        feat_mat = _compute_segment_features(np.arange(n_t, dtype=np.int64))
+    else:
+        feat_mat = np.zeros((n_t, n_m), dtype=np.float64)
+        for r_val in sorted(set(reach_ids.tolist())):
+            r_idx = np.flatnonzero(reach_ids == r_val)
+            if len(r_idx) > 0:
+                feat_mat[r_idx] = _compute_segment_features(r_idx)
+
+    return np.nan_to_num(feat_mat, nan=0.0, posinf=0.0, neginf=0.0)
+
+
+def _select_epoch_pairs(
+    n_years: int,
+    skip_idx0: bool,
+    max_pairs: Optional[int],
+) -> Tuple[List[Tuple[int, int]], bool]:
+    """
+    Returns `(selected_pairs, cap_applied)` where each pair is `(idx1, idx2)`.
+    Preserves ALL 1-step pairs first and uniformly strides longer horizons when
+    capping large multi-decade datasets (e.g., 30 epochs x 15k transects).
+    """
+    all_pairs: List[Tuple[int, int]] = []
+    start_i = 1 if skip_idx0 else 0
+    for idx1 in range(start_i, n_years):
+        for idx2 in range(idx1 + 1, n_years):
+            all_pairs.append((idx1, idx2))
+
+    if max_pairs is None or max_pairs <= 0 or len(all_pairs) <= max_pairs:
+        return all_pairs, False
+
+    one_step = [(i1, i2) for i1, i2 in all_pairs if (i2 - i1) == 1]
+    multi_step = [(i1, i2) for i1, i2 in all_pairs if (i2 - i1) > 1]
+
+    if len(one_step) >= max_pairs:
+        sel_idx = np.linspace(0, len(one_step) - 1, max_pairs, dtype=int)
+        return [one_step[k] for k in sorted(set(sel_idx.tolist()))], True
+
+    # Keep all 1-step pairs, then allocate remaining budget evenly across span buckets
+    remaining = max_pairs - len(one_step)
+    by_span: Dict[int, List[Tuple[int, int]]] = {}
+    for pair in multi_step:
+        by_span.setdefault(pair[1] - pair[0], []).append(pair)
+
+    spans_sorted = sorted(by_span.keys())
+    selected: List[Tuple[int, int]] = list(one_step)
+    # Round-robin pick from multi-step spans prioritizing shorter/medium/long coverage
+    quota_left = remaining
+    picked_per_span: Dict[int, int] = {sp: 0 for sp in spans_sorted}
+    # First guarantee every span up to 15 steps gets at least 1 pair if budget allows
+    for sp in spans_sorted:
+        if quota_left <= 0:
+            break
+        if by_span[sp]:
+            picked_per_span[sp] += 1
+            quota_left -= 1
+    while quota_left > 0:
+        progressed = False
+        for sp in spans_sorted:
+            if quota_left <= 0:
+                break
+            if picked_per_span[sp] < len(by_span[sp]):
+                picked_per_span[sp] += 1
+                quota_left -= 1
+                progressed = True
+        if not progressed:
+            break
+
+    for sp in spans_sorted:
+        k_pick = picked_per_span[sp]
+        grp = by_span[sp]
+        if k_pick <= 0:
+            continue
+        if k_pick >= len(grp):
+            selected.extend(grp)
+        else:
+            sel_idx = np.linspace(0, len(grp) - 1, k_pick, dtype=int)
+            selected.extend(grp[k] for k in sorted(set(sel_idx.tolist())))
+
+    selected.sort()
+    return selected, True
+
+
+def _extract_X_matrix(df_samples: pd.DataFrame, dtype: Any = np.float32) -> np.ndarray:
+    """Extracts `(N, F)` design matrix (default `float32`) cleanly from flat columns or legacy `'X'` column."""
+    if all(col in df_samples.columns for col in FEATURE_NAMES):
+        arr = df_samples[FEATURE_NAMES].to_numpy(dtype=dtype, copy=False)
+        if not np.all(np.isfinite(arr)):
+            arr = np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
+        return arr
+    if "X" in df_samples.columns:
+        arr = np.asarray(df_samples["X"].tolist(), dtype=dtype)
+        if not np.all(np.isfinite(arr)):
+            arr = np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
+        return arr
+    raise KeyError("df_samples does not contain expected FEATURE_NAMES columns or legacy 'X' column.")
 
 
 def build_training_matrix(
@@ -336,121 +1094,301 @@ def build_training_matrix(
     records_df: pd.DataFrame,
     strict_causal_features: bool = True,
     include_initial_zero_vel: bool = False,
+    max_training_pairs_per_transect: Optional[int] = 120,
+    *,
+    causal_cache: Optional[Dict[Any, np.ndarray]] = None,
 ) -> pd.DataFrame:
     """
-    Assembles multi-interval training matrix across historical epoch pairs `(t1 -> t2)`.
+    Vectorized assembly of multi-interval training matrix across historical epoch
+    pairs `(t1 -> t2)` stored as flat NumPy-backed columns (no list-of-dicts RAM spike).
 
-    Defaults to `strict_causal_features=True` (computing all 21 morphometrics
-    strictly from epochs `<= t1`) and `include_initial_zero_vel=False` (excluding
-    `idx1 == 0` rows without observed prior velocity when `len(years) >= 4`, while
-    always including the `has_prior_vel` indicator in the 32-feature vector).
+    Uses translation-invariant core features (`C_rel_up1`, `C_rel_dn1`, `W_curr`,
+    `Vel_C`, `Vel_W`, `Horizon_dt`, `Vel_C_x_dt`, `C_curv`, `W_up1_rel`, `W_dn1_rel`)
+    plus the 21 `MORPH_FIELDS` and `Has_Prior_Vel`.
+    Stores `FEATURE_NAMES`, `dt`, `y_c`, `y_w`, `y_log_w`, `hmz_lrr_c` as `float32`,
+    `has_prior_vel` as `uint8`, and `TransectID` as `int32` when `< 2e9`, while
+    keeping coordinates/positions/widths/dates (`c1`, `c2`, `w1`, `w2`, `t1`, `t2`)
+    in `float64`.
     """
     p_center = morph_res["p_center"]
     p_width = morph_res["p_width"]
-    years = morph_res["years"]
+    years = list(morph_res["years"])
     sorted_tids = list(p_center.index)
-    n_transects = len(sorted_tids)
+    tids_raw = np.asarray(sorted_tids, dtype=np.int64)
+    tid_dtype = np.int32 if (len(tids_raw) == 0 or int(np.max(np.abs(tids_raw))) < 2_000_000_000) else np.int64
+    tids_arr = tids_raw.astype(tid_dtype, copy=False)
+    n_t = len(sorted_tids)
+    n_y = len(years)
+    n_m = len(MORPH_FIELDS)
 
-    static_morph: Dict[int, List[float]] = {}
-    if not strict_causal_features:
-        for _, row in records_df.iterrows():
-            tid = int(row["TransectID"])
-            vals = []
-            for f in MORPH_FIELDS:
-                raw = row.get(f, 0.0)
-                try:
-                    fv = float(raw) if raw is not None else 0.0
-                except (TypeError, ValueError):
-                    fv = 0.0
-                vals.append(fv if math.isfinite(fv) else 0.0)
-            static_morph[tid] = vals
+    if n_t == 0 or n_y < 2:
+        return pd.DataFrame()
 
-    # Keep idx1 == 0 only when requested or when <= 3 epochs exist (otherwise train split would be empty).
-    skip_idx0 = (not include_initial_zero_vel) and (len(years) >= 4)
+    c_mat = p_center.to_numpy(dtype=np.float64)
+    w_mat = p_width.to_numpy(dtype=np.float64)
+    yrs_arr = np.asarray(years, dtype=np.float64)
 
-    causal_cache: Dict[int, Dict[int, List[float]]] = {}
-    records: List[Dict[str, Any]] = []
+    static_morph = np.zeros((n_t, n_m), dtype=np.float64)
+    if not strict_causal_features and records_df is not None and not records_df.empty:
+        tid_to_idx = {int(tid): i for i, tid in enumerate(sorted_tids)}
+        if "TransectID" in records_df.columns:
+            rec_tids = pd.to_numeric(records_df["TransectID"], errors="coerce").to_numpy()
+            rec_vals = np.zeros((len(records_df), n_m), dtype=np.float64)
+            for j, fname in enumerate(MORPH_FIELDS):
+                if fname in records_df.columns:
+                    rec_vals[:, j] = pd.to_numeric(records_df[fname], errors="coerce").to_numpy(dtype=np.float64)
+            rec_vals = np.nan_to_num(rec_vals, nan=0.0, posinf=0.0, neginf=0.0)
+            for r_i, tid_v in enumerate(rec_tids):
+                if np.isfinite(tid_v):
+                    idx_pos = tid_to_idx.get(int(tid_v))
+                    if idx_pos is not None:
+                        static_morph[idx_pos] = rec_vals[r_i]
 
-    for idx1 in range(len(years)):
-        if skip_idx0 and idx1 == 0:
-            continue
+    skip_idx0 = (not include_initial_zero_vel) and (n_y >= 4)
+    pairs, cap_applied = _select_epoch_pairs(n_y, skip_idx0, max_training_pairs_per_transect)
+    if not pairs:
+        return pd.DataFrame()
+
+    # Pre-allocate per-pair arrays for zero Python-dict overhead
+    idx_up = np.maximum(0, np.arange(n_t) - 1)
+    idx_dn = np.minimum(n_t - 1, np.arange(n_t) + 1)
+
+    shared_causal_cache: Dict[Any, np.ndarray] = causal_cache if causal_cache is not None else {}
+
+    chunks_tid: List[np.ndarray] = []
+    chunks_t1: List[np.ndarray] = []
+    chunks_t2: List[np.ndarray] = []
+    chunks_dt: List[np.ndarray] = []
+    chunks_i1: List[np.ndarray] = []
+    chunks_i2: List[np.ndarray] = []
+    chunks_span: List[np.ndarray] = []
+    chunks_hpv: List[np.ndarray] = []
+    chunks_X: List[np.ndarray] = []
+    chunks_yc: List[np.ndarray] = []
+    chunks_yw: List[np.ndarray] = []
+    chunks_ylogw: List[np.ndarray] = []
+    chunks_c1: List[np.ndarray] = []
+    chunks_c2: List[np.ndarray] = []
+    chunks_w1: List[np.ndarray] = []
+    chunks_w2: List[np.ndarray] = []
+    chunks_lrr_c: List[np.ndarray] = []
+
+    # Cache per-idx1 precomputed features
+    per_i1_cache: Dict[int, Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = {}
+
+    for idx1, idx2 in pairs:
         t1 = years[idx1]
-        if strict_causal_features and t1 not in causal_cache:
-            causal_cache[t1] = _compute_causal_morph_features(morph_res, t1)
-        morph_t1 = causal_cache[t1] if strict_causal_features else static_morph
+        t2 = years[idx2]
+        dt = float(t2 - t1)
+        if not math.isfinite(dt) or dt <= 0.0:
+            continue
 
-        for idx2 in range(idx1 + 1, len(years)):
-            t2 = years[idx2]
-            dt = float(t2 - t1)
-            if not math.isfinite(dt) or dt <= 0.0:
-                continue
-            span_steps = int(idx2 - idx1)
-            for i, tid in enumerate(sorted_tids):
-                c1 = float(p_center.loc[tid, t1])
-                w1 = float(p_width.loc[tid, t1])
-                c2 = float(p_center.loc[tid, t2])
-                w2 = float(p_width.loc[tid, t2])
-                if not (
-                    math.isfinite(c1)
-                    and math.isfinite(w1)
-                    and math.isfinite(c2)
-                    and math.isfinite(w2)
-                    and w1 > 0.0
-                    and w2 > 0.0
-                ):
-                    continue
-                if idx1 > 0:
-                    t_prior = years[idx1 - 1]
-                    dt_p = max(1.0 / 365.25, float(t1 - t_prior))
-                    c_prior = float(p_center.loc[tid, t_prior])
-                    w_prior = float(p_width.loc[tid, t_prior])
-                    if math.isfinite(c_prior) and math.isfinite(w_prior):
-                        vc = (c1 - c_prior) / dt_p
-                        vw = (w1 - w_prior) / dt_p
-                        has_prior_vel = 1.0
-                    else:
-                        vc, vw = 0.0, 0.0
-                        has_prior_vel = 0.0
-                else:
-                    vc, vw = 0.0, 0.0
-                    has_prior_vel = 0.0
+        if idx1 not in per_i1_cache:
+            if strict_causal_features:
+                if t1 not in shared_causal_cache:
+                    shared_causal_cache[t1] = _compute_causal_morph_features(morph_res, t1)
+                morph_t1 = shared_causal_cache[t1]
+            else:
+                morph_t1 = static_morph
 
-                i_up1 = max(0, i - 1)
-                i_dn1 = min(n_transects - 1, i + 1)
-                c_up1_raw = float(p_center.iloc[i_up1][t1])
-                c_dn1_raw = float(p_center.iloc[i_dn1][t1])
-                c_up1 = c_up1_raw if math.isfinite(c_up1_raw) else c1
-                c_dn1 = c_dn1_raw if math.isfinite(c_dn1_raw) else c1
-                c_curv = c1 - (c_up1 + c_dn1) / 2.0
-                w_up1_raw = float(p_width.iloc[i_up1][t1])
-                w_dn1_raw = float(p_width.iloc[i_dn1][t1])
-                w_up1 = w_up1_raw if math.isfinite(w_up1_raw) else w1
-                w_dn1 = w_dn1_raw if math.isfinite(w_dn1_raw) else w1
-                m_feats = morph_t1.get(tid, [0.0] * len(MORPH_FIELDS))
+            c1_all = c_mat[:, idx1]
+            w1_all = w_mat[:, idx1]
+            if idx1 > 0:
+                dt_p = max(1.0 / 365.25, float(t1 - years[idx1 - 1]))
+                cp_all = c_mat[:, idx1 - 1]
+                wp_all = w_mat[:, idx1 - 1]
+                ok_p = np.isfinite(c1_all) & np.isfinite(w1_all) & np.isfinite(cp_all) & np.isfinite(wp_all)
+                vc_all = np.where(ok_p, (c1_all - cp_all) / dt_p, 0.0)
+                vw_all = np.where(ok_p, (w1_all - wp_all) / dt_p, 0.0)
+                hpv_all = ok_p.astype(np.uint8)
+            else:
+                vc_all = np.zeros(n_t, dtype=np.float64)
+                vw_all = np.zeros(n_t, dtype=np.float64)
+                hpv_all = np.zeros(n_t, dtype=np.uint8)
 
-                log_w_ratio = math.log(max(w2, 1e-3) / max(w1, 1e-3))
-                feature_vec = [c1, w1, vc, vw, dt, c_up1, c_dn1, c_curv, w_up1, w_dn1] + m_feats + [has_prior_vel]
-                feature_vec = [float(v) if math.isfinite(float(v)) else 0.0 for v in feature_vec]
-                records.append({
-                    "TransectID": tid,
-                    "t1": t1,
-                    "t2": t2,
-                    "dt": dt,
-                    "idx1": idx1,
-                    "idx2": idx2,
-                    "span_steps": span_steps,
-                    "has_prior_vel": has_prior_vel,
-                    "X": feature_vec,
-                    "y_c": c2 - c1,
-                    "y_w": w2 - w1,
-                    "y_log_w": log_w_ratio,
-                    "c1": c1,
-                    "c2": c2,
-                    "w1": w1,
-                    "w2": w2,
-                })
+            c_up_raw = c1_all[idx_up]
+            c_dn_raw = c1_all[idx_dn]
+            c_up = np.where(np.isfinite(c_up_raw), c_up_raw, c1_all)
+            c_dn = np.where(np.isfinite(c_dn_raw), c_dn_raw, c1_all)
+            c_rel_up1 = c_up - c1_all
+            c_rel_dn1 = c_dn - c1_all
+            c_curv = c1_all - 0.5 * (c_up + c_dn)
 
-    return pd.DataFrame(records)
+            w_up_raw = w1_all[idx_up]
+            w_dn_raw = w1_all[idx_dn]
+            w_up = np.where(np.isfinite(w_up_raw), w_up_raw, w1_all)
+            w_dn = np.where(np.isfinite(w_dn_raw), w_dn_raw, w1_all)
+            w_safe = np.maximum(1e-3, np.where(np.isfinite(w1_all), w1_all, 1.0))
+            w_up1_rel = (w_up - w1_all) / w_safe
+            w_dn1_rel = (w_dn - w1_all) / w_safe
+
+            # Strictly causal historical LRR (<= t1) for CMZ/HMZ baseline (vectorized OLS)
+            if idx1 >= 1:
+                lrr_c, _ = _vectorized_ols_slope_and_r2(c_mat[:, : idx1 + 1], yrs_arr[: idx1 + 1], compute_r2=False)
+            else:
+                lrr_c = np.zeros(n_t, dtype=np.float64)
+
+            per_i1_cache[idx1] = (
+                morph_t1, vc_all, vw_all, hpv_all,
+                c_rel_up1, c_rel_dn1, c_curv, w_up1_rel, w_dn1_rel, lrr_c,
+                np.column_stack([c1_all, w1_all]),
+            )
+
+        (
+            morph_t1, vc_all, vw_all, hpv_all,
+            c_rel_up1, c_rel_dn1, c_curv, w_up1_rel, w_dn1_rel, lrr_c,
+            cw1_all,
+        ) = per_i1_cache[idx1]
+
+        c1_all = cw1_all[:, 0]
+        w1_all = cw1_all[:, 1]
+        c2_all = c_mat[:, idx2]
+        w2_all = w_mat[:, idx2]
+        valid = (
+            np.isfinite(c1_all)
+            & np.isfinite(w1_all)
+            & np.isfinite(c2_all)
+            & np.isfinite(w2_all)
+            & (w1_all > 0.0)
+            & (w2_all > 0.0)
+        )
+        m_v = int(np.sum(valid))
+        if m_v == 0:
+            continue
+
+        c1_v = c1_all[valid]
+        w1_v = w1_all[valid]
+        c2_v = c2_all[valid]
+        w2_v = w2_all[valid]
+        vc_v = vc_all[valid]
+        vw_v = vw_all[valid]
+        hpv_v = hpv_all[valid]
+        dt_vec_f32 = np.full(m_v, dt, dtype=np.float32)
+
+        X_chunk = np.empty((m_v, len(FEATURE_NAMES)), dtype=np.float32)
+        X_chunk[:, IDX_C_REL_UP1] = c_rel_up1[valid].astype(np.float32, copy=False)
+        X_chunk[:, IDX_C_REL_DN1] = c_rel_dn1[valid].astype(np.float32, copy=False)
+        X_chunk[:, IDX_W_CURR] = w1_v.astype(np.float32, copy=False)
+        X_chunk[:, IDX_VEL_C] = vc_v.astype(np.float32, copy=False)
+        X_chunk[:, IDX_VEL_W] = vw_v.astype(np.float32, copy=False)
+        X_chunk[:, IDX_DT] = dt_vec_f32
+        X_chunk[:, IDX_VEL_C_X_DT] = (vc_v * dt).astype(np.float32, copy=False)
+        X_chunk[:, IDX_C_CURV] = c_curv[valid].astype(np.float32, copy=False)
+        X_chunk[:, IDX_W_UP1_REL] = w_up1_rel[valid].astype(np.float32, copy=False)
+        X_chunk[:, IDX_W_DN1_REL] = w_dn1_rel[valid].astype(np.float32, copy=False)
+        X_chunk[:, len(CORE_FEATURE_NAMES) : len(CORE_FEATURE_NAMES) + n_m] = morph_t1[valid].astype(np.float32, copy=False)
+        X_chunk[:, -1] = hpv_v.astype(np.float32, copy=False)
+        if not np.all(np.isfinite(X_chunk)):
+            X_chunk = np.nan_to_num(X_chunk, nan=0.0, posinf=0.0, neginf=0.0)
+
+        chunks_tid.append(tids_arr[valid])
+        chunks_t1.append(np.full(m_v, t1, dtype=np.float64))
+        chunks_t2.append(np.full(m_v, t2, dtype=np.float64))
+        chunks_dt.append(dt_vec_f32)
+        chunks_i1.append(np.full(m_v, idx1, dtype=np.int32))
+        chunks_i2.append(np.full(m_v, idx2, dtype=np.int32))
+        chunks_span.append(np.full(m_v, idx2 - idx1, dtype=np.int32))
+        chunks_hpv.append(hpv_v)
+        chunks_X.append(X_chunk)
+        chunks_yc.append((c2_v - c1_v).astype(np.float32))
+        chunks_yw.append((w2_v - w1_v).astype(np.float32))
+        chunks_ylogw.append(np.log(np.maximum(w2_v, 1e-3) / np.maximum(w1_v, 1e-3)).astype(np.float32))
+        chunks_c1.append(c1_v)
+        chunks_c2.append(c2_v)
+        chunks_w1.append(w1_v)
+        chunks_w2.append(w2_v)
+        chunks_lrr_c.append(lrr_c[valid].astype(np.float32))
+
+    if not chunks_tid:
+        return pd.DataFrame()
+
+    data: Dict[str, Any] = {
+        "TransectID": np.concatenate(chunks_tid),
+        "t1": np.concatenate(chunks_t1),
+        "t2": np.concatenate(chunks_t2),
+        "dt": np.concatenate(chunks_dt),
+        "idx1": np.concatenate(chunks_i1),
+        "idx2": np.concatenate(chunks_i2),
+        "span_steps": np.concatenate(chunks_span),
+        "has_prior_vel": np.concatenate(chunks_hpv),
+        "y_c": np.concatenate(chunks_yc),
+        "y_w": np.concatenate(chunks_yw),
+        "y_log_w": np.concatenate(chunks_ylogw),
+        "c1": np.concatenate(chunks_c1),
+        "c2": np.concatenate(chunks_c2),
+        "w1": np.concatenate(chunks_w1),
+        "w2": np.concatenate(chunks_w2),
+        "hmz_lrr_c": np.concatenate(chunks_lrr_c),
+    }
+    # Concatenate feature columns individually to avoid vstack peak-RAM doubling
+    for j, fname in enumerate(FEATURE_NAMES):
+        data[fname] = np.concatenate([chunk[:, j] for chunk in chunks_X])
+    chunks_X.clear()
+
+    df_out = pd.DataFrame(data)
+    df_out.attrs["training_pair_cap_applied"] = bool(cap_applied)
+    df_out.attrs["n_epoch_pairs_used"] = int(len(pairs))
+    return df_out
+
+
+def build_prediction_features(
+    morph_res: Dict[str, Any],
+    causal_recent: Union[np.ndarray, Dict[int, Sequence[float]]],
+    dt_fut: float,
+    w_floor: float,
+) -> np.ndarray:
+    """
+    Shared translation-invariant feature builder at `t = recent_yr` for both
+    `forecasting.py` and `scripts/arcpy_engines/RiverMigrationForecaster.py`.
+    """
+    sorted_tids = list(morph_res["sorted_tids"])
+    n_t = len(sorted_tids)
+    years = morph_res["years"]
+    recent_yr = years[-1]
+    prev_yr = years[-2] if len(years) > 1 else recent_yr
+    c_curr = np.asarray(morph_res["c_curr_arr"], dtype=np.float64)
+    w_curr = np.maximum(w_floor, np.asarray(morph_res["w_curr_arr"], dtype=np.float64))
+    v_curr = np.nan_to_num(np.asarray(morph_res["v_curr"], dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
+
+    if len(years) > 1 and prev_yr in morph_res["p_width"].columns:
+        w_prev = pd.to_numeric(morph_res["p_width"][prev_yr], errors="coerce").to_numpy(dtype=np.float64)
+        dt_r = max(1.0 / 365.25, float(recent_yr - prev_yr))
+        vw = np.where(np.isfinite(w_prev) & (w_prev > 0.0), (w_curr - w_prev) / dt_r, 0.0)
+    else:
+        vw = np.zeros(n_t, dtype=np.float64)
+
+    c_safe = np.nan_to_num(c_curr, nan=0.0, posinf=0.0, neginf=0.0)
+    idx_up = np.maximum(0, np.arange(n_t) - 1)
+    idx_dn = np.minimum(n_t - 1, np.arange(n_t) + 1)
+    c_up = c_safe[idx_up]
+    c_dn = c_safe[idx_dn]
+    w_up = w_curr[idx_up]
+    w_dn = w_curr[idx_dn]
+
+    if isinstance(causal_recent, np.ndarray):
+        morph_arr = causal_recent
+    else:
+        morph_arr = np.array(
+            [list(causal_recent.get(tid, [0.0] * len(MORPH_FIELDS))) for tid in sorted_tids],
+            dtype=np.float64,
+        )
+
+    dt_vec = np.full(n_t, float(dt_fut), dtype=np.float64)
+    has_pv = np.full(n_t, 1.0 if len(years) >= 2 else 0.0, dtype=np.float64)
+    X_arr = np.empty((n_t, len(FEATURE_NAMES)), dtype=np.float64)
+    X_arr[:, IDX_C_REL_UP1] = c_up - c_safe
+    X_arr[:, IDX_C_REL_DN1] = c_dn - c_safe
+    X_arr[:, IDX_W_CURR] = w_curr
+    X_arr[:, IDX_VEL_C] = v_curr
+    X_arr[:, IDX_VEL_W] = vw
+    X_arr[:, IDX_DT] = dt_vec
+    X_arr[:, IDX_VEL_C_X_DT] = v_curr * dt_vec
+    X_arr[:, IDX_C_CURV] = c_safe - 0.5 * (c_up + c_dn)
+    X_arr[:, IDX_W_UP1_REL] = (w_up - w_curr) / np.maximum(w_curr, 1e-3)
+    X_arr[:, IDX_W_DN1_REL] = (w_dn - w_curr) / np.maximum(w_curr, 1e-3)
+    X_arr[:, len(CORE_FEATURE_NAMES) : len(CORE_FEATURE_NAMES) + len(MORPH_FIELDS)] = morph_arr
+    X_arr[:, -1] = has_pv
+    return np.nan_to_num(X_arr, nan=0.0, posinf=0.0, neginf=0.0)
 
 
 def _compute_sample_weights(df_sub: pd.DataFrame, mode: str = "inverse_dt_overlap") -> np.ndarray:
@@ -471,12 +1409,19 @@ def _compute_sample_weights(df_sub: pd.DataFrame, mode: str = "inverse_dt_overla
         )
         w = 1.0 / (dt * steps)
     else:
-        raise ValueError(f"Unsupported sample_weight_mode={mode!r}. Expected 'inverse_dt_overlap', 'inverse_dt', or 'uniform'.")
+        raise ValueError(
+            f"Unsupported sample_weight_mode={mode!r}. Expected 'inverse_dt_overlap', 'inverse_dt', or 'uniform'."
+        )
     mean_w = float(np.mean(w))
     return w / mean_w if mean_w > 0 else np.ones(n, dtype=np.float64)
 
 
-def _fit_with_optional_weight(estimator: Any, X: np.ndarray, y: np.ndarray, sample_weight: Optional[np.ndarray]) -> Any:
+def _fit_with_optional_weight(
+    estimator: Any,
+    X: np.ndarray,
+    y: np.ndarray,
+    sample_weight: Optional[np.ndarray],
+) -> Any:
     if sample_weight is None:
         return estimator.fit(X, y)
     target_est = getattr(estimator, "regressor", estimator)
@@ -493,6 +1438,139 @@ def _fit_with_optional_weight(estimator: Any, X: np.ndarray, y: np.ndarray, samp
     return estimator.fit(X, y)
 
 
+def _compute_hmz_predictions(
+    c_init: np.ndarray,
+    w_init: np.ndarray,
+    dt: np.ndarray,
+    lrr_c: np.ndarray,
+    w_floor: float,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    CMZ-style Historical Migration Envelope (HMZ) baseline (Rapp & Abbe, 2003;
+    Lagasse et al., 2004): extrapolates strictly causal historical LRR trend with
+    constant channel width.
+    """
+    c_pred = c_init + lrr_c * dt
+    w_pred = np.maximum(w_floor, w_init)
+    return c_pred, w_pred
+
+
+def _compute_latest_historical_lrr(morph_res: Dict[str, Any]) -> np.ndarray:
+    """Computes strictly historical OLS centerline migration rate (m/yr) per transect."""
+    p_c = morph_res["p_center"]
+    years = np.asarray(morph_res["years"], dtype=np.float64)
+    c_mat = p_c.to_numpy(dtype=np.float64)
+    lrr, _ = _vectorized_ols_slope_and_r2(c_mat, years, compute_r2=False)
+    return lrr
+
+
+def _fit_blocked_ridge(
+    X_tr: np.ndarray,
+    y_tr: np.ndarray,
+    sw_tr: Optional[np.ndarray],
+    group_ids: Optional[np.ndarray] = None,
+    alphas: Sequence[float] = (1.0, 10.0, 100.0, 500.0),
+) -> Any:
+    """Selects Ridge alpha using spatial-block holdout CV instead of i.i.d. GCV."""
+    from sklearn.linear_model import Ridge
+
+    n = len(X_tr)
+    if n < 12 or group_ids is None:
+        m = Ridge(alpha=10.0)
+        _fit_with_optional_weight(m, X_tr, y_tr, sw_tr)
+        return m
+
+    uniq_g = np.unique(group_ids)
+    if len(uniq_g) < 3:
+        m = Ridge(alpha=10.0)
+        _fit_with_optional_weight(m, X_tr, y_tr, sw_tr)
+        return m
+
+    # Contiguous block folds on sorted group_ids (TransectIDs)
+    k_folds = min(4, len(uniq_g))
+    edges = np.linspace(0, len(uniq_g), k_folds + 1, dtype=int)
+    best_alpha = 10.0
+    best_mse = float("inf")
+    for alpha in alphas:
+        mses: List[float] = []
+        for f_idx in range(k_folds):
+            val_groups = set(uniq_g[edges[f_idx] : edges[f_idx + 1]].tolist())
+            va_m = np.isin(group_ids, list(val_groups))
+            tr_m = ~va_m
+            if tr_m.sum() < 4 or va_m.sum() < 1:
+                continue
+            reg = Ridge(alpha=float(alpha))
+            _fit_with_optional_weight(reg, X_tr[tr_m], y_tr[tr_m], sw_tr[tr_m] if sw_tr is not None else None)
+            pred = reg.predict(X_tr[va_m])
+            mses.append(float(np.mean((y_tr[va_m] - pred) ** 2)))
+        if mses:
+            mean_mse = float(np.mean(mses))
+            if mean_mse < best_mse:
+                best_mse = mean_mse
+                best_alpha = float(alpha)
+
+    model = Ridge(alpha=best_alpha)
+    _fit_with_optional_weight(model, X_tr, y_tr, sw_tr)
+    return model
+
+
+def _build_mlp_estimator(n_tr: int) -> Any:
+    """Builds a well-conditioned MLPRegressor with zero ConvergenceWarnings across sample sizes."""
+    from sklearn.compose import TransformedTargetRegressor
+    from sklearn.neural_network import MLPRegressor
+    from sklearn.preprocessing import StandardScaler
+
+    if n_tr < 150:
+        layers = (16,) if n_tr < 60 else (32, 16)
+        mlp = MLPRegressor(
+            hidden_layer_sizes=layers,
+            alpha=2.0,
+            solver="lbfgs",
+            max_iter=1500,
+            tol=1e-2,
+            random_state=42,
+        )
+    else:
+        mlp = MLPRegressor(
+            hidden_layer_sizes=(64, 32),
+            alpha=1.0,
+            solver="adam",
+            learning_rate_init=1e-3,
+            max_iter=600,
+            tol=1e-3,
+            early_stopping=False,
+            random_state=42,
+        )
+    return TransformedTargetRegressor(regressor=mlp, transformer=StandardScaler())
+
+
+def _compute_polygon_iou_single(
+    pts_tl: np.ndarray,
+    pts_tr: np.ndarray,
+    pts_pl: np.ndarray,
+    pts_pr: np.ndarray,
+    tids: np.ndarray,
+) -> float:
+    if len(tids) < 2:
+        return 0.0
+    order = np.argsort(tids.astype(np.int64))
+    tl = [tuple(pts_tl[k]) for k in order]
+    tr = [tuple(pts_tr[k]) for k in order]
+    pl = [tuple(pts_pl[k]) for k in order]
+    pr = [tuple(pts_pr[k]) for k in order]
+    try:
+        g_true = _extract_valid_polygon(Polygon(tl + tr[::-1]))
+        g_pred = _extract_valid_polygon(Polygon(pl + pr[::-1]))
+        if g_true.is_empty or g_pred.is_empty:
+            return 0.0
+        union_area = float(g_true.union(g_pred).area)
+        if union_area > 0.0:
+            return float(g_true.intersection(g_pred).area / union_area)
+    except Exception:
+        return 0.0
+    return 0.0
+
+
 def _compute_bilateral_metrics(
     c_true: np.ndarray,
     w_true: np.ndarray,
@@ -500,102 +1578,120 @@ def _compute_bilateral_metrics(
     w_pred: np.ndarray,
     tids: Sequence[int],
     t_data: Dict[int, Dict[str, Any]],
+    epochs: Optional[Sequence[Any]] = None,
 ) -> Dict[str, float]:
-    """Computes bilateral Left+Right bank errors, Hausdorff, Modified Hausdorff, and Polygon IoU."""
+    """
+    Computes bilateral Left+Right bank errors, exact Hausdorff, O(N log N) `cKDTree`
+    Modified Hausdorff (Dubuisson & Jain, 1994), and per-epoch Channel Polygon IoU.
+    """
     from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
     c_true = np.asarray(c_true, dtype=np.float64)
     w_true = np.asarray(w_true, dtype=np.float64)
     c_pred = np.asarray(c_pred, dtype=np.float64)
     w_pred = np.asarray(w_pred, dtype=np.float64)
-    tids_arr = np.asarray(tids)
+    tids_arr = np.asarray(tids, dtype=np.int64)
 
     valid = np.isfinite(c_true) & np.isfinite(w_true) & np.isfinite(c_pred) & np.isfinite(w_pred)
     if not np.any(valid):
         return {
-            "Centerline_RMSE_m": 0.0,
-            "Centerline_MAE_m": 0.0,
-            "Centerline_R2": 0.0,
-            "Width_RMSE_m": 0.0,
-            "Width_MAE_m": 0.0,
-            "Width_R2": 0.0,
-            "Bankline_Mean_Error_m": 0.0,
-            "Left_Bank_RMSE_m": 0.0,
-            "Right_Bank_RMSE_m": 0.0,
-            "Hausdorff_Distance_m": 0.0,
-            "Modified_Hausdorff_m": 0.0,
-            "Polygon_IoU": 0.0,
+            "Centerline_RMSE_m": float("nan"),
+            "Centerline_MAE_m": float("nan"),
+            "Centerline_R2": float("nan"),
+            "Width_RMSE_m": float("nan"),
+            "Width_MAE_m": float("nan"),
+            "Width_R2": float("nan"),
+            "Bankline_Mean_Error_m": float("nan"),
+            "Left_Bank_RMSE_m": float("nan"),
+            "Right_Bank_RMSE_m": float("nan"),
+            "Hausdorff_Distance_m": float("nan"),
+            "Modified_Hausdorff_m": float("nan"),
+            "Polygon_IoU": float("nan"),
         }
+
     c_true = c_true[valid]
     w_true = w_true[valid]
     c_pred = c_pred[valid]
     w_pred = w_pred[valid]
-    tids = tids_arr[valid]
+    tids_v = tids_arr[valid]
+    ep_v = np.asarray(epochs)[valid] if epochs is not None else None
 
     rmse_c = math.sqrt(mean_squared_error(c_true, c_pred))
     mae_c = float(mean_absolute_error(c_true, c_pred))
-    r2_c = float(r2_score(c_true, c_pred)) if len(c_true) > 1 else 0.0
+    r2_c = float(r2_score(c_true, c_pred)) if len(c_true) > 1 and np.ptp(c_true) > 1e-12 else 0.0
     rmse_w = math.sqrt(mean_squared_error(w_true, w_pred))
     mae_w = float(mean_absolute_error(w_true, w_pred))
-    r2_w = float(r2_score(w_true, w_pred)) if len(w_true) > 1 else 0.0
+    r2_w = float(r2_score(w_true, w_pred)) if len(w_true) > 1 and np.ptp(w_true) > 1e-12 else 0.0
 
-    n = len(tids)
-    pts_true_l = np.zeros((n, 2), dtype=np.float64)
-    pts_pred_l = np.zeros((n, 2), dtype=np.float64)
-    pts_true_r = np.zeros((n, 2), dtype=np.float64)
-    pts_pred_r = np.zeros((n, 2), dtype=np.float64)
+    ox = np.array([float(t_data[int(t)]["origin_x"]) for t in tids_v], dtype=np.float64)
+    oy = np.array([float(t_data[int(t)]["origin_y"]) for t in tids_v], dtype=np.float64)
+    ux = np.array([float(t_data[int(t)]["ux"]) for t in tids_v], dtype=np.float64)
+    uy = np.array([float(t_data[int(t)]["uy"]) for t in tids_v], dtype=np.float64)
 
-    for j, tid in enumerate(tids):
-        t = t_data[int(tid)]
-        dl_t = c_true[j] + 0.5 * w_true[j]
-        dl_p = c_pred[j] + 0.5 * w_pred[j]
-        dr_t = c_true[j] - 0.5 * w_true[j]
-        dr_p = c_pred[j] - 0.5 * w_pred[j]
-        pts_true_l[j] = [t["origin_x"] + dl_t * t["ux"], t["origin_y"] + dl_t * t["uy"]]
-        pts_pred_l[j] = [t["origin_x"] + dl_p * t["ux"], t["origin_y"] + dl_p * t["uy"]]
-        pts_true_r[j] = [t["origin_x"] + dr_t * t["ux"], t["origin_y"] + dr_t * t["uy"]]
-        pts_pred_r[j] = [t["origin_x"] + dr_p * t["ux"], t["origin_y"] + dr_p * t["uy"]]
+    dl_t = c_true + 0.5 * w_true
+    dl_p = c_pred + 0.5 * w_pred
+    dr_t = c_true - 0.5 * w_true
+    dr_p = c_pred - 0.5 * w_pred
+
+    pts_true_l = np.column_stack([ox + dl_t * ux, oy + dl_t * uy])
+    pts_pred_l = np.column_stack([ox + dl_p * ux, oy + dl_p * uy])
+    pts_true_r = np.column_stack([ox + dr_t * ux, oy + dr_t * uy])
+    pts_pred_r = np.column_stack([ox + dr_p * ux, oy + dr_p * uy])
 
     err_l = np.hypot(pts_pred_l[:, 0] - pts_true_l[:, 0], pts_pred_l[:, 1] - pts_true_l[:, 1])
     err_r = np.hypot(pts_pred_r[:, 0] - pts_true_r[:, 0], pts_pred_r[:, 1] - pts_true_r[:, 1])
-    mean_bank_err = float(0.5 * (np.mean(err_l) + np.mean(err_r))) if n > 0 else 0.0
-    rmse_bank_l = math.sqrt(float(np.mean(err_l ** 2))) if n > 0 else 0.0
-    rmse_bank_r = math.sqrt(float(np.mean(err_r ** 2))) if n > 0 else 0.0
+    mean_bank_err = float(0.5 * (np.mean(err_l) + np.mean(err_r)))
+    rmse_bank_l = math.sqrt(float(np.mean(err_l ** 2)))
+    rmse_bank_r = math.sqrt(float(np.mean(err_r ** 2)))
 
-    hd_l = max(float(directed_hausdorff(pts_pred_l, pts_true_l)[0]), float(directed_hausdorff(pts_true_l, pts_pred_l)[0])) if n > 0 else 0.0
-    hd_r = max(float(directed_hausdorff(pts_pred_r, pts_true_r)[0]), float(directed_hausdorff(pts_true_r, pts_pred_r)[0])) if n > 0 else 0.0
+    # O(N log N) cKDTree for BOTH Exact Hausdorff and Modified Hausdorff (eliminates >112 GB OOM!)
+    tree_tl = cKDTree(pts_true_l)
+    tree_pl = cKDTree(pts_pred_l)
+    dl_pt = tree_tl.query(pts_pred_l, k=1)[0]
+    dl_tp = tree_pl.query(pts_true_l, k=1)[0]
+    hd_l = max(float(np.max(dl_pt)), float(np.max(dl_tp)))
+    mhd_l = max(float(np.mean(dl_pt)), float(np.mean(dl_tp)))
+
+    tree_tr = cKDTree(pts_true_r)
+    tree_pr = cKDTree(pts_pred_r)
+    dr_pt = tree_tr.query(pts_pred_r, k=1)[0]
+    dr_tp = tree_pr.query(pts_true_r, k=1)[0]
+    hd_r = max(float(np.max(dr_pt)), float(np.max(dr_tp)))
+    mhd_r = max(float(np.mean(dr_pt)), float(np.mean(dr_tp)))
+
     hausdorff_bilateral = max(hd_l, hd_r)
+    mhd_bilateral = 0.5 * (mhd_l + mhd_r)
 
-    # Modified Hausdorff Distance (Dubuisson & Jain, 1994) averaged over L+R
-    if n > 0:
-        d_mat_l = np.hypot(pts_pred_l[:, 0:1] - pts_true_l[None, :, 0], pts_pred_l[:, 1:2] - pts_true_l[None, :, 1])
-        d_mat_r = np.hypot(pts_pred_r[:, 0:1] - pts_true_r[None, :, 0], pts_pred_r[:, 1:2] - pts_true_r[None, :, 1])
-        mhd_l = max(float(np.mean(np.min(d_mat_l, axis=1))), float(np.mean(np.min(d_mat_l, axis=0))))
-        mhd_r = max(float(np.mean(np.min(d_mat_r, axis=1))), float(np.mean(np.min(d_mat_r, axis=0))))
-        mhd_bilateral = 0.5 * (mhd_l + mhd_r)
-    else:
-        mhd_bilateral = 0.0
-
-    # Channel Polygon IoU (requires ordered >= 2 transects)
+    # Per-epoch Polygon IoU to avoid concatenating duplicate TransectIDs into self-intersecting rings
     poly_iou = 0.0
-    if n >= 2:
-        order = np.argsort(np.asarray(tids, dtype=np.int64))
-        tl = [tuple(pts_true_l[k]) for k in order]
-        tr = [tuple(pts_true_r[k]) for k in order]
-        pl = [tuple(pts_pred_l[k]) for k in order]
-        pr = [tuple(pts_pred_r[k]) for k in order]
-        try:
-            g_true = Polygon(tl + tr[::-1])
-            g_pred = Polygon(pl + pr[::-1])
-            if not g_true.is_valid:
-                g_true = g_true.buffer(0)
-            if not g_pred.is_valid:
-                g_pred = g_pred.buffer(0)
-            union_area = float(g_true.union(g_pred).area)
-            if union_area > 0.0:
-                poly_iou = float(g_true.intersection(g_pred).area / union_area)
-        except Exception:
-            poly_iou = 0.0
+    if ep_v is not None and len(np.unique(ep_v)) > 1:
+        ious: List[float] = []
+        for ep_val in np.unique(ep_v):
+            em = ep_v == ep_val
+            if int(np.sum(em)) < 2:
+                continue
+            sub_tids = tids_v[em]
+            # Deduplicate any repeated TransectID within an epoch deterministically
+            _, uniq_idx = np.unique(sub_tids, return_index=True)
+            if len(uniq_idx) < 2:
+                continue
+            sel = np.flatnonzero(em)[uniq_idx]
+            ious.append(
+                _compute_polygon_iou_single(
+                    pts_true_l[sel], pts_true_r[sel], pts_pred_l[sel], pts_pred_r[sel], tids_v[sel]
+                )
+            )
+        poly_iou = float(np.mean(ious)) if ious else 0.0
+    else:
+        _, uniq_idx = np.unique(tids_v, return_index=True)
+        if len(uniq_idx) >= 2:
+            poly_iou = _compute_polygon_iou_single(
+                pts_true_l[uniq_idx],
+                pts_true_r[uniq_idx],
+                pts_pred_l[uniq_idx],
+                pts_pred_r[uniq_idx],
+                tids_v[uniq_idx],
+            )
 
     return {
         "Centerline_RMSE_m": round(rmse_c, 2),
@@ -624,7 +1720,8 @@ def _reconstruct_width(
     return np.maximum(w_floor, w_init + raw_w_pred)
 
 
-def _get_uncy_series(morph_data_res: Dict[str, Any], tid: int, years_seq: Sequence[int]) -> List[float]:
+def _get_uncy_series(morph_data_res: Dict[str, Any], tid: int, years_seq: Sequence[Any]) -> List[float]:
+    """Returns per-epoch centerline measurement variance `R_C = sigma_C^2` (m^2)."""
     p_uncy = morph_data_res.get("p_uncy")
     if p_uncy is None or p_uncy.empty or tid not in p_uncy.index:
         return [400.0] * len(years_seq)
@@ -635,44 +1732,67 @@ def _get_uncy_series(morph_data_res: Dict[str, Any], tid: int, years_seq: Sequen
             u = u if math.isfinite(u) and u > 0.0 else 10.0
         except Exception:
             u = 10.0
-        out.append(max(1.0, u * u))
+        out.append(max(0.25, u * u))
     return out
 
 
 def _fit_cqr_calibrator(
     X_all: np.ndarray,
     y_c_all: np.ndarray,
+    y_w_err_all: Optional[np.ndarray],
     tids_all: np.ndarray,
     dt_all: np.ndarray,
+    t1_all: np.ndarray,
+    t2_all: np.ndarray,
     sorted_tids: Sequence[int],
     sample_weights: Optional[np.ndarray] = None,
     n_blocks: int = 4,
+    spatial_buffer_transects: int = 5,
 ) -> Dict[str, Any]:
     """
-    Fits Split/Blocked-OOF Conformalized Quantile Regression (Romano et al., 2019)
-    using HistGradientBoostingRegressor(loss='quantile') at taus {0.025, 0.16, 0.50, 0.84, 0.975}.
+    Fits non-exchangeable, horizon-aware Conformalized Quantile Regression (CQR)
+    strictly on **out-of-time & spatially buffered** residuals (Romano et al., 2019;
+    Barber et al., 2023; Xu & Xie, 2021/2023).
+
+    - Uses weighted conformal quantiles when `sample_weights` are supplied.
+    - Rearranges quantile curves so they never cross.
+    - Tracks width error scale `sigma_w_cal` to compute bankline PIs
+      `sqrt(sigma_C^2 + 0.25 * sigma_W^2)`.
+    - Never fabricates 0.68 / 0.95 coverage when `n < 8` or `n_cal < 8` (emits NaN + warning).
     """
     from sklearn.ensemble import HistGradientBoostingRegressor
 
     n = len(X_all)
+    dt_max_all = max(1.0, float(np.max(dt_all))) if n > 0 else 4.0
     if n < 8:
+        logger.warning(
+            "CQR calibration skipped: only %d sample(s) (< 8). Emitting NaN coverage metrics.", n
+        )
         scale_fb = max(1.0, float(np.std(y_c_all)) if n > 1 else 10.0)
         return {
             "fitted": False,
-            "dt_cal_max": float(np.max(dt_all)) if n > 0 else 4.0,
+            "dt_cal_max": dt_max_all,
             "q68_adj": scale_fb,
             "q95_adj": 1.96 * scale_fb,
-            "coverage_68": 0.68,
-            "coverage_95": 0.95,
+            "horizon_bins": [],
+            "sigma_w_cal": 0.0,
+            "coverage_68": float("nan"),
+            "coverage_95": float("nan"),
+            "n_cal": 0,
+            "weighted": False,
         }
 
-    # Build spatially blocked calibration folds along sorted_tids so calibration scores
-    # never leak adjacent transects.
     n_t = len(sorted_tids)
     eff_blocks = min(n_blocks, max(2, n_t // 4))
-    tid_to_block = {int(tid): min(eff_blocks - 1, int((idx * eff_blocks) // max(1, n_t))) for idx, tid in enumerate(sorted_tids)}
-    blocks = np.array([tid_to_block.get(int(t), 0) for t in tids_all], dtype=np.int64)
-    uniq_blocks = np.unique(blocks)
+    tid_to_pos = {int(tid): idx for idx, tid in enumerate(sorted_tids)}
+    pos_arr = np.array([tid_to_pos.get(int(t), 0) for t in tids_all], dtype=np.int64)
+    block_edges = np.linspace(0, n_t, eff_blocks + 1, dtype=int)
+    buf = max(0, int(spatial_buffer_transects)) if n_t >= 25 else max(0, min(int(spatial_buffer_transects), n_t // 8))
+
+    # Temporal split: hold out latest epoch window when >= 4 unique t2 exist
+    uniq_t2 = np.sort(np.unique(t2_all))
+    use_temporal_cal = len(uniq_t2) >= 4
+    t_cut_cal = float(uniq_t2[max(1, int(math.floor(0.7 * len(uniq_t2))) - 1)]) if use_temporal_cal else float("inf")
 
     taus = (0.025, 0.16, 0.50, 0.84, 0.975)
 
@@ -686,71 +1806,166 @@ def _fit_cqr_calibrator(
             max_leaf_nodes=15,
             min_samples_leaf=min_leaf,
             l2_regularization=5.0,
+            early_stopping=False,
             random_state=42,
         )
 
     oof_preds: Dict[float, np.ndarray] = {tau: np.full(n, np.nan, dtype=np.float64) for tau in taus}
-    if len(uniq_blocks) >= 2:
-        for b in uniq_blocks:
-            cal_mask = blocks == b
-            tr_mask = ~cal_mask
-            if tr_mask.sum() < 4 or cal_mask.sum() < 1:
-                continue
-            sw_tr = sample_weights[tr_mask] if sample_weights is not None else None
-            for tau in taus:
-                qm = _make_q_model(tau, int(tr_mask.sum()))
-                _fit_with_optional_weight(qm, X_all[tr_mask], y_c_all[tr_mask], sw_tr)
-                oof_preds[tau][cal_mask] = qm.predict(X_all[cal_mask])
+    block_slices: List[Tuple[np.ndarray, np.ndarray, np.ndarray, Optional[np.ndarray], np.ndarray]] = []
+    for b in range(eff_blocks):
+        i0, i1 = int(block_edges[b]), int(block_edges[b + 1])
+        if i1 <= i0:
+            continue
+        in_block = (pos_arr >= i0) & (pos_arr < i1)
+        in_buf = (pos_arr >= max(0, i0 - buf)) & (pos_arr < min(n_t, i1 + buf))
+        if use_temporal_cal:
+            cal_mask = in_block & (t2_all > t_cut_cal)
+            tr_mask = (~in_buf) & (t2_all <= t_cut_cal)
+            # If buffer + temporal split left too few train rows, drop only buffer inside strict temporal past
+            if tr_mask.sum() < 4:
+                tr_mask = (~in_block) & (t2_all <= t_cut_cal)
+        else:
+            cal_mask = in_block
+            tr_mask = ~in_buf
+            if tr_mask.sum() < 4:
+                tr_mask = ~in_block
+        if tr_mask.sum() < 4 or cal_mask.sum() < 1:
+            continue
+        # Slice once per block outside the 5-quantile loop (eliminates 4/5 of CQR slice copies)
+        X_tr_b = X_all[tr_mask]
+        y_tr_b = y_c_all[tr_mask]
+        sw_tr_b = sample_weights[tr_mask] if sample_weights is not None else None
+        X_ca_b = X_all[cal_mask]
+        block_slices.append((cal_mask, X_tr_b, y_tr_b, sw_tr_b, X_ca_b))
+
+    if block_slices:
+        cqr_jobs = [(bi, tau) for bi in range(len(block_slices)) for tau in taus]
+        plan_blk = compute_analytics_worker_plan(n_tasks=1, n_rows=n, mode="ml_cv")
+
+        def _fit_block_tau(job: Tuple[int, float]) -> Tuple[int, float, np.ndarray]:
+            bi, tau = job
+            _, X_tr_b, y_tr_b, sw_tr_b, X_ca_b = block_slices[bi]
+            qm = _make_q_model(tau, len(X_tr_b))
+            _fit_with_optional_weight(qm, X_tr_b, y_tr_b, sw_tr_b)
+            return bi, tau, qm.predict(X_ca_b)
+
+        with scoped_thread_limits(plan_blk.inner_threads):
+            # Avoid HistGBR OpenMP/libiomp ThreadPoolExecutor deadlock on Windows/Conda;
+            # run serial under capped OMP threads when outer_workers == 1 or using OpenMP on win32.
+            blk_results = [_fit_block_tau(j) for j in cqr_jobs]
+
+        for bi, tau, preds in blk_results:
+            oof_preds[tau][block_slices[bi][0]] = preds
 
     valid_cal = np.isfinite(oof_preds[0.025]) & np.isfinite(oof_preds[0.975])
-    if valid_cal.sum() < 4:
-        # Small-N fallback: single split
-        split_idx = max(4, int(0.7 * n))
-        if split_idx < n:
-            sw_tr = sample_weights[:split_idx] if sample_weights is not None else None
-            for tau in taus:
-                qm = _make_q_model(tau, split_idx)
-                _fit_with_optional_weight(qm, X_all[:split_idx], y_c_all[:split_idx], sw_tr)
-                oof_preds[tau][split_idx:] = qm.predict(X_all[split_idx:])
+    if valid_cal.sum() < 8:
+        # Strict chronological fallback (never random i.i.d. split)
+        order_t = np.argsort(t2_all, kind="mergesort")
+        split_k = max(4, int(0.7 * n))
+        if split_k < n:
+            tr_idx = order_t[:split_k]
+            ca_idx = order_t[split_k:]
+            # Avoid overlapping t1 >= max(t2_train) leakage when possible
+            t2_tr_max = float(np.max(t2_all[tr_idx]))
+            ca_strict = ca_idx[t1_all[ca_idx] >= t2_tr_max]
+            use_ca = ca_strict if len(ca_strict) >= 4 else ca_idx
+            X_tr_fb = X_all[tr_idx]
+            y_tr_fb = y_c_all[tr_idx]
+            sw_tr_fb = sample_weights[tr_idx] if sample_weights is not None else None
+            X_ca_fb = X_all[use_ca]
+            plan_fb = compute_analytics_worker_plan(n_tasks=1, n_rows=len(X_tr_fb), mode="ml_cv")
+
+            def _fit_fb_tau(tau: float) -> Tuple[float, np.ndarray]:
+                qm = _make_q_model(tau, len(X_tr_fb))
+                _fit_with_optional_weight(qm, X_tr_fb, y_tr_fb, sw_tr_fb)
+                return tau, qm.predict(X_ca_fb)
+
+            with scoped_thread_limits(plan_fb.inner_threads):
+                fb_results = [_fit_fb_tau(tau) for tau in taus]
+            for tau, preds in fb_results:
+                oof_preds[tau][use_ca] = preds
             valid_cal = np.isfinite(oof_preds[0.025]) & np.isfinite(oof_preds[0.975])
 
-    def _conformal_quantile(scores: np.ndarray, alpha: float) -> float:
-        m = len(scores)
-        if m == 0:
-            return 0.0
-        level = min(1.0, math.ceil((m + 1) * (1.0 - alpha)) / float(m))
-        return float(np.quantile(scores, level, method="higher") if hasattr(np, "quantile") else np.percentile(scores, level * 100.0))
+    n_cal = int(valid_cal.sum())
+    sigma_w_cal = 0.0
+    if y_w_err_all is not None and len(y_w_err_all) == n:
+        w_valid = y_w_err_all[valid_cal] if n_cal > 0 else y_w_err_all
+        w_valid = w_valid[np.isfinite(w_valid)]
+        if len(w_valid) > 1:
+            sigma_w_cal = float(np.std(w_valid))
 
-    if valid_cal.sum() >= 3:
+    horizon_bins: List[Dict[str, float]] = []
+    if n_cal >= 8:
         yc_cal = y_c_all[valid_cal]
-        e95 = np.maximum(oof_preds[0.025][valid_cal] - yc_cal, yc_cal - oof_preds[0.975][valid_cal])
-        e68 = np.maximum(oof_preds[0.16][valid_cal] - yc_cal, yc_cal - oof_preds[0.84][valid_cal])
-        q95_adj = _conformal_quantile(e95, alpha=0.05)
-        q68_adj = _conformal_quantile(e68, alpha=0.32)
-        in_95 = (yc_cal >= (oof_preds[0.025][valid_cal] - q95_adj)) & (yc_cal <= (oof_preds[0.975][valid_cal] + q95_adj))
-        in_68 = (yc_cal >= (oof_preds[0.16][valid_cal] - q68_adj)) & (yc_cal <= (oof_preds[0.84][valid_cal] + q68_adj))
-        cov_95 = float(np.mean(in_95))
-        cov_68 = float(np.mean(in_68))
-    else:
-        q95_adj, q68_adj = 0.0, 0.0
-        cov_95, cov_68 = 0.95, 0.68
+        dt_cal = dt_all[valid_cal]
+        sw_cal = sample_weights[valid_cal] if sample_weights is not None else None
+        q_mat = np.sort(
+            np.column_stack([oof_preds[tau][valid_cal] for tau in taus]),
+            axis=1,
+        )
+        e95 = np.maximum(q_mat[:, 0] - yc_cal, yc_cal - q_mat[:, 4])
+        e68 = np.maximum(q_mat[:, 1] - yc_cal, yc_cal - q_mat[:, 3])
+        q95_adj = _weighted_conformal_quantile(e95, alpha=0.05, weights=sw_cal)
+        q68_adj = _weighted_conformal_quantile(e68, alpha=0.32, weights=sw_cal)
+        in_95 = (yc_cal >= (q_mat[:, 0] - q95_adj)) & (yc_cal <= (q_mat[:, 4] + q95_adj))
+        in_68 = (yc_cal >= (q_mat[:, 1] - q68_adj)) & (yc_cal <= (q_mat[:, 3] + q68_adj))
+        cov_95 = round(float(np.mean(in_95)), 4)
+        cov_68 = round(float(np.mean(in_68)), 4)
 
-    # Fit final production quantile models on 100% of available samples
-    q_models: Dict[float, HistGradientBoostingRegressor] = {}
-    for tau in taus:
+        # Horizon-stratified residual adjustments (only when each bin has >= 8 samples)
+        uniq_dt = np.sort(np.unique(dt_cal))
+        if len(uniq_dt) >= 2 and n_cal >= 24:
+            n_bins = min(3, max(2, n_cal // 16))
+            edges = np.quantile(dt_cal, np.linspace(0.0, 1.0, n_bins + 1))
+            for bi in range(n_bins):
+                lo, hi = float(edges[bi]), float(edges[bi + 1])
+                bm = (dt_cal >= lo) & (dt_cal <= hi if bi == n_bins - 1 else dt_cal < hi)
+                if int(bm.sum()) >= 8:
+                    sw_b = sw_cal[bm] if sw_cal is not None else None
+                    horizon_bins.append({
+                        "dt_lo": lo,
+                        "dt_hi": hi,
+                        "dt_ref": max(1.0, float(np.median(dt_cal[bm]))),
+                        "q68_adj": _weighted_conformal_quantile(e68[bm], alpha=0.32, weights=sw_b),
+                        "q95_adj": _weighted_conformal_quantile(e95[bm], alpha=0.05, weights=sw_b),
+                        "n": int(bm.sum()),
+                    })
+    else:
+        logger.warning(
+            "Insufficient blocked OOF calibration residuals (n_cal=%d < 8). "
+            "Reporting NaN empirical PI coverage instead of fabricated nominal values.",
+            n_cal,
+        )
+        raw_std = max(1.0, float(np.std(y_c_all)) if n > 1 else 10.0)
+        q68_adj, q95_adj = raw_std, 1.96 * raw_std
+        cov_95, cov_68 = float("nan"), float("nan")
+
+    # Fit final production quantile models on 100% of available samples (capped OpenMP threads; safe against libiomp/vcomp deadlock)
+    plan_final = compute_analytics_worker_plan(n_tasks=1, n_rows=n, mode="ml_cv")
+
+    def _fit_final_tau(tau: float) -> Tuple[float, HistGradientBoostingRegressor]:
         qm = _make_q_model(tau, n)
         _fit_with_optional_weight(qm, X_all, y_c_all, sample_weights)
-        q_models[tau] = qm
+        return tau, qm
+
+    with scoped_thread_limits(plan_final.inner_threads):
+        final_pairs = [_fit_final_tau(tau) for tau in taus]
+    q_models: Dict[float, HistGradientBoostingRegressor] = dict(final_pairs)
 
     return {
         "fitted": True,
         "q_models": q_models,
-        "q68_adj": float(q68_adj),
-        "q95_adj": float(q95_adj),
-        "coverage_68": round(cov_68, 4),
-        "coverage_95": round(cov_95, 4),
-        "dt_cal_max": max(1.0, float(np.max(dt_all))) if len(dt_all) > 0 else 4.0,
-        "n_cal": int(valid_cal.sum()),
+        "q68_adj": float(q68_adj) if math.isfinite(q68_adj) else 0.0,
+        "q95_adj": float(q95_adj) if math.isfinite(q95_adj) else 0.0,
+        "horizon_bins": horizon_bins,
+        "sigma_w_cal": float(sigma_w_cal),
+        "coverage_68": cov_68,
+        "coverage_95": cov_95,
+        "dt_cal_max": dt_max_all,
+        "n_cal": n_cal,
+        "weighted": sample_weights is not None,
+        "spatial_buffer_transects": int(buf),
+        "temporal_blocked": bool(use_temporal_cal),
     }
 
 
@@ -762,203 +1977,576 @@ def _predict_cqr_halfwidths(
     floor_95: float,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
-    Evaluates CQR quantile models at X_fut (clamping tree dt input to dt_cal_max and
-    propagating diffusive growth (dt_fut / dt_cal_max)^0.5 beyond observed spans so
-    intervals grow physically across 2030/2040/2050 without freezing).
-    Returns (median_dc, halfwidth_68_arr, halfwidth_95_arr).
+    Evaluates rearranged CQR quantile models at `X_fut` using horizon-stratified
+    conformal adjustments, combines centerline + width variance for bankline PIs
+    (`sqrt(sigma_C^2 + 0.25 * sigma_W^2)`), and propagates diffusive scaling
+    `(dt_fut / dt_ref)^0.5` beyond observed calibration spans.
     """
     n = len(X_fut)
     dt_cal_max = max(1.0, float(cqr_state.get("dt_cal_max", 4.0)))
     horizon_scale = math.sqrt(float(dt_fut) / dt_cal_max) if dt_fut > dt_cal_max else 1.0
     eff_floor_68 = floor_68 * horizon_scale
     eff_floor_95 = floor_95 * horizon_scale
+    sigma_w = max(0.0, float(cqr_state.get("sigma_w_cal", 0.0)))
+
+    # Select horizon-specific conformal adjustment when available
+    q68_adj = float(cqr_state.get("q68_adj", 0.0))
+    q95_adj = float(cqr_state.get("q95_adj", 0.0))
+    h_bins = cqr_state.get("horizon_bins") or []
+    if h_bins:
+        matched = next((b for b in h_bins if b["dt_lo"] <= dt_fut <= b["dt_hi"]), None)
+        if matched is None:
+            matched = h_bins[0] if dt_fut < h_bins[0]["dt_lo"] else h_bins[-1]
+        if math.isfinite(matched["q68_adj"]) and math.isfinite(matched["q95_adj"]):
+            q68_adj = float(matched["q68_adj"])
+            q95_adj = float(matched["q95_adj"])
 
     if not cqr_state.get("fitted", False):
         scale = math.sqrt(max(0.25, float(dt_fut) / dt_cal_max))
-        h68 = np.full(n, max(eff_floor_68, float(cqr_state["q68_adj"]) * scale), dtype=np.float64)
-        h95 = np.full(n, max(eff_floor_95, float(cqr_state["q95_adj"]) * scale), dtype=np.float64)
+        c68 = max(1.0, q68_adj * scale)
+        c95 = max(2.0, q95_adj * scale)
+        b68 = math.hypot(c68, 0.5 * sigma_w * scale)
+        b95 = math.hypot(c95, 0.5 * 1.96 * sigma_w * scale)
+        h68 = np.broadcast_to(np.maximum(eff_floor_68, b68), (n,)).astype(np.float64, copy=True)
+        h95 = np.broadcast_to(np.maximum(eff_floor_95, np.maximum(h68 * 1.25, b95)), (n,)).astype(np.float64, copy=True)
         return np.zeros(n, dtype=np.float64), h68, h95
 
     X_eval = X_fut.copy()
     if dt_fut > dt_cal_max:
-        X_eval[:, 4] = dt_cal_max
+        X_eval[:, IDX_DT] = dt_cal_max
+        X_eval[:, IDX_VEL_C_X_DT] = X_eval[:, IDX_VEL_C] * dt_cal_max
 
     q_models = cqr_state["q_models"]
-    q025 = q_models[0.025].predict(X_eval)
-    q16 = q_models[0.16].predict(X_eval)
-    q50 = q_models[0.50].predict(X_eval)
-    q84 = q_models[0.84].predict(X_eval)
-    q975 = q_models[0.975].predict(X_eval)
+    taus = (0.025, 0.16, 0.50, 0.84, 0.975)
+    # Quantile rearrangement guarantees q025 <= q16 <= q50 <= q84 <= q975 (zero crossing)
+    q_mat = np.sort(np.column_stack([q_models[tau].predict(X_eval) for tau in taus]), axis=1)
+    q025, q16, q50, q84, q975 = q_mat[:, 0], q_mat[:, 1], q_mat[:, 2], q_mat[:, 3], q_mat[:, 4]
 
-    raw_h68 = np.maximum(0.0, 0.5 * (q84 - q16)) + float(cqr_state["q68_adj"])
-    raw_h95 = np.maximum(0.0, 0.5 * (q975 - q025)) + float(cqr_state["q95_adj"])
-    h68 = np.maximum(eff_floor_68, np.maximum(1.0, raw_h68) * horizon_scale)
-    h95 = np.maximum(eff_floor_95, np.maximum(h68 * 1.25, np.maximum(2.0, raw_h95) * horizon_scale))
+    raw_c68 = np.maximum(1.0, 0.5 * (q84 - q16) + q68_adj) * horizon_scale
+    raw_c95 = np.maximum(2.0, 0.5 * (q975 - q025) + q95_adj) * horizon_scale
+    # Propagate width variance into bankline PI half-widths: sqrt(sigma_C^2 + 0.25 * sigma_W^2)
+    w_term_68 = 0.5 * sigma_w * horizon_scale
+    w_term_95 = 0.5 * 1.96 * sigma_w * horizon_scale
+    h68 = np.maximum(eff_floor_68, np.hypot(raw_c68, w_term_68))
+    h95 = np.maximum(eff_floor_95, np.maximum(h68 * 1.25, np.hypot(raw_c95, w_term_95)))
     return q50, h68, h95
+
+
+def _build_cv_estimator(chosen_model_name: str, n_tr: int, *, n_jobs: int = 1) -> Tuple[Any, Any, bool]:
+    from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
+    from sklearn.linear_model import Ridge
+
+    eff_jobs = max(1, int(n_jobs))
+    key = chosen_model_name
+    if key == RIDGE_MODEL:
+        return Ridge(alpha=10.0), Ridge(alpha=10.0), True
+    if key == RF_MODEL:
+        leaf = max(2, min(10, n_tr // 20))
+        return (
+            RandomForestRegressor(n_estimators=80, max_depth=8, min_samples_leaf=leaf, random_state=42, n_jobs=eff_jobs),
+            RandomForestRegressor(n_estimators=80, max_depth=8, min_samples_leaf=leaf, random_state=42, n_jobs=eff_jobs),
+            False,
+        )
+    if key == MLP_MODEL:
+        return _build_mlp_estimator(n_tr), _build_mlp_estimator(n_tr), True
+    min_leaf = min(30, max(2, n_tr // 8))
+    return (
+        HistGradientBoostingRegressor(
+            learning_rate=0.06, max_iter=200, max_leaf_nodes=15,
+            min_samples_leaf=min_leaf, l2_regularization=10.0,
+            early_stopping=False, random_state=42,
+        ),
+        HistGradientBoostingRegressor(
+            learning_rate=0.06, max_iter=200, max_leaf_nodes=15,
+            min_samples_leaf=min_leaf, l2_regularization=10.0,
+            early_stopping=False, random_state=42,
+        ),
+        False,
+    )
+
+
+def _predict_fold_baseline_arrays(
+    model_name: str,
+    c_init: np.ndarray,
+    w_init: np.ndarray,
+    dt: np.ndarray,
+    hmz_lrr_c: Optional[np.ndarray],
+    X_te: np.ndarray,
+    w_floor_fold: float,
+) -> Tuple[np.ndarray, np.ndarray]:
+    if model_name == ZERO_CHANGE_MODEL:
+        return c_init.copy(), np.maximum(w_floor_fold, w_init)
+    if model_name == VEL_EXTRAP_MODEL:
+        return (
+            c_init + X_te[:, IDX_VEL_C].astype(np.float64, copy=False) * dt,
+            np.maximum(w_floor_fold, w_init + X_te[:, IDX_VEL_W].astype(np.float64, copy=False) * dt),
+        )
+    if model_name == HMZ_MODEL:
+        lrr_c = hmz_lrr_c if hmz_lrr_c is not None else X_te[:, IDX_VEL_C].astype(np.float64, copy=False)
+        return _compute_hmz_predictions(c_init, w_init, dt, lrr_c, w_floor_fold)
+    raise ValueError(f"Unsupported baseline model: {model_name}")
+
+
+def _can_use_thread_pool_ml(chosen_model_name: str) -> bool:
+    """
+    Returns True only when a ThreadPoolExecutor over sklearn estimators will not
+    trigger Windows/Conda dual-OpenMP (`vcomp140.dll` + `libiomp5md.dll`) thread
+    deadlock/thrashing. Single-OpenMP platforms (e.g. Linux conda-forge) parallelize
+    safely; dual-OpenMP or Windows runs serially with capped `OMP_NUM_THREADS`.
+    """
+    import sys
+
+    if chosen_model_name in (HISTGBR_MODEL, CQR_MODEL, EKF_HYBRID_MODEL, RF_MODEL):
+        return False
+    if sys.platform == "win32":
+        return False
+    try:
+        from threadpoolctl import threadpool_info  # type: ignore
+
+        omp_prefixes = {
+            d.get("prefix")
+            for d in threadpool_info()
+            if d.get("user_api") == "openmp"
+        }
+        if len(omp_prefixes) > 1:
+            return False
+    except Exception:
+        pass
+    return True
+
+
+def _compute_multistep_horizon_cv(
+    df_samples: pd.DataFrame,
+    morph_data_res: Dict[str, Any],
+    chosen_model_name: str,
+    *,
+    min_width_m: Optional[float],
+    min_width_ratio: float,
+    use_log_width: bool,
+    sample_weight_mode: str,
+    horizon_targets: Sequence[int] = MULTISTEP_HORIZON_TARGETS,
+) -> pd.DataFrame:
+    """
+    Rolling-origin multi-step horizon evaluation for `h in (1, 3, 5, 10, 15)` years
+    bounded by available historical span. Reports RMSE, MAE, Zero-Change RMSE,
+    and Forecast Skill Score (`1 - MSE_model / MSE_zero_change`).
+    """
+    from sklearn.preprocessing import StandardScaler
+
+    sorted_years = sorted(morph_data_res["years"])
+    t_data = morph_data_res["transects_data"]
+    if len(sorted_years) < 3 or df_samples.empty:
+        return pd.DataFrame()
+
+    # Extract arrays ONCE outside all horizon/origin folds (zero repeated DataFrame copies)
+    X_all = _extract_X_matrix(df_samples, dtype=np.float32)
+    y_c_all = df_samples["y_c"].to_numpy(dtype=np.float32, copy=False)
+    w_col = "y_log_w" if (use_log_width and "y_log_w" in df_samples.columns) else "y_w"
+    y_w_all = df_samples[w_col].to_numpy(dtype=np.float32, copy=False)
+    c1_all = df_samples["c1"].to_numpy(dtype=np.float64, copy=False)
+    c2_all = df_samples["c2"].to_numpy(dtype=np.float64, copy=False)
+    w1_all = df_samples["w1"].to_numpy(dtype=np.float64, copy=False)
+    w2_all = df_samples["w2"].to_numpy(dtype=np.float64, copy=False)
+    dt_vals = df_samples["dt"].to_numpy(dtype=np.float64, copy=False)
+    t1_vals = df_samples["t1"].to_numpy(dtype=np.float64, copy=False)
+    t2_vals = df_samples["t2"].to_numpy(dtype=np.float64, copy=False)
+    tids_all = df_samples["TransectID"].to_numpy(dtype=np.int64, copy=False)
+    hmz_all = (
+        df_samples["hmz_lrr_c"].to_numpy(dtype=np.float64, copy=False)
+        if "hmz_lrr_c" in df_samples.columns
+        else None
+    )
+    sw_all = _compute_sample_weights(df_samples, sample_weight_mode)
+    is_uniform_sw = str(sample_weight_mode or "inverse_dt_overlap").strip().lower() == "uniform"
+
+    # Thread-safe NumPy backing tables for KF evaluation
+    p_c_df = morph_data_res["p_center"]
+    p_w_df = morph_data_res["p_width"]
+    p_c_mat = p_c_df.to_numpy(dtype=np.float64)
+    p_w_mat = p_w_df.to_numpy(dtype=np.float64)
+    tid_to_row = {int(tid): i for i, tid in enumerate(p_c_df.index)}
+    yr_to_col = {yr: j for j, yr in enumerate(p_c_df.columns)}
+
+    dt_max_avail = float(np.max(dt_vals))
+    jobs: List[Tuple[int, float, np.ndarray, np.ndarray]] = []
+    for h_target in horizon_targets:
+        if h_target > dt_max_avail + 0.5:
+            continue
+        tol = max(0.6, 0.25 * float(h_target))
+        h_mask = np.abs(dt_vals - float(h_target)) <= tol
+        if not np.any(h_mask):
+            continue
+        t1_cuts = np.sort(np.unique(t1_vals[h_mask]))
+        if len(t1_cuts) > 5:
+            sel_i = np.linspace(0, len(t1_cuts) - 1, 5, dtype=int)
+            t1_cuts = t1_cuts[sorted(set(sel_i.tolist()))]
+        for t_cut in t1_cuts:
+            tr_mask = t2_vals <= t_cut
+            te_mask = h_mask & (t1_vals == t_cut)
+            if int(tr_mask.sum()) >= 4 and int(te_mask.sum()) >= 2:
+                jobs.append((int(h_target), float(t_cut), tr_mask, te_mask))
+
+    if not jobs:
+        return pd.DataFrame()
+
+    use_thread_pool_h = _can_use_thread_pool_ml(chosen_model_name)
+    plan = compute_analytics_worker_plan(
+        n_tasks=len(jobs) if use_thread_pool_h else 1, n_rows=len(X_all), mode="ml_cv"
+    )
+
+    def _run_horizon_job(job: Tuple[int, float, np.ndarray, np.ndarray]) -> Optional[Tuple[int, float, float, float, float, float, int]]:
+        h_target, t_cut, tr_mask, te_mask = job
+        w_floor_fold = _resolve_min_width_m(min_width_m, min_width_ratio, w1_all[tr_mask])
+        X_te = X_all[te_mask]
+        c_true = c2_all[te_mask]
+        w_true = w2_all[te_mask]
+        c_init = c1_all[te_mask]
+        w_init = w1_all[te_mask]
+        dt_te = dt_vals[te_mask]
+        tids_te = tids_all[te_mask]
+
+        if chosen_model_name in BASELINE_MODEL_SET:
+            hmz_te = hmz_all[te_mask] if hmz_all is not None else None
+            c_pred, w_pred = _predict_fold_baseline_arrays(
+                chosen_model_name, c_init, w_init, dt_te, hmz_te, X_te, w_floor_fold
+            )
+        elif chosen_model_name == KF_MODEL:
+            hist_yrs = [yr for yr in sorted_years if float(yr) <= t_cut]
+            hist_cols = [yr_to_col[yr] for yr in hist_yrs if yr in yr_to_col]
+            kf_c = KinematicKalmanFilter(q_var=None, r_var=400.0)
+            kf_w = KinematicKalmanFilter(q_var=None, r_var=1600.0)
+            cp_list, wp_list = [], []
+            for j, tid in enumerate(tids_te):
+                tid_i = int(tid)
+                r_c = _get_uncy_series(morph_data_res, tid_i, hist_yrs)
+                r_w = [4.0 * r for r in r_c]
+                r_idx = tid_to_row[tid_i]
+                mc = p_c_mat[r_idx, hist_cols]
+                mw = p_w_mat[r_idx, hist_cols]
+                cp, _, _ = kf_c.filter_and_forecast(hist_yrs, mc, float(dt_te[j]), r_vars=r_c)
+                wp, _, _ = kf_w.filter_and_forecast(hist_yrs, mw, float(dt_te[j]), r_vars=r_w)
+                cp_list.append(cp)
+                wp_list.append(max(w_floor_fold, wp))
+            c_pred = np.asarray(cp_list, dtype=np.float64)
+            w_pred = np.asarray(wp_list, dtype=np.float64)
+        else:
+            X_tr = X_all[tr_mask]
+            y_c_tr = y_c_all[tr_mask]
+            y_w_tr = y_w_all[tr_mask]
+            if is_uniform_sw:
+                sw = np.ones(len(X_tr), dtype=np.float64)
+            else:
+                sw_raw = sw_all[tr_mask]
+                sw_mean = float(np.mean(sw_raw))
+                sw = (sw_raw / sw_mean) if sw_mean > 0.0 else np.ones(len(X_tr), dtype=np.float64)
+            m_c, m_w, need_scale = _build_cv_estimator(
+                chosen_model_name, len(X_tr), n_jobs=plan.inner_threads
+            )
+            if need_scale:
+                sc = StandardScaler()
+                X_tr_u = sc.fit_transform(X_tr)
+                X_te_u = sc.transform(X_te)
+            else:
+                X_tr_u, X_te_u = X_tr, X_te
+            if chosen_model_name == RIDGE_MODEL:
+                grp = tids_all[tr_mask]
+                m_c = _fit_blocked_ridge(X_tr_u, y_c_tr, sw, grp)
+                m_w = _fit_blocked_ridge(X_tr_u, y_w_tr, sw, grp)
+            else:
+                _fit_with_optional_weight(m_c, X_tr_u, y_c_tr, sw)
+                _fit_with_optional_weight(m_w, X_tr_u, y_w_tr, sw)
+            c_pred = c_init + m_c.predict(X_te_u)
+            w_pred = _reconstruct_width(w_init, m_w.predict(X_te_u), w_floor_fold, use_log_width)
+
+        bm = _compute_bilateral_metrics(c_true, w_true, c_pred, w_pred, tids_te, t_data)
+        rmse_z = math.sqrt(float(np.mean((c_true - c_init) ** 2)))
+        if math.isfinite(bm["Centerline_RMSE_m"]):
+            return (
+                h_target,
+                bm["Centerline_RMSE_m"],
+                bm["Centerline_MAE_m"],
+                rmse_z,
+                bm["Bankline_Mean_Error_m"],
+                float(np.mean(dt_te)),
+                int(len(c_true)),
+            )
+        return None
+
+    with scoped_thread_limits(plan.inner_threads):
+        if use_thread_pool_h and plan.outer_workers > 1 and len(jobs) > 1:
+            with ThreadPoolExecutor(max_workers=plan.outer_workers) as pool:
+                job_results = list(pool.map(_run_horizon_job, jobs))
+        else:
+            job_results = [_run_horizon_job(j) for j in jobs]
+
+    grouped_res: Dict[int, List[Tuple[float, float, float, float, float, int]]] = {}
+    for res in job_results:
+        if res is not None:
+            ht = res[0]
+            grouped_res.setdefault(ht, []).append(res[1:])
+
+    rows: List[Dict[str, Any]] = []
+    for h_target in horizon_targets:
+        items = grouped_res.get(int(h_target))
+        if not items:
+            continue
+        fold_rmses = [it[0] for it in items]
+        fold_maes = [it[1] for it in items]
+        fold_zero_rmses = [it[2] for it in items]
+        fold_bank_errs = [it[3] for it in items]
+        fold_dts = [it[4] for it in items]
+        total_te_n = sum(it[5] for it in items)
+        mean_rmse = float(np.mean(fold_rmses))
+        mean_zero = float(np.mean(fold_zero_rmses))
+        skill = 1.0 - ((mean_rmse ** 2) / (mean_zero ** 2)) if mean_zero > 1e-9 else 0.0
+        rows.append({
+            "Horizon_Target_yr": int(h_target),
+            "Mean_dt_yr": round(float(np.mean(fold_dts)), 2),
+            "N_Folds": len(fold_rmses),
+            "N_Samples": int(total_te_n),
+            "Centerline_RMSE_m": round(mean_rmse, 2),
+            "Centerline_RMSE_Std_m": round(float(np.std(fold_rmses)), 2),
+            "Centerline_MAE_m": round(float(np.mean(fold_maes)), 2),
+            "ZeroChange_RMSE_m": round(mean_zero, 2),
+            "Skill_Score_vs_ZeroChange": round(skill, 4),
+            "Bankline_Mean_Error_m": round(float(np.mean(fold_bank_errs)), 2),
+        })
+
+    return pd.DataFrame(rows)
 
 
 def run_spatiotemporal_cv(
     df_samples: pd.DataFrame,
     morph_data_res: Dict[str, Any],
     *,
-    chosen_model_name: str = "Gradient Boosting (HistGBR)",
+    chosen_model_name: str = HISTGBR_MODEL,
     min_width_m: Optional[float] = None,
     min_width_ratio: float = 0.10,
     use_log_width: bool = True,
     sample_weight_mode: str = "inverse_dt_overlap",
     spatial_cv_folds: int = 5,
     spatial_buffer_transects: int = 5,
+    max_temporal_folds: Optional[int] = 8,
 ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
     """
     Executes mandatory Spatio-Temporal Blocked Cross-Validation:
-      1. Spatial Block CV: contiguous reach blocks along `sorted_tids` with a
-         spatial buffer gap (>= `spatial_buffer_transects`) to sever spatial lag leakage.
-      2. Rolling-Origin Temporal CV: expanding-window `t2 <= t_cut -> (t_cut -> t_next)`.
+      1. Spatial Block CV: contiguous reach blocks along `sorted_tids` with
+         width-scaled physical buffer gap `max(spatial_buffer_transects, ceil(5*W/spacing))`.
+      2. Rolling-Origin Temporal CV: expanding-window `t2 <= t_cut -> (t_cut -> t_next)`,
+         evenly strided to `max_temporal_folds` (default `8`) to bound runtime on
+         multi-decade histories while spanning the full record.
       3. Spatio-Temporal Blocked CV: simultaneous spatial block + buffer + temporal split.
     """
-    from sklearn.compose import TransformedTargetRegressor
-    from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
-    from sklearn.linear_model import Ridge, RidgeCV
-    from sklearn.neural_network import MLPRegressor
     from sklearn.preprocessing import StandardScaler
 
+    chosen_model_name = resolve_model_name(chosen_model_name)
     sorted_tids = list(morph_data_res["sorted_tids"])
     sorted_years = sorted(morph_data_res["years"])
     t_data = morph_data_res["transects_data"]
     n_t = len(sorted_tids)
-    w_curr_arr = morph_data_res.get("w_curr_arr", df_samples["w1"].to_numpy(dtype=np.float64))
-    w_floor = _resolve_min_width_m(min_width_m, min_width_ratio, w_curr_arr)
+    spacing_m = _estimate_transect_spacing_m(t_data, sorted_tids)
+    w_ref = df_samples["w1"].to_numpy(dtype=np.float64, copy=False) if "w1" in df_samples.columns else np.array([50.0])
 
-    def _build_est(n_tr: int) -> Tuple[Any, Any, bool]:
-        key = chosen_model_name
-        if key == "Ridge Regression":
-            m_c = RidgeCV(alphas=(1.0, 10.0, 100.0, 500.0)) if n_tr >= 8 else Ridge(alpha=10.0)
-            m_w = RidgeCV(alphas=(1.0, 10.0, 100.0, 500.0)) if n_tr >= 8 else Ridge(alpha=10.0)
-            return m_c, m_w, True
-        if key == "Random Forest":
-            leaf = max(2, min(10, n_tr // 20))
-            return (
-                RandomForestRegressor(n_estimators=80, max_depth=8, min_samples_leaf=leaf, random_state=42, n_jobs=-1),
-                RandomForestRegressor(n_estimators=80, max_depth=8, min_samples_leaf=leaf, random_state=42, n_jobs=-1),
-                False,
-            )
-        if key == "Multi-Layer Perceptron (MLP)":
-            return (
-                TransformedTargetRegressor(
-                    regressor=MLPRegressor(
-                        hidden_layer_sizes=(64, 32), alpha=1.0, max_iter=350,
-                        early_stopping=n_tr >= 150, random_state=42,
-                    ),
-                    transformer=StandardScaler(),
-                ),
-                TransformedTargetRegressor(
-                    regressor=MLPRegressor(
-                        hidden_layer_sizes=(64, 32), alpha=1.0, max_iter=350,
-                        early_stopping=n_tr >= 150, random_state=42,
-                    ),
-                    transformer=StandardScaler(),
-                ),
-                True,
-            )
-        min_leaf = min(30, max(2, n_tr // 8))
-        return (
-            HistGradientBoostingRegressor(learning_rate=0.06, max_iter=200, max_leaf_nodes=15, min_samples_leaf=min_leaf, l2_regularization=10.0, random_state=42),
-            HistGradientBoostingRegressor(learning_rate=0.06, max_iter=200, max_leaf_nodes=15, min_samples_leaf=min_leaf, l2_regularization=10.0, random_state=42),
-            False,
-        )
-
-    def _eval_fold(cv_axis: str, fold_lbl: str, df_tr: pd.DataFrame, df_te: pd.DataFrame) -> Optional[Dict[str, Any]]:
-        if len(df_tr) < 4 or len(df_te) < 2:
-            return None
-        X_tr = np.nan_to_num(np.array(list(df_tr["X"]), dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
-        X_te = np.nan_to_num(np.array(list(df_te["X"]), dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
-        y_c_tr = df_tr["y_c"].to_numpy(dtype=np.float64)
-        w_col = "y_log_w" if use_log_width else "y_w"
-        y_w_tr = df_tr[w_col].to_numpy(dtype=np.float64)
-        sw = _compute_sample_weights(df_tr, sample_weight_mode)
-
-        m_c, m_w, need_scale = _build_est(len(X_tr))
-        if need_scale:
-            sc = StandardScaler()
-            X_tr_u = sc.fit_transform(X_tr)
-            X_te_u = sc.transform(X_te)
-        else:
-            X_tr_u, X_te_u = X_tr, X_te
-
-        _fit_with_optional_weight(m_c, X_tr_u, y_c_tr, sw)
-        _fit_with_optional_weight(m_w, X_tr_u, y_w_tr, sw)
-
-        c_init = df_te["c1"].to_numpy(dtype=np.float64)
-        w_init = df_te["w1"].to_numpy(dtype=np.float64)
-        c_true = df_te["c2"].to_numpy(dtype=np.float64)
-        w_true = df_te["w2"].to_numpy(dtype=np.float64)
-        c_pred = c_init + m_c.predict(X_te_u)
-        w_pred = _reconstruct_width(w_init, m_w.predict(X_te_u), w_floor, use_log_width)
-
-        metrics = _compute_bilateral_metrics(c_true, w_true, c_pred, w_pred, df_te["TransectID"].to_numpy(), t_data)
-        return {
-            "CV_Axis": cv_axis,
-            "Fold": fold_lbl,
-            "Train_N": int(len(df_tr)),
-            "Test_N": int(len(df_te)),
-            **metrics,
-        }
-
-    cv_rows: List[Dict[str, Any]] = []
     n_folds = min(max(2, int(spatial_cv_folds)), max(2, n_t // 4)) if n_t >= 8 else 2
-    buf_gap = int(spatial_buffer_transects) if n_t >= 25 else max(1, min(int(spatial_buffer_transects), n_t // 8))
+    buf_gap, phys_buf_target = _compute_effective_spatial_buffer(
+        spatial_buffer_transects, n_t, n_folds, spacing_m, w_ref
+    )
 
-    # 1. Spatial Block CV (with >= buf_gap transect buffer around held-out block)
+    # Extract arrays ONCE across all CV folds (eliminates per-fold DataFrame slicing & copy storms)
+    X_all = _extract_X_matrix(df_samples, dtype=np.float32)
+    y_c_all = df_samples["y_c"].to_numpy(dtype=np.float32, copy=False)
+    w_col = "y_log_w" if (use_log_width and "y_log_w" in df_samples.columns) else "y_w"
+    y_w_all = df_samples[w_col].to_numpy(dtype=np.float32, copy=False)
+    c1_all = df_samples["c1"].to_numpy(dtype=np.float64, copy=False)
+    c2_all = df_samples["c2"].to_numpy(dtype=np.float64, copy=False)
+    w1_all = df_samples["w1"].to_numpy(dtype=np.float64, copy=False)
+    w2_all = df_samples["w2"].to_numpy(dtype=np.float64, copy=False)
+    dt_all = df_samples["dt"].to_numpy(dtype=np.float64, copy=False)
+    t1_all = df_samples["t1"].to_numpy(dtype=np.float64, copy=False)
+    t2_all = df_samples["t2"].to_numpy(dtype=np.float64, copy=False)
+    tids_all = df_samples["TransectID"].to_numpy(dtype=np.int64, copy=False)
+    span_all = df_samples["span_steps"].to_numpy(copy=False) if "span_steps" in df_samples.columns else None
+    hmz_all = (
+        df_samples["hmz_lrr_c"].to_numpy(dtype=np.float64, copy=False)
+        if "hmz_lrr_c" in df_samples.columns
+        else None
+    )
+    sw_all = _compute_sample_weights(df_samples, sample_weight_mode)
+    is_uniform_sw = str(sample_weight_mode or "inverse_dt_overlap").strip().lower() == "uniform"
+
+    # Integer position mapping for O(N) spatial block masking (avoids Python set .isin)
+    tid_to_pos = {int(tid): idx for idx, tid in enumerate(sorted_tids)}
+    pos_arr = np.array([tid_to_pos.get(int(t), -1) for t in tids_all], dtype=np.int64)
+
+    p_c_df = morph_data_res["p_center"]
+    p_w_df = morph_data_res["p_width"]
+    p_c_mat = p_c_df.to_numpy(dtype=np.float64)
+    p_w_mat = p_w_df.to_numpy(dtype=np.float64)
+    tid_to_row = {int(tid): i for i, tid in enumerate(p_c_df.index)}
+    yr_to_col = {yr: j for j, yr in enumerate(p_c_df.columns)}
+
+    fold_specs: List[Tuple[str, str, np.ndarray, np.ndarray]] = []
+
+    # 1. Spatial Block CV (with width-scaled physical buffer gap)
     block_edges = np.linspace(0, n_t, n_folds + 1, dtype=int)
     for f_idx in range(n_folds):
         i0, i1 = int(block_edges[f_idx]), int(block_edges[f_idx + 1])
         if i1 <= i0:
             continue
-        test_tids = set(sorted_tids[i0:i1])
         buf_lo, buf_hi = max(0, i0 - buf_gap), min(n_t, i1 + buf_gap)
-        excl_tids = set(sorted_tids[buf_lo:buf_hi])
-        df_tr = df_samples[~df_samples["TransectID"].isin(excl_tids)]
-        df_te = df_samples[df_samples["TransectID"].isin(test_tids)]
-        # Evaluate on single-step intervals if available to avoid duplicate horizon weight
-        if "span_steps" in df_te.columns and (df_te["span_steps"] == 1).any():
-            df_te = df_te[df_te["span_steps"] == 1]
-        row = _eval_fold("Spatial_Block_CV", f"Block_{f_idx + 1} (gap={buf_gap})", df_tr, df_te)
-        if row:
-            cv_rows.append(row)
+        tr_mask = ~((pos_arr >= buf_lo) & (pos_arr < buf_hi))
+        te_mask = (pos_arr >= i0) & (pos_arr < i1)
+        if span_all is not None:
+            te_span1 = te_mask & (span_all == 1)
+            if np.any(te_span1):
+                te_mask = te_span1
+        fold_specs.append(("Spatial_Block_CV", f"Block_{f_idx + 1} (gap={buf_gap})", tr_mask, te_mask))
 
-    # 2. Rolling-Origin Temporal CV
+    # 2. Rolling-Origin Temporal CV (filter empty early origins before striding to max_temporal_folds)
     if len(sorted_years) >= 3:
-        for k in range(1, len(sorted_years) - 1):
+        k_vals = [
+            k for k in range(1, len(sorted_years) - 1)
+            if int((t2_all <= float(sorted_years[k])).sum()) >= 4
+        ]
+        if max_temporal_folds is not None and max_temporal_folds > 0 and len(k_vals) > int(max_temporal_folds):
+            sel_i = np.linspace(0, len(k_vals) - 1, int(max_temporal_folds), dtype=int)
+            k_vals = [k_vals[idx] for idx in sorted(set(sel_i.tolist()))]
+        for k in k_vals:
             t_cut = sorted_years[k]
             t_next = sorted_years[k + 1]
-            df_tr = df_samples[df_samples["t2"] <= t_cut]
-            df_te = df_samples[(df_samples["t1"] == t_cut) & (df_samples["t2"] == t_next)]
-            if df_te.empty:
-                df_te = df_samples[df_samples["t2"] == t_next]
-            row = _eval_fold("Rolling_Temporal_CV", f"{t_cut}->{t_next}", df_tr, df_te)
-            if row:
-                cv_rows.append(row)
+            tr_mask = t2_all <= float(t_cut)
+            te_mask = (t1_all == float(t_cut)) & (t2_all == float(t_next))
+            if not np.any(te_mask):
+                te_mask = t2_all == float(t_next)
+            fold_specs.append(("Rolling_Temporal_CV", f"{t_cut}->{t_next}", tr_mask, te_mask))
 
-        # 3. Spatio-Temporal Blocked CV (leave reach block + buffer AND future horizon out)
+        # 3. Spatio-Temporal Blocked CV
         t_cut = sorted_years[-2]
         t_next = sorted_years[-1]
         for f_idx in range(n_folds):
             i0, i1 = int(block_edges[f_idx]), int(block_edges[f_idx + 1])
             if i1 <= i0:
                 continue
-            test_tids = set(sorted_tids[i0:i1])
             buf_lo, buf_hi = max(0, i0 - buf_gap), min(n_t, i1 + buf_gap)
-            excl_tids = set(sorted_tids[buf_lo:buf_hi])
-            df_tr = df_samples[(df_samples["t2"] <= t_cut) & (~df_samples["TransectID"].isin(excl_tids))]
-            df_te = df_samples[(df_samples["t1"] == t_cut) & (df_samples["t2"] == t_next) & (df_samples["TransectID"].isin(test_tids))]
-            if df_te.empty:
-                df_te = df_samples[(df_samples["t2"] == t_next) & (df_samples["TransectID"].isin(test_tids))]
-            row = _eval_fold("SpatioTemporal_Block_CV", f"Block_{f_idx + 1}@{t_cut}->{t_next}", df_tr, df_te)
-            if row:
-                cv_rows.append(row)
+            in_buf = (pos_arr >= buf_lo) & (pos_arr < buf_hi)
+            in_blk = (pos_arr >= i0) & (pos_arr < i1)
+            tr_mask = (t2_all <= float(t_cut)) & (~in_buf)
+            te_mask = (t1_all == float(t_cut)) & (t2_all == float(t_next)) & in_blk
+            if not np.any(te_mask):
+                te_mask = (t2_all == float(t_next)) & in_blk
+            fold_specs.append(("SpatioTemporal_Block_CV", f"Block_{f_idx + 1}@{t_cut}->{t_next}", tr_mask, te_mask))
 
+    use_thread_pool_cv = _can_use_thread_pool_ml(chosen_model_name)
+    plan = compute_analytics_worker_plan(
+        n_tasks=max(1, len(fold_specs)) if use_thread_pool_cv else 1, n_rows=len(X_all), mode="ml_cv"
+    )
+
+    def _eval_fold_spec(spec: Tuple[str, str, np.ndarray, np.ndarray]) -> Optional[Dict[str, Any]]:
+        cv_axis, fold_lbl, tr_mask, te_mask = spec
+        n_tr = int(tr_mask.sum())
+        n_te = int(te_mask.sum())
+        if n_tr < 4 or n_te < 2:
+            return None
+        # Compute w_floor strictly inside train fold (zero look-ahead)
+        w_floor_fold = _resolve_min_width_m(min_width_m, min_width_ratio, w1_all[tr_mask])
+        X_te = X_all[te_mask]
+        c_init = c1_all[te_mask]
+        w_init = w1_all[te_mask]
+        c_true = c2_all[te_mask]
+        w_true = w2_all[te_mask]
+        dt_te = dt_all[te_mask]
+        tids_te = tids_all[te_mask]
+
+        if chosen_model_name in BASELINE_MODEL_SET:
+            hmz_te = hmz_all[te_mask] if hmz_all is not None else None
+            c_pred, w_pred = _predict_fold_baseline_arrays(
+                chosen_model_name, c_init, w_init, dt_te, hmz_te, X_te, w_floor_fold
+            )
+        elif chosen_model_name == KF_MODEL:
+            c_pred = np.zeros(n_te, dtype=np.float64)
+            w_pred = np.zeros(n_te, dtype=np.float64)
+            kf_c = KinematicKalmanFilter(q_var=None, r_var=400.0)
+            kf_w = KinematicKalmanFilter(q_var=None, r_var=1600.0)
+            t1_te = t1_all[te_mask]
+            for j in range(n_te):
+                tid_i = int(tids_te[j])
+                h_yrs = [yr for yr in sorted_years if float(yr) <= t1_te[j]] or sorted_years[:1]
+                h_cols = [yr_to_col[yr] for yr in h_yrs if yr in yr_to_col]
+                r_c = _get_uncy_series(morph_data_res, tid_i, h_yrs)
+                r_w = [4.0 * r for r in r_c]
+                r_idx = tid_to_row[tid_i]
+                mc = p_c_mat[r_idx, h_cols]
+                mw = p_w_mat[r_idx, h_cols]
+                cp, _, _ = kf_c.filter_and_forecast(h_yrs, mc, float(dt_te[j]), r_vars=r_c)
+                wp, _, _ = kf_w.filter_and_forecast(h_yrs, mw, float(dt_te[j]), r_vars=r_w)
+                c_pred[j] = cp
+                w_pred[j] = max(w_floor_fold, wp)
+        else:
+            X_tr = X_all[tr_mask]
+            y_c_tr = y_c_all[tr_mask]
+            y_w_tr = y_w_all[tr_mask]
+            if is_uniform_sw:
+                sw = np.ones(n_tr, dtype=np.float64)
+            else:
+                sw_raw = sw_all[tr_mask]
+                sw_mean = float(np.mean(sw_raw))
+                sw = (sw_raw / sw_mean) if sw_mean > 0.0 else np.ones(n_tr, dtype=np.float64)
+            m_c, m_w, need_scale = _build_cv_estimator(
+                chosen_model_name, n_tr, n_jobs=plan.inner_threads
+            )
+            if need_scale:
+                sc = StandardScaler()
+                X_tr_u = sc.fit_transform(X_tr)
+                X_te_u = sc.transform(X_te)
+            else:
+                X_tr_u, X_te_u = X_tr, X_te
+
+            if chosen_model_name == RIDGE_MODEL:
+                grp = tids_all[tr_mask]
+                m_c = _fit_blocked_ridge(X_tr_u, y_c_tr, sw, grp)
+                m_w = _fit_blocked_ridge(X_tr_u, y_w_tr, sw, grp)
+            else:
+                _fit_with_optional_weight(m_c, X_tr_u, y_c_tr, sw)
+                _fit_with_optional_weight(m_w, X_tr_u, y_w_tr, sw)
+
+            c_pred = c_init + m_c.predict(X_te_u)
+            w_pred = _reconstruct_width(w_init, m_w.predict(X_te_u), w_floor_fold, use_log_width)
+
+        ep_arr = t2_all[te_mask]
+        metrics = _compute_bilateral_metrics(
+            c_true, w_true, c_pred, w_pred, tids_te, t_data, epochs=ep_arr
+        )
+        zero_rmse = math.sqrt(float(np.mean((c_true - c_init) ** 2)))
+        skill_z = (
+            1.0 - ((metrics["Centerline_RMSE_m"] ** 2) / (zero_rmse ** 2))
+            if (math.isfinite(metrics["Centerline_RMSE_m"]) and zero_rmse > 1e-9)
+            else 0.0
+        )
+        return {
+            "CV_Axis": cv_axis,
+            "Fold": fold_lbl,
+            "Train_N": n_tr,
+            "Test_N": n_te,
+            "ZeroChange_RMSE_m": round(zero_rmse, 2),
+            "Skill_Score_vs_ZeroChange": round(skill_z, 4),
+            **metrics,
+        }
+
+    with scoped_thread_limits(plan.inner_threads):
+        if use_thread_pool_cv and plan.outer_workers > 1 and len(fold_specs) > 1:
+            with ThreadPoolExecutor(max_workers=plan.outer_workers) as pool:
+                raw_rows = list(pool.map(_eval_fold_spec, fold_specs))
+        else:
+            raw_rows = [_eval_fold_spec(sp) for sp in fold_specs]
+
+    cv_rows = [r for r in raw_rows if r is not None]
     df_cv = pd.DataFrame(cv_rows)
-    summary: Dict[str, Any] = {"spatial_buffer_transects": buf_gap, "spatial_cv_folds": n_folds}
+    summary: Dict[str, Any] = {
+        "spatial_buffer_transects": int(buf_gap),
+        "physical_buffer_target_transects": int(phys_buf_target),
+        "transect_spacing_median_m": round(spacing_m, 2),
+        "spatial_cv_folds": int(n_folds),
+    }
     for axis_key, out_key in (
         ("Spatial_Block_CV", "spatial_block_cv_rmse_c"),
         ("Rolling_Temporal_CV", "rolling_temporal_cv_rmse_c"),
@@ -967,6 +2555,9 @@ def run_spatiotemporal_cv(
         if not df_cv.empty and (df_cv["CV_Axis"] == axis_key).any():
             sub = df_cv[df_cv["CV_Axis"] == axis_key]
             summary[out_key] = round(float(sub["Centerline_RMSE_m"].mean()), 2)
+            summary[f"{out_key}_std"] = round(float(sub["Centerline_RMSE_m"].std(ddof=0)), 2)
+            summary[f"{out_key}_zero_change"] = round(float(sub["ZeroChange_RMSE_m"].mean()), 2)
+            summary[f"{out_key}_skill"] = round(float(sub["Skill_Score_vs_ZeroChange"].mean()), 4)
             summary[f"{out_key}_bank_err"] = round(float(sub["Bankline_Mean_Error_m"].mean()), 2)
             summary[f"{out_key}_iou"] = round(float(sub["Polygon_IoU"].mean()), 4)
     return df_cv, summary
@@ -975,7 +2566,7 @@ def run_spatiotemporal_cv(
 def train_and_benchmark(
     df_samples: pd.DataFrame,
     morph_data_res: Dict[str, Any],
-    chosen_model_name: str = "Gradient Boosting (HistGBR)",
+    chosen_model_name: str = HISTGBR_MODEL,
     *,
     min_width_m: Optional[float] = None,
     min_width_ratio: float = 0.10,
@@ -984,37 +2575,46 @@ def train_and_benchmark(
     spatial_cv_folds: int = 5,
     spatial_buffer_transects: int = 5,
     include_extended_models: bool = False,
+    max_temporal_folds: Optional[int] = 8,
 ) -> Dict[str, Any]:
-    """Executes the comparative hindcast benchmark, Spatio-Temporal CV, CQR calibration, and fits production model."""
+    """
+    Executes the 8-model (10 with extended) comparative hindcast benchmark,
+    multi-step Spatio-Temporal CV, non-exchangeable CQR calibration, and fits
+    the exact requested production model (never silently substituting HistGBR).
+    """
+    chosen_model_name = resolve_model_name(chosen_model_name)
+
     if df_samples.empty:
         raise ValueError("No multi-epoch training samples available for forecasting.")
+
+    def _finite_col(col_name: str) -> np.ndarray:
+        col = df_samples[col_name]
+        if pd.api.types.is_numeric_dtype(col):
+            return np.isfinite(col.to_numpy(copy=False))
+        return np.isfinite(pd.to_numeric(col, errors="coerce").to_numpy(dtype=np.float64))
+
     finite_sample_mask = (
-        np.isfinite(pd.to_numeric(df_samples["y_c"], errors="coerce"))
-        & np.isfinite(pd.to_numeric(df_samples["y_w"], errors="coerce"))
-        & np.isfinite(pd.to_numeric(df_samples["c1"], errors="coerce"))
-        & np.isfinite(pd.to_numeric(df_samples["c2"], errors="coerce"))
-        & np.isfinite(pd.to_numeric(df_samples["w1"], errors="coerce"))
-        & np.isfinite(pd.to_numeric(df_samples["w2"], errors="coerce"))
-        & np.isfinite(pd.to_numeric(df_samples["dt"], errors="coerce"))
+        _finite_col("y_c")
+        & _finite_col("y_w")
+        & _finite_col("c1")
+        & _finite_col("c2")
+        & _finite_col("w1")
+        & _finite_col("w2")
+        & _finite_col("dt")
     )
     if not finite_sample_mask.all():
         df_samples = df_samples[finite_sample_mask].reset_index(drop=True)
     if df_samples.empty:
         raise ValueError("No finite multi-epoch training samples available after filtering NaN rows.")
 
-    w_curr_ref = morph_data_res.get("w_curr_arr", df_samples["w1"].to_numpy(dtype=np.float64))
-    w_floor = _resolve_min_width_m(min_width_m, min_width_ratio, w_curr_ref)
-
     try:
-        from sklearn.compose import TransformedTargetRegressor
         from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
         from sklearn.inspection import permutation_importance
-        from sklearn.linear_model import Ridge, RidgeCV
-        from sklearn.neural_network import MLPRegressor
+        from sklearn.linear_model import Ridge
         from sklearn.preprocessing import StandardScaler
     except ImportError as exc:
         raise ImportError(
-            "Tool 5 (`forecast_migration`) requires scikit-learn. Install via `pip install river-analysis[ml]`."
+            "Tool 3.1 (`forecast_migration`) requires scikit-learn. Install via `pip install river-analysis[ml]`."
         ) from exc
 
     sorted_years = sorted(morph_data_res["years"])
@@ -1042,18 +2642,31 @@ def train_and_benchmark(
     df_train = df_samples[train_mask]
     df_test = df_samples[test_mask]
 
-    X_train = np.nan_to_num(np.array(list(df_train["X"]), dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
-    y_c_train = df_train["y_c"].to_numpy(dtype=np.float64)
-    w_target_col = "y_log_w" if (use_log_width and "y_log_w" in df_train.columns) else "y_w"
-    y_w_train = df_train[w_target_col].to_numpy(dtype=np.float64)
-    sw_train = _compute_sample_weights(df_train, sample_weight_mode)
+    # Compute w_floor strictly inside the training split (zero holdout look-ahead)
+    w_floor_train = _resolve_min_width_m(min_width_m, min_width_ratio, df_train["w1"].to_numpy(dtype=np.float64))
+    w_floor_full = _resolve_min_width_m(min_width_m, min_width_ratio, df_samples["w1"].to_numpy(dtype=np.float64))
 
-    X_test = np.nan_to_num(np.array(list(df_test["X"]), dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
-    c_true_test = df_test["c2"].to_numpy(dtype=np.float64)
-    w_true_test = df_test["w2"].to_numpy(dtype=np.float64)
-    c_init_test = df_test["c1"].to_numpy(dtype=np.float64)
-    w_init_test = df_test["w1"].to_numpy(dtype=np.float64)
-    dt_test = df_test["dt"].to_numpy(dtype=np.float64)
+    X_train = _extract_X_matrix(df_train, dtype=np.float32)
+    y_c_train = df_train["y_c"].to_numpy(dtype=np.float32, copy=False)
+    w_target_col = "y_log_w" if (use_log_width and "y_log_w" in df_train.columns) else "y_w"
+    y_w_train = df_train[w_target_col].to_numpy(dtype=np.float32, copy=False)
+    sw_train = _compute_sample_weights(df_train, sample_weight_mode)
+    grp_train = df_train["TransectID"].to_numpy(dtype=np.int64, copy=False)
+
+    X_test = _extract_X_matrix(df_test, dtype=np.float32)
+    c_true_test = df_test["c2"].to_numpy(dtype=np.float64, copy=False)
+    w_true_test = df_test["w2"].to_numpy(dtype=np.float64, copy=False)
+    c_init_test = df_test["c1"].to_numpy(dtype=np.float64, copy=False)
+    w_init_test = df_test["w1"].to_numpy(dtype=np.float64, copy=False)
+    dt_test = df_test["dt"].to_numpy(dtype=np.float64, copy=False)
+    lrr_c_test = (
+        df_test["hmz_lrr_c"].to_numpy(dtype=np.float64, copy=False)
+        if "hmz_lrr_c" in df_test.columns
+        else X_test[:, IDX_VEL_C].astype(np.float64, copy=False)
+    )
+
+    plan_bench = compute_analytics_worker_plan(n_tasks=1, n_rows=len(X_train), mode="ml_cv")
+    bench_jobs = max(1, int(plan_bench.inner_threads))
 
     scaler = StandardScaler()
     X_train_scaled = scaler.fit_transform(X_train)
@@ -1061,89 +2674,92 @@ def train_and_benchmark(
 
     min_leaf = min(30, max(2, len(X_train) // 8))
     rf_leaf = max(2, min(10, len(X_train) // 20))
+
     models: Dict[str, Dict[str, Any]] = {
-        "Persistence (Velocity Extrapolation)": {
+        ZERO_CHANGE_MODEL: {
             "type": "baseline",
-            "predict": lambda X, c_init, dt: (c_init + X[:, 2] * dt, np.maximum(w_floor, X[:, 1] + X[:, 3] * dt)),
+            "predict": lambda X, c_init, w_init, dt: (c_init.copy(), np.maximum(w_floor_train, w_init)),
         },
-        "Ridge Regression": {
-            "type": "sklearn",
-            "model_c": RidgeCV(alphas=(1.0, 10.0, 100.0, 500.0)) if len(X_train) >= 8 else Ridge(alpha=10.0),
-            "model_w": RidgeCV(alphas=(1.0, 10.0, 100.0, 500.0)) if len(X_train) >= 8 else Ridge(alpha=10.0),
+        VEL_EXTRAP_MODEL: {
+            "type": "baseline",
+            "predict": lambda X, c_init, w_init, dt: (
+                c_init + X[:, IDX_VEL_C].astype(np.float64, copy=False) * dt,
+                np.maximum(w_floor_train, w_init + X[:, IDX_VEL_W].astype(np.float64, copy=False) * dt),
+            ),
+        },
+        HMZ_MODEL: {
+            "type": "baseline",
+            "predict": lambda X, c_init, w_init, dt: _compute_hmz_predictions(
+                c_init, w_init, dt, lrr_c_test, w_floor_train
+            ),
+        },
+        RIDGE_MODEL: {
+            "type": "ridge_blocked",
+            "model_c": Ridge(alpha=10.0),
+            "model_w": Ridge(alpha=10.0),
             "use_scaled": True,
         },
-        "Random Forest": {
+        RF_MODEL: {
             "type": "sklearn",
-            "model_c": RandomForestRegressor(n_estimators=100, max_depth=8, min_samples_leaf=rf_leaf, random_state=42, n_jobs=-1),
-            "model_w": RandomForestRegressor(n_estimators=100, max_depth=8, min_samples_leaf=rf_leaf, random_state=42, n_jobs=-1),
+            "model_c": RandomForestRegressor(n_estimators=100, max_depth=8, min_samples_leaf=rf_leaf, random_state=42, n_jobs=bench_jobs),
+            "model_w": RandomForestRegressor(n_estimators=100, max_depth=8, min_samples_leaf=rf_leaf, random_state=42, n_jobs=bench_jobs),
             "use_scaled": False,
         },
-        "Gradient Boosting (HistGBR)": {
+        HISTGBR_MODEL: {
             "type": "sklearn",
             "model_c": HistGradientBoostingRegressor(
                 learning_rate=0.06, max_iter=250, max_leaf_nodes=15,
-                min_samples_leaf=min_leaf, l2_regularization=10.0, random_state=42,
+                min_samples_leaf=min_leaf, l2_regularization=10.0,
+                early_stopping=False, random_state=42,
             ),
             "model_w": HistGradientBoostingRegressor(
                 learning_rate=0.06, max_iter=250, max_leaf_nodes=15,
-                min_samples_leaf=min_leaf, l2_regularization=10.0, random_state=42,
+                min_samples_leaf=min_leaf, l2_regularization=10.0,
+                early_stopping=False, random_state=42,
             ),
             "use_scaled": False,
         },
-        "Kinematic Kalman Filter (KF)": {"type": "kalman"},
-        "Multi-Layer Perceptron (MLP)": {
+        KF_MODEL: {"type": "kalman"},
+        MLP_MODEL: {
             "type": "sklearn",
-            "model_c": TransformedTargetRegressor(
-                regressor=MLPRegressor(
-                    hidden_layer_sizes=(64, 32),
-                    alpha=1.0,
-                    max_iter=350,
-                    early_stopping=len(X_train) >= 150,
-                    random_state=42,
-                ),
-                transformer=StandardScaler(),
-            ),
-            "model_w": TransformedTargetRegressor(
-                regressor=MLPRegressor(
-                    hidden_layer_sizes=(64, 32),
-                    alpha=1.0,
-                    max_iter=350,
-                    early_stopping=len(X_train) >= 150,
-                    random_state=42,
-                ),
-                transformer=StandardScaler(),
-            ),
+            "model_c": _build_mlp_estimator(len(X_train)),
+            "model_w": _build_mlp_estimator(len(X_train)),
             "use_scaled": True,
         },
     }
 
-    if include_extended_models or chosen_model_name in ("Conformal Quantile (CQR)", "EKF-Hybrid (KF + HistGBR)"):
-        models["Conformal Quantile (CQR)"] = {
+    if include_extended_models or chosen_model_name in EXTENDED_MODEL_NAMES:
+        models[CQR_MODEL] = {
             "type": "sklearn",
             "model_c": HistGradientBoostingRegressor(
                 loss="quantile", quantile=0.50, learning_rate=0.06, max_iter=250,
-                max_leaf_nodes=15, min_samples_leaf=min_leaf, l2_regularization=10.0, random_state=42,
+                max_leaf_nodes=15, min_samples_leaf=min_leaf, l2_regularization=10.0,
+                early_stopping=False, random_state=42,
             ),
             "model_w": HistGradientBoostingRegressor(
                 loss="quantile", quantile=0.50, learning_rate=0.06, max_iter=250,
-                max_leaf_nodes=15, min_samples_leaf=min_leaf, l2_regularization=10.0, random_state=42,
+                max_leaf_nodes=15, min_samples_leaf=min_leaf, l2_regularization=10.0,
+                early_stopping=False, random_state=42,
             ),
             "use_scaled": False,
         }
-        models["EKF-Hybrid (KF + HistGBR)"] = {
+        models[EKF_HYBRID_MODEL] = {
             "type": "ekf_hybrid",
             "model_c": HistGradientBoostingRegressor(
                 learning_rate=0.06, max_iter=250, max_leaf_nodes=15,
-                min_samples_leaf=min_leaf, l2_regularization=10.0, random_state=42,
+                min_samples_leaf=min_leaf, l2_regularization=10.0,
+                early_stopping=False, random_state=42,
             ),
             "model_w": HistGradientBoostingRegressor(
                 learning_rate=0.06, max_iter=250, max_leaf_nodes=15,
-                min_samples_leaf=min_leaf, l2_regularization=10.0, random_state=42,
+                min_samples_leaf=min_leaf, l2_regularization=10.0,
+                early_stopping=False, random_state=42,
             ),
         }
 
     benchmark_results: List[Dict[str, Any]] = []
-    tids = df_test["TransectID"].to_numpy()
+    tids = df_test["TransectID"].to_numpy(dtype=np.int64)
+    ep_test = df_test["t2"].to_numpy() if "t2" in df_test.columns else None
     t_data = morph_data_res["transects_data"]
     y_c_test_resid = c_true_test - c_init_test
     train_scores: List[float] = []
@@ -1151,6 +2767,7 @@ def train_and_benchmark(
     holdout_c_pred_chosen: Optional[np.ndarray] = None
     chosen_fitted_c: Any = None
     chosen_use_scaled = False
+    chosen_w_resid: Optional[np.ndarray] = None
 
     hist_years = [yr for yr in sorted_years if yr <= t_test_start] or sorted_years[:1]
     kf_c_pred_test: Optional[np.ndarray] = None
@@ -1160,145 +2777,249 @@ def train_and_benchmark(
         nonlocal kf_c_pred_test, kf_w_pred_test
         if kf_c_pred_test is not None and kf_w_pred_test is not None:
             return kf_c_pred_test, kf_w_pred_test
-        kf_c = KinematicKalmanFilter(q_var=3.0, r_var=400.0)
-        kf_w = KinematicKalmanFilter(q_var=3.0, r_var=400.0)
+        kf_c = KinematicKalmanFilter(q_var=None, r_var=400.0)
+        kf_w = KinematicKalmanFilter(q_var=None, r_var=1600.0)
         cp_arr = np.zeros(len(tids), dtype=np.float64)
         wp_arr = np.zeros(len(tids), dtype=np.float64)
+        state_cache: Dict[int, Tuple[Tuple[np.ndarray, np.ndarray, float], Tuple[np.ndarray, np.ndarray, float]]] = {}
+        p_c_df = morph_data_res["p_center"]
+        p_w_df = morph_data_res["p_width"]
         for j, tid in enumerate(tids):
             tid_i = int(tid)
-            r_seq_all = _get_uncy_series(morph_data_res, tid_i, hist_years)
-            raw_c = [float(morph_data_res["p_center"].loc[tid_i, yr]) for yr in hist_years]
-            raw_w = [float(morph_data_res["p_width"].loc[tid_i, yr]) for yr in hist_years]
-            valid_kf = [
-                (yr, mc, mw, rv)
-                for yr, mc, mw, rv in zip(hist_years, raw_c, raw_w, r_seq_all)
-                if math.isfinite(mc) and math.isfinite(mw)
-            ]
-            if valid_kf:
-                ky, kc_seq, kw_seq, kr_seq = zip(*valid_kf)
-                cp, _, _ = kf_c.filter_and_forecast(list(ky), list(kc_seq), float(dt_test[j]), r_vars=list(kr_seq))
-                wp, _, _ = kf_w.filter_and_forecast(list(ky), list(kw_seq), float(dt_test[j]), r_vars=list(kr_seq))
-            else:
-                cp = float(c_init_test[j])
-                wp = float(w_init_test[j])
+            if tid_i not in state_cache:
+                r_c = _get_uncy_series(morph_data_res, tid_i, hist_years)
+                r_w = [4.0 * r for r in r_c]
+                raw_c = p_c_df.loc[tid_i, hist_years].to_numpy(dtype=np.float64)
+                raw_w = p_w_df.loc[tid_i, hist_years].to_numpy(dtype=np.float64)
+                sc_c = kf_c.fit_state(hist_years, raw_c, r_vars=r_c)
+                sc_w = kf_w.fit_state(hist_years, raw_w, r_vars=r_w)
+                state_cache[tid_i] = (sc_c, sc_w)
+            (xc, pc, qc), (xw, pw, qw) = state_cache[tid_i]
+            cp, _, _ = kf_c.propagate_state(xc, pc, qc, float(dt_test[j]))
+            wp, _, _ = kf_w.propagate_state(xw, pw, qw, float(dt_test[j]))
             cp_arr[j] = cp
-            wp_arr[j] = max(w_floor, wp)
+            wp_arr[j] = max(w_floor_train, wp)
         kf_c_pred_test, kf_w_pred_test = cp_arr, wp_arr
         return cp_arr, wp_arr
 
-    for name, cfg in models.items():
-        t0 = time.time()
-        if cfg["type"] == "baseline":
-            c_pred, w_pred = cfg["predict"](X_test, c_init_test, dt_test)
-            train_time = 0.001
-            epochs = 1
-        elif cfg["type"] == "kalman":
-            c_pred, w_pred = _run_kf_test()
-            train_time = time.time() - t0
-            epochs = 1
-        elif cfg["type"] == "ekf_hybrid":
-            c_kf, w_kf = _run_kf_test()
-            _fit_with_optional_weight(cfg["model_c"], X_train, y_c_train, sw_train)
-            _fit_with_optional_weight(cfg["model_w"], X_train, y_w_train, sw_train)
-            c_ml = c_init_test + cfg["model_c"].predict(X_test)
-            w_ml = _reconstruct_width(w_init_test, cfg["model_w"].predict(X_test), w_floor, use_log_width)
-            c_pred = 0.5 * (c_kf + c_ml)
-            w_pred = np.maximum(w_floor, 0.5 * (w_kf + w_ml))
-            train_time = time.time() - t0
-            epochs = int(getattr(cfg["model_c"], "n_iter_", 1) or 1)
+    zero_change_mse: Optional[float] = None
+    histgbr_c_ml_test: Optional[np.ndarray] = None
+    histgbr_w_ml_test: Optional[np.ndarray] = None
+    histgbr_fitted_c: Any = None
+    histgbr_fitted_w: Any = None
+    with scoped_thread_limits(bench_jobs):
+        for name, cfg in models.items():
+            t0 = time.time()
+            if cfg["type"] == "baseline":
+                c_pred, w_pred = cfg["predict"](X_test, c_init_test, w_init_test, dt_test)
+                train_time = 0.001
+                epochs = 1
+            elif cfg["type"] == "kalman":
+                c_pred, w_pred = _run_kf_test()
+                train_time = time.time() - t0
+                epochs = 1
+            elif cfg["type"] == "ridge_blocked":
+                m_c = _fit_blocked_ridge(X_train_scaled, y_c_train, sw_train, grp_train)
+                m_w = _fit_blocked_ridge(X_train_scaled, y_w_train, sw_train, grp_train)
+                cfg["model_c"] = m_c
+                cfg["model_w"] = m_w
+                train_time = time.time() - t0
+                c_pred = c_init_test + m_c.predict(X_test_scaled)
+                w_pred = _reconstruct_width(w_init_test, m_w.predict(X_test_scaled), w_floor_train, use_log_width)
+                epochs = 1
+                if name == chosen_model_name:
+                    chosen_fitted_c = m_c
+                    chosen_use_scaled = True
+            elif cfg["type"] == "ekf_hybrid":
+                c_kf, w_kf = _run_kf_test()
+                if (
+                    histgbr_fitted_c is not None
+                    and histgbr_fitted_w is not None
+                    and histgbr_c_ml_test is not None
+                    and histgbr_w_ml_test is not None
+                ):
+                    # Reuse identical HistGBR fit & holdout predictions (saves 2 redundant fits!)
+                    cfg["model_c"] = histgbr_fitted_c
+                    cfg["model_w"] = histgbr_fitted_w
+                    c_ml = histgbr_c_ml_test
+                    w_ml = histgbr_w_ml_test
+                else:
+                    _fit_with_optional_weight(cfg["model_c"], X_train, y_c_train, sw_train)
+                    _fit_with_optional_weight(cfg["model_w"], X_train, y_w_train, sw_train)
+                    c_ml = c_init_test + cfg["model_c"].predict(X_test)
+                    w_ml = _reconstruct_width(w_init_test, cfg["model_w"].predict(X_test), w_floor_train, use_log_width)
+                c_pred = 0.5 * (c_kf + c_ml)
+                w_pred = np.maximum(w_floor_train, 0.5 * (w_kf + w_ml))
+                train_time = time.time() - t0
+                epochs = int(getattr(cfg["model_c"], "n_iter_", 1) or 1)
+                if name == chosen_model_name:
+                    chosen_fitted_c = cfg["model_c"]
+                    chosen_use_scaled = False
+            else:
+                X_tr = X_train_scaled if cfg["use_scaled"] else X_train
+                X_te = X_test_scaled if cfg["use_scaled"] else X_test
+                _fit_with_optional_weight(cfg["model_c"], X_tr, y_c_train, sw_train)
+                _fit_with_optional_weight(cfg["model_w"], X_tr, y_w_train, sw_train)
+                train_time = time.time() - t0
+                c_pred = c_init_test + cfg["model_c"].predict(X_te)
+                w_pred = _reconstruct_width(w_init_test, cfg["model_w"].predict(X_te), w_floor_train, use_log_width)
+                if name == HISTGBR_MODEL:
+                    histgbr_fitted_c = cfg["model_c"]
+                    histgbr_fitted_w = cfg["model_w"]
+                    histgbr_c_ml_test = c_pred
+                    histgbr_w_ml_test = w_pred
+                reg_c = getattr(cfg["model_c"], "regressor_", cfg["model_c"])
+                epochs = int(getattr(reg_c, "n_iter_", 1) or 1)
+                if hasattr(reg_c, "staged_predict") and (name == chosen_model_name or not train_scores):
+                    train_scores = [float(np.mean((y_c_train - p) ** 2)) for p in reg_c.staged_predict(X_tr)]
+                    val_scores = [float(np.mean((y_c_test_resid - p) ** 2)) for p in reg_c.staged_predict(X_te)]
+                if name == chosen_model_name or (chosen_fitted_c is None and name == HISTGBR_MODEL):
+                    chosen_fitted_c = cfg["model_c"]
+                    chosen_use_scaled = bool(cfg["use_scaled"])
+
+            if name == chosen_model_name or holdout_c_pred_chosen is None:
+                holdout_c_pred_chosen = c_pred - c_init_test
+                chosen_w_resid = w_pred - w_true_test
+
+            bm = _compute_bilateral_metrics(c_true_test, w_true_test, c_pred, w_pred, tids, t_data, epochs=ep_test)
+            if name == ZERO_CHANGE_MODEL and math.isfinite(bm["Centerline_RMSE_m"]):
+                zero_change_mse = bm["Centerline_RMSE_m"] ** 2
+            benchmark_results.append({
+                "Model": name,
+                "Train_Time_s": round(train_time, 3),
+                "Epochs": epochs,
+                **bm,
+            })
+
+    # Attach Forecast Skill Score vs Zero-Change Persistence (`1 - MSE_model / MSE_zero_change`)
+    for row in benchmark_results:
+        rmse_v = row.get("Centerline_RMSE_m", float("nan"))
+        if zero_change_mse is not None and zero_change_mse > 1e-9 and math.isfinite(rmse_v):
+            row["Skill_Score_vs_ZeroChange"] = round(1.0 - ((rmse_v ** 2) / zero_change_mse), 4)
         else:
-            X_tr = X_train_scaled if cfg["use_scaled"] else X_train
-            X_te = X_test_scaled if cfg["use_scaled"] else X_test
-            _fit_with_optional_weight(cfg["model_c"], X_tr, y_c_train, sw_train)
-            _fit_with_optional_weight(cfg["model_w"], X_tr, y_w_train, sw_train)
-            train_time = time.time() - t0
-            c_pred = c_init_test + cfg["model_c"].predict(X_te)
-            w_pred = _reconstruct_width(w_init_test, cfg["model_w"].predict(X_te), w_floor, use_log_width)
-            reg_c = getattr(cfg["model_c"], "regressor_", cfg["model_c"])
-            epochs = int(getattr(reg_c, "n_iter_", 1) or 1)
-            if hasattr(reg_c, "staged_predict") and (name == chosen_model_name or not train_scores):
-                train_scores = [float(np.mean((y_c_train - p) ** 2)) for p in reg_c.staged_predict(X_tr)]
-                val_scores = [float(np.mean((y_c_test_resid - p) ** 2)) for p in reg_c.staged_predict(X_te)]
-            if name == chosen_model_name or (chosen_fitted_c is None and name == "Gradient Boosting (HistGBR)"):
-                chosen_fitted_c = cfg["model_c"]
-                chosen_use_scaled = bool(cfg["use_scaled"])
-
-        if name == chosen_model_name or holdout_c_pred_chosen is None:
-            holdout_c_pred_chosen = c_pred - c_init_test
-
-        bm = _compute_bilateral_metrics(c_true_test, w_true_test, c_pred, w_pred, tids, t_data)
-        benchmark_results.append({
-            "Model": name,
-            "Train_Time_s": round(train_time, 3),
-            "Epochs": epochs,
-            **bm,
-        })
+            row["Skill_Score_vs_ZeroChange"] = 0.0 if (zero_change_mse == 0.0 and rmse_v == 0.0) else float("nan")
 
     df_benchmark = pd.DataFrame(benchmark_results)
 
-    # Compute genuine Permutation Feature Importance on holdout for XAI (Fig. 5)
+    # Genuine Permutation Feature Importance on holdout — keep NEGATIVE importances (no clipping to 0.0!)
     feat_imp_df = pd.DataFrame()
     if chosen_fitted_c is not None and len(X_test) >= 4:
         try:
             X_perm = X_test_scaled if chosen_use_scaled else X_test
-            perm = permutation_importance(chosen_fitted_c, X_perm, y_c_test_resid, n_repeats=5, random_state=42, scoring="neg_mean_squared_error")
+            with scoped_thread_limits(bench_jobs):
+                perm = permutation_importance(
+                    chosen_fitted_c, X_perm, y_c_test_resid,
+                    n_repeats=5, random_state=42, scoring="neg_mean_squared_error",
+                )
             n_f = min(len(FEATURE_NAMES), len(perm.importances_mean))
             feat_imp_df = pd.DataFrame({
                 "Feature": FEATURE_NAMES[:n_f],
-                "Importance_Mean": np.maximum(0.0, perm.importances_mean[:n_f]),
+                "Importance_Mean": perm.importances_mean[:n_f],
                 "Importance_Std": perm.importances_std[:n_f],
             }).sort_values("Importance_Mean", ascending=False).reset_index(drop=True)
         except Exception:
             feat_imp_df = pd.DataFrame()
 
-    # Run Spatio-Temporal Blocked Cross-Validation
+    # Run Spatio-Temporal Blocked CV & Multi-Step Horizon CV
     spatial_cv_df, val_summary = run_spatiotemporal_cv(
         df_samples=df_samples,
         morph_data_res=morph_data_res,
         chosen_model_name=chosen_model_name,
-        min_width_m=w_floor,
+        min_width_m=min_width_m,
         min_width_ratio=min_width_ratio,
         use_log_width=use_log_width,
         sample_weight_mode=sample_weight_mode,
         spatial_cv_folds=spatial_cv_folds,
         spatial_buffer_transects=spatial_buffer_transects,
+        max_temporal_folds=max_temporal_folds,
+    )
+    horizon_cv_df = _compute_multistep_horizon_cv(
+        df_samples=df_samples,
+        morph_data_res=morph_data_res,
+        chosen_model_name=chosen_model_name,
+        min_width_m=min_width_m,
+        min_width_ratio=min_width_ratio,
+        use_log_width=use_log_width,
+        sample_weight_mode=sample_weight_mode,
     )
 
-    # Fit production models + CQR on 100% of available training matrix
-    X_full = np.nan_to_num(np.array(list(df_samples["X"]), dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
-    y_c_full = df_samples["y_c"].to_numpy(dtype=np.float64)
-    y_w_full = df_samples[w_target_col].to_numpy(dtype=np.float64)
+    # Fit production model + non-exchangeable CQR on 100% of available training matrix
+    X_full = _extract_X_matrix(df_samples, dtype=np.float32)
+    y_c_full = df_samples["y_c"].to_numpy(dtype=np.float32, copy=False)
+    y_w_full = df_samples[w_target_col].to_numpy(dtype=np.float32, copy=False)
     sw_full = _compute_sample_weights(df_samples, sample_weight_mode)
+    grp_full = df_samples["TransectID"].to_numpy(dtype=np.int64, copy=False)
+
+    is_baseline = chosen_model_name in BASELINE_MODEL_SET
+    is_kalman = chosen_model_name == KF_MODEL
+    is_ekf_hybrid = chosen_model_name == EKF_HYBRID_MODEL
+
+    use_scaled = False
+    if chosen_model_name == RIDGE_MODEL:
+        use_scaled = True
+    elif chosen_model_name in models and models[chosen_model_name]["type"] in ("sklearn", "ekf_hybrid"):
+        use_scaled = bool(models[chosen_model_name].get("use_scaled", False))
+
+    # Fit StandardScaler on X_full ONLY when the chosen production model requires scaling (saves ~1.5 GB on HistGBR/RF!)
     scaler_full = StandardScaler()
-    X_full_scaled = scaler_full.fit_transform(X_full)
+    X_full_scaled: Optional[np.ndarray] = scaler_full.fit_transform(X_full) if use_scaled else None
 
-    is_kalman = chosen_model_name == "Kinematic Kalman Filter (KF)"
-    is_ekf_hybrid = chosen_model_name == "EKF-Hybrid (KF + HistGBR)"
-    if is_kalman:
-        prod_model_c, prod_model_w, use_scaled = None, None, False
-    else:
-        target_key = chosen_model_name if (chosen_model_name in models and models[chosen_model_name]["type"] in ("sklearn", "ekf_hybrid")) else "Gradient Boosting (HistGBR)"
-        use_scaled = bool(models[target_key].get("use_scaled", False))
-        prod_model_c = models[target_key]["model_c"]
-        prod_model_w = models[target_key]["model_w"]
-        X_final = X_full_scaled if use_scaled else X_full
-        _fit_with_optional_weight(prod_model_c, X_final, y_c_full, sw_full)
-        _fit_with_optional_weight(prod_model_w, X_final, y_w_full, sw_full)
+    prod_model_c: Any = None
+    prod_model_w: Any = None
+    plan_prod = compute_analytics_worker_plan(n_tasks=1, n_rows=len(X_full), mode="ml_cv")
+    prod_jobs = max(1, int(plan_prod.inner_threads))
 
+    with scoped_thread_limits(prod_jobs):
+        if is_baseline or is_kalman:
+            pass
+        elif chosen_model_name == RIDGE_MODEL:
+            assert X_full_scaled is not None
+            prod_model_c = _fit_blocked_ridge(X_full_scaled, y_c_full, sw_full, grp_full)
+            prod_model_w = _fit_blocked_ridge(X_full_scaled, y_w_full, sw_full, grp_full)
+        elif chosen_model_name in models and models[chosen_model_name]["type"] in ("sklearn", "ekf_hybrid"):
+            prod_model_c = models[chosen_model_name]["model_c"]
+            prod_model_w = models[chosen_model_name]["model_w"]
+            if chosen_model_name == RF_MODEL:
+                prod_model_c.set_params(n_jobs=prod_jobs)
+                prod_model_w.set_params(n_jobs=prod_jobs)
+            X_final = X_full_scaled if (use_scaled and X_full_scaled is not None) else X_full
+            _fit_with_optional_weight(prod_model_c, X_final, y_c_full, sw_full)
+            _fit_with_optional_weight(prod_model_w, X_final, y_w_full, sw_full)
+        else:
+            raise ValueError(f"Unrecognized or non-fittable production model: {chosen_model_name!r}")
+
+    # Align width-error array to df_samples for bankline variance propagation (full-length array matching valid_cal)
+    y_w_raw_full = df_samples["y_w"].to_numpy(dtype=np.float32, copy=False)
     cqr_state = _fit_cqr_calibrator(
         X_all=X_full,
         y_c_all=y_c_full,
-        tids_all=df_samples["TransectID"].to_numpy(dtype=np.int64),
-        dt_all=df_samples["dt"].to_numpy(dtype=np.float64),
+        y_w_err_all=y_w_raw_full,
+        tids_all=grp_full,
+        dt_all=df_samples["dt"].to_numpy(dtype=np.float64, copy=False),
+        t1_all=df_samples["t1"].to_numpy(dtype=np.float64, copy=False),
+        t2_all=df_samples["t2"].to_numpy(dtype=np.float64, copy=False),
         sorted_tids=morph_data_res["sorted_tids"],
         sample_weights=sw_full,
+        spatial_buffer_transects=val_summary.get("spatial_buffer_transects", spatial_buffer_transects),
     )
 
-    best_key = chosen_model_name if chosen_model_name in df_benchmark["Model"].values else "Gradient Boosting (HistGBR)"
-    best_rmse_val = float(df_benchmark.loc[df_benchmark["Model"] == best_key, "Centerline_RMSE_m"].iloc[0])
+    best_row = df_benchmark.loc[df_benchmark["Model"] == chosen_model_name]
+    if best_row.empty:
+        raise ValueError(f"Chosen model {chosen_model_name!r} missing from benchmark results.")
+    best_rmse_val = float(best_row["Centerline_RMSE_m"].iloc[0])
     val_summary["temporal_holdout_rmse_c"] = best_rmse_val
+    val_summary["temporal_holdout_zero_change_rmse_c"] = round(math.sqrt(zero_change_mse), 2) if zero_change_mse is not None else float("nan")
+    val_summary["temporal_holdout_skill_score"] = float(best_row["Skill_Score_vs_ZeroChange"].iloc[0])
     val_summary["cqr_empirical_coverage_95"] = cqr_state["coverage_95"]
     val_summary["cqr_empirical_coverage_68"] = cqr_state["coverage_68"]
+    val_summary["cqr_n_cal"] = int(cqr_state.get("n_cal", 0))
+    val_summary["cqr_weighted"] = bool(cqr_state.get("weighted", False))
+    val_summary["cqr_temporal_blocked"] = bool(cqr_state.get("temporal_blocked", False))
+    val_summary["mlp_sample_weight_policy"] = (
+        "unweighted (sklearn MLPRegressor does not accept sample_weight)"
+        if sample_weight_mode != "uniform"
+        else "uniform"
+    )
 
     return {
         "benchmark_df": df_benchmark,
@@ -1306,20 +3027,25 @@ def train_and_benchmark(
         "prod_model_w": prod_model_w,
         "scaler": scaler_full,
         "use_scaled": use_scaled,
+        "is_baseline": is_baseline,
         "is_kalman": is_kalman,
         "is_ekf_hybrid": is_ekf_hybrid,
+        "effective_model_name": chosen_model_name,
         "best_rmse_c": best_rmse_val,
-        "w_floor": w_floor,
+        "w_floor": w_floor_full,
         "use_log_width": use_log_width,
         "train_scores": train_scores,
         "val_scores": val_scores,
         "cqr_state": cqr_state,
         "spatial_cv_df": spatial_cv_df,
+        "horizon_cv_df": horizon_cv_df,
         "validation_summary": val_summary,
         "holdout_y_true": [float(v) for v in y_c_test_resid],
         "holdout_y_pred": [float(v) for v in (holdout_c_pred_chosen if holdout_c_pred_chosen is not None else np.zeros_like(y_c_test_resid))],
         "holdout_tids": [int(t) for t in tids],
         "feature_importance_df": feat_imp_df,
+        "training_pair_cap_applied": bool(df_samples.attrs.get("training_pair_cap_applied", False)),
+        "n_training_samples": int(len(df_samples)),
     }
 
 
@@ -1340,27 +3066,62 @@ def _assemble_anisotropic_corridor(
     hw_arr: np.ndarray,
     poly_geom: Polygon,
 ) -> Polygon:
-    """Assembles an anisotropic per-transect hazard corridor along transect rays."""
-    pts_lb_out, pts_rb_out = [], []
+    """Assembles an anisotropic per-transect corridor polygon along transect rays safely."""
+    if len(sorted_tids) < 2:
+        min_pad = max(1.0, float(np.min(hw_arr))) if len(hw_arr) > 0 else 1.0
+        return _extract_valid_polygon(poly_geom.buffer(min_pad)) if not poly_geom.is_empty else Polygon()
+
+    pts_lb_out: List[Tuple[float, float]] = []
+    pts_rb_out: List[Tuple[float, float]] = []
     for i, tid in enumerate(sorted_tids):
-        t = t_data[tid]
         dc = float(c_future[i])
         dw = float(w_future[i])
-        pad = max(1.0, float(hw_arr[i]))
+        pad = float(hw_arr[i])
+        if not (math.isfinite(dc) and math.isfinite(dw) and math.isfinite(pad)):
+            continue
+        pad = max(1.0, pad)
+        t = t_data[tid]
         dl = dc + 0.5 * dw + pad
         dr = dc - 0.5 * dw - pad
         pts_lb_out.append((t["origin_x"] + dl * t["ux"], t["origin_y"] + dl * t["uy"]))
         pts_rb_out.append((t["origin_x"] + dr * t["ux"], t["origin_y"] + dr * t["uy"]))
 
-    aniso = Polygon(pts_lb_out + pts_rb_out[::-1])
-    if not aniso.is_valid:
-        aniso = aniso.buffer(0)
-    min_pad = max(1.0, float(np.min(hw_arr))) if len(hw_arr) > 0 else 1.0
-    end_cap = poly_geom.buffer(min_pad)
-    corr = unary_union([poly_geom, aniso, end_cap])
-    if not corr.is_valid:
-        corr = corr.buffer(0)
-    return corr
+    if len(pts_lb_out) < 2:
+        min_pad = max(1.0, float(np.min(hw_arr))) if len(hw_arr) > 0 else 1.0
+        return _extract_valid_polygon(poly_geom.buffer(min_pad)) if not poly_geom.is_empty else Polygon()
+
+    aniso = _extract_valid_polygon(Polygon(pts_lb_out + pts_rb_out[::-1]))
+    min_pad = max(1.0, float(np.nanmin(hw_arr))) if len(hw_arr) > 0 else 1.0
+    parts = [g for g in (poly_geom, aniso, poly_geom.buffer(min_pad) if not poly_geom.is_empty else None) if g is not None and not g.is_empty]
+    if not parts:
+        return Polygon()
+    return _extract_valid_polygon(unary_union(parts))
+
+
+def _resolve_diagnostics_json_path(
+    out_figures_dir: Optional[str],
+    out_metrics_table: Optional[str],
+    out_forecast_banklines: Optional[str],
+    out_hazard_corridor: Optional[str],
+) -> Optional[str]:
+    for cand in (out_figures_dir,):
+        if cand:
+            return os.path.join(cand, DIAGNOSTICS_FILENAME)
+    for cand in (out_metrics_table, out_forecast_banklines, out_hazard_corridor):
+        if cand:
+            container, _, driver = split_vector_target(cand)
+            base_dir = os.path.dirname(os.path.abspath(container if driver in ("GPKG", "OpenFileGDB") else cand))
+            return os.path.join(base_dir, DIAGNOSTICS_FILENAME)
+    return None
+
+
+def _save_forecast_diagnostics_json(path: str, payload: Dict[str, Any]) -> str:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp_path = f"{path}.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(_json_sanitize(payload), f, indent=2)
+    os.replace(tmp_path, path)
+    return path
 
 
 def forecast_migration(
@@ -1369,7 +3130,7 @@ def forecast_migration(
     baseline: Optional[str] = None,
     date_field: str = "Date",
     forecast_horizons: Union[str, Sequence[int]] = "2026;2030;2035;2040;2050",
-    model_family: str = "Gradient Boosting (HistGBR)",
+    model_family: str = HISTGBR_MODEL,
     out_forecast_banklines: Optional[str] = None,
     out_forecast_centerlines: Optional[str] = None,
     out_forecast_polygons: Optional[str] = None,
@@ -1389,13 +3150,21 @@ def forecast_migration(
     spatial_cv_folds: int = 5,
     spatial_buffer_transects: int = 5,
     include_extended_models: bool = False,
+    max_training_pairs_per_transect: Optional[int] = 120,
+    max_temporal_folds: Optional[int] = 8,
     transects_layer: Optional[str] = None,
     intersects_layer: Optional[str] = None,
     baseline_layer: Optional[str] = None,
+    morph_res: Optional[Dict[str, Any]] = None,
+    transects_crs: Optional[Any] = None,
+    causal_cache: Optional[Dict[Any, np.ndarray]] = None,
 ) -> ForecastResult:
     """
-    Tool 5: Pure-Python River Channel Migration Forecaster.
+    Tool 3.1: Pure-Python River Channel Migration Forecaster.
+    Never overwrites input `transects` in place (`write_output=False`).
     """
+    canonical_model = resolve_model_name(model_family)
+
     if min_width_m is not None and float(min_width_m) < 0.0:
         raise ValueError(f"min_width_m must be >= 0.0, got {min_width_m}")
     if min_buffer_m is not None and float(min_buffer_m) < 0.0:
@@ -1403,11 +3172,18 @@ def forecast_migration(
 
     u_method = str(uncertainty_method or "cqr").strip().lower()
     if u_method not in ("cqr", "ekf_hybrid", "empirical"):
-        raise ValueError(f"uncertainty_method must be 'cqr', 'ekf_hybrid', or 'empirical', got {uncertainty_method!r}")
+        raise ValueError(
+            f"uncertainty_method must be 'cqr', 'ekf_hybrid', or 'empirical', got {uncertainty_method!r}"
+        )
+
+    # Validate horizon token syntax early before heavy I/O
+    parsed_horizons = parse_forecast_horizons(forecast_horizons)
+
     logger.info(
-        "Tool 3.1 forecast_migration starting: model=%r horizons=%r uncertainty=%s strict_causal=%s",
+        "Tool 3.1 forecast_migration starting: model=%r (canonical=%r) horizons=%r uncertainty=%s strict_causal=%s",
         model_family,
-        forecast_horizons,
+        canonical_model,
+        parsed_horizons,
         u_method,
         strict_causal_features,
     )
@@ -1428,55 +3204,94 @@ def forecast_migration(
     out_metrics_table = os.fspath(out_metrics_table) if out_metrics_table else None
     out_figures_dir = os.fspath(out_figures_dir) if out_figures_dir else None
 
-    if isinstance(forecast_horizons, str):
-        horizons = [int(h.strip()) for h in forecast_horizons.replace(",", ";").split(";") if h.strip().isdigit()]
+    if transects_crs is not None:
+        crs = transects_crs
+    elif morph_res is not None and "crs" in morph_res:
+        crs = morph_res["crs"]
     else:
-        horizons = [int(h) for h in forecast_horizons]
-    horizons = sorted(set(horizons))
+        t_vl = read_vector(transects, layer=transects_layer)
+        crs = t_vl.crs
 
-    t_vl = read_vector(transects, layer=transects_layer)
-    crs = t_vl.crs
+    if morph_res is None:
+        # NEVER overwrite user input transects in place
+        morph_sig = inspect.signature(compute_morphometrics)
+        morph_kwargs: Dict[str, Any] = {
+            "transects": transects,
+            "intersects": intersects,
+            "baseline": baseline,
+            "date_field": date_field,
+            "out_transects": None,
+            "transects_layer": transects_layer,
+            "intersects_layer": intersects_layer,
+            "baseline_layer": baseline_layer,
+        }
+        if "write_output" in morph_sig.parameters:
+            morph_kwargs["write_output"] = False
+        morph_res = compute_morphometrics(**morph_kwargs)
+        if crs is None and "crs" in morph_res:
+            crs = morph_res["crs"]
 
-    morph_res = compute_morphometrics(
-        transects=transects,
-        intersects=intersects,
-        baseline=baseline,
-        date_field=date_field,
-        out_transects=None,
-        transects_layer=transects_layer,
-        intersects_layer=intersects_layer,
-        baseline_layer=baseline_layer,
-    )
     records_df = morph_res["records_df"]
-    sorted_tids = morph_res["sorted_tids"]
+    sorted_tids = list(morph_res["sorted_tids"])
     n_transects = len(sorted_tids)
+    if n_transects < 2:
+        raise ValueError(f"forecast_migration requires at least 2 transects, got {n_transects}.")
     years = morph_res["years"]
     recent_yr = years[-1]
 
-    c_curr_arr = morph_res["c_curr_arr"]
-    w_curr_arr = morph_res["w_curr_arr"]
-    v_curr_arr = morph_res["v_curr"]
+    # Validate that at least one requested horizon lies strictly in the future
+    horizons = parse_forecast_horizons(parsed_horizons, recent_year=recent_yr)
+
+    c_curr_arr = np.asarray(morph_res["c_curr_arr"], dtype=np.float64)
+    w_curr_arr = np.asarray(morph_res["w_curr_arr"], dtype=np.float64)
+    v_curr_arr = np.nan_to_num(np.asarray(morph_res["v_curr"], dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
 
     w_floor = _resolve_min_width_m(min_width_m, min_width_ratio, w_curr_arr)
     floor_68, floor_95 = _resolve_min_buffer_floors(min_buffer_m, min_buffer_ratio, w_curr_arr)
+
+    # Low-risk per-Reach_ID floor isolation when Reach_ID exists with >= 2 reaches
+    reach_ids = _extract_reach_ids_from_morph(morph_res, sorted_tids)
+    if reach_ids is not None:
+        w_floor_arr = np.full(n_transects, w_floor, dtype=np.float64)
+        floor_68_arr = np.full(n_transects, floor_68, dtype=np.float64)
+        floor_95_arr = np.full(n_transects, floor_95, dtype=np.float64)
+        for r_val in sorted(set(reach_ids.tolist())):
+            r_mask = reach_ids == r_val
+            w_sub = w_curr_arr[r_mask]
+            w_floor_arr[r_mask] = _resolve_min_width_m(min_width_m, min_width_ratio, w_sub)
+            f68_r, f95_r = _resolve_min_buffer_floors(min_buffer_m, min_buffer_ratio, w_sub)
+            floor_68_arr[r_mask] = f68_r
+            floor_95_arr[r_mask] = f95_r
+        w_floor_use: Union[float, np.ndarray] = w_floor_arr
+        floor_68_use: Union[float, np.ndarray] = floor_68_arr
+        floor_95_use: Union[float, np.ndarray] = floor_95_arr
+    else:
+        w_floor_use = w_floor
+        floor_68_use = floor_68
+        floor_95_use = floor_95
+
+    shared_causal_cache: Dict[Any, np.ndarray] = causal_cache if causal_cache is not None else {}
 
     df_samples = build_training_matrix(
         morph_res,
         records_df,
         strict_causal_features=strict_causal_features,
         include_initial_zero_vel=include_initial_zero_vel,
+        max_training_pairs_per_transect=max_training_pairs_per_transect,
+        causal_cache=shared_causal_cache,
     )
     fit_res = train_and_benchmark(
         df_samples,
         morph_res,
-        chosen_model_name=model_family,
-        min_width_m=w_floor,
+        chosen_model_name=canonical_model,
+        min_width_m=min_width_m,
         min_width_ratio=min_width_ratio,
         use_log_width=use_log_width,
         sample_weight_mode=sample_weight_mode,
         spatial_cv_folds=spatial_cv_folds,
         spatial_buffer_transects=spatial_buffer_transects,
         include_extended_models=include_extended_models,
+        max_temporal_folds=max_temporal_folds,
     )
     df_benchmark = fit_res["benchmark_df"]
 
@@ -1491,102 +3306,128 @@ def forecast_migration(
         if driver in ("GPKG", "OpenFileGDB"):
             metrics_written = write_table(df_benchmark, container, layer="Model_Comparative_Benchmark_Metrics")
 
-    # Persist Spatial-Temporal Blocked CV table alongside GPKG/GDB outputs
     spatial_cv_df = fit_res.get("spatial_cv_df", pd.DataFrame())
-    if not spatial_cv_df.empty and (out_forecast_banklines or (out_metrics_table and not out_metrics_table.lower().endswith((".csv", ".json")))):
-        cv_target = out_metrics_table if (out_metrics_table and not out_metrics_table.lower().endswith((".csv", ".json"))) else out_forecast_banklines
+    horizon_cv_df = fit_res.get("horizon_cv_df", pd.DataFrame())
+    if not spatial_cv_df.empty and (
+        out_forecast_banklines or (out_metrics_table and not out_metrics_table.lower().endswith((".csv", ".json")))
+    ):
+        cv_target = (
+            out_metrics_table
+            if (out_metrics_table and not out_metrics_table.lower().endswith((".csv", ".json")))
+            else out_forecast_banklines
+        )
         if cv_target:
             c_path, _, c_drv = split_vector_target(cv_target)
             if c_drv in ("GPKG", "OpenFileGDB"):
                 write_table(spatial_cv_df, c_path, layer="Spatial_Temporal_CV_Metrics")
+                if not horizon_cv_df.empty:
+                    write_table(horizon_cv_df, c_path, layer="Multi_Horizon_CV_Metrics")
 
     t_data = morph_res["transects_data"]
     prev_yr = years[-2] if len(years) > 1 else recent_yr
 
-    def _safe_float(val: Any) -> float:
-        if val is None:
-            return 0.0
-        try:
-            fval = float(val)
-        except (TypeError, ValueError):
-            return 0.0
-        return fval if math.isfinite(fval) else 0.0
+    if strict_causal_features:
+        if recent_yr not in shared_causal_cache:
+            shared_causal_cache[recent_yr] = _compute_causal_morph_features(morph_res, recent_yr)
+        causal_recent: Union[np.ndarray, Dict[int, Sequence[float]]] = shared_causal_cache[recent_yr]
+    else:
+        cr_mat = np.zeros((n_transects, len(MORPH_FIELDS)), dtype=np.float64)
+        tid_to_i = {int(tid): i for i, tid in enumerate(sorted_tids)}
+        if "TransectID" in records_df.columns:
+            for j, fname in enumerate(MORPH_FIELDS):
+                if fname in records_df.columns:
+                    vals = pd.to_numeric(records_df[fname], errors="coerce").to_numpy(dtype=np.float64)
+                    tids_r = pd.to_numeric(records_df["TransectID"], errors="coerce").to_numpy()
+                    for rv, tv in zip(vals, tids_r):
+                        if np.isfinite(tv) and np.isfinite(rv) and int(tv) in tid_to_i:
+                            cr_mat[tid_to_i[int(tv)], j] = float(rv)
+        causal_recent = cr_mat
 
-    # At prediction time (t = recent_yr), use causal morphometrics computed strictly <= recent_yr
-    causal_recent = _compute_causal_morph_features(morph_res, recent_yr) if strict_causal_features else {
-        int(row["TransectID"]): [_safe_float(row.get(f)) for f in MORPH_FIELDS]
-        for _, row in records_df.iterrows()
-    }
+    # Pre-filter Kalman states ONCE per transect (never re-filtering across 5 horizons!)
+    need_kf = bool(fit_res["is_kalman"] or fit_res.get("is_ekf_hybrid") or u_method == "ekf_hybrid")
+    kf_states_c: List[Tuple[np.ndarray, np.ndarray, float]] = []
+    kf_states_w: List[Tuple[np.ndarray, np.ndarray, float]] = []
+    kf_engine_c = KinematicKalmanFilter(q_var=None, r_var=400.0)
+    kf_engine_w = KinematicKalmanFilter(q_var=None, r_var=1600.0)
+    if need_kf:
+        p_c_df = morph_res["p_center"]
+        p_w_df = morph_res["p_width"]
+        for tid in sorted_tids:
+            tid_i = int(tid)
+            r_c = _get_uncy_series(morph_res, tid_i, years)
+            r_w = [4.0 * r for r in r_c]
+            raw_c = p_c_df.loc[tid_i, years].to_numpy(dtype=np.float64)
+            raw_w = p_w_df.loc[tid_i, years].to_numpy(dtype=np.float64)
+            kf_states_c.append(kf_engine_c.fit_state(years, raw_c, r_vars=r_c))
+            kf_states_w.append(kf_engine_w.fit_state(years, raw_w, r_vars=r_w))
+
+    lrr_latest = _compute_latest_historical_lrr(morph_res) if canonical_model == HMZ_MODEL else np.zeros(n_transects)
+    w_prev_arr = (
+        pd.to_numeric(morph_res["p_width"][prev_yr], errors="coerce").to_numpy(dtype=np.float64)
+        if (len(years) > 1 and prev_yr in morph_res["p_width"].columns)
+        else w_curr_arr
+    )
+    dt_r_latest = max(1.0 / 365.25, float(recent_yr - prev_yr)) if recent_yr != prev_yr else 1.0
+    vw_curr_arr = np.where(np.isfinite(w_prev_arr) & (w_prev_arr > 0.0), (w_curr_arr - w_prev_arr) / dt_r_latest, 0.0)
 
     forecast_outputs: Dict[int, Dict[str, Any]] = {}
     horizon_rows: List[Dict[str, Any]] = []
     base_rmse = float(fit_res["best_rmse_c"])
     dt_ref = max(1.0, float(recent_yr - prev_yr)) if len(years) > 1 else 4.0
     cqr_state = fit_res["cqr_state"]
+    c_curr_safe = np.nan_to_num(c_curr_arr, nan=0.0, posinf=0.0, neginf=0.0)
+    w_curr_safe = np.maximum(w_floor_use, np.nan_to_num(w_curr_arr, nan=w_floor, posinf=w_floor, neginf=w_floor))
 
     for fut_yr in horizons:
         dt_fut = float(fut_yr - recent_yr)
         if dt_fut <= 0:
             continue
 
-        X_pred = []
-        for i, tid in enumerate(sorted_tids):
-            c1 = _safe_float(c_curr_arr[i])
-            w1 = max(w_floor, _safe_float(w_curr_arr[i]))
-            vc = _safe_float(v_curr_arr[i])
-            w_prev_raw = _safe_float(morph_res["p_width"][prev_yr].iloc[i])
-            vw = (w1 - w_prev_raw) / max(1.0 / 365.25, float(recent_yr - prev_yr)) if (recent_yr != prev_yr and w_prev_raw > 0.0) else 0.0
-            i_up1, i_dn1 = max(0, i - 1), min(n_transects - 1, i + 1)
-            c_up1, c_dn1 = _safe_float(c_curr_arr[i_up1]), _safe_float(c_curr_arr[i_dn1])
-            c_curv = c1 - (c_up1 + c_dn1) / 2.0
-            w_up1, w_dn1 = max(w_floor, _safe_float(w_curr_arr[i_up1])), max(w_floor, _safe_float(w_curr_arr[i_dn1]))
-            has_pv = 1.0 if len(years) >= 2 else 0.0
-            feat = [c1, w1, vc, vw, dt_fut, c_up1, c_dn1, c_curv, w_up1, w_dn1] + causal_recent.get(tid, [0.0] * len(MORPH_FIELDS)) + [has_pv]
-            X_pred.append([float(v) if math.isfinite(float(v)) else 0.0 for v in feat])
+        X_arr = build_prediction_features(morph_res, causal_recent, dt_fut, w_floor)
 
-        X_arr = np.array(X_pred, dtype=np.float64)
-
-        # Compute KF forecasts & P_fore stds (used for KF, EKF-Hybrid, and ekf_hybrid uncertainty)
         kf_c_arr = np.zeros(n_transects, dtype=np.float64)
         kf_w_arr = np.zeros(n_transects, dtype=np.float64)
         kf_std_arr = np.zeros(n_transects, dtype=np.float64)
-        if fit_res["is_kalman"] or fit_res.get("is_ekf_hybrid") or u_method == "ekf_hybrid":
-            kf_c = KinematicKalmanFilter(q_var=3.0, r_var=400.0)
-            kf_w = KinematicKalmanFilter(q_var=3.0, r_var=400.0)
-            for i, tid in enumerate(sorted_tids):
-                r_seq_all = _get_uncy_series(morph_res, int(tid), years)
-                raw_c = [float(morph_res["p_center"].loc[tid, yr]) for yr in years]
-                raw_w = [float(morph_res["p_width"].loc[tid, yr]) for yr in years]
-                valid_kf = [
-                    (yr, mc, mw, rv)
-                    for yr, mc, mw, rv in zip(years, raw_c, raw_w, r_seq_all)
-                    if math.isfinite(mc) and math.isfinite(mw)
-                ]
-                if valid_kf:
-                    ky, kc_seq, kw_seq, kr_seq = zip(*valid_kf)
-                    cp, _, c_std = kf_c.filter_and_forecast(list(ky), list(kc_seq), dt_fut, r_vars=list(kr_seq))
-                    wp, _, _ = kf_w.filter_and_forecast(list(ky), list(kw_seq), dt_fut, r_vars=list(kr_seq))
-                else:
-                    cp = _safe_float(c_curr_arr[i])
-                    wp = _safe_float(w_curr_arr[i])
-                    c_std = max(1.0, base_rmse)
+        if need_kf:
+            for i in range(n_transects):
+                xc, pc, qc = kf_states_c[i]
+                xw, pw, qw = kf_states_w[i]
+                cp, _, c_std = kf_engine_c.propagate_state(xc, pc, qc, dt_fut)
+                wp, _, _ = kf_engine_w.propagate_state(xw, pw, qw, dt_fut)
                 kf_c_arr[i] = cp
-                kf_w_arr[i] = max(w_floor, wp)
+                wf_i = float(w_floor_use[i]) if isinstance(w_floor_use, np.ndarray) else w_floor_use
+                kf_w_arr[i] = max(wf_i, wp)
                 kf_std_arr[i] = c_std
 
-        if fit_res["is_kalman"]:
+        if canonical_model == ZERO_CHANGE_MODEL:
+            c_future, w_future = c_curr_safe.copy(), w_curr_safe.copy()
+        elif canonical_model == VEL_EXTRAP_MODEL:
+            c_future = c_curr_safe + v_curr_arr * dt_fut
+            w_future = np.maximum(w_floor_use, w_curr_safe + vw_curr_arr * dt_fut)
+        elif canonical_model == HMZ_MODEL:
+            c_future, w_future = _compute_hmz_predictions(
+                c_curr_safe, w_curr_safe, np.full(n_transects, dt_fut), lrr_latest, w_floor
+            )
+            w_future = np.maximum(w_floor_use, w_future)
+        elif fit_res["is_kalman"]:
             c_future, w_future = kf_c_arr, kf_w_arr
         else:
             X_eval = fit_res["scaler"].transform(X_arr) if fit_res["use_scaled"] else X_arr
-            c_ml = c_curr_arr + fit_res["prod_model_c"].predict(X_eval)
-            w_ml = _reconstruct_width(w_curr_arr, fit_res["prod_model_w"].predict(X_eval), w_floor, use_log_width)
+            c_ml = c_curr_safe + fit_res["prod_model_c"].predict(X_eval)
+            w_ml = _reconstruct_width(w_curr_safe, fit_res["prod_model_w"].predict(X_eval), w_floor, use_log_width)
+            w_ml = np.maximum(w_floor_use, w_ml)
             if fit_res.get("is_ekf_hybrid"):
                 c_future = 0.5 * (kf_c_arr + c_ml)
-                w_future = np.maximum(w_floor, 0.5 * (kf_w_arr + w_ml))
+                w_future = np.maximum(w_floor_use, 0.5 * (kf_w_arr + w_ml))
             else:
                 c_future, w_future = c_ml, w_ml
 
-        pts_c, pts_lb, pts_rb = [], [], []
+        c_future = np.where(np.isfinite(c_future), c_future, c_curr_safe)
+        w_future = np.maximum(w_floor_use, np.where(np.isfinite(w_future), w_future, w_curr_safe))
+
+        pts_c: List[Tuple[float, float]] = []
+        pts_lb: List[Tuple[float, float]] = []
+        pts_rb: List[Tuple[float, float]] = []
         for i, tid in enumerate(sorted_tids):
             t = t_data[tid]
             dc, dw = float(c_future[i]), float(w_future[i])
@@ -1596,33 +3437,30 @@ def forecast_migration(
             pts_lb.append((t["origin_x"] + dl * t["ux"], t["origin_y"] + dl * t["uy"]))
             pts_rb.append((t["origin_x"] + dr * t["ux"], t["origin_y"] + dr * t["uy"]))
 
-        shift = np.abs(c_future - c_curr_arr)
+        shift = np.abs(c_future - c_curr_safe)
 
         # Unclipped physical uncertainty scaling (NO 1.30 freeze at >= 13.2 yr!)
-        diffusive_rmse = max(1.0, base_rmse) * math.sqrt(max(0.25, dt_fut / dt_ref))
+        diffusive_rmse = max(1.0, base_rmse if math.isfinite(base_rmse) else 10.0) * math.sqrt(max(0.25, dt_fut / dt_ref))
         if u_method == "cqr":
-            _, h68_arr, h95_arr = _predict_cqr_halfwidths(cqr_state, X_arr, dt_fut, floor_68, floor_95)
+            _, h68_arr, h95_arr = _predict_cqr_halfwidths(cqr_state, X_arr, dt_fut, floor_68_use, floor_95_use)
             rmse_h = float(np.sqrt(np.mean(h68_arr ** 2)))
             buf_68 = float(np.mean(h68_arr))
             buf_dist = float(np.mean(h95_arr))
         elif u_method == "ekf_hybrid":
-            # Propagate state-space KF covariance P_fore calibrated against holdout RMSE
-            kf_scale = max(0.5, base_rmse / max(1.0, float(np.mean(kf_std_arr)))) if base_rmse > 0 else 1.0
-            h68_arr = np.maximum(floor_68, kf_std_arr * min(2.0, kf_scale))
-            h95_arr = np.maximum(floor_95, 1.96 * h68_arr)
+            kf_scale = max(0.5, base_rmse / max(1.0, float(np.mean(kf_std_arr)))) if (math.isfinite(base_rmse) and base_rmse > 0) else 1.0
+            h68_arr = np.maximum(floor_68_use, kf_std_arr * min(2.0, kf_scale))
+            h95_arr = np.maximum(floor_95_use, 1.96 * h68_arr)
             rmse_h = float(np.sqrt(np.mean(h68_arr ** 2)))
             buf_68 = float(np.mean(h68_arr))
             buf_dist = float(np.mean(h95_arr))
         else:
             rmse_h = diffusive_rmse
-            buf_68 = max(floor_68, 1.0 * rmse_h)
-            buf_dist = max(floor_95, 1.96 * rmse_h)
-            h68_arr = np.full(n_transects, buf_68, dtype=np.float64)
-            h95_arr = np.full(n_transects, buf_dist, dtype=np.float64)
+            h68_arr = np.broadcast_to(np.maximum(floor_68_use, 1.0 * rmse_h), (n_transects,)).astype(np.float64, copy=True)
+            h95_arr = np.broadcast_to(np.maximum(floor_95_use, 1.96 * rmse_h), (n_transects,)).astype(np.float64, copy=True)
+            buf_68 = float(np.mean(h68_arr))
+            buf_dist = float(np.mean(h95_arr))
 
-        poly_geom = Polygon(pts_lb + pts_rb[::-1])
-        if not poly_geom.is_valid:
-            poly_geom = poly_geom.buffer(0)
+        poly_geom = _extract_valid_polygon(Polygon(pts_lb + pts_rb[::-1])) if len(pts_lb) >= 2 else Polygon()
         corr_geom = _assemble_anisotropic_corridor(t_data, sorted_tids, c_future, w_future, h95_arr, poly_geom)
 
         forecast_outputs[fut_yr] = {
@@ -1655,6 +3493,7 @@ def forecast_migration(
             "Uncertainty_Method": u_method.upper(),
         })
 
+    horizon_summary_df = pd.DataFrame(horizon_rows)
     bank_written = center_written = poly_written = haz_written = risk_written = None
 
     if out_forecast_banklines and forecast_outputs:
@@ -1692,10 +3531,10 @@ def forecast_migration(
                 "RMSE_m": round(float(d["rmse_h"]), 1),
                 "Buffer_m": round(float(d["buf_dist"]), 1),
                 "Area_sqkm": round(float(cg.area) / 1e6, 2),
-                "Hazard_Zone": f"95% Confidence Interval Hazard Corridor ({fut_yr})",
+                "Hazard_Zone": f"95% Prediction Interval (PI) Hazard Corridor ({fut_yr})",
             })
         if all_bufs:
-            master_env = unary_union(all_bufs)
+            master_env = _extract_valid_polygon(unary_union(all_bufs))
             h_geoms.append(master_env)
             max_yr_env = max(forecast_outputs.keys())
             max_rmse_env = max(float(d["rmse_h"]) for d in forecast_outputs.values())
@@ -1706,7 +3545,7 @@ def forecast_migration(
                 "RMSE_m": round(max_rmse_env, 1),
                 "Buffer_m": round(max_buf_env, 1),
                 "Area_sqkm": round(float(master_env.area) / 1e6, 2),
-                "Hazard_Zone": f"Cumulative Maximum Setback Envelope ({min(forecast_outputs.keys())}-{max_yr_env})",
+                "Hazard_Zone": f"Cumulative Maximum Indicative Corridor ({min(forecast_outputs.keys())}-{max_yr_env})",
             })
         haz_written = write_vector(out_hazard_corridor, h_geoms, h_recs, crs=crs)
 
@@ -1723,18 +3562,91 @@ def forecast_migration(
             risk_target,
             [tier1, tier2, tier3],
             [
-                {"Tier_Level": 1, "Tier_Name": "Tier 1: Projected Wetted Channel", "Buffer_m": 0.0, "Area_sqkm": round(tier1.area / 1e6, 2), "Description": f"Projected outer wetted channel boundary for {max_yr}."},
-                {"Tier_Level": 2, "Tier_Name": "Tier 2: 1-Sigma Moderate Hazard (68% CI)", "Buffer_m": round(buf_68, 1), "Area_sqkm": round(tier2.area / 1e6, 2), "Description": f"High probability of bank failure and lateral erosion by {max_yr}."},
-                {"Tier_Level": 3, "Tier_Name": "Tier 3: 2-Sigma Regulatory Setback (95% CI)", "Buffer_m": round(buf_95, 1), "Area_sqkm": round(tier3.area / 1e6, 2), "Description": f"Statutory setback corridor where permanent construction should be restricted by {max_yr}."},
+                {
+                    "Tier_Level": 1,
+                    "Tier_Name": "Tier 1: Projected Wetted Channel",
+                    "Buffer_m": 0.0,
+                    "Area_sqkm": round(tier1.area / 1e6, 2),
+                    "Description": f"Projected outer wetted channel boundary for {max_yr}.",
+                },
+                {
+                    "Tier_Level": 2,
+                    "Tier_Name": "Tier 2: 1-Sigma Moderate Hazard (68% PI)",
+                    "Buffer_m": round(buf_68, 1),
+                    "Area_sqkm": round(tier2.area / 1e6, 2),
+                    "Description": f"Indicative moderate lateral erosion zone (68% Prediction Interval) by {max_yr}.",
+                },
+                {
+                    "Tier_Level": 3,
+                    "Tier_Name": "Tier 3: 2-Sigma Indicative Corridor (95% PI)",
+                    "Buffer_m": round(buf_95, 1),
+                    "Area_sqkm": round(tier3.area / 1e6, 2),
+                    "Description": (
+                        f"Indicative migration corridor (screen-level; requires hydraulic/geotechnical "
+                        f"& embankment review) by {max_yr}."
+                    ),
+                },
             ],
             crs=crs,
         )
 
+    val_summary = fit_res.get("validation_summary", {})
+    model_metadata: Dict[str, Any] = {
+        "chosen_model_name": model_family,
+        "effective_model_name": canonical_model,
+        "recent_year": float(recent_yr),
+        "horizons": horizons,
+        "uncertainty_method": u_method,
+        "sample_weight_mode": sample_weight_mode,
+        "strict_causal_features": bool(strict_causal_features),
+        "use_log_width": bool(use_log_width),
+        "min_width_used_m": round(w_floor, 3),
+        "transect_spacing_median_m": val_summary.get("transect_spacing_median_m"),
+        "physical_buffer_target_transects": val_summary.get("physical_buffer_target_transects"),
+        "applied_buffer_transects": val_summary.get("spatial_buffer_transects"),
+        "n_transects": int(n_transects),
+        "n_epochs": int(len(years)),
+        "n_training_samples": int(fit_res.get("n_training_samples", len(df_samples))),
+        "training_pair_cap_applied": bool(fit_res.get("training_pair_cap_applied", False)),
+        "mlp_sample_weight_policy": val_summary.get("mlp_sample_weight_policy", "uniform"),
+        "train_loss_label": "Holdout MSE Trajectory",
+        "disclaimer": (
+            "Indicative migration corridor (screen-level; requires hydraulic/geotechnical "
+            "& embankment review). Not a statutory setback determination."
+        ),
+    }
+
+    diag_path_target = _resolve_diagnostics_json_path(
+        out_figures_dir, out_metrics_table, out_forecast_banklines, out_hazard_corridor
+    )
+    diag_written: Optional[str] = None
+    if diag_path_target:
+        diag_payload = {
+            "schema_version": "1.0",
+            "benchmark_df": df_benchmark,
+            "horizon_summary_df": horizon_summary_df,
+            "cv_df": spatial_cv_df,
+            "horizon_cv_df": horizon_cv_df,
+            "train_scores": list(fit_res.get("train_scores") or []),
+            "val_scores": list(fit_res.get("val_scores") or []),
+            "feature_importances": fit_res.get("feature_importance_df", pd.DataFrame()),
+            "holdout_y_true": list(fit_res.get("holdout_y_true") or []),
+            "holdout_y_pred": list(fit_res.get("holdout_y_pred") or []),
+            "holdout_tids": list(fit_res.get("holdout_tids") or []),
+            "validation_summary": val_summary,
+            "model_metadata": model_metadata,
+            "predictability_limits": PREDICTABILITY_LIMITS,
+        }
+        try:
+            diag_written = _save_forecast_diagnostics_json(diag_path_target, diag_payload)
+        except Exception as exc:
+            logger.warning("Could not save %s to %s: %s", DIAGNOSTICS_FILENAME, diag_path_target, exc)
+
     result = ForecastResult(
         benchmark_df=df_benchmark,
-        horizon_summary_df=pd.DataFrame(horizon_rows),
+        horizon_summary_df=horizon_summary_df,
         horizons=horizons,
-        model_family=model_family,
+        model_family=canonical_model,
         best_rmse_c=base_rmse,
         out_forecast_banklines=bank_written,
         out_forecast_centerlines=center_written,
@@ -1742,12 +3654,16 @@ def forecast_migration(
         out_hazard_corridor=haz_written,
         out_risk_zoning=risk_written,
         out_metrics_table=metrics_written,
+        out_diagnostics_json=diag_written,
         figures={},
         forecast_outputs=forecast_outputs,
         train_scores=list(fit_res.get("train_scores") or []),
         val_scores=list(fit_res.get("val_scores") or []),
         spatial_cv_df=spatial_cv_df,
-        validation_summary=fit_res.get("validation_summary", {}),
+        horizon_cv_df=horizon_cv_df,
+        validation_summary=val_summary,
+        model_metadata=model_metadata,
+        predictability_limits=list(PREDICTABILITY_LIMITS),
         uncertainty_method=u_method,
         min_width_used_m=round(w_floor, 3),
         holdout_y_true=list(fit_res.get("holdout_y_true") or []),
@@ -1769,7 +3685,8 @@ def forecast_migration(
         )
 
     logger.info(
-        "Tool 3.1 forecast_migration complete: best_rmse_c=%.3f m, horizons=%s -> %s",
+        "Tool 3.1 forecast_migration complete: model=%r best_rmse_c=%.3f m, horizons=%s -> %s",
+        canonical_model,
         base_rmse,
         horizons,
         bank_written,

@@ -229,3 +229,70 @@ def test_install_data_pack_rejects_unlisted_file_when_manifest_present(tmp_path:
         )
     with pytest.raises(ValueError, match="Unlisted file not in DRIVE_MANIFEST.json"):
         install_data_pack(source=zip_path, repo_root=tmp_path / "repo")
+
+
+def test_package_data_pack_consolidated_v3_analysis_and_readme(tmp_path: Path):
+    src_repo = tmp_path / "src_repo"
+    src_repo.mkdir(parents=True, exist_ok=True)
+    (src_repo / "pyproject.toml").write_text('[project]\nversion = "0.2.0"\n', encoding="utf-8")
+    (src_repo / "toolbox").mkdir(parents=True, exist_ok=True)
+    (src_repo / "toolbox" / "RiverAnalysisTools.pyt").write_text("# pyt", encoding="utf-8")
+
+    # 10-river global_v1
+    g1 = src_repo / "outputs" / "global_v1" / "po" / "2022" / "po_2022_v1.gpkg"
+    g1.parent.mkdir(parents=True, exist_ok=True)
+    g1.write_bytes(b"g1")
+
+    # Legacy brahmaputra_1996_2026 must be skipped when v3 merged exists
+    legacy = src_repo / "outputs" / "brahmaputra_1996_2026" / "old.gpkg"
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    legacy.write_bytes(b"old")
+
+    # Consolidated v3 (include merged gpkg + PROGRESS files; skip yearly subfolders, .tif, .vrt, .wkb, .log)
+    v3 = src_repo / "outputs" / "brahmaputra_1996_2026_v3"
+    v3.mkdir(parents=True, exist_ok=True)
+    (v3 / "brahmaputra_1996_2025_merged.gpkg").write_bytes(b"merged")
+    (v3 / "PROGRESS.md").write_text("# ok", encoding="utf-8")
+    (v3 / "PROGRESS.json").write_text("{}", encoding="utf-8")
+    (v3 / "launcher_daemon.log").write_text("log", encoding="utf-8")
+    yr_dir = v3 / "1996"
+    yr_dir.mkdir()
+    (yr_dir / "brahmaputra_1996.gpkg").write_bytes(b"yearly")
+    (yr_dir / "mask.tif").write_bytes(b"tif")
+    (yr_dir / "mask.vrt").write_bytes(b"vrt")
+    cache_dir = v3 / "_dem_barrier_cache"
+    cache_dir.mkdir()
+    (cache_dir / "tile.wkb").write_bytes(b"wkb")
+
+    # Tools 2 & 3 analysis_v1 (include gpkg, csv, geojson, png, json, md; skip log)
+    an = src_repo / "outputs" / "brahmaputra_1996_2025_analysis_v1" / "R4"
+    an.mkdir(parents=True, exist_ok=True)
+    for fn in ("a.gpkg", "b.csv", "c.geojson", "d.png", "e.json", "f.md", "run.log"):
+        (an / fn).write_bytes(b"x")
+
+    # Pack README
+    (src_repo / "outputs" / "README_DATA_PACK.md").write_text("# Pack README", encoding="utf-8")
+    _create_fake_aprx(src_repo / "River_Migration.aprx")
+
+    items = collect_data_pack_files(repo_root=src_repo)
+    rels = {rel for _, rel in items}
+
+    assert "outputs/global_v1/po/2022/po_2022_v1.gpkg" in rels
+    assert "outputs/brahmaputra_1996_2026_v3/brahmaputra_1996_2025_merged.gpkg" in rels
+    assert "outputs/brahmaputra_1996_2026_v3/PROGRESS.md" in rels
+    assert "outputs/brahmaputra_1996_2026_v3/PROGRESS.json" in rels
+    assert "outputs/brahmaputra_1996_2026/old.gpkg" not in rels
+    assert not any("/1996/" in r or r.endswith((".tif", ".vrt", ".wkb", ".log", ".lock")) for r in rels)
+    for fn in ("a.gpkg", "b.csv", "c.geojson", "d.png", "e.json", "f.md"):
+        assert f"outputs/brahmaputra_1996_2025_analysis_v1/R4/{fn}" in rels
+    assert "outputs/README_DATA_PACK.md" in rels
+
+    zip_out = tmp_path / "dist" / "RiverAnalysisTool_ResultsPack_v0.2.0.zip"
+    build_data_pack(out_zip=zip_out, repo_root=src_repo)
+    dest_repo = tmp_path / "dest"
+    (dest_repo / "toolbox").mkdir(parents=True)
+    (dest_repo / "toolbox" / "RiverAnalysisTools.pyt").write_text("# pyt", encoding="utf-8")
+    summary = install_data_pack(source=zip_out, repo_root=dest_repo)
+    assert summary["installed_count"] == len(rels)
+    assert (dest_repo / "outputs" / "README_DATA_PACK.md").is_file()
+    assert (dest_repo / "outputs" / "brahmaputra_1996_2026_v3" / "brahmaputra_1996_2025_merged.gpkg").is_file()

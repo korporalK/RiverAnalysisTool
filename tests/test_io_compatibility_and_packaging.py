@@ -166,3 +166,189 @@ def test_package_release_bundle_contents(tmp_path: Path) -> None:
 
         readme_text = zf.read(f"{prefix}README.md").decode("utf-8").lower()
         assert "dsas" not in readme_text
+
+
+def test_gpkg_fast_atomic_replace_rtree_and_rollback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sqlite3
+    from osgeo import gdal, ogr
+    from river_analysis import io as io_mod
+
+    gp = tmp_path / "atomic.gpkg"
+    g1 = [LineString([(0.0, 0.0), (10.0, 0.0)]), LineString([(100.0, 100.0), (110.0, 100.0)])]
+    r1 = [{"id": 1, "name": "a", "val": 1.5}, {"id": 2, "name": "b", "val": 2.5}]
+    io_mod.write_vector(str(gp), g1, r1, crs=32645, layer="lines")
+
+    # Overwrite should use fast SQLite atomic rename and rebuild spatial R-tree
+    g2 = [
+        LineString([(500.0, 500.0), (520.0, 500.0)]),
+        LineString([(1000.0, 1000.0), (1050.0, 1050.0)]),
+        LineString([(505.0, 505.0), (510.0, 510.0)]),
+    ]
+    r2 = [{"id": 10, "name": "x", "val": 10.5}, {"id": 20, "name": "y", "val": 20.5}, {"id": 30, "name": "z", "val": 30.5}]
+    io_mod.write_vector(str(gp), g2, r2, crs=32645, layer="lines", overwrite=True)
+
+    # Verify spatial index queries via OGR return the exact subset
+    ds = gdal.OpenEx(str(gp), gdal.OF_VECTOR | gdal.OF_UPDATE)
+    lyr = ds.GetLayerByName("lines")
+    lyr.SetSpatialFilterRect(495.0, 495.0, 525.0, 525.0)
+    hits = sorted(int(f.GetField("id")) for f in lyr)
+    assert hits == [10, 30]
+    lyr.SetSpatialFilter(None)
+
+    # Subsequent OGR insert must execute renamed R-tree & feature-count triggers cleanly
+    feat = ogr.Feature(lyr.GetLayerDefn())
+    feat.SetField("id", 99)
+    feat.SetField("name", "ins")
+    feat.SetField("val", 99.0)
+    feat.SetGeometry(ogr.CreateGeometryFromWkt("LINESTRING (501 501, 502 502)"))
+    lyr.CreateFeature(feat)
+    feat = None
+    lyr.SyncToDisk()
+    ds = None
+
+    with sqlite3.connect(str(gp)) as conn:
+        rt_count = conn.execute("SELECT COUNT(*) FROM rtree_lines_geom").fetchone()[0]
+        assert rt_count == 4
+        fc = conn.execute("SELECT feature_count FROM gpkg_ogr_contents WHERE table_name = 'lines'").fetchone()[0]
+        assert fc == 4
+        tmp_tables = [
+            row[0]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '__ra_tmp_%'").fetchall()
+        ]
+        assert tmp_tables == []
+        stale_trigs = [
+            row[0]
+            for row in conn.execute("SELECT name, sql FROM sqlite_master WHERE type='trigger'").fetchall()
+            if row[1] and "__ra_tmp_" in row[1]
+        ]
+        assert stale_trigs == []
+
+    # Failed staging write must leave existing target layer untouched
+    orig_write = io_mod._write_layer_contents
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("injected staging failure")
+
+    monkeypatch.setattr(io_mod, "_write_layer_contents", _boom)
+    with pytest.raises(RuntimeError, match="injected staging failure"):
+        io_mod.write_vector(str(gp), g1, r1, crs=32645, layer="lines", overwrite=True)
+    monkeypatch.setattr(io_mod, "_write_layer_contents", orig_write)
+
+    vl_after = io_mod.read_vector(str(gp), layer="lines")
+    assert len(vl_after) == 4
+    assert sorted(int(r["id"]) for r in vl_after.records) == [10, 20, 30, 99]
+
+
+def test_read_vectors_single_open_and_columnar_dataframe_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from river_analysis import io as io_mod
+
+    gp = tmp_path / "multi.gpkg"
+    df_pts = pd.DataFrame(
+        {
+            "tid": [1, 2, 3],
+            "val": [1.5, float("nan"), 3.5],
+            "flag": [True, False, True],
+            "label": ["a", "b", "c"],
+            "geometry": [Point(0.0, 0.0), Point(1.0, 1.0), Point(2.0, 2.0)],
+        }
+    )
+    df_tbl = pd.DataFrame({"k": ["r1", "r2"], "score": [0.25, 0.75]})
+
+    def _forbid_to_dict(*args, **kwargs):
+        raise AssertionError("DataFrame.to_dict must not be called on columnar write path")
+
+    monkeypatch.setattr(pd.DataFrame, "to_dict", _forbid_to_dict)
+    io_mod.write_vector(str(gp), df_pts, crs=32645, layer="pts")
+    io_mod.write_table(df_tbl, str(gp), layer="tbl")
+    monkeypatch.undo()
+
+    open_calls = 0
+    orig_open = io_mod._open_ogr_ds
+
+    def _counting_open(*args, **kwargs):
+        nonlocal open_calls
+        open_calls += 1
+        return orig_open(*args, **kwargs)
+
+    monkeypatch.setattr(io_mod, "_open_ogr_ds", _counting_open)
+    layers = io_mod.read_vectors(str(gp), ["pts", "tbl"])
+    assert open_calls == 1
+    assert set(layers.keys()) == {"pts", "tbl"}
+    assert len(layers["pts"]) == 3
+    assert layers["pts"].records[1]["val"] is None
+    assert len(layers["tbl"]) == 2
+    assert layers["tbl"].records[0]["k"] == "r1"
+
+
+def test_compute_local_scale_factors_caches_pyproj_objects() -> None:
+    from river_analysis.crs import _get_scale_factor_objects, compute_local_scale_factors
+
+    _get_scale_factor_objects.cache_clear()
+    pts = [Point(500000.0, 3000000.0), Point(510000.0, 3005000.0)]
+    lk1, ak1 = compute_local_scale_factors(pts, "EPSG:32645")
+    info1 = _get_scale_factor_objects.cache_info()
+    lk2, ak2 = compute_local_scale_factors(pts, "EPSG:32645")
+    info2 = _get_scale_factor_objects.cache_info()
+    assert info1.misses == 1
+    assert info2.misses == 1
+    assert info2.hits >= 1
+    assert lk1.tolist() == pytest.approx(lk2.tolist())
+    assert ak1.tolist() == pytest.approx(ak2.tolist())
+
+
+def test_analytics_worker_plan_and_scoped_thread_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    from river_analysis._resources import (
+        AnalyticsWorkerPlan,
+        HardwareProfile,
+        compute_analytics_worker_plan,
+        scoped_thread_limits,
+    )
+
+    monkeypatch.delenv("RIVER_ANALYSIS_MAX_WORKERS", raising=False)
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+
+    hw16 = HardwareProfile(
+        physical_cores=16,
+        logical_cores=32,
+        total_ram_gb=64.0,
+        available_ram_gb=50.0,
+        free_disk_gb=100.0,
+    )
+    # No arbitrary min(6, ...) cap for thread_geos when cores & RAM allow
+    p_geos = compute_analytics_worker_plan(n_tasks=12, mode="thread_geos", est_gb_per_worker=0.5, hw=hw16)
+    assert isinstance(p_geos, AnalyticsWorkerPlan)
+    assert p_geos.outer_workers == 12
+    assert p_geos.inner_threads == 1
+
+    # ml_cv small n_rows forces inner_threads=1
+    p_ml_small = compute_analytics_worker_plan(n_tasks=8, n_rows=500, mode="ml_cv", hw=hw16)
+    assert p_ml_small.outer_workers == 8
+    assert p_ml_small.inner_threads == 1
+
+    # ml_cv large n_rows splits outer*inner <= physical_cores
+    p_ml_big = compute_analytics_worker_plan(n_tasks=4, n_rows=12000, mode="ml_cv", hw=hw16)
+    assert p_ml_big.outer_workers == 4
+    assert p_ml_big.inner_threads == 4
+    assert p_ml_big.outer_workers * p_ml_big.inner_threads <= hw16.physical_cores
+
+    # RAM headroom limits outer_workers cleanly
+    hw_tight = HardwareProfile(
+        physical_cores=16,
+        logical_cores=32,
+        total_ram_gb=16.0,
+        available_ram_gb=3.2,
+        free_disk_gb=50.0,
+    )
+    p_tight = compute_analytics_worker_plan(n_tasks=12, mode="thread_geos", est_gb_per_worker=0.5, hw=hw_tight)
+    assert p_tight.outer_workers == 2  # (3.2 - max(2.0, 1.6)) // 0.5 == 2
+
+    # Caller-pinned env vars honored
+    monkeypatch.setenv("RIVER_ANALYSIS_MAX_WORKERS", "3")
+    monkeypatch.setenv("OMP_NUM_THREADS", "2")
+    p_env = compute_analytics_worker_plan(n_tasks=12, n_rows=12000, mode="ml_cv", hw=hw16)
+    assert p_env.outer_workers == 3
+    assert p_env.inner_threads == 2
+
+    # Context manager is safe whether threadpoolctl is installed or not
+    with scoped_thread_limits(1) as lim:
+        assert lim == 1

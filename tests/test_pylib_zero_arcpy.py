@@ -313,13 +313,16 @@ def test_end_to_end_tools_1_to_6(tmp_path: Path, ext: str) -> None:
     )
     assert metrics_csv.exists()
     assert set(fc_res.benchmark_df["Model"].tolist()) == {
-        "Persistence (Velocity Extrapolation)",
+        "Zero-Change Persistence",
+        "Velocity Extrapolation (1-Step)",
+        "CMZ Historical Envelope (HMZ)",
         "Ridge Regression",
         "Random Forest",
         "Gradient Boosting (HistGBR)",
         "Kinematic Kalman Filter (KF)",
         "Multi-Layer Perceptron (MLP)",
     }
+    assert "Skill_Score_vs_ZeroChange" in fc_res.benchmark_df.columns
     assert fc_res.horizons == [2026, 2030]
     assert (fc_res.horizon_summary_df["Mean_Width_m"] > 0).all()
     for yr, f_dict in fc_res.forecast_outputs.items():
@@ -654,7 +657,8 @@ def test_v12_morphometrics_asymmetry_2epoch_accel_and_mercator_warning(tmp_path:
         )
     df_wm = res_wm["records_df"]
     if res_wm.get("reprojected_from_3857"):
-        assert (df_wm["Scale_Correction_k"] == 1.0).all()
+        # True local UTM point scale factor k is within ~0.2% of 1.0 (e.g. 0.999828 in EPSG:32643)
+        assert ((df_wm["Scale_Correction_k"] - 1.0).abs() < 1e-2).all()
         assert res_wm["pre_reprojection_scale_k"] < 1.0
     else:
         assert (df_wm["Scale_Correction_k"] < 1.0).all()

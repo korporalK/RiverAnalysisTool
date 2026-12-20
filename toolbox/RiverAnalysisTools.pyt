@@ -923,6 +923,24 @@ def _validate_projected_crs(param: Any, label: str) -> bool:
     return True
 
 
+def _warn_non_projected_crs(param: Any, label: str) -> bool:
+    """Warns when a layer uses a Geographic CRS that will be auto-reprojected to metric UTM."""
+    if not getattr(param, "value", None):
+        return True
+    try:
+        desc = arcpy.Describe(param.value)
+        sr = getattr(desc, "spatialReference", None)
+        if sr and getattr(sr, "type", None) and sr.type != "Projected":
+            param.setWarningMessage(
+                f"{label} uses {sr.type} CRS ({getattr(sr, 'name', 'Unknown')}). "
+                "The open-source engine will auto-reproject it internally to a local metric corridor CRS."
+            )
+            return False
+    except Exception:
+        pass
+    return True
+
+
 # =============================================================================
 # RIVER ANALYSIS CORE ENGINE & LEGACY ARCPY HELPERS (Tool 1 Fallback)
 # =============================================================================
@@ -1944,6 +1962,7 @@ class Toolbox(object):
             CustomPeriodChangeCalculator,
             BanklineMorphometricsCalculator,
             ChannelDynamicsCalculator,
+            PlanformBudgetAnalyzer,
             RiverMigrationForecaster,
             RiverSummaryStatistics,
         ]
@@ -3067,8 +3086,9 @@ class RiverBankChangeAnalysis(object):
         self.label = "2.1 River Bank Change Analysis"
         self.category = CAT_PART2
         self.description = (
-            "Measures historical bank movement (NBM, EPR, LRR, WLR) and epoch bank-to-bank wetted "
-            "widths (not hydraulic bankfull width) using automatically sized, non-crossing transects. "
+            "Measures historical bank movement (NBM, EPR, LRR, WLR, Theil-Sen, SCE, and HAC SE) and "
+            "epoch bank-to-bank wetted widths (not hydraulic bankfull width) using automatically sized, "
+            "non-crossing transects with true local projection Scale_Correction_k and min_dates screening. "
             "Environments: honors workspace, scratchGDB, overwriteOutput, and outputCoordinateSystem; "
             "ignores extent, mask, and raster environments."
         )
@@ -3259,8 +3279,8 @@ class RiverBankChangeAnalysis(object):
         pm = _param_map(parameters)
         for p in parameters:
             p.clearMessage()
-        _validate_projected_crs(parameters[0], "Input Left Bank Feature Class")
-        _validate_projected_crs(parameters[1], "Input Right Bank Feature Class")
+        _warn_non_projected_crs(parameters[0], "Input Left Bank Feature Class")
+        _warn_non_projected_crs(parameters[1], "Input Right Bank Feature Class")
         spacing_txt = _param_text(parameters[3])
         if spacing_txt.lower() != "auto":
             spacing_val = parse_linear_unit(spacing_txt, default_val=100.0)
@@ -3393,8 +3413,18 @@ def _to_date_only_helper(val: Any) -> Optional[datetime.date]:
         return None
     if isinstance(val, (datetime.datetime, datetime.date)):
         return val.date() if isinstance(val, datetime.datetime) else val
-    date_string = str(val).split(" ")[0].strip().strip("'\"")
-    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%m/%d/%Y", "%d/%m/%Y", "%Y"):
+    if isinstance(val, (int, float)):
+        try:
+            fval = float(val)
+            if abs(fval - round(fval)) < 1e-6 and 1800 <= round(fval) <= 2200:
+                return datetime.date(int(round(fval)), 1, 1)
+        except Exception:
+            pass
+    raw = str(val).strip().strip("'\"")
+    if not raw:
+        return None
+    date_string = raw.split("T")[0].split(" ")[0].rstrip("Zz").strip()
+    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%m/%d/%Y", "%Y"):
         try:
             return datetime.datetime.strptime(date_string, fmt).date()
         except ValueError:
@@ -3402,6 +3432,9 @@ def _to_date_only_helper(val: Any) -> Optional[datetime.date]:
     try:
         if len(date_string) == 4 and date_string.isdigit():
             return datetime.date(int(date_string), 1, 1)
+        fval = float(date_string)
+        if abs(fval - round(fval)) < 1e-6 and 1800 <= round(fval) <= 2200:
+            return datetime.date(int(round(fval)), 1, 1)
     except Exception:
         pass
     return None
@@ -3455,9 +3488,12 @@ class CustomPeriodChangeCalculator(object):
         self.label = "2.2 Custom Period Change Calculator"
         self.category = CAT_PART2
         self.description = (
-            "Calculates Net Bankline Movement (NBM) and End Point Rate (EPR) for custom or preset "
-            "historical time intervals without regenerating transects. Environments: honors workspace and scratchGDB; "
-            "updates the input transects layer in place and ignores extent, mask, and raster environments."
+            "Calculates Net Bankline Movement (NBM), End Point Rate (EPR), EPR uncertainty, and "
+            "Level-of-Detection (LoD, scaled by lod_multiplier) for custom or preset historical time "
+            "intervals without regenerating transects. Note on All-Pairwise format limits: Shapefiles "
+            "support up to 250 fields and GeoPackages up to 1,950 fields (pre-validated before mutation). "
+            "Environments: honors workspace and scratchGDB; updates the input transects layer in place "
+            "and ignores extent, mask, and raster environments."
         )
         self.canRunInBackground = False
 
@@ -3636,7 +3672,7 @@ class CustomPeriodChangeCalculator(object):
     def updateMessages(self, parameters: List[Any]) -> None:
         pm = _param_map(parameters)
         parameters[0].clearMessage()
-        _validate_projected_crs(parameters[0], "Input Transects with Statistics")
+        _warn_non_projected_crs(parameters[0], "Input Transects with Statistics")
         if "default_uncy_m" in pm:
             pm["default_uncy_m"].clearMessage()
             if pm["default_uncy_m"].value is not None and float(pm["default_uncy_m"].value) < 0:
@@ -3726,86 +3762,24 @@ class CustomPeriodChangeCalculator(object):
             if not unique_pairs:
                 raise ValueError("No period combinations were found for legacy ArcPy fallback.")
 
-            all_needed_dates = {s_d for s_d, _ in unique_pairs} | {e_d for _, e_d in unique_pairs}
-        arcpy.AddMessage(
-            f"Calculating {len(unique_pairs)} period combination(s) across {len(all_needed_dates)} survey date(s)..."
-        )
+            from CustomPeriodChangeCalculator import run_custom_period_calculation
 
-        sr = arcpy.Describe(p_transects).spatialReference
-        if sr.type != "Projected":
-            error_msg = "CRITICAL ERROR: Input transects must be in a Projected Coordinate System (PCS)."
-            arcpy.AddError(error_msg)
-            raise ValueError(error_msg)
-
-        bank_field = _get_bank_field_helper(p_points)
-        tid_field = _get_tid_field_helper(p_points)
-        t_tid_field = _get_tid_field_helper(p_transects)
-        baseline_geom = [row[0] for row in arcpy.da.SearchCursor(p_baseline, ["SHAPE@"])][0]
-
-        data_by_transect: Dict[Any, Dict[Tuple[datetime.date, str], float]] = {}
-        with arcpy.da.SearchCursor(p_points, [tid_field, date_field, bank_field, "SHAPE@"]) as cur:
-            for tid, dt_val, b_val, geom in cur:
-                if tid is None or geom is None:
-                    continue
-                d_obj = _to_date_only_helper(dt_val)
-                b_code = _bank_code_helper(b_val)
-                if not d_obj or not b_code or d_obj not in all_needed_dates:
-                    continue
-                dist = geom.distanceTo(baseline_geom)
-                t_map = data_by_transect.setdefault(tid, {})
-                key = (d_obj, b_code)
-                if key not in t_map or dist < t_map[key]:
-                    t_map[key] = dist
-
-        years = [d.year for d in all_needed_dates]
-        years_are_unique = len(years) == len(set(years))
-
-        def _tag(d: datetime.date) -> str:
-            if (d.month == 1 and d.day == 1) or years_are_unique:
-                return str(d.year)
-            return d.strftime("%Y%m%d")
-
-        existing_fields = [f.name for f in arcpy.ListFields(p_transects)]
-        pair_specs = []
-        for s_date, e_date in unique_pairs:
-            s_tag, e_tag = _tag(s_date), _tag(e_date)
-            nbm_l_f = f"NBM_{s_tag}_{e_tag}_L_m"
-            nbm_r_f = f"NBM_{s_tag}_{e_tag}_R_m"
-            epr_l_f = f"EPR_{s_tag}_{e_tag}_L_m_yr"
-            epr_r_f = f"EPR_{s_tag}_{e_tag}_R_m_yr"
-            for fld in (nbm_l_f, nbm_r_f, epr_l_f, epr_r_f):
-                if fld not in existing_fields:
-                    arcpy.management.AddField(p_transects, fld, "DOUBLE")
-                    existing_fields.append(fld)
-            time_years = (e_date - s_date).days / 365.25
-            pair_specs.append((s_date, e_date, time_years, nbm_l_f, epr_l_f, nbm_r_f, epr_r_f))
-
-        cursor_fields = [t_tid_field]
-        idx_map = []
-        for s_date, e_date, time_years, nl, el, nr, er in pair_specs:
-            i_nl = len(cursor_fields); cursor_fields.append(nl)
-            i_el = len(cursor_fields); cursor_fields.append(el)
-            i_nr = len(cursor_fields); cursor_fields.append(nr)
-            i_er = len(cursor_fields); cursor_fields.append(er)
-            idx_map.append((s_date, e_date, time_years, i_nl, i_el, i_nr, i_er))
-
-        with arcpy.da.UpdateCursor(p_transects, cursor_fields) as cur:
-            for row in cur:
-                t_dict = data_by_transect.get(row[0], {})
-                for s_date, e_date, time_years, i_nl, i_el, i_nr, i_er in idx_map:
-                    if (s_date, "L") in t_dict and (e_date, "L") in t_dict:
-                        nbm_l = -(t_dict[(e_date, "L")] - t_dict[(s_date, "L")])
-                        row[i_nl] = nbm_l
-                        if time_years > 0:
-                            row[i_el] = nbm_l / time_years
-                    if (s_date, "R") in t_dict and (e_date, "R") in t_dict:
-                        nbm_r = t_dict[(e_date, "R")] - t_dict[(s_date, "R")]
-                        row[i_nr] = nbm_r
-                        if time_years > 0:
-                            row[i_er] = nbm_r / time_years
-                cur.updateRow(row)
-
-        arcpy.AddMessage(f"Custom period change calculation complete! Computed {len(unique_pairs)} combinations.")
+            fb_kwargs = _filter_supported_kwargs(
+                run_custom_period_calculation,
+                {
+                    "period_mode": period_mode,
+                    "multi_hit_policy": _param_text(pm.get("multi_hit_policy")) or "continuity",
+                    "default_uncy_m": float(pm["default_uncy_m"].value) if "default_uncy_m" in pm and pm["default_uncy_m"].value is not None else 10.0,
+                },
+            )
+            return run_custom_period_calculation(
+                transects_fc=p_transects,
+                intersects_fc=p_points,
+                baseline_fc=p_baseline,
+                date_field=date_field,
+                period_combinations=unique_pairs,
+                **fb_kwargs,
+            )
 
 
 # =============================================================================
@@ -3817,11 +3791,13 @@ class BanklineMorphometricsCalculator(object):
         self.label = "2.3 Bankline Morphometrics & Kinematics"
         self.category = CAT_PART2
         self.description = (
-            "Calculates 29 channel shape and movement metrics on each transect, including centerline "
-            "curvature, bend tightness ratio (Rc/W), migration speed, acceleration, upstream lags, "
-            "local sinuosity, and meander neck-cutoff distance. Environments: honors workspace, scratchGDB, "
-            "overwriteOutput, and outputCoordinateSystem (when writing a new output layer); "
-            "ignores extent, mask, and raster environments."
+            "Calculates channel shape and movement metrics on each transect using true local "
+            "Scale_Correction_k, including centerline curvature, bend tightness ratio (Rc/W), "
+            "migration speed, acceleration magnitude (Accel_Speed_m_yr2), upstream lags, local "
+            "sinuosity, Normal_Wetted_Width_m, Cross_Bank_Flag, Reach_Planform_Hint, and meander "
+            "neck-cutoff distance. Environments: honors workspace, scratchGDB, overwriteOutput, and "
+            "outputCoordinateSystem (when writing a new output layer); ignores extent, mask, and "
+            "raster environments."
         )
         self.canRunInBackground = False
 
@@ -3976,7 +3952,7 @@ class BanklineMorphometricsCalculator(object):
     def updateMessages(self, parameters: List[Any]) -> None:
         pm = _param_map(parameters)
         parameters[0].clearMessage()
-        _validate_projected_crs(parameters[0], "Input Transects Feature Class")
+        _warn_non_projected_crs(parameters[0], "Input Transects Feature Class")
         for pos_name in ("curvature_smooth_window_w", "sinuosity_window_w", "spatial_var_window_w", "neck_min_arc_w"):
             if pos_name in pm:
                 pm[pos_name].clearMessage()
@@ -4029,7 +4005,11 @@ class BanklineMorphometricsCalculator(object):
                     out_transects=out_transects or in_transects,
                     **opt_kwargs,
                 )
-                out_res_path = res.get("out_transects") if isinstance(res, dict) else (out_transects or in_transects)
+                out_res_path = (
+                    (res.get("output_path") or res.get("out_transects"))
+                    if isinstance(res, dict)
+                    else (out_transects or in_transects)
+                )
                 if out_transects and out_transects != in_transects:
                     _reproject_outputs_if_env_crs([out_res_path], "BanklineMorphometricsCalculator")
                 _notify_output_parameter(4, out_res_path)
@@ -4037,12 +4017,24 @@ class BanklineMorphometricsCalculator(object):
 
             from BanklineMorphometrics import calculate_bankline_morphometrics
 
+            fb_kwargs = _filter_supported_kwargs(
+                calculate_bankline_morphometrics,
+                {
+                    "curvature_smooth_window_w": float(pm["curvature_smooth_window_w"].value) if pm["curvature_smooth_window_w"].value is not None else 1.0,
+                    "sinuosity_window_w": float(pm["sinuosity_window_w"].value) if pm["sinuosity_window_w"].value is not None else 10.0,
+                    "spatial_var_window_w": float(pm["spatial_var_window_w"].value) if pm["spatial_var_window_w"].value is not None else 5.0,
+                    "neck_min_arc_w": float(pm["neck_min_arc_w"].value) if pm["neck_min_arc_w"].value is not None else 4.0,
+                    "multi_hit_policy": _param_text(pm.get("multi_hit_policy")) or "continuity",
+                    "default_uncy_m": float(pm["default_uncy_m"].value) if pm["default_uncy_m"].value is not None else 10.0,
+                },
+            )
             return calculate_bankline_morphometrics(
                 transects_fc=in_transects,
                 intersects_fc=in_intersects,
                 baseline_fc=in_baseline,
                 out_transects_fc=out_transects,
                 date_field=date_field,
+                **fb_kwargs,
             )
 
 
@@ -4055,10 +4047,13 @@ class ChannelDynamicsCalculator(object):
         self.label = "2.4 Fluvial Regime & Channel Dynamics"
         self.category = CAT_PART2
         self.description = (
-            "Classifies each transect and period into 14 channel behavior regimes and 5 bank "
-            "stability hazard levels, highlighting outer-bank erosion zones and neck-cutoff threats. "
-            "Environments: honors workspace and scratchGDB; updates the input transects layer in place and ignores "
-            "extent, mask, and raster environments."
+            "Classifies each transect and period into fluvial process regimes and 5 bank stability "
+            "hazard levels using Physical LoD propagation and Reach_Planform_Hint gating, with honest "
+            "labels (e.g. elevated cut-off potential, overbank channeling indicator, high-curvature "
+            "active bend, and planform quasi-equilibrium). Note on All-Pairwise format limits: "
+            "Shapefiles support up to 250 fields and GeoPackages up to 1,950 fields (pre-validated "
+            "before mutation). Environments: honors workspace and scratchGDB; updates the input "
+            "transects layer in place and ignores extent, mask, and raster environments."
         )
         self.canRunInBackground = False
 
@@ -4189,6 +4184,7 @@ class ChannelDynamicsCalculator(object):
         p_periods = pm["period_combinations"]
         p_transects.clearMessage()
         p_periods.clearMessage()
+        _warn_non_projected_crs(p_transects, "Input Transects with NBM Statistics")
         if "dynamics_config" in pm:
             pm["dynamics_config"].clearMessage()
             cfg_txt = _param_text(pm["dynamics_config"])
@@ -4216,9 +4212,18 @@ class ChannelDynamicsCalculator(object):
         raw_periods = p_periods.value if p_periods.value is not None else p_periods.values
         if raw_periods and isinstance(raw_periods, (list, tuple)):
             for i, r in enumerate(raw_periods):
-                if isinstance(r, (list, tuple)) and len(r) >= 2 and str(r[0]).strip() == str(r[1]).strip():
-                    p_periods.setErrorMessage(f"Row {i + 1}: Start Date and End Date cannot be identical ({r[0]}).")
-                    break
+                if isinstance(r, (list, tuple)) and len(r) >= 2:
+                    s_txt, e_txt = str(r[0]).strip(), str(r[1]).strip()
+                    if s_txt == e_txt:
+                        p_periods.setErrorMessage(f"Row {i + 1}: Start Date and End Date cannot be identical ({r[0]}).")
+                        break
+                    s_dt = _to_date_only_helper(r[0])
+                    e_dt = _to_date_only_helper(r[1])
+                    if s_dt and e_dt and s_dt > e_dt:
+                        p_periods.setErrorMessage(
+                            f"Row {i + 1}: End Date ({e_txt}) must be later than Start Date ({s_txt})."
+                        )
+                        break
 
     def execute(self, parameters: List[Any], messages: Any) -> Any:
         pm = _param_map(parameters)
@@ -4263,11 +4268,254 @@ class ChannelDynamicsCalculator(object):
 
             from ChannelDynamicsCalculator import calculate_channel_dynamics
 
+            dyn_cfg_txt = _param_text(pm.get("dynamics_config"))
+            dyn_cfg = json.loads(dyn_cfg_txt) if dyn_cfg_txt else None
+            fb_kwargs = _filter_supported_kwargs(
+                calculate_channel_dynamics,
+                {"dynamics_config": dyn_cfg},
+            )
             return calculate_channel_dynamics(
                 input_fc=input_fc,
                 param_mode=period_mode,
                 param_combinations=comb,
+                **fb_kwargs,
             )
+
+
+# =============================================================================
+# TOOL 2.5: Planform Budget & Braiding Analyzer
+# =============================================================================
+
+class PlanformBudgetAnalyzer(object):
+    def __init__(self) -> None:
+        self.label = "2.5 Planform Budget & Braiding Analyzer"
+        self.category = CAT_PART2
+        self.description = (
+            "Computes polygon-first planform budgets directly from multi-epoch wetted river "
+            "channel polygons using true local areal and linear projection scale correction, "
+            "including envelope, wetted, and island areas, island-excluded effective width, "
+            "braiding intensity, erosion/accretion/reworked area budgets, lateral mobility, "
+            "turnover rate, and optional LoD sliver filtering. Environments: honors workspace, "
+            "scratchGDB, overwriteOutput, and outputCoordinateSystem; ignores extent, mask, and "
+            "raster environments."
+        )
+        self.canRunInBackground = False
+
+    def getParameterInfo(self) -> List[Any]:
+        p_polygons = arcpy.Parameter(
+            displayName="Input Multi-Epoch River Polygons",
+            name="in_polygons",
+            datatype="GPFeatureLayer",
+            parameterType="Required",
+            direction="Input",
+        )
+        p_polygons.filter.list = ["Polygon"]
+
+        p_date = arcpy.Parameter(
+            displayName="Date Field",
+            name="date_field",
+            datatype="GPString",
+            parameterType="Required",
+            direction="Input",
+        )
+        p_date.filter.type = "ValueList"
+        p_date.filter.list = []
+        p_date.value = "Date"
+
+        p_mode = arcpy.Parameter(
+            displayName="Period Pairing Mode",
+            name="period_mode",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+        )
+        p_mode.filter.type = "ValueList"
+        p_mode.filter.list = ["Consecutive", "To Recent", "All Pairwise", "Custom"]
+        p_mode.value = "Consecutive"
+
+        p_periods = arcpy.Parameter(
+            displayName="Custom Period Combinations (Start Date -> End Date)",
+            name="period_combinations",
+            datatype="GPValueTable",
+            parameterType="Optional",
+            direction="Input",
+        )
+        p_periods.columns = [
+            ["GPString", "Start Date / Year"],
+            ["GPString", "End Date / Year"],
+        ]
+        p_periods.filters[0].type = "ValueList"
+        p_periods.filters[1].type = "ValueList"
+        p_periods.enabled = False
+
+        p_centerlines = arcpy.Parameter(
+            displayName="Input Multi-Epoch Centerlines (Optional)",
+            name="in_centerlines",
+            datatype="GPFeatureLayer",
+            parameterType="Optional",
+            direction="Input",
+        )
+        p_centerlines.filter.list = ["Polyline"]
+
+        p_reaches = arcpy.Parameter(
+            displayName="Input Reach Segments Polygons (Optional)",
+            name="in_reach_segments",
+            datatype="GPFeatureLayer",
+            parameterType="Optional",
+            direction="Input",
+        )
+        p_reaches.filter.list = ["Polygon"]
+
+        p_lod = arcpy.Parameter(
+            displayName="Level of Detection Sliver Filter (m)",
+            name="lod_m",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+        )
+        p_lod.value = 15.0
+
+        p_out_table = arcpy.Parameter(
+            displayName="Output Planform Budget Table (Optional)",
+            name="out_budget_table",
+            datatype="DETable",
+            parameterType="Optional",
+            direction="Output",
+        )
+
+        p_out_change = arcpy.Parameter(
+            displayName="Output Planform Change Polygons (Optional)",
+            name="out_change_polygons",
+            datatype="DEFeatureClass",
+            parameterType="Optional",
+            direction="Output",
+        )
+
+        p_out_csv = arcpy.Parameter(
+            displayName="Output Planform Budget CSV (Optional)",
+            name="out_csv_path",
+            datatype="DEFile",
+            parameterType="Optional",
+            direction="Output",
+        )
+
+        return [
+            p_polygons, p_date, p_mode, p_periods,
+            p_centerlines, p_reaches, p_lod,
+            p_out_table, p_out_change, p_out_csv,
+        ]
+
+    def isLicensed(self) -> bool:
+        return True
+
+    def updateParameters(self, parameters: List[Any]) -> None:
+        pm = _param_map(parameters)
+        _populate_date_field_choices(pm["in_polygons"], pm["date_field"])
+        mode_str = _param_text(pm["period_mode"]) or "Consecutive"
+        pm["period_combinations"].enabled = "custom" in mode_str.lower()
+
+        if pm["in_polygons"].value:
+            try:
+                d_field = _param_text(pm["date_field"]) or "Date"
+                fields = [f.name for f in arcpy.ListFields(pm["in_polygons"].value)]
+                if d_field in fields:
+                    unique_dates = set()
+                    with arcpy.da.SearchCursor(pm["in_polygons"].value, [d_field]) as cur:
+                        for (val,) in cur:
+                            d_obj = _to_date_only_helper(val)
+                            if d_obj:
+                                unique_dates.add(d_obj)
+                    if unique_dates:
+                        date_strs = [_format_date_helper(d) for d in sorted(unique_dates)]
+                        pm["period_combinations"].filters[0].list = date_strs
+                        pm["period_combinations"].filters[1].list = date_strs
+            except Exception:
+                pass
+
+    def updateMessages(self, parameters: List[Any]) -> None:
+        pm = _param_map(parameters)
+        pm["in_polygons"].clearMessage()
+        pm["lod_m"].clearMessage()
+        pm["period_combinations"].clearMessage()
+        _warn_non_projected_crs(pm["in_polygons"], "Input Multi-Epoch River Polygons")
+        if pm["lod_m"].value is not None and float(pm["lod_m"].value) < 0:
+            pm["lod_m"].setErrorMessage("Level of Detection Sliver Filter (m) cannot be negative.")
+        mode_str = _param_text(pm["period_mode"]) or "Consecutive"
+        raw_val = pm["period_combinations"].value if pm["period_combinations"].value is not None else pm["period_combinations"].values
+        pairs = _parse_period_combinations_helper(raw_val, pm["period_combinations"].valueAsText)
+        if "custom" in mode_str.lower() and not pairs:
+            pm["period_combinations"].setErrorMessage("Specify at least one Start Date -> End Date row in Custom mode.")
+            return
+        for idx, (s_date, e_date) in enumerate(pairs):
+            if s_date == e_date:
+                pm["period_combinations"].setErrorMessage(
+                    f"Row {idx + 1}: Start Date and End Date cannot be identical ({_format_date_helper(s_date)})."
+                )
+                return
+            if s_date > e_date:
+                pm["period_combinations"].setErrorMessage(
+                    f"Row {idx + 1}: End Date ({_format_date_helper(e_date)}) must be later than Start Date ({_format_date_helper(s_date)})."
+                )
+                return
+
+    def execute(self, parameters: List[Any], messages: Any) -> Any:
+        pm = _param_map(parameters)
+        in_polygons = _resolve_arcgis_dataset_path(_param_text(pm["in_polygons"]))
+        date_field = _param_text(pm["date_field"]) or "Date"
+        period_mode = _param_text(pm["period_mode"]) or "Consecutive"
+        raw_val = pm["period_combinations"].value if pm["period_combinations"].value is not None else pm["period_combinations"].values
+        pairs = _parse_period_combinations_helper(raw_val, pm["period_combinations"].valueAsText)
+        formatted_pairs = (
+            [(_format_date_helper(s), _format_date_helper(e)) for s, e in pairs if s < e]
+            if pairs
+            else None
+        )
+        in_centerlines = _resolve_arcgis_dataset_path(_param_text(pm.get("in_centerlines"))) or None
+        in_reaches = _resolve_arcgis_dataset_path(_param_text(pm.get("in_reach_segments"))) or None
+        lod_m = float(pm["lod_m"].value) if pm["lod_m"].value is not None else 15.0
+        out_table = _resolve_arcgis_output_path(_param_text(pm.get("out_budget_table"))) or None
+        out_change = _resolve_arcgis_output_path(_param_text(pm.get("out_change_polygons"))) or None
+        out_csv = _param_text(pm.get("out_csv_path")) or None
+        _check_overwrite_output([out_table, out_change])
+
+        with _tool_log_context(
+            "PlanformBudgetAnalyzer",
+            {
+                "in_polygons": in_polygons,
+                "date_field": date_field,
+                "period_mode": period_mode,
+                "lod_m": lod_m,
+            },
+        ):
+            ra = _try_import_river_analysis()
+            if ra is None:
+                raise RuntimeError(
+                    "PlanformBudgetAnalyzer requires the open-source `river_analysis` package. "
+                    "Install it with `pip install -e .` or run scripts/setup_environment.py."
+                )
+            from river_analysis.planform import analyze_planform_budget  # type: ignore
+
+            res = analyze_planform_budget(
+                river_polygons=in_polygons,
+                date_field=date_field,
+                period_mode=period_mode,
+                period_combinations=formatted_pairs,
+                reach_segments=in_reaches,
+                centerlines=in_centerlines,
+                out_budget_table=out_table,
+                out_change_polygons=out_change,
+                out_csv_path=out_csv,
+                lod_m=lod_m,
+            )
+            res_tbl = getattr(res, "budget_table_path", out_table)
+            res_chg = getattr(res, "change_polygons_path", out_change)
+            res_csv = getattr(res, "csv_path", out_csv)
+            if res_chg:
+                _reproject_outputs_if_env_crs([res_chg], "PlanformBudgetAnalyzer")
+            _notify_output_parameter(7, res_tbl)
+            _notify_output_parameter(8, res_chg)
+            _notify_output_parameter(9, res_csv)
+            return res
 
 
 # =============================================================================
@@ -4279,10 +4527,11 @@ class RiverMigrationForecaster(object):
         self.label = "3.1 River Channel Migration Forecaster"
         self.category = CAT_PART3
         self.description = (
-            "Forecasts future river banklines, centerlines, channel polygons, and 68%/95% "
-            "uncertainty corridors using coupled centerline and channel-width models so predicted "
-            "banks never cross. Environments: honors workspace, scratchGDB, overwriteOutput, and "
-            "outputCoordinateSystem; ignores extent, mask, and raster environments."
+            "Benchmarks baseline, ML, and Kalman models using blocked spatio-temporal and multi-step "
+            "rolling-origin CV, and forecasts future banklines, centerlines, channel polygons, and "
+            "indicative 68%/95% Prediction Interval (PI) migration corridors (screen-level; requires "
+            "hydraulic/geotechnical and embankment review). Environments: honors workspace, scratchGDB, "
+            "overwriteOutput, and outputCoordinateSystem; ignores extent, mask, and raster environments."
         )
         self.canRunInBackground = False
 
@@ -4344,10 +4593,15 @@ class RiverMigrationForecaster(object):
         p_model.filter.type = "ValueList"
         p_model.filter.list = [
             "Gradient Boosting (HistGBR)",
-            "Kinematic Kalman Filter (KF)",
-            "Random Forest",
-            "Multi-Layer Perceptron (MLP)",
+            "Zero-Change Persistence",
+            "Velocity Extrapolation (1-Step)",
+            "CMZ Historical Envelope (HMZ)",
             "Ridge Regression",
+            "Random Forest",
+            "Kinematic Kalman Filter (KF)",
+            "Multi-Layer Perceptron (MLP)",
+            "Conformal Quantile (CQR)",
+            "EKF-Hybrid (KF + HistGBR)",
         ]
         p_model.value = "Gradient Boosting (HistGBR)"
 
@@ -4376,7 +4630,7 @@ class RiverMigrationForecaster(object):
         )
 
         p_out_corridor = arcpy.Parameter(
-            displayName="Output Forecast Uncertainty Corridors 95% CI (Optional)",
+            displayName="Output Indicative 95% PI Migration Corridor (Optional)",
             name="out_hazard_corridor",
             datatype="DEFeatureClass",
             parameterType="Optional",
@@ -4558,7 +4812,7 @@ class RiverMigrationForecaster(object):
         for adv_num in ("min_width_m", "min_width_ratio", "spatial_cv_folds", "spatial_buffer_transects"):
             if adv_num in pm:
                 pm[adv_num].clearMessage()
-        _validate_projected_crs(parameters[0], "Input Transects Feature Class")
+        _warn_non_projected_crs(parameters[0], "Input Transects Feature Class")
         horizons_txt = _param_text(parameters[4])
         if horizons_txt:
             try:
@@ -4594,6 +4848,18 @@ class RiverMigrationForecaster(object):
         out_metrics = _resolve_arcgis_output_path(_param_text(parameters[10]))
         out_figures = _param_text(parameters[11]) or None
         _check_overwrite_output([out_banklines, out_centerlines, out_polygons, out_corridor, out_metrics])
+        if out_corridor:
+            try:
+                _h_list = _parse_horizons(forecast_horizons)
+                if _h_list:
+                    _max_h = max(_h_list)
+                    _c_parent = os.path.dirname(out_corridor)
+                    if _c_parent and _c_parent.lower().endswith((".gdb", ".gpkg")):
+                        _check_overwrite_output([os.path.join(_c_parent, f"MultiTier_Risk_Zoning_{_max_h}")])
+                    elif out_corridor.lower().endswith(".gpkg"):
+                        _check_overwrite_output([f"{out_corridor}|layername=MultiTier_Risk_Zoning_{_max_h}"])
+            except Exception:
+                pass
         strict_causal = bool(pm["strict_causal_features"].value) if "strict_causal_features" in pm and pm["strict_causal_features"].value is not None else True
         raw_min_width = pm["min_width_m"].value if "min_width_m" in pm else None
         min_width_m: Optional[float] = None
@@ -4666,8 +4932,9 @@ class RiverMigrationForecaster(object):
                 out_fc = getattr(res, "centerlines_path", getattr(res, "out_forecast_centerlines", out_centerlines))
                 out_fp = getattr(res, "polygons_path", getattr(res, "out_forecast_polygons", out_polygons))
                 out_hc = getattr(res, "hazard_corridor_path", getattr(res, "out_hazard_corridor", out_corridor))
+                out_rz = getattr(res, "out_risk_zoning", None)
                 out_mt = getattr(res, "metrics_table_path", getattr(res, "out_metrics_table", out_metrics))
-                _reproject_outputs_if_env_crs([out_fb, out_fc, out_fp, out_hc], "RiverMigrationForecaster")
+                _reproject_outputs_if_env_crs([out_fb, out_fc, out_fp, out_hc, out_rz], "RiverMigrationForecaster")
                 _notify_output_parameter(6, out_fb)
                 _notify_output_parameter(7, out_fc)
                 _notify_output_parameter(8, out_fp)
@@ -4677,6 +4944,19 @@ class RiverMigrationForecaster(object):
 
             from RiverMigrationForecaster import run_river_migration_forecaster
 
+            fb_kwargs = _filter_supported_kwargs(
+                run_river_migration_forecaster,
+                {
+                    "strict_causal_features": strict_causal,
+                    "min_width_m": min_width_m,
+                    "min_width_ratio": min_width_ratio,
+                    "uncertainty_method": uncertainty_method,
+                    "spatial_cv_folds": spatial_cv_folds,
+                    "spatial_buffer_transects": spatial_buffer_transects,
+                    "sample_weight_mode": sample_weight_mode,
+                    "use_log_width": use_log_width,
+                },
+            )
             return run_river_migration_forecaster(
                 in_transects=in_transects,
                 in_intersects=in_intersects,
@@ -4690,6 +4970,7 @@ class RiverMigrationForecaster(object):
                 out_hazard_corridor=out_corridor,
                 out_metrics_csv=out_metrics,
                 out_figures_dir=out_figures,
+                **fb_kwargs,
             )
 
 
@@ -4759,7 +5040,7 @@ class RiverSummaryStatistics(object):
 
     def updateMessages(self, parameters: List[Any]) -> None:
         parameters[0].clearMessage()
-        _validate_projected_crs(parameters[0], "Input Enriched Transects Feature Class")
+        _warn_non_projected_crs(parameters[0], "Input Enriched Transects Feature Class")
 
     def execute(self, parameters: List[Any], messages: Any) -> Any:
         in_transects = _resolve_arcgis_dataset_path(_param_text(parameters[0]))
@@ -4780,21 +5061,21 @@ class RiverSummaryStatistics(object):
         if not out_gdb and not out_csv:
             out_gdb = _resolve_default_output_container(None, "summary_statistics.gpkg")
 
-        exp_json = next(
-            (
-                p
-                for p in (
-                    os.path.join(_REPO_ROOT, "tests", "toolbox_legacy", "advanced_experiment_results.json"),
-                    os.path.join(_REPO_ROOT, "test", "advanced_experiment_results.json"),
-                )
-                if os.path.exists(p)
-            ),
-            None,
-        )
+        diag_json = None
+        for cand_root in (out_figures, out_csv, out_gdb, in_transects):
+            if not cand_root:
+                continue
+            cand_dir = cand_root if os.path.isdir(cand_root) else os.path.dirname(os.path.abspath(cand_root))
+            if not cand_dir:
+                continue
+            cand_file = os.path.join(cand_dir, "forecast_diagnostics.json")
+            if os.path.isfile(cand_file):
+                diag_json = cand_file
+                break
 
         with _tool_log_context(
             "RiverSummaryStatistics",
-            {"in_transects": in_transects, "out_gdb": out_gdb, "out_csv": out_csv, "out_figures": out_figures},
+            {"in_transects": in_transects, "out_gdb": out_gdb, "out_csv": out_csv, "out_figures": out_figures, "diagnostics_json": diag_json},
         ):
             ra = _try_import_river_analysis()
             if ra is not None:
@@ -4816,7 +5097,7 @@ class RiverSummaryStatistics(object):
                     plot_kwargs = _filter_supported_kwargs(
                         generate_insight_plots,
                         {
-                            "exp_json_path": exp_json,
+                            "diagnostics_json_path": diag_json,
                             "transects_df": transects_df,
                         },
                     )
@@ -4836,5 +5117,9 @@ class RiverSummaryStatistics(object):
             if out_figures:
                 from ModelInsightPlotter import generate_all_model_insights
 
-                generate_all_model_insights(out_figures, exp_json)
+                fb_plot_kwargs = _filter_supported_kwargs(
+                    generate_all_model_insights,
+                    {"diagnostics_json_path": diag_json},
+                )
+                generate_all_model_insights(out_figures, **fb_plot_kwargs)
             return res

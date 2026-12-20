@@ -16,6 +16,7 @@ from river_analysis._logging import (
     configure_logging,
     run_preflight_checks,
 )
+from river_analysis.anomalies import AnomalyPOIResult, detect_anomalies_and_pois
 from river_analysis.change import (
     BankChangeResult,
     analyze_bank_change,
@@ -35,6 +36,7 @@ from river_analysis.forecasting import ForecastResult, forecast_migration
 from river_analysis.io import VectorLayer, list_layers, read_vector, write_vector
 from river_analysis.morphometrics import MORPHOMETRIC_FIELDS, compute_morphometrics
 from river_analysis.pipeline import RiverPipeline
+from river_analysis.planform import PlanformBudgetResult, analyze_planform_budget
 from river_analysis.reporting import (
     generate_insight_plots,
     generate_summary_statistics,
@@ -57,6 +59,7 @@ __all__ = [
     "ExtractionResult",
     "BankChangeResult",
     "ForecastResult",
+    "AnomalyPOIResult",
     "RiverPipeline",
     "VectorLayer",
     "read_vector",
@@ -68,7 +71,10 @@ __all__ = [
     "MORPHOMETRIC_FIELDS",
     "compute_morphometrics",
     "classify_channel_dynamics",
+    "PlanformBudgetResult",
+    "analyze_planform_budget",
     "forecast_migration",
     "generate_summary_statistics",
     "generate_insight_plots",
+    "detect_anomalies_and_pois",
 ]

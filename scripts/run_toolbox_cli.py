@@ -2,7 +2,7 @@
 """
 scripts/run_toolbox_cli.py
 ==========================
-Headless & ArcPy-compatible Command-Line Interface for ALL 7 tools in
+Headless & ArcPy-compatible Command-Line Interface for ALL tools in
 `RiverAnalysisTools.pyt`.
 
 Automatically reflects every tool's `getParameterInfo()` into clean CLI flags,
@@ -55,6 +55,10 @@ TOOL_ALIASES: Dict[str, str] = {
     "4": "ChannelDynamicsCalculator",
     "dynamics": "ChannelDynamicsCalculator",
     "ChannelDynamicsCalculator": "ChannelDynamicsCalculator",
+    "2.5": "PlanformBudgetAnalyzer",
+    "planform-budget": "PlanformBudgetAnalyzer",
+    "planform": "PlanformBudgetAnalyzer",
+    "PlanformBudgetAnalyzer": "PlanformBudgetAnalyzer",
     "3.1": "RiverMigrationForecaster",
     "5": "RiverMigrationForecaster",
     "forecast": "RiverMigrationForecaster",
@@ -71,6 +75,7 @@ TOOL_PRIMARY_COMMAND: Dict[str, str] = {
     "CustomPeriodChangeCalculator": "custom-period",
     "BanklineMorphometricsCalculator": "morphometrics",
     "ChannelDynamicsCalculator": "dynamics",
+    "PlanformBudgetAnalyzer": "planform-budget",
     "RiverMigrationForecaster": "forecast",
     "RiverSummaryStatistics": "summary",
 }
@@ -145,15 +150,33 @@ class _CLIMessages:
         print(f"ERROR: {msg}", file=sys.stderr, flush=True)
 
 
+PERIOD_MODE_ALIASES: Dict[str, str] = {
+    "consecutive": "All Consecutive Periods (Step-by-Step)",
+    "step_by_step": "All Consecutive Periods (Step-by-Step)",
+    "to_recent": "All Historical Periods to Most Recent",
+    "all_pairwise": "All Possible Pairwise Combinations",
+    "pairwise": "All Possible Pairwise Combinations",
+    "custom": "Custom Selection (Specify in Table Below)",
+}
+
+PLANFORM_PERIOD_MODE_ALIASES: Dict[str, str] = {
+    "consecutive": "Consecutive",
+    "to_recent": "To Recent",
+    "all_pairwise": "All Pairwise",
+    "pairwise": "All Pairwise",
+    "custom": "Custom",
+}
+
+
 def build_parser(pyt_mod: Any) -> Tuple[argparse.ArgumentParser, Dict[str, Any]]:
-    """Builds the top-level CLI parser with subcommands for all 7 tools."""
+    """Builds the top-level CLI parser with subcommands for all toolbox tools."""
     tb = pyt_mod.Toolbox()
     tool_classes: Dict[str, Any] = {cls.__name__: cls for cls in tb.tools}
 
     parser = argparse.ArgumentParser(
         prog="run_toolbox_cli.py",
         description=(
-            "RiverAnalysisTools CLI: Run any of the 7 ArcGIS Pro Toolbox tools from the command line "
+            "RiverAnalysisTools CLI: Run any ArcGIS Pro Toolbox tool from the command line "
             "(uses ArcPy when licensed, or delegates seamlessly to `river_analysis` / `utils_arcpy_shim`)."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -161,7 +184,7 @@ def build_parser(pyt_mod: Any) -> Tuple[argparse.ArgumentParser, Dict[str, Any]]
     parser.add_argument(
         "--list-tools",
         action="store_true",
-        help="List all 7 toolbox tools, categories, and CLI subcommands, then exit.",
+        help="List all toolbox tools, categories, and CLI subcommands, then exit.",
     )
 
     subparsers = parser.add_subparsers(dest="command", metavar="<tool>")
@@ -210,7 +233,13 @@ def build_parser(pyt_mod: Any) -> Tuple[argparse.ArgumentParser, Dict[str, Any]]
             }
             if getattr(p.filter, "type", None) == "ValueList" and getattr(p.filter, "list", None):
                 if p.name not in ("date_field",):  # date_field list is populated dynamically from layer fields
-                    kwargs["choices"] = list(p.filter.list)
+                    choices = list(p.filter.list)
+                    if p.name == "period_mode":
+                        alias_map = PLANFORM_PERIOD_MODE_ALIASES if tool_name == "PlanformBudgetAnalyzer" else PERIOD_MODE_ALIASES
+                        for alias in alias_map:
+                            if alias not in choices:
+                                choices.append(alias)
+                    kwargs["choices"] = choices
             sub.add_argument(*flags, **kwargs)
 
     return parser, tool_classes
@@ -231,6 +260,9 @@ def run_tool_from_namespace(
     for p in params:
         cli_val = getattr(args, p.name, None)
         if cli_val is not None:
+            if p.name == "period_mode" and isinstance(cli_val, str):
+                alias_map = PLANFORM_PERIOD_MODE_ALIASES if tool_cls.__name__ == "PlanformBudgetAnalyzer" else PERIOD_MODE_ALIASES
+                cli_val = alias_map.get(cli_val.strip().lower(), cli_val)
             p.value = _coerce_param_value(p, cli_val)
             p.altered = True
             if not initial_enabled[p.name] and p.name not in ("imagery_source", "period_combinations"):
@@ -282,7 +314,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if getattr(args, "list_tools", False) or not getattr(args, "command", None):
         tb = pyt_mod.Toolbox()
         if getattr(args, "list_tools", False):
-            print("RiverAnalysisTools (3 Parts / 7 Tools):")
+            print(f"RiverAnalysisTools ({len(tb.tools)} Tools):")
             for cls in tb.tools:
                 inst = cls()
                 cmd = TOOL_PRIMARY_COMMAND[cls.__name__]

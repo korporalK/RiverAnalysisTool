@@ -1,6 +1,6 @@
-# Part 2 — Bank Change, Custom Periods, Morphometrics & Dynamics (Tools 2.1–2.4)
+# Part 2 — Bank Change, Custom Periods, Morphometrics, Dynamics & Planform Budgets (Tools 2.1–2.5)
 
-All Part 2 tools require a Projected Coordinate System (PCS); `EPSG:3857` (Web Mercator) inputs are automatically reprojected to local UTM via `DynamicUTMTransformer` (`Scale_Correction_k = 1.0`).
+All Part 2 tools run in metric coordinates; `EPSG:3857` (Web Mercator) and geographic (`EPSG:4326`) inputs are automatically reprojected internally to a local metric corridor CRS (switching to `corridor_tmerc` beyond 6.5° longitude span) with true local `Scale_Correction_k` applied to distances, widths, radii, rates, and polygon areas.
 
 ## Tool 2.1 — River Bank Change Analysis (`change`)
 
@@ -17,8 +17,13 @@ Generates a width-scaled smoothed baseline, orthogonal transects, bankline inter
 | `--out-transects` *(req)* | `out_transects` | — | Output transects path (`.gpkg/layer`, `.gdb/layer`, `.shp`) |
 | `--out-baseline` | `out_baseline` | `None` | Output smoothed baseline path |
 | `--out-intersects` | `out_intersects` | `None` | Output bank-transect intersection points path (required by Tools 2.2, 2.3, 3.1) |
+| `--min-dates` | `min_dates` | `2` | Minimum valid epoch dates required per bank regression |
+| `--default-uncy-m` | `default_uncy_m` | `10.0` | Fallback positional uncertainty (m) when `Uncy_m` is absent |
+| `--auto-orient-banks/--no-auto-orient-banks` | `auto_orient_banks` | `True` | Auto-orient banks upstream-to-downstream |
+| `--multi-hit-policy` | `multi_hit_policy` | `continuity` | Crossing rule: `continuity` or `outer_envelope` |
+| `--epoch-pair-tolerance-days` | `epoch_pair_tolerance_days` | `30` | Maximum day offset for pairing Left and Right bank epochs |
 
-Key Python kwargs: `offset_w_mult=1.35`, `baseline_smooth_w_mult=4.0`, `length_w_p95_mult=1.45`, `transect_smooth_w_mult=15.0`, `default_uncy_m=10.0`, `auto_orient_banks=True`, `multi_hit_policy="continuity"`, `epoch_pair_tolerance_days=30`.
+Key Python kwargs: `offset_w_mult=1.35`, `baseline_smooth_w_mult=4.0`, `length_w_p95_mult=1.45`, `transect_smooth_w_mult=15.0`. Also emits `TheilSen_{L,R}_m_yr`, `SCE_{L,R}_m`, and Newey-West `WLR_{L,R}_HAC_SE`.
 
 ```bash
 river-analysis change \
@@ -45,6 +50,12 @@ Appends `NBM_<y1>_<y2>_{L,R}_m`, `EPR_<y1>_<y2>_{L,R}_m_yr`, `LoD_<y1>_<y2>_m`, 
 | `--period-mode` | `period_mode` | `All Possible Pairwise Combinations` | Accepts `consecutive`, `to_recent`, `all_pairwise`, or full ArcGIS label |
 | `--period` | `period_combinations` | `None` | Repeatable explicit `start:end` pair (e.g. `--period 2020:2024 --period 2022:2024`) |
 | `--out-transects` | `out_transects` | `None` | Optional output path; omits to update `--transects` in place |
+| `--multi-hit-policy` | `multi_hit_policy` | `continuity` | Crossing rule: `continuity` or `outer_envelope` |
+| `--default-uncy-m` | `default_uncy_m` | `10.0` | Fallback positional uncertainty (m) |
+| `--epoch-pair-tolerance-days` | `epoch_pair_tolerance_days` | `30` | Maximum day offset for pairing L/R epochs |
+| `--lod-multiplier` | `lod_multiplier` | `1.0` | Multiplier applied to LoD significance thresholds |
+
+> Format column limits (pre-validated before mutating input layers): All-Pairwise outputs exceed Shapefile (~250 field) and GeoPackage (~1,950 field) limits quickly when many epochs are supplied (e.g., >=27 epochs in GPKG). Use `Consecutive` or `Custom` periods for long multi-decade records.
 
 ## Tool 2.3 — Bankline Morphometrics & Kinematics (`morphometrics`)
 
@@ -61,7 +72,7 @@ Appends all **29 canonical morphodynamic & kinematic fields** (`MORPHOMETRIC_FIE
 
 > `Accel_C_m_yr2` and `Historical_LRR_R2` are `None`/`NaN` when fewer than 3 survey epochs exist.
 
-CLI flags: `--transects` *(req)*, `--intersects` *(req)*, `--baseline`, `--date-field` (`Date`), `--out-transects`.
+CLI flags: `--transects` *(req)*, `--intersects` *(req)*, `--baseline`, `--date-field` (`Date`), `--out-transects`, `--left-banks`, `--right-banks`, `--epoch-pair-tolerance-days`. Extra emitted fields include `Normal_Wetted_Width_m`, `Accel_Speed_m_yr2`, `Cross_Bank_Flag`, and `Reach_Planform_Hint`.
 
 ## Tool 2.4 — Fluvial Regime & Channel Dynamics (`dynamics`)
 
@@ -73,6 +84,28 @@ Classifies fluvial regimes, stability hazards, and planform mechanisms per perio
 | :--- | :--- | :--- | :--- |
 | `--transects` *(req)* | `transects` | — | Transects layer with `NBM_<period>_{L,R}_m` fields (from Tool 2.2) |
 | `--period-mode` | `period_mode` | `All Available NBM Periods (from layer)` | Period selection mode |
+| `--period` | `period_combinations` | `None` | Repeatable explicit `start:end` pair |
+| `--intersects` | `intersects` | `None` | Optional intersection points for physical LoD uncertainty |
+| `--date-field` | `date_field` | `Date` | Date field in `--intersects` |
 | `--out-transects` | `out_transects` | `None` | Optional output path; omits to update in place |
 
-Python-only kwargs: `intersects`, `date_field="Date"`, `period_combinations`, `dynamics_config` (overrides keys in `DEFAULT_DYNAMICS_CONFIG`, e.g. `default_uncy_m`, `lod_m`, `hickin_lower`, `hickin_upper`, `neck_critical`).
+Python-only kwarg: `dynamics_config` (overrides keys in `DEFAULT_DYNAMICS_CONFIG`). Honest planform labels include `Critical Meander Cut-off Geometry (Elevated Cut-off Potential)`, `Chute-Prone Bend Widening (Overbank Channeling Indicator)`, `Tight Bend Retardation (High-Curvature Active Bend)`, and `Planform Quasi-Equilibrium`.
+
+## Tool 2.5 — Planform Budget & Braiding Analyzer (`planform-budget`)
+
+CLI: `river-analysis planform-budget` | Python: `river_analysis.analyze_planform_budget(...)` | ArcGIS Pro: `2.5 Planform Budget & Braiding Analyzer`
+
+Polygon-first planform mass-balance budget directly from multi-epoch wetted river channel polygons with true local areal and linear scale correction: envelope, wetted, and island areas, island-excluded effective width (Yamazaki et al., 2014), Egozi & Ashmore braiding intensity, erosion/accretion/reworked area budgets, lateral mobility, annual turnover rate, and `lod_m` morphological-opening sliver filtering.
+
+| CLI Flag | Python kwarg | Default | Notes |
+| :--- | :--- | :--- | :--- |
+| `--polygons` *(req)* | `river_polygons` | — | Multi-epoch wetted river polygon layer |
+| `--date-field` | `date_field` | `Date` | Date or year attribute field |
+| `--period-mode` | `period_mode` | `Consecutive` | `Consecutive`, `To Recent`, `All Pairwise`, or `Custom` |
+| `--period` | `period_combinations` | `None` | Repeatable explicit `start:end` pair |
+| `--centerlines` | `centerlines` | `None` | Optional multi-epoch centerlines for length/sinuosity |
+| `--reach-segments` | `reach_segments` | `None` | Optional reach polygons for sub-reach budgets |
+| `--lod-m` | `lod_m` | `15.0` | Morphological-opening sliver filter size (m) |
+| `--out-budget-table` | `out_budget_table` | `None` | Optional output `.gpkg`/`.gdb` table path |
+| `--out-change-polygons` | `out_change_polygons` | `None` | Optional output change polygon layer path |
+| `--out-csv` | `out_csv_path` | `None` | Optional output CSV path |

@@ -446,3 +446,103 @@ def test_top_level_exports():
         "normalize_source_mode",
     ):
         assert hasattr(river_analysis, symbol), f"Missing top-level export: {symbol}"
+
+
+def test_pipeline_run_post_extraction_suite_in_memory_handoff(tmp_path: Path):
+    import pandas as pd
+    from river_analysis.change import BankChangeResult
+    from river_analysis.io import VectorLayer
+    from river_analysis.pipeline import RiverPipeline
+
+    pipe = RiverPipeline(workspace_dir=str(tmp_path / "suite"), output_format="gpkg")
+    t1 = VectorLayer(geometries=[], records=[{"TransectID": 1}], crs=pyproj.CRS.from_epsg(32644), layer_name="river_change_statistics")
+    t2 = VectorLayer(geometries=[], records=[{"TransectID": 1, "step": 2}], crs=t1.crs, layer_name="river_change_statistics")
+    t3 = VectorLayer(geometries=[], records=[{"TransectID": 1, "step": 3}], crs=t1.crs, layer_name="river_change_statistics")
+    t4 = VectorLayer(geometries=[], records=[{"TransectID": 1, "step": 4}], crs=t1.crs, layer_name="river_change_statistics")
+    iv = VectorLayer(geometries=[], records=[{"TransectID": 1}], crs=t1.crs, layer_name="intersects")
+    bv = VectorLayer(geometries=[], records=[{"id": 1}], crs=t1.crs, layer_name="baseline")
+
+    fake_change = BankChangeResult(
+        transects_path=str(tmp_path / "suite" / "river_analysis.gpkg" / "river_change_statistics"),
+        baseline_path=str(tmp_path / "suite" / "river_analysis.gpkg" / "baseline"),
+        intersects_path=str(tmp_path / "suite" / "river_analysis.gpkg" / "intersects"),
+        n_transects=1,
+        years=[2020, 2022],
+        crs_epsg=32644,
+        morphometry={},
+        transects_vl=t1,
+        intersects_vl=iv,
+        baseline_vl=bv,
+    )
+    fake_morph = {"transects_vl": t3, "crs": t3.crs, "records_df": pd.DataFrame(t3.records)}
+    fake_fc = mock.MagicMock(benchmark_df=pd.DataFrame(), out_diagnostics_json=None)
+
+    with (
+        mock.patch("river_analysis.pipeline.analyze_bank_change", return_value=fake_change),
+        mock.patch("river_analysis.pipeline.calculate_custom_period_change", return_value={"transects_vl": t2}) as m_custom,
+        mock.patch("river_analysis.pipeline.compute_morphometrics", return_value=fake_morph) as m_morph,
+        mock.patch("river_analysis.pipeline.classify_channel_dynamics", return_value={"transects_vl": t4}) as m_dyn,
+        mock.patch("river_analysis.pipeline.forecast_migration", return_value=fake_fc) as m_fc,
+        mock.patch("river_analysis.pipeline.generate_summary_statistics", return_value={"t1": pd.DataFrame()}) as m_stats,
+        mock.patch("river_analysis.pipeline.generate_insight_plots", return_value={"f1": "a.png"}) as m_plots,
+        mock.patch("river_analysis.io.read_vector", side_effect=AssertionError("unexpected disk read_vector")),
+    ):
+        pipe.run_post_extraction_suite(
+            left_bank="left.gpkg",
+            right_bank="right.gpkg",
+            out_csv_dir=str(tmp_path / "tables"),
+            out_figures_dir=str(tmp_path / "figures"),
+        )
+
+    assert m_custom.call_args.kwargs["write_output"] is False
+    assert m_custom.call_args.kwargs["_transects_vl"] is t1
+    assert m_custom.call_args.kwargs["_intersects_vl"] is iv
+    assert m_custom.call_args.kwargs["_baseline_vl"] is bv
+
+    assert m_morph.call_args.kwargs["write_output"] is False
+    assert m_morph.call_args.kwargs["_transects_vl"] is t2
+    assert m_morph.call_args.kwargs["_intersects_vl"] is iv
+
+    assert m_dyn.call_args.kwargs["write_output"] is True
+    assert m_dyn.call_args.kwargs["_transects_vl"] is t3
+    assert m_dyn.call_args.kwargs["_intersects_vl"] is iv
+
+    assert m_fc.call_args.kwargs["morph_res"] is fake_morph
+    assert isinstance(m_fc.call_args.kwargs["causal_cache"], dict)
+
+    df_stats = m_stats.call_args.kwargs["transects_df"]
+    df_plots = m_plots.call_args.kwargs["transects_df"]
+    assert df_stats is df_plots
+    assert df_stats["step"].iloc[0] == 4
+
+
+def test_cli_summarize_reads_transects_once(tmp_path: Path):
+    import pandas as pd
+
+    df_expected = pd.DataFrame([{"TransectID": 1, "EPR_L_m_yr": 2.5}])
+    fake_vl = mock.MagicMock()
+    fake_vl.to_dataframe.return_value = df_expected
+
+    runner = CliRunner()
+    with (
+        mock.patch("river_analysis.cli.read_vector", return_value=fake_vl) as m_read,
+        mock.patch("river_analysis.cli.generate_summary_statistics", return_value={"t1": df_expected}) as m_stats,
+        mock.patch("river_analysis.cli.generate_insight_plots", return_value={"f1": "a.png"}) as m_plots,
+    ):
+        res = runner.invoke(
+            cli_main,
+            [
+                "summarize",
+                "--transects",
+                "dummy.gpkg",
+                "--out-csv-dir",
+                str(tmp_path / "tables"),
+                "--out-figures-dir",
+                str(tmp_path / "figures"),
+            ],
+        )
+
+    assert res.exit_code == 0, res.output
+    assert m_read.call_count == 1
+    assert m_stats.call_args.kwargs["transects_df"] is df_expected
+    assert m_plots.call_args.kwargs["transects_df"] is df_expected

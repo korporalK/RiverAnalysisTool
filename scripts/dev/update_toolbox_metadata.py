@@ -38,6 +38,7 @@ TOOL_DOC_SLUGS: Dict[str, str] = {
     "CustomPeriodChangeCalculator": "2-2-custom-period-change-calculator",
     "BanklineMorphometricsCalculator": "2-3-bankline-morphometrics-calculator",
     "ChannelDynamicsCalculator": "2-4-channel-dynamics-calculator",
+    "PlanformBudgetAnalyzer": "2-5-planform-budget-analyzer",
     "RiverMigrationForecaster": "3-1-river-migration-forecaster",
     "RiverSummaryStatistics": "3-2-river-summary-statistics",
 }
@@ -126,7 +127,7 @@ def _make_doc(
 
 
 # =============================================================================
-# TOOL SUMMARIES & HUMAN-FIRST PARAMETER DOCUMENTATION (ALL 7 TOOLS)
+# TOOL SUMMARIES & HUMAN-FIRST PARAMETER DOCUMENTATION (ALL 8 TOOLS)
 # =============================================================================
 
 TOOL_SUMMARIES: Dict[str, str] = {
@@ -182,17 +183,29 @@ TOOL_SUMMARIES: Dict[str, str] = {
     ),
     "ChannelDynamicsCalculator": (
         "<div><p><b>2.4 Fluvial Regime &amp; Channel Dynamics</b> classifies each transect and time period "
-        "into channel behavior regimes and bank stability hazard ratings, flagging outer-bank "
-        "erosion zones (Rc/W between 2.0 and 3.2) and active neck-cutoff threats.</p>"
+        "into fluvial process regimes and 5 bank stability hazard ratings using Physical LoD propagation "
+        "and Reach_Planform_Hint gating, with honest labels (elevated cut-off potential, overbank "
+        "channeling indicator, high-curvature active bend, and planform quasi-equilibrium). "
+        "All-Pairwise format limits: Shapefiles support up to 250 fields and GeoPackages up to 1,950 fields.</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code> and <code>scratchGDB</code>. "
         "Adds classification fields to the input transects layer in place; ignores <code>extent</code>, "
         "<code>mask</code>, and raster environments.</p></div>"
     ),
+    "PlanformBudgetAnalyzer": (
+        "<div><p><b>2.5 Planform Budget &amp; Braiding Analyzer</b> computes polygon-first planform budgets "
+        "directly from multi-epoch wetted river channel polygons with true local areal and linear "
+        "projection scale correction: envelope, wetted, and island areas, island-excluded effective width, "
+        "braiding intensity, erosion/accretion/reworked area budgets, lateral mobility, turnover rate, "
+        "and optional LoD sliver filtering.</p>"
+        "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, "
+        "<code>overwriteOutput</code>, and <code>outputCoordinateSystem</code>. Ignores <code>extent</code>, "
+        "<code>mask</code>, and raster environments.</p></div>"
+    ),
     "RiverMigrationForecaster": (
-        "<div><p><b>3.1 River Channel Migration Forecaster</b> predicts future banklines, centerlines, "
-        "wetted channel polygons, and 68%/95% uncertainty corridors using coupled centerline and channel-width "
-        "models (so predicted banks never cross), trained strictly on past data with spatial "
-        "cross-validation.</p>"
+        "<div><p><b>3.1 River Channel Migration Forecaster</b> benchmarks baseline, ML, and Kalman models "
+        "with blocked spatio-temporal and multi-step rolling-origin CV, and predicts future banklines, "
+        "centerlines, wetted channel polygons, and indicative 68%/95% Prediction Interval (PI) migration "
+        "corridors (screen-level; requires hydraulic/geotechnical and embankment review).</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, "
         "<code>overwriteOutput</code>, and <code>outputCoordinateSystem</code>. Ignores <code>extent</code>, "
         "<code>mask</code>, and raster environments.</p></div>"
@@ -1073,6 +1086,84 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             'dynamics_config=\'{"high_rate_w_yr": 0.05}\'',
         ),
     },
+    "PlanformBudgetAnalyzer": {
+        "in_polygons": _make_doc(
+            "Multi-epoch wetted river channel polygon feature class (e.g., Annual_River_Polygons from Tool 1.1) containing a date or year attribute.",
+            "Polygon feature layer. Geographic CRS inputs trigger a warning and are auto-reprojected to a local metric corridor CRS by the open-source engine.",
+            "Required input",
+            "Defines the planform wetted envelope, enclosed islands, and multi-epoch channel footprints used for polygon-based erosion, accretion, and turnover budgets.",
+            "in_polygons='River.gpkg/Annual_River_Polygons'",
+        ),
+        "date_field": _make_doc(
+            "Attribute field identifying the observation date or calendar year of each river channel polygon.",
+            "Field name (auto-populated dropdown when Input Multi-Epoch River Polygons is set).",
+            "Date",
+            "Groups polygons into chronological epochs so period budgets and annual turnover rates use exact elapsed time.",
+            "date_field='Date'",
+        ),
+        "period_mode": _make_doc(
+            "Controls which epoch pairs are compared when computing erosion, accretion, and reworked planform budgets.",
+            "Choice list: Consecutive, To Recent, All Pairwise, or Custom.",
+            "Consecutive",
+            "Selects step-by-step intervals, comparisons to the latest epoch, all possible pairs, or explicit rows from the custom table.",
+            "period_mode='Consecutive'",
+            options=[
+                ("Consecutive", "Compares each epoch to the immediately following epoch (default)."),
+                ("To Recent", "Compares every earlier epoch directly against the most recent epoch."),
+                ("All Pairwise", "Evaluates every start-end combination of epochs."),
+                ("Custom", "Uses only the explicit Start Date -> End Date rows entered below."),
+            ],
+        ),
+        "period_combinations": _make_doc(
+            "Explicit table of Start Date -> End Date epoch pairs evaluated when Period Pairing Mode is set to Custom.",
+            "Value table with two string/date columns (Start Date / Year, End Date / Year). Enabled only in Custom mode.",
+            "Empty (disabled unless Custom mode is chosen)",
+            "Focuses polygon change budgets on targeted flood seasons, dam closures, or multi-decadal benchmark spans.",
+            "period_combinations=[['2015', '2024']]",
+        ),
+        "in_centerlines": _make_doc(
+            "Optional multi-epoch medial centerlines polyline layer used to compute reach centerline length and sinuosity metrics alongside polygon budgets.",
+            "Polyline feature layer matching the epoch date field. Leave blank to compute polygon-only metrics.",
+            "None (optional)",
+            "Adds centerline length, sinuosity, and centerline-normalized braiding/effective-width metrics.",
+            "in_centerlines='River.gpkg/Annual_Centerlines'",
+        ),
+        "in_reach_segments": _make_doc(
+            "Optional reach-segmentation polygon layer used to partition planform budgets into sub-reaches.",
+            "Polygon feature layer defining reach boundaries. Leave blank for a single whole-corridor budget.",
+            "None (optional)",
+            "Supports comparing braiding intensity, turnover rate, and erosion/accretion budgets across distinct geomorphic sub-reaches.",
+            "in_reach_segments='reaches.gpkg/SubReaches'",
+        ),
+        "lod_m": _make_doc(
+            "Minimum planform sliver width (in meters) removed by morphological opening before summarizing erosion and accretion area budgets.",
+            "Non-negative floating-point number in meters (0 disables sliver filtering).",
+            "15.0",
+            "Suppresses registration noise and narrow pixel-edge slivers so reported erosion, accretion, and lateral mobility reflect physical planform change.",
+            "lod_m=15.0",
+        ),
+        "out_budget_table": _make_doc(
+            "Optional output geodatabase or GeoPackage table storing per-period (and per-reach) planform budget metrics.",
+            "Output table path (.gdb/table or .gpkg/table). Leave blank to skip writing a DB table.",
+            "None (optional)",
+            "Persists area-corrected envelope, wetted, island, effective-width, braiding, erosion/accretion, mobility, and turnover statistics.",
+            "out_budget_table='River.gpkg/Planform_Budget_Table'",
+        ),
+        "out_change_polygons": _make_doc(
+            "Optional output polygon feature class classifying eroded, accreted, persistent, and reworked planform zones per period.",
+            "Output polygon feature class (.gdb or .gpkg). Leave blank to skip writing change polygons.",
+            "None (optional)",
+            "Provides map-ready spatial polygons showing exactly where the river eroded floodplain, deposited bars, or shifted laterally.",
+            "out_change_polygons='River.gpkg/Planform_Change_Polygons'",
+        ),
+        "out_csv_path": _make_doc(
+            "Optional CSV file path exporting the period planform budget table for spreadsheets, R, or Python notebooks.",
+            "Output .csv file path. Leave blank to skip CSV export.",
+            "None (optional)",
+            "Simplifies downstream statistical checks and manuscript tables without opening a GIS database.",
+            "out_csv_path='outputs/planform_budget.csv'",
+        ),
+    },
     "RiverMigrationForecaster": {
         "in_transects": _make_doc(
             "Morphometrically enriched transects feature class produced by Tool 2.3 (Bankline Morphometrics & Kinematics).",
@@ -1110,31 +1201,51 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "forecast_horizons='2026;2030;2040;2050'",
         ),
         "model_family": _make_doc(
-            "Model type used for the final future river forecast (all 5 models plus Persistence are still evaluated on the historical test split for comparison).",
-            "Choice list (5 models).",
+            "Model type used for the final future river forecast (benchmarking compares baseline, statistical, ML, and Kalman models using blocked spatio-temporal CV and reports Skill Score vs Zero-Change Persistence).",
+            "Choice list (8 base models + 2 extended models).",
             "Gradient Boosting (HistGBR)",
             "Controls how historical centerline shift and log-width changes are projected forward to your requested forecast horizons.",
             "model_family='Gradient Boosting (HistGBR)'",
             options=[
                 (
                     "Gradient Boosting (HistGBR)",
-                    "Recommended default. Histogram-based gradient boosted decision trees that capture nonlinear meander curvature thresholds, bend-tightness (Rc/W) dynamics, and upstream spatial lags. Best general accuracy on alluvial rivers with >= 3 historical epochs.",
+                    "Recommended default. Histogram-based gradient boosted decision trees modeling nonlinear curvature, bend-tightness (Rc/W), and upstream spatial lags.",
                 ),
                 (
-                    "Kinematic Kalman Filter (KF)",
-                    "Physics-inspired state-space tracker projecting historical bank velocity and inertia smoothly forward. Pick when you have few historical epochs, noisy morphometrics, or want smooth physically damped inertial trajectories.",
+                    "Zero-Change Persistence",
+                    "Null benchmark assuming zero net future migration or width change; reference baseline for Skill Score evaluation.",
                 ),
                 (
-                    "Random Forest",
-                    "Ensemble of bagged decision trees that resists outliers and overfitting well. Pick as a stable nonlinear alternative to HistGBR on noisy or moderate-sized datasets.",
+                    "Velocity Extrapolation (1-Step)",
+                    "Constant-velocity kinematic extrapolation of the most recent observed centerline and width rate.",
                 ),
                 (
-                    "Multi-Layer Perceptron (MLP)",
-                    "Feed-forward neural network modeling smooth nonlinear interactions across standardized morphometric predictors. Pick on long, data-rich multi-epoch reaches when you want smooth continuous nonlinear responses.",
+                    "CMZ Historical Envelope (HMZ)",
+                    "Empirical channel migration zone baseline derived from historical lateral movement envelopes.",
                 ),
                 (
                     "Ridge Regression",
-                    "L2-regularized linear model (RidgeCV). Fast, transparent, and conservative without nonlinear tree jumps; pick as a linear baseline or when historical training data are sparse.",
+                    "L2-regularized linear model with blocked-alpha cross-validation; fast and conservative when data are sparse.",
+                ),
+                (
+                    "Random Forest",
+                    "Ensemble of bagged decision trees resistant to outliers as a stable nonlinear alternative to HistGBR.",
+                ),
+                (
+                    "Kinematic Kalman Filter (KF)",
+                    "State-space tracker with Joseph-form covariance updates and per-epoch positional uncertainty weighting.",
+                ),
+                (
+                    "Multi-Layer Perceptron (MLP)",
+                    "Feed-forward neural network modeling smooth nonlinear interactions across standardized morphometric predictors.",
+                ),
+                (
+                    "Conformal Quantile (CQR)",
+                    "Extended quantile-based model providing non-exchangeable horizon-stratified conformal prediction intervals.",
+                ),
+                (
+                    "EKF-Hybrid (KF + HistGBR)",
+                    "Extended hybrid combining kinematic Kalman state tracking with HistGBR residual correction.",
                 ),
             ],
         ),
@@ -1160,7 +1271,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "out_forecast_polygons='River.gdb/Forecast_Polygons'",
         ),
         "out_hazard_corridor": _make_doc(
-            "Optional output polygon feature class showing calibrated 68% and 95% forecast uncertainty envelopes and multi-tier erosion risk zones. Leave blank to skip.",
+            "Optional output polygon feature class showing indicative 68% and 95% Prediction Interval (PI) migration corridors and companion multi-tier risk zoning (screen-level; requires hydraulic/geotechnical and embankment review). Leave blank to skip.",
             "Output polygon feature class (.gdb or .gpkg).",
             "None (optional)",
             "Provides statistically calibrated setback corridors for floodplain planning and infrastructure protection.",
@@ -1312,7 +1423,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
 }
 
 
-def build_master_toolbox_xml(tool_count: int = 7) -> str:
+def build_master_toolbox_xml(tool_count: int = 8) -> str:
     """Builds the master `RiverAnalysisTools.pyt.xml` metadata file."""
     root = ET.Element("metadata", {"xml:lang": "en"})
 
@@ -1349,6 +1460,7 @@ def build_master_toolbox_xml(tool_count: int = 7) -> str:
         "   - 2.2 Custom Period Change Calculator (CustomPeriodChangeCalculator)\n"
         "   - 2.3 Bankline Morphometrics & Kinematics (BanklineMorphometricsCalculator)\n"
         "   - 2.4 Fluvial Regime & Channel Dynamics (ChannelDynamicsCalculator)\n"
+        "   - 2.5 Planform Budget & Braiding Analyzer (PlanformBudgetAnalyzer)\n"
         "Part 3 - Channel Migration Forecasting & Reporting:\n"
         "   - 3.1 River Channel Migration Forecaster (RiverMigrationForecaster)\n"
         "   - 3.2 Summary Statistics & Visual Insights (RiverSummaryStatistics)\n\n"
@@ -1478,7 +1590,7 @@ def build_tool_xml_from_instance(tool_cls: Any) -> str:
 def generate_all_metadata() -> List[str]:
     """Generates synchronized metadata XMLs for the master toolbox and all 7 tools."""
     print("=" * 75)
-    print("  UPDATING RIVER ANALYSIS TOOLS METADATA XML SPECIFICATIONS (7 TOOLS)")
+    print("  UPDATING RIVER ANALYSIS TOOLS METADATA XML SPECIFICATIONS (8 TOOLS)")
     print("=" * 75)
 
     pyt_mod = _load_pyt_module(PYT_PATH)

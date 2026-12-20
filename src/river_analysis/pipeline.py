@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional, Sequence, Union
 
 logger = logging.getLogger(__name__)
 
+from river_analysis.anomalies import AnomalyPOIResult, detect_anomalies_and_pois
 from river_analysis.change import (
     BankChangeResult,
     analyze_bank_change,
@@ -25,13 +26,14 @@ from river_analysis.dynamics import classify_channel_dynamics
 from river_analysis.extraction import ExtractionResult, extract_banklines
 from river_analysis.forecasting import ForecastResult, forecast_migration
 from river_analysis.morphometrics import compute_morphometrics
+from river_analysis.planform import PlanformBudgetResult, analyze_planform_budget
 from river_analysis.reporting import generate_insight_plots, generate_summary_statistics
 
 
 class RiverPipeline:
     """
     Unified high-level orchestrator for the 100% open-source, zero-ArcPy
-    River Analysis pipeline (Part 1 Tool 1.1 -> Part 2 Tools 2.1-2.4 -> Part 3 Tools 3.1-3.2).
+    River Analysis pipeline (Part 1 Tool 1.1 -> Part 2 Tools 2.1-2.5 -> Part 3 Tools 3.1-3.2).
     """
 
     def __init__(
@@ -153,6 +155,37 @@ class RiverPipeline:
             **kwargs,
         )
 
+    def planform_budget(
+        self,
+        river_polygons: str,
+        date_field: str = "Date",
+        period_mode: str = "Consecutive",
+        period_combinations: Optional[Sequence[Any]] = None,
+        *,
+        reach_segments: Optional[str] = None,
+        centerlines: Optional[str] = None,
+        out_budget_table: Optional[str] = None,
+        out_change_polygons: Optional[str] = None,
+        out_csv_path: Optional[str] = None,
+        lod_m: float = 15.0,
+        **kwargs: Any,
+    ) -> PlanformBudgetResult:
+        """Tool 2.5: Polygon-first planform budgets, effective width, braiding intensity, and turnover."""
+        c = self.default_container
+        return analyze_planform_budget(
+            river_polygons=river_polygons,
+            date_field=date_field,
+            period_mode=period_mode,
+            period_combinations=period_combinations,
+            reach_segments=reach_segments,
+            centerlines=centerlines,
+            out_budget_table=out_budget_table or os.path.join(c, "Planform_Budget_Table"),
+            out_change_polygons=out_change_polygons or os.path.join(c, "Planform_Change_Polygons"),
+            out_csv_path=out_csv_path or os.path.join(self.workspace_dir, "tables", "planform_budget.csv"),
+            lod_m=lod_m,
+            **kwargs,
+        )
+
     def forecast(
         self,
         transects: str,
@@ -187,27 +220,88 @@ class RiverPipeline:
         out_csv_dir: Optional[str] = None,
         out_figures_dir: Optional[str] = None,
         forecast_result: Optional[ForecastResult] = None,
+        diagnostics_json_path: Optional[str] = None,
+        transects_df: Optional[Any] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         csv_dir = out_csv_dir or os.path.join(self.workspace_dir, "tables")
         fig_dir = out_figures_dir or os.path.join(self.workspace_dir, "figures")
+        diag_path = diagnostics_json_path
+        if diag_path is None and forecast_result is not None:
+            diag_path = getattr(forecast_result, "out_diagnostics_json", None)
+        if diag_path is None:
+            for candidate_dir in (
+                fig_dir,
+                csv_dir,
+                os.path.dirname(os.path.abspath(transects)),
+                self.workspace_dir,
+            ):
+                if not candidate_dir:
+                    continue
+                cand = os.path.join(candidate_dir, "forecast_diagnostics.json")
+                if os.path.isfile(cand):
+                    diag_path = cand
+                    break
+
+        df_t = transects_df
+        if df_t is None:
+            from river_analysis.io import read_vector
+
+            df_t = read_vector(
+                transects, layer=kwargs.get("transects_layer")
+            ).to_dataframe(include_geometry=False)
+
         tables = generate_summary_statistics(
             transects=transects,
             out_tables_path=out_tables_path or self.default_container,
             out_csv_dir=csv_dir,
             forecast_result=forecast_result,
+            transects_df=df_t,
             **kwargs,
         )
-        from river_analysis.io import read_vector
-
-        df_t = read_vector(transects).to_dataframe(include_geometry=False)
         figures = generate_insight_plots(
             out_figures_dir=fig_dir,
             benchmark_df=forecast_result.benchmark_df if forecast_result is not None else None,
             forecast_result=forecast_result,
             transects_df=df_t,
+            diagnostics_json_path=diag_path,
         )
         return {"tables": tables, "figures": figures}
+
+    def detect_anomalies(
+        self,
+        transects: str,
+        *,
+        intersects: Optional[str] = None,
+        planform_budget: Optional[Any] = None,
+        forecast_result: Optional[Any] = None,
+        out_gpkg: Optional[str] = None,
+        out_geojson: Optional[str] = None,
+        out_csv_dir: Optional[str] = None,
+        lod_multiplier: float = 1.96,
+        fdr_q: float = 0.05,
+        n_permutations: int = 499,
+        seed: int = 42,
+        transects_vl: Optional[Any] = None,
+        **kwargs: Any,
+    ) -> AnomalyPOIResult:
+        """Runs the zero-fabrication QA gate and statistical Anomaly & POI detector."""
+        csv_dir = out_csv_dir or os.path.join(self.workspace_dir, "tables")
+        return detect_anomalies_and_pois(
+            transects=transects,
+            intersects=intersects,
+            planform_budget=planform_budget,
+            forecast_result=forecast_result,
+            out_gpkg=out_gpkg or self.default_container,
+            out_geojson=out_geojson or os.path.join(self.workspace_dir, "Hotspots_And_Anomalies.geojson"),
+            out_csv_dir=csv_dir,
+            lod_multiplier=lod_multiplier,
+            fdr_q=fdr_q,
+            n_permutations=n_permutations,
+            seed=seed,
+            transects_vl=transects_vl,
+            **kwargs,
+        )
 
     def run_post_extraction_suite(
         self,
@@ -231,19 +325,47 @@ class RiverPipeline:
             date_field=date_field,
             transect_spacing=transect_spacing,
         )
+        t_vl = change_res.transects_vl
+        i_vl = change_res.intersects_vl
+        b_vl = change_res.baseline_vl
+
         custom_res = self.custom_period_change(
             transects=change_res.transects_path,
             intersects=change_res.intersects_path,
             baseline=change_res.baseline_path,
             date_field=date_field,
+            write_output=False,
+            _transects_vl=t_vl,
+            _intersects_vl=i_vl,
+            _baseline_vl=b_vl,
         )
+        if custom_res.get("transects_vl") is not None:
+            t_vl = custom_res["transects_vl"]
+
         morph_res = self.morphometrics(
             transects=change_res.transects_path,
             intersects=change_res.intersects_path,
             baseline=change_res.baseline_path,
             date_field=date_field,
+            write_output=False,
+            _transects_vl=t_vl,
+            _intersects_vl=i_vl,
         )
-        dyn_res = self.dynamics(transects=change_res.transects_path)
+        if morph_res.get("transects_vl") is not None:
+            t_vl = morph_res["transects_vl"]
+
+        dyn_res = self.dynamics(
+            transects=change_res.transects_path,
+            intersects=change_res.intersects_path,
+            date_field=date_field,
+            write_output=True,
+            _transects_vl=t_vl,
+            _intersects_vl=i_vl,
+        )
+        if dyn_res.get("transects_vl") is not None:
+            t_vl = dyn_res["transects_vl"]
+
+        causal_cache: Dict[Any, Any] = {}
         fc_res = self.forecast(
             transects=change_res.transects_path,
             intersects=change_res.intersects_path,
@@ -254,12 +376,16 @@ class RiverPipeline:
             strict_causal_features=strict_causal_features,
             min_width_m=min_width_m,
             uncertainty_method=uncertainty_method,
+            morph_res=morph_res,
+            causal_cache=causal_cache,
         )
+        df_t = t_vl.to_dataframe(include_geometry=False) if t_vl is not None else None
         rep_res = self.summarize(
             transects=change_res.transects_path,
             out_csv_dir=out_csv_dir,
             out_figures_dir=out_figures_dir,
             forecast_result=fc_res,
+            transects_df=df_t,
         )
         return {
             "change": change_res,
