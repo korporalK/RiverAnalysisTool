@@ -12,6 +12,7 @@ exceeding memory budgets or remote STAC provider rate limits.
 from __future__ import annotations
 
 import ctypes
+import math
 import multiprocessing
 import os
 import shutil
@@ -253,8 +254,52 @@ def make_process_pool(
     return ProcessPoolExecutor(**kwargs)
 
 
-def apply_worker_thread_limits(inner_threads: int) -> int:
-    """Pin BLAS/NumExpr/OpenMP/GDAL inner threads to avoid multi-process oversubscription."""
+def get_current_process_rss_gb() -> float:
+    """Return resident/peak memory of the current process in GiB, or ``0.0`` on fallback."""
+    if sys.platform.startswith("win"):
+        try:
+            class _PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+                _fields_ = [
+                    ("cb", ctypes.c_ulong),
+                    ("PageFaultCount", ctypes.c_ulong),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+
+            counters = _PROCESS_MEMORY_COUNTERS()
+            counters.cb = ctypes.sizeof(_PROCESS_MEMORY_COUNTERS)
+            proc = ctypes.windll.kernel32.GetCurrentProcess()
+            if ctypes.windll.psapi.GetProcessMemoryInfo(proc, ctypes.byref(counters), counters.cb):
+                raw_bytes = max(int(counters.PeakWorkingSetSize), int(counters.WorkingSetSize))
+                return round(raw_bytes / float(1024 ** 3), 4)
+        except Exception:
+            pass
+    else:
+        try:
+            import resource  # type: ignore
+
+            rss = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+            if rss > 0.0:
+                div = float(1024 ** 3) if sys.platform == "darwin" else float(1024 * 1024)
+                return round(rss / div, 4)
+        except Exception:
+            pass
+    try:
+        import psutil  # type: ignore
+
+        return round(float(psutil.Process().memory_info().rss) / float(1024 ** 3), 4)
+    except Exception:
+        return 0.0
+
+
+def apply_worker_resource_limits(inner_threads: int, gdal_cache_mb: Optional[int] = None) -> int:
+    """Pin BLAS/NumExpr/OpenMP/GDAL inner threads and optional GDAL cache cap."""
     t = max(1, int(inner_threads))
     val = str(t)
     for var in (
@@ -272,7 +317,21 @@ def apply_worker_thread_limits(inner_threads: int) -> int:
             ne.set_num_threads(t)
         except Exception:
             pass
+    if gdal_cache_mb is not None:
+        mb = max(32, int(gdal_cache_mb))
+        os.environ["GDAL_CACHEMAX"] = str(mb)
+        gdal_mod = sys.modules.get("osgeo.gdal")
+        if gdal_mod is not None:
+            try:
+                gdal_mod.SetCacheMax(mb * 1024 * 1024)
+            except Exception:
+                pass
     return t
+
+
+def apply_worker_thread_limits(inner_threads: int) -> int:
+    """Pin BLAS/NumExpr/OpenMP/GDAL inner threads to avoid multi-process oversubscription."""
+    return apply_worker_resource_limits(inner_threads)
 
 
 def parse_auto_int(value: Any) -> Optional[int]:
@@ -426,6 +485,262 @@ def compute_tail_chunk_workers(remaining_years: int, total_cpu_slots: int, max_c
     return max(1, min(int(max_chunks), slots // rem))
 
 
+class AdaptiveMemoryBudget:
+    """
+    Closed-loop RAM admission and GDAL cache controller using empirical worker RSS.
+
+    Learns per-``(stage, provider)`` peak RSS via EWMA after initial resolution-based
+    priors, enforces proportional OS headroom without artificial upper caps, and
+    prevents multi-worker burst OOM via startup reservations.
+    """
+
+    def __init__(
+        self,
+        *,
+        startup_reserve_ttl_s: float = 25.0,
+        clock: Optional[Callable[[], float]] = None,
+    ) -> None:
+        self.startup_reserve_ttl_s = max(0.0, float(startup_reserve_ttl_s))
+        self._clock = clock or time.monotonic
+        self._reservations: Dict[Any, Tuple[float, float]] = {}
+        self._active_committed_gb: Dict[Any, float] = {}
+        self._baseline_non_worker_gb: Optional[float] = None
+        self._observed_gb: Dict[Tuple[str, str], float] = {}
+
+    def record_baseline(self, hw: HardwareProfile) -> None:
+        self._baseline_non_worker_gb = max(0.0, float(hw.total_ram_gb) - float(hw.available_ram_gb))
+
+    @staticmethod
+    def headroom_gb(hw: HardwareProfile) -> float:
+        return max(2.0, 0.10 * float(hw.total_ram_gb))
+
+    @staticmethod
+    def _parse_res_m(resolution_m: Union[float, str]) -> float:
+        if isinstance(resolution_m, str):
+            tok = resolution_m.strip().lower()
+            if tok == "adaptive":
+                return 20.0
+            try:
+                return float(tok)
+            except ValueError:
+                return 20.0
+        return float(resolution_m)
+
+    @classmethod
+    def prior_gb(cls, stage: str, provider: str, resolution_m: Union[float, str] = 20.0) -> float:
+        res_m = cls._parse_res_m(resolution_m)
+        st = str(stage or "fetch").strip().lower()
+        pv = str(provider or "local").strip().lower()
+        if st == "extract":
+            if res_m <= 12.0:
+                return 3.8
+            if res_m <= 22.0:
+                return 3.0
+            return 2.2
+        if pv == "local":
+            return 2.4
+        if pv == "s2":
+            if res_m <= 12.0:
+                return 4.2
+            if res_m <= 22.0:
+                return 3.6
+            return 2.8
+        if res_m <= 12.0:
+            return 3.5
+        if res_m <= 22.0:
+            return 2.8
+        return 2.0
+
+    def estimate_gb(self, stage: str, provider: str, resolution_m: Union[float, str] = 20.0) -> float:
+        key = (str(stage).strip().lower(), str(provider).strip().lower())
+        if key in self._observed_gb:
+            return float(self._observed_gb[key])
+        return self.prior_gb(key[0], key[1], resolution_m)
+
+    def observe_rss(self, stage: str, provider: str, peak_rss_gb: float) -> None:
+        val = float(peak_rss_gb or 0.0)
+        if val <= 0.05:
+            return
+        key = (str(stage).strip().lower(), str(provider).strip().lower())
+        clamped = max(0.4, val)
+        if key not in self._observed_gb:
+            self._observed_gb[key] = clamped
+        else:
+            prev = self._observed_gb[key]
+            self._observed_gb[key] = round(0.65 * prev + 0.35 * clamped, 3)
+
+    def pending_reserve_gb(self, now: Optional[float] = None) -> float:
+        cur = float(self._clock()) if now is None else float(now)
+        expired = [k for k, (ts, _) in self._reservations.items() if (cur - ts) >= self.startup_reserve_ttl_s]
+        for k in expired:
+            self._reservations.pop(k, None)
+        return sum(est for _, est in self._reservations.values())
+
+    def record_launch(self, key: Any, est_gb: float) -> None:
+        self._reservations[key] = (float(self._clock()), float(est_gb))
+        self._active_committed_gb[key] = float(est_gb)
+
+    def release(self, key: Any) -> None:
+        self._reservations.pop(key, None)
+        self._active_committed_gb.pop(key, None)
+
+    def active_committed_gb(self) -> float:
+        return sum(self._active_committed_gb.values())
+
+    def effective_available_gb(self, hw: HardwareProfile) -> float:
+        return max(0.0, float(hw.available_ram_gb) - self.pending_reserve_gb())
+
+    def can_admit(
+        self,
+        hw: HardwareProfile,
+        stage: str,
+        provider: str,
+        active_count: int,
+        resolution_m: Union[float, str] = 20.0,
+    ) -> Tuple[bool, float]:
+        est = self.estimate_gb(stage, provider, resolution_m)
+        if int(active_count) <= 0:
+            return (True, round(est, 2))
+        live_ok = (self.effective_available_gb(hw) - est) >= self.headroom_gb(hw)
+        committed_ok = True
+        if self._baseline_non_worker_gb is not None:
+            used_now = max(0.0, float(hw.total_ram_gb) - float(hw.available_ram_gb))
+            if used_now < self._baseline_non_worker_gb:
+                self._baseline_non_worker_gb = used_now
+            committed_remaining = (float(hw.total_ram_gb) - self._baseline_non_worker_gb) - self.active_committed_gb()
+            committed_ok = (committed_remaining - est) >= self.headroom_gb(hw)
+        return (bool(live_ok and committed_ok), round(est, 2))
+
+    @staticmethod
+    def gdal_cache_mb(hw: HardwareProfile, active_workers: int) -> int:
+        budget_mb = float(hw.total_ram_gb) * 1024.0 * 0.10
+        return max(64, min(1024, int(budget_mb / max(1, int(active_workers)))))
+
+
+class AdaptiveProviderController:
+    """
+    AIMD (Additive-Increase / Multiplicative-Decrease) STAC provider stream controller.
+
+    Probes higher tile/year concurrency smoothly without arbitrary small caps when
+    tiles remain healthy and aggregate throughput is still climbing, and backs off
+    immediately on HTTP 429/503/timeout backpressure with exponential cooldown.
+    """
+
+    def __init__(
+        self,
+        *,
+        requested_pc_streams: Optional[int] = None,
+        requested_s2_streams: Optional[int] = None,
+        clock: Optional[Callable[[], float]] = None,
+    ) -> None:
+        self._req_caps: Dict[str, Optional[int]] = {
+            "pc": requested_pc_streams,
+            "s2": requested_s2_streams,
+        }
+        self._clock = clock or time.monotonic
+        self._state: Dict[str, Dict[str, Any]] = {}
+
+    def _ensure(self, provider: str, hw: Optional[HardwareProfile]) -> Dict[str, Any]:
+        prov = str(provider or "s2").strip().lower()
+        if prov not in self._state:
+            phys = max(1, int(hw.physical_cores)) if hw is not None else max(1, int(os.cpu_count() or 2) // 2)
+            req = self._req_caps.get(prov)
+            init_streams = float(max(2, int(req) * 2)) if req is not None else float(max(2, phys // 2))
+            self._state[prov] = {
+                "streams": init_streams,
+                "cooldown_until": 0.0,
+                "cooldown_s": 15.0,
+                "healthy_streak": 0,
+                "prev_throughput": 0.0,
+                "window_tiles": 0,
+                "window_elapsed_s": 0.0,
+            }
+        return self._state[prov]
+
+    def current_streams(self, provider: str, hw: Optional[HardwareProfile] = None) -> int:
+        st = self._ensure(provider, hw)
+        return max(1, int(round(float(st["streams"]))))
+
+    def in_cooldown(self, provider: str) -> bool:
+        st = self._state.get(str(provider or "s2").strip().lower())
+        if st is None:
+            return False
+        return float(self._clock()) < float(st["cooldown_until"])
+
+    def record_tile_result(
+        self,
+        provider: str,
+        elapsed_s: float,
+        ok: bool,
+        backpressure: bool = False,
+        hw: Optional[HardwareProfile] = None,
+    ) -> int:
+        prov = str(provider or "s2").strip().lower()
+        st = self._ensure(prov, hw)
+        req_cap = self._req_caps.get(prov)
+        logical = max(1, int(hw.logical_cores)) if hw is not None else max(1, int(os.cpu_count() or 4))
+        hard_sanity_cap = max(2, int(req_cap) * 4 if req_cap is not None else logical * 4)
+        now = float(self._clock())
+
+        if backpressure or not ok:
+            st["streams"] = float(max(1, int(math.floor(float(st["streams"]) * 0.7))))
+            st["healthy_streak"] = 0
+            st["window_tiles"] = 0
+            st["window_elapsed_s"] = 0.0
+            st["cooldown_s"] = min(120.0, max(15.0, float(st["cooldown_s"]) * 1.5))
+            st["cooldown_until"] = now + float(st["cooldown_s"])
+            return int(st["streams"])
+
+        st["healthy_streak"] += 1
+        st["window_tiles"] += 1
+        st["window_elapsed_s"] += max(0.05, float(elapsed_s))
+
+        if now >= float(st["cooldown_until"]) and st["healthy_streak"] >= max(4, int(st["streams"])):
+            per_stream_tps = float(st["window_tiles"]) / max(1e-3, float(st["window_elapsed_s"]))
+            agg_tps = float(st["streams"]) * per_stream_tps
+            prev_tps = float(st["prev_throughput"])
+            if prev_tps <= 0.0 or agg_tps >= 0.95 * prev_tps:
+                if int(st["streams"]) < hard_sanity_cap:
+                    st["streams"] = min(float(hard_sanity_cap), float(st["streams"]) + 1.0)
+            st["prev_throughput"] = agg_tps
+            st["window_tiles"] = 0
+            st["window_elapsed_s"] = 0.0
+            st["healthy_streak"] = 0
+            st["cooldown_s"] = max(15.0, float(st["cooldown_s"]) * 0.75)
+
+        return max(1, int(st["streams"]))
+
+    def target_concurrent_years(
+        self,
+        provider: str,
+        queued_years: int,
+        active_years_other: int,
+        hw: HardwareProfile,
+        *,
+        max_years_cap: Optional[int] = None,
+    ) -> int:
+        if queued_years <= 0:
+            return 0
+        prov = str(provider or "s2").strip().lower()
+        streams = float(self.current_streams(prov, hw))
+        req = self._req_caps.get(prov)
+        target_yrs = max(1, int(round(streams / 3.0)))
+        if req is not None:
+            target_yrs = max(1, int(req))
+        if max_years_cap is not None:
+            target_yrs = min(target_yrs, max(1, int(max_years_cap)))
+        return max(1, min(int(queued_years), target_yrs))
+
+    def tile_workers_for_year(
+        self,
+        provider: str,
+        active_years_for_provider: int,
+        hw: Optional[HardwareProfile] = None,
+    ) -> int:
+        streams = float(self.current_streams(provider, hw))
+        return max(1, int(math.ceil(streams / max(1, int(active_years_for_provider)))))
+
+
 @dataclass(frozen=True)
 class DispatchDecision:
     """Live per-job concurrency decision produced by :class:`DynamicDispatchGovernor`."""
@@ -450,8 +765,7 @@ class DynamicDispatchGovernor:
 
     Separately tracks per-provider active downloads (never blocking pool worker slots
     with sleeping semaphore waiters), monitors live available RAM with anti-burst
-    startup reservations, and boosts unused-provider concurrency or tail chunking
-    as queues drain.
+    startup reservations, and scales concurrency proportionally with host resources.
     """
 
     def __init__(
@@ -480,7 +794,7 @@ class DynamicDispatchGovernor:
         self.startup_reserve_ttl_s = max(0.0, float(startup_reserve_ttl_s))
         self._hw_provider = hw_provider or (lambda: detect_hardware_profile(self.work_dir))
         self._clock = clock or time.monotonic
-        self._reservations: Dict[int, Tuple[float, float]] = {}
+        self.memory = AdaptiveMemoryBudget(startup_reserve_ttl_s=self.startup_reserve_ttl_s, clock=self._clock)
 
         hw0 = self._hw_provider()
         logical = max(1, int(hw0.logical_cores))
@@ -501,29 +815,23 @@ class DynamicDispatchGovernor:
         else:
             self.max_pool_workers = 1
 
-    def _pending_reserve_gb(self, now: float) -> float:
-        expired = [yr for yr, (ts, _) in self._reservations.items() if (now - ts) >= self.startup_reserve_ttl_s]
-        for yr in expired:
-            self._reservations.pop(yr, None)
-        return sum(est for _, est in self._reservations.values())
-
     def record_dispatch(self, year: int, est_ram_gb: float) -> None:
-        self._reservations[int(year)] = (float(self._clock()), float(est_ram_gb))
+        self.memory.record_launch(int(year), float(est_ram_gb))
 
     def clear_reservation(self, year: int) -> None:
-        self._reservations.pop(int(year), None)
+        self.memory.release(int(year))
 
     def download_caps(self, hw: HardwareProfile, pc_queued: int, s2_queued: int) -> Tuple[int, int]:
         phys = max(1, int(hw.physical_cores))
         pc_dl = (
             max(1, int(self.requested_pc_downloads))
             if self.requested_pc_downloads is not None
-            else max(1, min(4, phys // 2))
+            else max(1, int(round(phys * 0.4)))
         )
         s2_dl = (
             max(1, int(self.requested_s2_downloads))
             if self.requested_s2_downloads is not None
-            else max(1, min(3, max(1, phys // 3)))
+            else max(1, phys // 3)
         )
         if (
             self.requested_s2_downloads is None
@@ -532,7 +840,7 @@ class DynamicDispatchGovernor:
             and phys >= 8
             and float(hw.available_ram_gb) >= 12.0
         ):
-            s2_dl = min(4, s2_dl + 1)
+            s2_dl = s2_dl + max(1, s2_dl // 3)
         if (
             self.requested_pc_downloads is None
             and s2_queued == 0
@@ -540,32 +848,16 @@ class DynamicDispatchGovernor:
             and phys >= 8
             and float(hw.available_ram_gb) >= 10.0
         ):
-            pc_dl = min(5, pc_dl + 1)
+            pc_dl = pc_dl + max(1, pc_dl // 4)
         return (min(self.max_pool_workers, pc_dl), min(self.max_pool_workers, s2_dl))
 
     def estimate_job_ram_gb(self, provider: str, target_resolution_m: Union[float, str]) -> float:
-        if self.source_mode == "local_tiles" or provider == "local":
-            return 2.4
-        if isinstance(target_resolution_m, str):
-            tok = target_resolution_m.strip().lower()
-            res_m = 20.0 if tok == "adaptive" else float(tok)
-        else:
-            res_m = float(target_resolution_m)
-        if provider == "s2":
-            if res_m <= 12.0:
-                return 4.2
-            if res_m <= 22.0:
-                return 3.6
-            return 2.8
-        if res_m <= 12.0:
-            return 3.5
-        if res_m <= 22.0:
-            return 2.8
-        return 2.0
+        pv = "local" if self.source_mode == "local_tiles" else str(provider or "local")
+        return self.memory.estimate_gb("fetch", pv, target_resolution_m)
 
     @staticmethod
     def min_headroom_gb(hw: HardwareProfile) -> float:
-        return max(3.5, min(5.5, 0.12 * float(hw.total_ram_gb)))
+        return max(3.5, 0.12 * float(hw.total_ram_gb))
 
     def pick_next_dispatch(
         self,
@@ -581,8 +873,7 @@ class DynamicDispatchGovernor:
             return None
 
         hw = self._hw_provider()
-        now = float(self._clock())
-        effective_avail = max(0.0, float(hw.available_ram_gb) - self._pending_reserve_gb(now))
+        effective_avail = self.memory.effective_available_gb(hw)
         headroom = self.min_headroom_gb(hw)
         pc_cap, s2_cap = self.download_caps(hw, len(pc_queue), len(s2_queue))
         active_s2_dl = sum(1 for prov, phase in active_jobs.values() if prov == "s2" and phase == "downloading")
@@ -616,15 +907,15 @@ class DynamicDispatchGovernor:
             tile_workers = (
                 max(1, int(self.requested_tile_workers))
                 if self.requested_tile_workers is not None
-                else max(3, min(6, 12 // (active_prov_dl + 1)))
+                else max(2, int(hw.physical_cores) // max(1, active_prov_dl + 1))
             )
             active_total = len(active_jobs)
             band_workers = (
                 max(1, int(self.requested_band_workers))
                 if self.requested_band_workers is not None
-                else max(2, min(4, int(hw.logical_cores) // max(1, active_total + 1)))
+                else max(2, int(hw.logical_cores) // max(1, active_total + 1))
             )
-            inner_threads = max(1, min(4, int(hw.logical_cores) // max(1, (active_total + 1) * cw)))
+            inner_threads = max(1, int(hw.logical_cores) // max(1, (active_total + 1) * cw))
             return DispatchDecision(
                 provider=prov,
                 chunk_workers=cw,
