@@ -131,3 +131,28 @@ def test_planform_lod_sliver_filtering_and_local_areal_k(tmp_path: Path) -> None
     assert b["Erosion_Area_km2"] == pytest.approx(raw_ero_km2 / float(ak[0]), rel=1e-3)
     assert b["LoD_Filtered_Erosion_km2"] == pytest.approx(0.0, abs=1e-9)
     assert b["LoD_Filtered_Accretion_km2"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_lod_filter_slivers_exact_prefilter_equivalence() -> None:
+    """Isoperimetric pre-filter matches naive buffer(-r).buffer(r).intersection(pg) exactly."""
+    from shapely.geometry import MultiPolygon, Point
+    from river_analysis.planform import _extract_polygonal, _lod_filter_slivers
+
+    lod_m = 15.0
+    half = 0.5 * lod_m
+    tiny_disk = Point(0.0, 0.0).buffer(half * 0.85, resolution=32)  # area < pi * half^2
+    thin_sliver = Polygon([(100, 0), (108, 0), (108, 500), (100, 500)])  # area > pi * half^2, width 8 < 15
+    valid_block = Polygon([(200, 0), (260, 0), (260, 60), (200, 60)])  # survives opening
+    l_shape = Polygon([(400, 0), (450, 0), (450, 20), (420, 20), (420, 60), (400, 60)])
+    combo = MultiPolygon([tiny_disk, thin_sliver, valid_block, l_shape])
+
+    for geom in (tiny_disk, thin_sliver, valid_block, l_shape, combo):
+        got = _lod_filter_slivers(geom, lod_m, validated=True)
+        opened = geom.buffer(-half, join_style=2).buffer(half, join_style=2)
+        expected = None if opened.is_empty else _extract_polygonal(opened.intersection(geom))
+        if expected is None:
+            assert got is None
+        else:
+            assert got is not None
+            assert got.area == pytest.approx(expected.area, rel=1e-9, abs=1e-9)
+            assert got.symmetric_difference(expected).area == pytest.approx(0.0, abs=1e-7)

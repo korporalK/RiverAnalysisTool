@@ -26,6 +26,7 @@ from river_analysis.change import (
     resolve_uncy_field,
 )
 from river_analysis.io import (
+    VectorLayer,
     parse_date_value,
     read_vector,
     split_vector_target,
@@ -621,6 +622,9 @@ def classify_channel_dynamics(
     intersects_layer: Optional[str] = None,
     date_field: str = "Date",
     dynamics_config: Optional[Dict[str, Any]] = None,
+    write_output: bool = True,
+    _transects_vl: Optional[VectorLayer] = None,
+    _intersects_vl: Optional[VectorLayer] = None,
 ) -> Dict[str, Any]:
     """
     Tool 4: Pure-Python Fluvial Regime & Channel Dynamics Classifier.
@@ -633,7 +637,7 @@ def classify_channel_dynamics(
     """
     cfg = resolve_dynamics_config(dynamics_config)
     logger.info("Tool 2.4 classify_channel_dynamics starting: transects=%s mode=%r", transects, period_mode)
-    t_vl = read_vector(transects, layer=transects_layer)
+    t_vl = _transects_vl if _transects_vl is not None else read_vector(transects, layer=transects_layer)
     if not t_vl.is_projected:
         raise ValueError("Input transects must be in a Projected Coordinate System (PCS).")
     if not t_vl.records:
@@ -644,9 +648,9 @@ def classify_channel_dynamics(
     )
 
     intersects_uncy_by_tag: Dict[str, float] = {}
-    if intersects:
+    if _intersects_vl is not None or intersects:
         try:
-            i_vl = read_vector(intersects, layer=intersects_layer)
+            i_vl = _intersects_vl if _intersects_vl is not None else read_vector(intersects, layer=intersects_layer)  # type: ignore[arg-type]
             i_cols = list(i_vl.records[0].keys()) if i_vl.records else []
             d_col = resolve_date_field(i_cols, date_field)
             u_col = resolve_uncy_field(i_cols)
@@ -780,6 +784,37 @@ def classify_channel_dynamics(
     else:
         reach_w_mean = float(cfg["fallback_width_m"])
 
+    # Per-Reach_ID fallback width mean when Reach_ID already exists with >= 2 reaches (zero schema change)
+    reach_col = next((f for f in field_names if f.lower() == "reach_id"), None)
+    per_reach_w_mean: Dict[str, float] = {}
+    row_reach_keys: Optional[List[Optional[str]]] = None
+    if reach_col is not None and width_col is not None:
+        raw_rks: List[Optional[str]] = []
+        grouped_w: Dict[str, List[float]] = {}
+        for rec in t_vl.records:
+            rv = rec.get(reach_col)
+            if rv is None or (isinstance(rv, float) and math.isnan(rv)):
+                rk = None
+            else:
+                rs = str(rv).strip()
+                rk = rs if rs else None
+            raw_rks.append(rk)
+            if rk is not None:
+                wv = rec.get(width_col)
+                if wv is not None:
+                    try:
+                        fv = float(wv)
+                        if math.isfinite(fv) and fv > 0.0:
+                            grouped_w.setdefault(rk, []).append(fv)
+                    except (TypeError, ValueError):
+                        pass
+        unique_rks = {rk for rk in raw_rks if rk is not None}
+        if len(unique_rks) >= 2:
+            row_reach_keys = raw_rks
+            for rk, vals in grouped_w.items():
+                if vals:
+                    per_reach_w_mean[rk] = float(np.mean(vals))
+
     # Pre-extract vectorized arrays once outside the period loop
     n_rows = len(t_vl.records)
 
@@ -799,13 +834,25 @@ def classify_channel_dynamics(
                 out_vals.append(None)
         return out_vals
 
-    w_local_arr = np.array(
-        [
-            v if (v is not None and v > 0.0) else reach_w_mean
-            for v in _extract_opt_float(width_col)
-        ],
-        dtype=np.float64,
-    )
+    raw_w_vals = _extract_opt_float(width_col)
+    if row_reach_keys is not None:
+        w_local_arr = np.array(
+            [
+                v
+                if (v is not None and v > 0.0)
+                else per_reach_w_mean.get(rk, reach_w_mean) if rk is not None else reach_w_mean
+                for v, rk in zip(raw_w_vals, row_reach_keys)
+            ],
+            dtype=np.float64,
+        )
+    else:
+        w_local_arr = np.array(
+            [
+                v if (v is not None and v > 0.0) else reach_w_mean
+                for v in raw_w_vals
+            ],
+            dtype=np.float64,
+        )
     hickin_arr = _extract_opt_float(morph_fields["hickin"])
     neck_arr = _extract_opt_float(morph_fields["neck_ratio"])
     curv_arr = _extract_opt_float(morph_fields["curv"])
@@ -913,14 +960,16 @@ def classify_channel_dynamics(
                 rec[f_wd] = deg_w
                 rec[f_md] = deg_m
 
-    t_container, t_parsed_layer, _ = split_vector_target(target, layer=transects_layer)
-    out_lyr = t_parsed_layer or t_vl.layer_name
-    written = write_vector(t_container, t_vl, layer=out_lyr)
+    written: Optional[str] = None
+    if write_output:
+        t_container, t_parsed_layer, _ = split_vector_target(target, layer=transects_layer)
+        out_lyr = t_parsed_layer or t_vl.layer_name
+        written = write_vector(t_container, t_vl, layer=out_lyr)
     logger.info(
         "Tool 2.4 classify_channel_dynamics complete: %d transects, %d periods -> %s",
         len(t_vl),
         len(resolved_periods),
-        written,
+        written or "<in-memory>",
     )
 
     return {
@@ -934,4 +983,5 @@ def classify_channel_dynamics(
         "lod_by_period_m": lod_by_period,
         "reprojected_from_3857": bool(crs_info.get("reprojected_from_3857", False)),
         "crs_epsg": crs_info.get("crs_epsg"),
+        "transects_vl": t_vl,
     }

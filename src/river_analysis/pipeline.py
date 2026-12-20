@@ -220,6 +220,7 @@ class RiverPipeline:
         out_figures_dir: Optional[str] = None,
         forecast_result: Optional[ForecastResult] = None,
         diagnostics_json_path: Optional[str] = None,
+        transects_df: Optional[Any] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         csv_dir = out_csv_dir or os.path.join(self.workspace_dir, "tables")
@@ -241,19 +242,22 @@ class RiverPipeline:
                     diag_path = cand
                     break
 
+        df_t = transects_df
+        if df_t is None:
+            from river_analysis.io import read_vector
+
+            df_t = read_vector(
+                transects, layer=kwargs.get("transects_layer")
+            ).to_dataframe(include_geometry=False)
+
         tables = generate_summary_statistics(
             transects=transects,
             out_tables_path=out_tables_path or self.default_container,
             out_csv_dir=csv_dir,
             forecast_result=forecast_result,
+            transects_df=df_t,
             **kwargs,
         )
-        # Note: pass transect attributes once when generating insight figures.
-        from river_analysis.io import read_vector
-
-        df_t = None
-        if fig_dir:
-            df_t = read_vector(transects).to_dataframe(include_geometry=False)
         figures = generate_insight_plots(
             out_figures_dir=fig_dir,
             benchmark_df=forecast_result.benchmark_df if forecast_result is not None else None,
@@ -285,19 +289,47 @@ class RiverPipeline:
             date_field=date_field,
             transect_spacing=transect_spacing,
         )
+        t_vl = change_res.transects_vl
+        i_vl = change_res.intersects_vl
+        b_vl = change_res.baseline_vl
+
         custom_res = self.custom_period_change(
             transects=change_res.transects_path,
             intersects=change_res.intersects_path,
             baseline=change_res.baseline_path,
             date_field=date_field,
+            write_output=False,
+            _transects_vl=t_vl,
+            _intersects_vl=i_vl,
+            _baseline_vl=b_vl,
         )
+        if custom_res.get("transects_vl") is not None:
+            t_vl = custom_res["transects_vl"]
+
         morph_res = self.morphometrics(
             transects=change_res.transects_path,
             intersects=change_res.intersects_path,
             baseline=change_res.baseline_path,
             date_field=date_field,
+            write_output=False,
+            _transects_vl=t_vl,
+            _intersects_vl=i_vl,
         )
-        dyn_res = self.dynamics(transects=change_res.transects_path)
+        if morph_res.get("transects_vl") is not None:
+            t_vl = morph_res["transects_vl"]
+
+        dyn_res = self.dynamics(
+            transects=change_res.transects_path,
+            intersects=change_res.intersects_path,
+            date_field=date_field,
+            write_output=True,
+            _transects_vl=t_vl,
+            _intersects_vl=i_vl,
+        )
+        if dyn_res.get("transects_vl") is not None:
+            t_vl = dyn_res["transects_vl"]
+
+        causal_cache: Dict[Any, Any] = {}
         fc_res = self.forecast(
             transects=change_res.transects_path,
             intersects=change_res.intersects_path,
@@ -308,12 +340,16 @@ class RiverPipeline:
             strict_causal_features=strict_causal_features,
             min_width_m=min_width_m,
             uncertainty_method=uncertainty_method,
+            morph_res=morph_res,
+            causal_cache=causal_cache,
         )
+        df_t = t_vl.to_dataframe(include_geometry=False) if t_vl is not None else None
         rep_res = self.summarize(
             transects=change_res.transects_path,
             out_csv_dir=out_csv_dir,
             out_figures_dir=out_figures_dir,
             forecast_result=fc_res,
+            transects_df=df_t,
         )
         return {
             "change": change_res,

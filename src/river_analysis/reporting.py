@@ -27,7 +27,7 @@ from scipy import stats
 from shapely.geometry import LineString, MultiLineString, Point
 from shapely.ops import unary_union
 
-from river_analysis.io import list_layers, read_vector, split_vector_target, write_table
+from river_analysis.io import list_layers, read_vector, read_vectors, split_vector_target, write_table
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +104,25 @@ def _build_dynamic_censor_caps(df: pd.DataFrame) -> Dict[str, float]:
     return caps
 
 
+def _build_per_reach_censor_caps(df: pd.DataFrame) -> Optional[Tuple[np.ndarray, Dict[str, Dict[str, float]]]]:
+    """
+    When `Reach_ID` exists with >= 2 unique non-empty reaches, returns
+    `(reach_id_str_array, {reach_id: caps_dict})` using per-reach `50 * W_mean`.
+    Returns `None` otherwise for zero overhead / parity.
+    """
+    if "Reach_ID" not in df.columns or df.empty:
+        return None
+    raw = df["Reach_ID"].fillna("").astype(str).str.strip().to_numpy(dtype=object)
+    uniq = sorted({v for v in raw.tolist() if v})
+    if len(uniq) < 2:
+        return None
+    by_reach: Dict[str, Dict[str, float]] = {}
+    for rv in uniq:
+        sub_df = df.loc[raw == rv]
+        by_reach[rv] = _build_dynamic_censor_caps(sub_df)
+    return raw, by_reach
+
+
 def compute_distribution_metrics(
     series: pd.Series,
     metric_field: str,
@@ -112,9 +131,11 @@ def compute_distribution_metrics(
     unit: str,
     *,
     censor_caps: Optional[Dict[str, float]] = None,
+    per_reach_caps: Optional[Tuple[np.ndarray, Dict[str, Dict[str, float]]]] = None,
 ) -> Dict[str, Any]:
-    clean_vals = pd.to_numeric(series, errors="coerce").dropna().to_numpy(dtype=np.float64)
-    clean_vals = clean_vals[np.isfinite(clean_vals)]
+    raw_num = pd.to_numeric(series, errors="coerce").to_numpy(dtype=np.float64)
+    finite_mask = np.isfinite(raw_num)
+    clean_vals = raw_num[finite_mask]
     n = len(clean_vals)
     if n == 0:
         return {
@@ -156,7 +177,26 @@ def compute_distribution_metrics(
 
     caps_map = censor_caps if censor_caps is not None else _FIXED_DIMENSIONLESS_CAPS
     cap = caps_map.get(metric_field)
-    uncapped_pct = float(100.0 * np.mean(clean_vals < (cap - 1e-6))) if cap is not None else np.nan
+    if (
+        per_reach_caps is not None
+        and metric_field in ("Radius_Rc_m", "Neck_Dist_m")
+        and len(per_reach_caps[0]) == len(raw_num)
+    ):
+        r_arr, r_caps_map = per_reach_caps
+        r_finite = r_arr[finite_mask]
+        fb_cap = float(cap) if cap is not None else float("inf")
+        row_caps = np.array(
+            [float(r_caps_map.get(str(rv), {}).get(metric_field, fb_cap)) for rv in r_finite],
+            dtype=np.float64,
+        )
+        has_cap = np.isfinite(row_caps)
+        uncapped_pct = (
+            float(100.0 * np.mean(clean_vals[has_cap] < (row_caps[has_cap] - 1e-6)))
+            if np.any(has_cap)
+            else np.nan
+        )
+    else:
+        uncapped_pct = float(100.0 * np.mean(clean_vals < (cap - 1e-6))) if cap is not None else np.nan
 
     return {
         "Metric_Field": metric_field,
@@ -319,12 +359,15 @@ def _reconstruct_forecast_disk_stats(
     center_lyr = next((l for l in avail_layers if "Forecast_Centerlines" in l), None)
     risk_lyr = next((l for l in avail_layers if "MultiTier_Risk_Zoning_" in l), None)
 
+    needed_layers = [lyr for lyr in (risk_lyr, corridor_lyr, poly_lyr, bank_lyr, center_lyr) if lyr]
+    layer_map = read_vectors(out_tables_path, layers=needed_layers) if needed_layers else {}
+
     risk_buf68_map: Dict[int, float] = {}
-    if risk_lyr:
+    if risk_lyr and risk_lyr in layer_map:
         m = re.search(r"(\d{4})$", risk_lyr)
         r_yr = int(m.group(1)) if m else None
         if r_yr is not None:
-            rvl = read_vector(out_tables_path, layer=risk_lyr)
+            rvl = layer_map[risk_lyr]
             for r in rvl.records:
                 if _safe_int_year(r.get("Tier_Level")) == 2:
                     bm = pd.to_numeric(r.get("Buffer_m"), errors="coerce")
@@ -332,8 +375,8 @@ def _reconstruct_forecast_disk_stats(
                         risk_buf68_map[r_yr] = float(bm)
 
     corr_map: Dict[int, Dict[str, Any]] = {}
-    if corridor_lyr:
-        cvl = read_vector(out_tables_path, layer=corridor_lyr)
+    if corridor_lyr and corridor_lyr in layer_map:
+        cvl = layer_map[corridor_lyr]
         for r in cvl.records:
             hz = str(r.get("Hazard_Zone", ""))
             if "Cumulative" in hz:
@@ -350,8 +393,8 @@ def _reconstruct_forecast_disk_stats(
             }
 
     poly_map: Dict[int, float] = {}
-    if poly_lyr:
-        pvl = read_vector(out_tables_path, layer=poly_lyr)
+    if poly_lyr and poly_lyr in layer_map:
+        pvl = layer_map[poly_lyr]
         for r in pvl.records:
             yr = _safe_int_year(r.get("Year"))
             if yr is None:
@@ -361,8 +404,8 @@ def _reconstruct_forecast_disk_stats(
                 poly_map[yr] = float(val)
 
     bank_map: Dict[int, Dict[str, List[LineString]]] = {}
-    if bank_lyr:
-        bvl = read_vector(out_tables_path, layer=bank_lyr)
+    if bank_lyr and bank_lyr in layer_map:
+        bvl = layer_map[bank_lyr]
         for g, r in zip(bvl.geometries, bvl.records):
             yr = _safe_int_year(r.get("Year"))
             parts = _extract_line_parts(g)
@@ -372,8 +415,8 @@ def _reconstruct_forecast_disk_stats(
             bank_map.setdefault(yr, {}).setdefault(side, []).extend(parts)
 
     center_map: Dict[int, List[LineString]] = {}
-    if center_lyr:
-        clvl = read_vector(out_tables_path, layer=center_lyr)
+    if center_lyr and center_lyr in layer_map:
+        clvl = layer_map[center_lyr]
         for g, r in zip(clvl.geometries, clvl.records):
             yr = _safe_int_year(r.get("Year"))
             parts = _extract_line_parts(g)
@@ -473,6 +516,7 @@ def generate_summary_statistics(
     *,
     transects_layer: Optional[str] = None,
     forecast_result: Optional[Any] = None,
+    transects_df: Optional[pd.DataFrame] = None,
 ) -> Dict[str, pd.DataFrame]:
     """
     Tool 3.2a: Dynamically computes all 5 structured summary statistics tables
@@ -481,10 +525,15 @@ def generate_summary_statistics(
     `Reach_Planform_Hint` stratification when present.
     """
     logger.info("Tool 3.2 generate_summary_statistics starting: transects=%s", transects)
-    vl = read_vector(transects, layer=transects_layer)
-    df = vl.to_dataframe(include_geometry=False)
+    if transects_df is not None:
+        vl = None
+        df = transects_df
+    else:
+        vl = read_vector(transects, layer=transects_layer)
+        df = vl.to_dataframe(include_geometry=False)
     cols = list(df.columns)
     dyn_caps = _build_dynamic_censor_caps(df)
+    per_reach_caps = _build_per_reach_censor_caps(df)
 
     # 1. Historical Rates & Widths (with signed + gross/absolute mobility + erosion/accretion)
     rate_specs: List[Tuple[str, str, str, str]] = [
@@ -553,7 +602,9 @@ def generate_summary_statistics(
         ("Scale_Correction_k", "Geodetic Metric Scale Factor", "Geodesy", "dimensionless"),
     ]
     t2_rows = [
-        compute_distribution_metrics(df[col], col, lbl, cat, u, censor_caps=dyn_caps)
+        compute_distribution_metrics(
+            df[col], col, lbl, cat, u, censor_caps=dyn_caps, per_reach_caps=per_reach_caps
+        )
         for col, lbl, cat, u in morph_specs
         if col in df.columns
     ]
@@ -583,34 +634,39 @@ def generate_summary_statistics(
         has_wc = wc_col in df.columns
         has_rc = "Hickin_Rc_W" in df.columns
 
+        has_stratum = "Reach_Planform_Hint" in df.columns and col != "Reach_Planform_Hint"
         tmp_dict: Dict[str, Any] = {"_cat": df[col]}
         if has_mig:
             m_num = pd.to_numeric(df[mig_col], errors="coerce")
+            m_valid = m_num.notna()
             tmp_dict["_mig"] = m_num
             tmp_dict["_abs_mig"] = m_num.abs()
+            tmp_dict["_is_eros"] = np.where(m_valid, (m_num < 0.0).astype(np.float64), np.nan)
+            tmp_dict["_is_accr"] = np.where(m_valid, (m_num > 0.0).astype(np.float64), np.nan)
         if has_wc:
             tmp_dict["_wc"] = pd.to_numeric(df[wc_col], errors="coerce")
         if has_rc:
             tmp_dict["_rc"] = pd.to_numeric(df["Hickin_Rc_W"], errors="coerce")
-        if "Reach_Planform_Hint" in df.columns and col != "Reach_Planform_Hint":
+        if has_stratum:
             tmp_dict["_stratum"] = df["Reach_Planform_Hint"]
 
         gdf = pd.DataFrame(tmp_dict)
         gdf = gdf[gdf["_cat"].notna()]
         if gdf.empty:
             continue
-        gdf["_cat_str"] = gdf["_cat"].astype(str).str.strip()
-        gdf = gdf[gdf["_cat_str"] != ""]
+        cat_clean = gdf["_cat"].astype(str).str.strip()
+        gdf = gdf[cat_clean != ""].copy()
         if gdf.empty:
             continue
+        gdf["_cat_str"] = cat_clean[cat_clean != ""].astype("category")
 
-        grouped = gdf.groupby("_cat_str", sort=True)
+        grouped = gdf.groupby("_cat_str", sort=True, observed=True)
         counts = grouped.size()
         mean_mig = grouped["_mig"].mean() if has_mig else None
         mean_abs_mig = grouped["_abs_mig"].mean() if has_mig else None
         p90_abs_mig = grouped["_abs_mig"].quantile(0.90) if has_mig else None
-        eros_pct = grouped["_mig"].apply(lambda s: float(100.0 * np.mean(s.dropna() < 0.0)) if s.notna().any() else np.nan) if has_mig else None
-        accr_pct = grouped["_mig"].apply(lambda s: float(100.0 * np.mean(s.dropna() > 0.0)) if s.notna().any() else np.nan) if has_mig else None
+        eros_pct = (grouped["_is_eros"].mean() * 100.0) if has_mig else None
+        accr_pct = (grouped["_is_accr"].mean() * 100.0) if has_mig else None
         mean_wc = grouped["_wc"].mean() if has_wc else None
         mean_rc = grouped["_rc"].mean() if has_rc else None
 
@@ -629,6 +685,41 @@ def generate_summary_statistics(
                 "Mean_WidthChange_m": round(float(mean_wc[s_val]), 2) if (mean_wc is not None and pd.notna(mean_wc[s_val])) else np.nan,
                 "Mean_Hickin_Rc_W": round(float(mean_rc[s_val]), 2) if (mean_rc is not None and pd.notna(mean_rc[s_val])) else np.nan,
             })
+
+        # Emit cross-stratified breakdown by Reach_Planform_Hint (fixing previously unused _stratum column)
+        if has_stratum:
+            stratum_clean = gdf["_stratum"].fillna("").astype(str).str.strip()
+            sdf = gdf[stratum_clean != ""].copy()
+            if not sdf.empty:
+                sdf["_stratum_str"] = stratum_clean[stratum_clean != ""].astype("category")
+                s_grouped = sdf.groupby(["_stratum_str", "_cat_str"], sort=True, observed=True)
+                s_counts = s_grouped.size()
+                s_mean_mig = s_grouped["_mig"].mean() if has_mig else None
+                s_mean_abs_mig = s_grouped["_abs_mig"].mean() if has_mig else None
+                s_p90_abs_mig = s_grouped["_abs_mig"].quantile(0.90) if has_mig else None
+                s_eros_pct = (s_grouped["_is_eros"].mean() * 100.0) if has_mig else None
+                s_accr_pct = (s_grouped["_is_accr"].mean() * 100.0) if has_mig else None
+                s_mean_wc = s_grouped["_wc"].mean() if has_wc else None
+                s_mean_rc = s_grouped["_rc"].mean() if has_rc else None
+
+                for (st_val, c_val), cnt in s_counts.items():
+                    if int(cnt) <= 0:
+                        continue
+                    key = (st_val, c_val)
+                    t3_rows.append({
+                        "Period": p_lbl.replace("_", "-"),
+                        "Classification_Family": f"{fam} (by Reach_Planform_Hint)",
+                        "Category_Value": f"{st_val} | {c_val}",
+                        "Transect_Count": int(cnt),
+                        "Percent_Share": round((int(cnt) / float(total_n)) * 100.0, 2) if total_n > 0 else np.nan,
+                        "Mean_Migration_m": round(float(s_mean_mig[key]), 2) if (s_mean_mig is not None and pd.notna(s_mean_mig[key])) else np.nan,
+                        "Mean_Abs_Migration_m": round(float(s_mean_abs_mig[key]), 2) if (s_mean_abs_mig is not None and pd.notna(s_mean_abs_mig[key])) else np.nan,
+                        "P90_Abs_Migration_m": round(float(s_p90_abs_mig[key]), 2) if (s_p90_abs_mig is not None and pd.notna(s_p90_abs_mig[key])) else np.nan,
+                        "Erosion_Pct": round(float(s_eros_pct[key]), 2) if (s_eros_pct is not None and pd.notna(s_eros_pct[key])) else np.nan,
+                        "Accretion_Pct": round(float(s_accr_pct[key]), 2) if (s_accr_pct is not None and pd.notna(s_accr_pct[key])) else np.nan,
+                        "Mean_WidthChange_m": round(float(s_mean_wc[key]), 2) if (s_mean_wc is not None and pd.notna(s_mean_wc[key])) else np.nan,
+                        "Mean_Hickin_Rc_W": round(float(s_mean_rc[key]), 2) if (s_mean_rc is not None and pd.notna(s_mean_rc[key])) else np.nan,
+                    })
 
     t3 = pd.DataFrame(t3_rows)
     _save_summary_table(t3, "Summary_Stats_Regimes_and_Hazards", out_tables_path, out_csv_dir)

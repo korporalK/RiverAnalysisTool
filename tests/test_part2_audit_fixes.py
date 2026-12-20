@@ -354,3 +354,163 @@ def test_tool22_all_pairwise_30_epochs_rejected_cleanly(tmp_path: Path) -> None:
     # Original Transects layer must remain intact
     vl = read_vector(str(gpkg), layer="Transects")
     assert len(vl) == 1 and vl.records[0]["TransectID"] == 1
+
+
+def test_morphometrics_vectorized_ols_wls_parity_vs_polyfit(tmp_path: Path) -> None:
+    """Vectorized (N, T) masked OLS/WLS matches np.polyfit & scalar WLS to ~1e-10."""
+    import datetime
+    import numpy as np
+    from river_analysis.morphometrics import compute_morphometrics
+
+    crs = "EPSG:32645"
+    x0, y0 = 500000.0, 2800000.0
+    dates = ["2010-01-01", "2012-07-02", "2016-01-01", "2020-01-01", "2024-01-01"]
+    d_objs = [datetime.date.fromisoformat(s) for s in dates]
+    f_yrs = np.array([d.year + (d - datetime.date(d.year, 1, 1)).days / 365.25 for d in d_objs], dtype=np.float64)
+    t_rel = f_yrs - f_yrs[0]
+
+    t_geoms, t_recs, i_geoms, i_recs = [], [], [], []
+    # Create 6 transects with known migration, varying uncertainties, and one missing middle epoch
+    for i in range(6):
+        tid = i + 1
+        y = y0 + i * 200.0
+        t_geoms.append(LineString([(x0, y), (x0 + 1000.0, y)]))
+        t_recs.append({"TransectID": tid})
+        for e_idx, d_str in enumerate(dates):
+            if tid == 3 and e_idx == 2:
+                continue  # interior gap
+            drift = (5.0 + i * 1.5) * t_rel[e_idx] + 2.0 * np.sin(e_idx + i)
+            uncy = 5.0 + 3.0 * e_idx
+            x_r = x0 + 200.0 + drift
+            x_l = x_r + 120.0 + 0.5 * i * e_idx
+            i_geoms.append(Point(x_r, y))
+            i_recs.append({"TransectID": tid, "Bank_Side": "Right", "Date": d_str, "Uncy_m": uncy})
+            i_geoms.append(Point(x_l, y))
+            i_recs.append({"TransectID": tid, "Bank_Side": "Left", "Date": d_str, "Uncy_m": uncy + 1.0})
+
+    gpkg = tmp_path / "ols_wls.gpkg"
+    write_vector(str(gpkg), t_geoms, t_recs, crs=crs, layer="Transects")
+    write_vector(str(gpkg), i_geoms, i_recs, crs=crs, layer="Intersects")
+
+    res = compute_morphometrics(
+        transects=str(gpkg),
+        intersects=str(gpkg),
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+        write_output=False,
+    )
+    assert "crs" in res and res["crs"] is not None
+    assert "transects_vl" in res
+
+    p_c = res["p_center"].to_numpy(dtype=np.float64)
+    p_w = res["p_width"].to_numpy(dtype=np.float64)
+    p_u = res["p_uncy"].to_numpy(dtype=np.float64)
+    scale_k = res["Scale_Correction_k"]
+    df_out = res["records_df"].set_index("TransectID")
+
+    for i, tid in enumerate(res["sorted_tids"]):
+        vm = np.isfinite(p_c[i]) & np.isfinite(p_w[i])
+        tv = t_rel[vm]
+        cv = p_c[i, vm] / scale_k[i]
+        uv = np.maximum(0.1, p_u[i, vm])
+        slope, intercept = np.polyfit(tv, cv, 1)
+        ss_res = np.sum((cv - (slope * tv + intercept)) ** 2)
+        ss_tot = np.sum((cv - np.mean(cv)) ** 2)
+        r2_ref = max(0.0, 1.0 - ss_res / ss_tot)
+        w = 1.0 / (uv ** 2)
+        xw = np.sum(w * tv) / np.sum(w)
+        yw = np.sum(w * cv) / np.sum(w)
+        ws = np.sum(w * (tv - xw) * (cv - yw)) / np.sum(w * (tv - xw) ** 2)
+        wi = yw - ws * xw
+        w_r2_ref = 1.0 - np.sum(w * (cv - (wi + ws * tv)) ** 2) / np.sum(w * (cv - yw) ** 2)
+
+        assert float(df_out.loc[tid, "Historical_LRR_R2"]) == pytest.approx(r2_ref, abs=1e-9)
+        assert float(df_out.loc[tid, "WLR_C_m_yr"]) == pytest.approx(ws, abs=1e-9)
+        assert float(df_out.loc[tid, "WLR_C_R2"]) == pytest.approx(w_r2_ref, abs=1e-9)
+
+
+def test_morphometrics_and_dynamics_reach_id_isolation(tmp_path: Path) -> None:
+    """When Reach_ID exists with >=2 reaches, morphometrics & dynamics isolate per reach; absent -> zero schema change."""
+    import numpy as np
+    from river_analysis.morphometrics import compute_morphometrics
+    from river_analysis.dynamics import classify_channel_dynamics
+
+    crs = "EPSG:32645"
+    x0, y0 = 500000.0, 2800000.0
+    t_geoms, t_recs, i_geoms, i_recs = [], [], [], []
+    # Reach A: narrow curved gorge (W ~ 100 m); Reach B: wide straight braided (W ~ 3000 m)
+    for i in range(10):
+        tid = i + 1
+        y = y0 + i * 100.0
+        amp = 40.0 * np.sin(i * 0.8)
+        t_geoms.append(LineString([(x0, y), (x0 + 500.0, y)]))
+        t_recs.append({"TransectID": tid, "Reach_ID": "Gorge"})
+        for d_str, shift in (("2020-01-01", 0.0), ("2022-01-01", 10.0)):
+            xr = x0 + 100.0 + amp + shift
+            i_geoms.extend([Point(xr, y), Point(xr + 100.0, y)])
+            i_recs.extend([
+                {"TransectID": tid, "Bank_Side": "Right", "Date": d_str, "Uncy_m": 2.0},
+                {"TransectID": tid, "Bank_Side": "Left", "Date": d_str, "Uncy_m": 2.0},
+            ])
+    for i in range(10):
+        tid = 11 + i
+        y = y0 + 2000.0 + i * 500.0
+        t_geoms.append(LineString([(x0, y), (x0 + 5000.0, y)]))
+        t_recs.append({"TransectID": tid, "Reach_ID": "Braided"})
+        for d_str, shift in (("2020-01-01", 0.0), ("2022-01-01", 10.0)):
+            xr = x0 + 500.0 + shift
+            i_geoms.extend([Point(xr, y), Point(xr + 3000.0, y)])
+            i_recs.extend([
+                {"TransectID": tid, "Bank_Side": "Right", "Date": d_str, "Uncy_m": 2.0},
+                {"TransectID": tid, "Bank_Side": "Left", "Date": d_str, "Uncy_m": 2.0},
+            ])
+
+    gp = tmp_path / "two_reaches.gpkg"
+    write_vector(str(gp), t_geoms, t_recs, crs=crs, layer="Transects")
+    write_vector(str(gp), i_geoms, i_recs, crs=crs, layer="Intersects")
+
+    m_res = compute_morphometrics(
+        transects=str(gp),
+        intersects=str(gp),
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+        write_output=False,
+    )
+    df_m = m_res["records_df"].set_index("TransectID")
+    # Per-reach Norm_Width should be ~1.0 within BOTH the 100 m gorge and 3000 m braided reach!
+    assert df_m.loc[5, "Norm_Width"] == pytest.approx(1.0, abs=0.2)
+    assert df_m.loc[15, "Norm_Width"] == pytest.approx(1.0, abs=0.1)
+    # First transect of Braided reach must NOT bleed curvature from Gorge reach
+    assert abs(float(df_m.loc[11, "Curv_Lag_Up5"])) < 1e-6
+    assert df_m.loc[15, "Reach_Planform_Hint"] == "Braided_or_Wide"
+    assert df_m.loc[5, "Reach_Planform_Hint"] != "Braided_or_Wide"
+
+    # Zero schema change when Reach_ID is absent
+    t_recs_no_reach = [{"TransectID": r["TransectID"]} for r in t_recs]
+    gp_nr = tmp_path / "no_reach.gpkg"
+    write_vector(str(gp_nr), t_geoms, t_recs_no_reach, crs=crs, layer="Transects")
+    write_vector(str(gp_nr), i_geoms, i_recs, crs=crs, layer="Intersects")
+    m_nr = compute_morphometrics(
+        transects=str(gp_nr),
+        intersects=str(gp_nr),
+        transects_layer="Transects",
+        intersects_layer="Intersects",
+        write_output=False,
+    )
+    assert "Reach_ID" not in m_nr["records_df"].columns
+
+    # dynamics.py per-reach fallback width when Normal_Wetted_Width_m is missing on a transect
+    d_recs = [
+        {"TransectID": 1, "Reach_ID": "Gorge", "Normal_Wetted_Width_m": 100.0, "NBM_2020_2022_L_m": 20.0, "NBM_2020_2022_R_m": -20.0, "LoD_2020_2022_L_m": 2.0, "LoD_2020_2022_R_m": 2.0},
+        {"TransectID": 2, "Reach_ID": "Gorge", "Normal_Wetted_Width_m": None, "NBM_2020_2022_L_m": 20.0, "NBM_2020_2022_R_m": -20.0, "LoD_2020_2022_L_m": 2.0, "LoD_2020_2022_R_m": 2.0},
+        {"TransectID": 3, "Reach_ID": "Braided", "Normal_Wetted_Width_m": 3000.0, "NBM_2020_2022_L_m": 20.0, "NBM_2020_2022_R_m": -20.0, "LoD_2020_2022_L_m": 2.0, "LoD_2020_2022_R_m": 2.0},
+    ]
+    d_geoms = [LineString([(x0, y0), (x0 + 100.0, y0)]), LineString([(x0, y0 + 100.0), (x0 + 100.0, y0 + 100.0)]), LineString([(x0, y0 + 500.0), (x0 + 3000.0, y0 + 500.0)])]
+    gp_dyn = tmp_path / "dyn_reach.gpkg"
+    write_vector(str(gp_dyn), d_geoms, d_recs, crs=crs, layer="Transects")
+    d_res = classify_channel_dynamics(str(gp_dyn), transects_layer="Transects", write_output=False)
+    # tid=2 is in Gorge (fallback w_mean=100 m), NOT global 1550 m -> 40 m widening is clearly detected vs Stable!
+    rec_by_tid = {r["TransectID"]: r for r in d_res["transects_vl"].records}
+    assert rec_by_tid[2]["WidthChange_Degree_2020_2022"] == rec_by_tid[1]["WidthChange_Degree_2020_2022"]
+    assert rec_by_tid[2]["Process_2020_2022"] == rec_by_tid[1]["Process_2020_2022"]
+    assert rec_by_tid[2]["Process_2020_2022"] != rec_by_tid[3]["Process_2020_2022"]

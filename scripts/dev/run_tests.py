@@ -116,6 +116,12 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
 
 def _configure_env() -> Dict[str, str]:
     env = os.environ.copy()
+    # Prevent OpenMP/BLAS N×N thread oversubscription and GNU libgomp futex thrashing under xdist/parallel workers
+    env["OMP_NUM_THREADS"] = "1"
+    env["OPENBLAS_NUM_THREADS"] = "1"
+    env["MKL_NUM_THREADS"] = "1"
+    env["NUMEXPR_NUM_THREADS"] = "1"
+    env["OMP_WAIT_POLICY"] = "PASSIVE"
     arcgis_gdaldata = Path(r"C:\Program Files\ArcGIS\Pro\Resources\pedata\gdaldata")
     if os.name == "nt" and arcgis_gdaldata.is_dir():
         env["PROJ_DATA"] = str(arcgis_gdaldata)
@@ -185,9 +191,21 @@ def detect_affected_files(changed_paths: Iterable[str]) -> Tuple[List[str], Opti
     return ordered, "not local_data"
 
 
+def _detect_physical_cpu_count() -> int:
+    try:
+        import psutil  # type: ignore
+
+        phys = psutil.cpu_count(logical=False)
+        if phys and int(phys) >= 1:
+            return int(phys)
+    except Exception:
+        pass
+    return max(1, int(os.cpu_count() or 2))
+
+
 def _resolve_worker_count(raw_workers: str) -> int:
     if raw_workers == "auto":
-        return max(1, min(6, (os.cpu_count() or 2)))
+        return max(1, min(6, _detect_physical_cpu_count()))
     return max(1, int(raw_workers))
 
 

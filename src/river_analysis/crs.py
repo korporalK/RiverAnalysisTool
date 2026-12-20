@@ -15,6 +15,7 @@ import os
 import threading
 import warnings
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
@@ -236,6 +237,15 @@ def compute_polygon_utm_area_m2(
     return total_m2
 
 
+@lru_cache(maxsize=64)
+def _get_scale_factor_objects(crs_wkt: str) -> Tuple[pyproj.Proj, pyproj.Transformer]:
+    """Cache ``(pyproj.Proj, to_wgs84 Transformer)`` keyed by CRS WKT."""
+    crs_obj = pyproj.CRS.from_wkt(crs_wkt)
+    proj = pyproj.Proj(crs_obj)
+    to_wgs = pyproj.Transformer.from_crs(crs_obj, pyproj.CRS("EPSG:4326"), always_xy=True)
+    return proj, to_wgs
+
+
 def compute_local_scale_factors(
     geoms: Sequence[Optional[BaseGeometry]],
     crs: Optional[Union[int, str, pyproj.CRS]],
@@ -265,8 +275,7 @@ def compute_local_scale_factors(
         return linear_k, areal_k
 
     try:
-        proj = pyproj.Proj(crs_obj)
-        to_wgs = pyproj.Transformer.from_crs(crs_obj, pyproj.CRS("EPSG:4326"), always_xy=True)
+        proj, to_wgs = _get_scale_factor_objects(crs_obj.to_wkt())
     except Exception:
         return linear_k, areal_k
 

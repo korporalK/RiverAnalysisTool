@@ -518,7 +518,7 @@ def cmd_custom_period(
         epoch_pair_tolerance_days=epoch_pair_tolerance_days,
         lod_multiplier=lod_multiplier,
     )
-    click.echo(json.dumps(res, indent=2))
+    click.echo(json.dumps({k: v for k, v in res.items() if not k.endswith("_vl")}, indent=2))
 
 
 @main.command("morphometrics", help="Tool 2.3: Compute reach-scale morphodynamic and kinematic parameters per transect.")
@@ -581,7 +581,7 @@ def cmd_dynamics(
         date_field=date_field,
         out_transects=out_transects,
     )
-    click.echo(json.dumps(res, indent=2))
+    click.echo(json.dumps({k: v for k, v in res.items() if not k.endswith("_vl")}, indent=2))
 
 
 @main.command("planform-budget", help="Tool 2.5: Compute polygon-first planform budgets, effective width, braiding intensity, erosion/accretion area, and turnover rates.")
@@ -776,14 +776,15 @@ def cmd_summarize(
         out_tables_db,
         transects,
     )
+    df_t = read_vector(transects).to_dataframe(include_geometry=False)
     tables = generate_summary_statistics(
         transects=transects,
         out_tables_path=out_tables_db,
         out_csv_dir=out_csv_dir,
+        transects_df=df_t,
     )
     figs = {}
     if out_figures_dir:
-        df_t = read_vector(transects).to_dataframe(include_geometry=False)
         figs = generate_insight_plots(
             out_figures_dir=out_figures_dir,
             transects_df=df_t,

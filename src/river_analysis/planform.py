@@ -27,6 +27,7 @@ import datetime
 import logging
 import math
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -43,6 +44,7 @@ from shapely.geometry import (
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 
+from river_analysis._resources import compute_analytics_worker_plan
 from river_analysis.change import (
     reproject_layers_if_web_mercator,
     resolve_date_field,
@@ -75,18 +77,22 @@ class PlanformBudgetResult:
     reprojected_from_geographic: bool = False
 
 
-def _extract_polygonal(geom: Optional[BaseGeometry]) -> Optional[BaseGeometry]:
+def _extract_polygonal(geom: Optional[BaseGeometry], *, validated: bool = False) -> Optional[BaseGeometry]:
     """Extracts only valid Polygon / MultiPolygon area components from any geometry."""
     if geom is None or geom.is_empty:
         return None
-    if not geom.is_valid:
+    if not validated and not geom.is_valid:
         geom = geom.buffer(0)
     if geom.is_empty:
         return None
     if isinstance(geom, Polygon):
         return geom
     if isinstance(geom, MultiPolygon):
-        parts = [p for p in geom.geoms if not p.is_empty and p.area > 0.0]
+        geoms = list(geom.geoms)
+        if not geoms:
+            return None
+        areas = shapely.area(geoms)
+        parts = [p for p, a in zip(geoms, areas) if a > 0.0]
         if not parts:
             return None
         return parts[0] if len(parts) == 1 else MultiPolygon(parts)
@@ -96,25 +102,33 @@ def _extract_polygonal(geom: Optional[BaseGeometry]) -> Optional[BaseGeometry]:
             if isinstance(sub, Polygon) and not sub.is_empty and sub.area > 0.0:
                 parts.append(sub)
             elif isinstance(sub, MultiPolygon):
-                parts.extend(p for p in sub.geoms if not p.is_empty and p.area > 0.0)
+                sub_geoms = list(sub.geoms)
+                if sub_geoms:
+                    sub_areas = shapely.area(sub_geoms)
+                    parts.extend(p for p, a in zip(sub_geoms, sub_areas) if a > 0.0)
         if not parts:
             return None
         return parts[0] if len(parts) == 1 else MultiPolygon(parts)
     return None
 
 
-def _iter_polygons(geom: Optional[BaseGeometry]) -> List[Polygon]:
-    pg = _extract_polygonal(geom)
-    if pg is None:
+def _iter_polygons(geom: Optional[BaseGeometry], *, validated: bool = False) -> List[Polygon]:
+    pg = geom if validated else _extract_polygonal(geom)
+    if pg is None or pg.is_empty:
         return []
     if isinstance(pg, Polygon):
         return [pg]
-    return list(pg.geoms)
+    if isinstance(pg, MultiPolygon):
+        return list(pg.geoms)
+    pg2 = _extract_polygonal(pg, validated=True)
+    if pg2 is None:
+        return []
+    return [pg2] if isinstance(pg2, Polygon) else list(pg2.geoms)
 
 
-def _fill_polygon_holes(geom: Optional[BaseGeometry]) -> Optional[BaseGeometry]:
+def _fill_polygon_holes(geom: Optional[BaseGeometry], *, validated: bool = False) -> Optional[BaseGeometry]:
     """Returns outer bank-to-bank envelope geometry with all interior island holes filled."""
-    polys = _iter_polygons(geom)
+    polys = _iter_polygons(geom, validated=validated)
     if not polys:
         return None
     filled = [Polygon(p.exterior) for p in polys if p.exterior is not None]
@@ -123,17 +137,15 @@ def _fill_polygon_holes(geom: Optional[BaseGeometry]) -> Optional[BaseGeometry]:
     return _extract_polygonal(unary_union(filled))
 
 
-def _scaled_area_km2(geom: Optional[BaseGeometry], crs: Any) -> float:
+def _scaled_area_km2(geom: Optional[BaseGeometry], crs: Any, *, validated: bool = False) -> float:
     """Computes ellipsoidal-scale-corrected polygon area in km^2."""
-    polys = _iter_polygons(geom)
+    polys = _iter_polygons(geom, validated=validated)
     if not polys:
         return 0.0
     _, areal_k = compute_local_scale_factors(polys, crs)
-    total_m2 = 0.0
-    for p, ak in zip(polys, areal_k):
-        ak_eff = float(ak) if (math.isfinite(ak) and ak > 1e-6) else 1.0
-        total_m2 += float(p.area) / ak_eff
-    return total_m2 / 1e6
+    areas = shapely.area(polys)
+    ak_eff = np.where(np.isfinite(areal_k) & (areal_k > 1e-6), areal_k, 1.0)
+    return float(np.sum(areas / ak_eff)) / 1e6
 
 
 def _scaled_length_m(geom: Optional[BaseGeometry], crs: Any) -> float:
@@ -154,11 +166,9 @@ def _scaled_length_m(geom: Optional[BaseGeometry], crs: Any) -> float:
     if not parts:
         return 0.0
     linear_k, _ = compute_local_scale_factors(parts, crs)
-    total_m = 0.0
-    for ln, lk in zip(parts, linear_k):
-        lk_eff = float(lk) if (math.isfinite(lk) and lk > 1e-6) else 1.0
-        total_m += float(ln.length) / lk_eff
-    return total_m
+    lengths = shapely.length(parts)
+    lk_eff = np.where(np.isfinite(linear_k) & (linear_k > 1e-6), linear_k, 1.0)
+    return float(np.sum(lengths / lk_eff))
 
 
 def _estimate_reach_axis_and_length(
@@ -203,6 +213,8 @@ def _compute_braiding_intensity(
     axis_line: Optional[LineString],
     approx_width_m: float,
     n_samples: int = 25,
+    *,
+    prepared: bool = False,
 ) -> float:
     """
     Computes cross-section-averaged active channel thread count (Egozi & Ashmore, 2008)
@@ -215,55 +227,92 @@ def _compute_braiding_intensity(
     minx, miny, maxx, maxy = wetted_geom.bounds
     span = max(approx_width_m * 3.0, math.hypot(maxx - minx, maxy - miny) * 0.5, 10.0)
     eps = min(max(1.0, total_len * 0.01), 25.0)
-    shapely.prepare(wetted_geom)
+    if not prepared:
+        shapely.prepare(wetted_geom)
+
+    s_vals = np.linspace(0.05, 0.95, max(5, int(n_samples))) * total_len
+    pts_c = shapely.get_coordinates(shapely.line_interpolate_point(axis_line, s_vals))
+    pts_1 = shapely.get_coordinates(shapely.line_interpolate_point(axis_line, np.maximum(0.0, s_vals - eps)))
+    pts_2 = shapely.get_coordinates(shapely.line_interpolate_point(axis_line, np.minimum(total_len, s_vals + eps)))
+    dx = pts_2[:, 0] - pts_1[:, 0]
+    dy = pts_2[:, 1] - pts_1[:, 1]
+    norm = np.hypot(dx, dy)
+    ok = norm > 1e-9
+    if not np.any(ok):
+        return 1.0
+    dx_ok = dx[ok] / norm[ok]
+    dy_ok = dy[ok] / norm[ok]
+    nx, ny = -dy_ok, dx_ok
+    pc_ok = pts_c[ok]
+    ray_coords = np.empty((len(pc_ok), 2, 2), dtype=np.float64)
+    ray_coords[:, 0, 0] = pc_ok[:, 0] - span * nx
+    ray_coords[:, 0, 1] = pc_ok[:, 1] - span * ny
+    ray_coords[:, 1, 0] = pc_ok[:, 0] + span * nx
+    ray_coords[:, 1, 1] = pc_ok[:, 1] + span * ny
+    rays = shapely.linestrings(ray_coords)
+
+    inters = shapely.intersection(wetted_geom, rays)
+    non_empty = ~shapely.is_empty(inters)
+    if not np.any(non_empty):
+        return 1.0
 
     counts: List[int] = []
-    for frac in np.linspace(0.05, 0.95, max(5, int(n_samples))):
-        s = float(frac) * total_len
-        pt = axis_line.interpolate(s)
-        p1 = axis_line.interpolate(max(0.0, s - eps))
-        p2 = axis_line.interpolate(min(total_len, s + eps))
-        dx, dy = p2.x - p1.x, p2.y - p1.y
-        norm = math.hypot(dx, dy)
-        if norm <= 1e-9:
-            continue
-        nx, ny = -dy / norm, dx / norm
-        ray = LineString([(pt.x - span * nx, pt.y - span * ny), (pt.x + span * nx, pt.y + span * ny)])
-        inter = wetted_geom.intersection(ray)
-        if inter.is_empty:
-            continue
+    for inter in inters[non_empty]:
+        gt = inter.geom_type
         seg_count = 0
-        if inter.geom_type == "LineString" and inter.length > 1e-6:
-            seg_count = 1
-        elif inter.geom_type == "MultiLineString":
-            seg_count = sum(1 for g in inter.geoms if g.length > 1e-6)
-        elif inter.geom_type == "GeometryCollection":
+        if gt == "LineString":
+            seg_count = 1 if inter.length > 1e-6 else 0
+        elif gt == "MultiLineString":
+            sub_geoms = list(inter.geoms)
+            if sub_geoms:
+                seg_count = int(np.count_nonzero(shapely.length(sub_geoms) > 1e-6))
+        elif gt == "GeometryCollection":
             for g in inter.geoms:
                 if g.geom_type == "LineString" and g.length > 1e-6:
                     seg_count += 1
                 elif g.geom_type == "MultiLineString":
-                    seg_count += sum(1 for s_g in g.geoms if s_g.length > 1e-6)
+                    sub_geoms = list(g.geoms)
+                    if sub_geoms:
+                        seg_count += int(np.count_nonzero(shapely.length(sub_geoms) > 1e-6))
         if seg_count > 0:
             counts.append(seg_count)
     return float(np.mean(counts)) if counts else 1.0
 
 
-def _lod_filter_slivers(geom: Optional[BaseGeometry], lod_m: float) -> Optional[BaseGeometry]:
+def _lod_filter_slivers(
+    geom: Optional[BaseGeometry],
+    lod_m: float,
+    *,
+    validated: bool = False,
+) -> Optional[BaseGeometry]:
     """
     Removes sub-LoD boundary slivers thinner than `lod_m` via morphological opening
     (`buffer(-lod_m / 2, join_style=2).buffer(+lod_m / 2, join_style=2)`) clipped back
     to the original difference polygon so valid change zones never expand.
+
+    Applies the exact isoperimetric pre-filter: any polygon part with area strictly
+    less than ``pi * (lod_m / 2)^2`` cannot contain an inscribed disk of radius
+    ``lod_m / 2`` and is mathematically guaranteed to vanish under erosion.
     """
-    pg = _extract_polygonal(geom)
-    if pg is None:
+    pg = geom if validated else _extract_polygonal(geom)
+    if pg is None or pg.is_empty:
         return None
     if lod_m <= 0.0:
         return pg
     half = 0.5 * float(lod_m)
-    opened = pg.buffer(-half, join_style=2).buffer(half, join_style=2)
+    min_disk_area = math.pi * (half * half)
+    parts = [pg] if isinstance(pg, Polygon) else list(pg.geoms) if isinstance(pg, MultiPolygon) else _iter_polygons(pg, validated=True)
+    if not parts:
+        return None
+    areas = shapely.area(parts)
+    kept = [p for p, a in zip(parts, areas) if a >= min_disk_area]
+    if not kept:
+        return None
+    pg_pre = kept[0] if len(kept) == 1 else MultiPolygon(kept)
+    opened = pg_pre.buffer(-half, join_style=2).buffer(half, join_style=2)
     if opened.is_empty:
         return None
-    return _extract_polygonal(opened.intersection(pg))
+    return _extract_polygonal(opened.intersection(pg_pre))
 
 
 def _resolve_epoch_centerline(
@@ -418,30 +467,37 @@ def analyze_planform_budget(
     change_recs: List[Dict[str, Any]] = []
 
     for reach_id, reach_clip in reaches:
-        # Per-epoch planform metrics within reach
-        epoch_geom_cache: Dict[datetime.date, Tuple[BaseGeometry, BaseGeometry, float, float]] = {}
-        for d in dates_sorted:
+        if reach_clip is not None:
+            shapely.prepare(reach_clip)
+
+        # Per-epoch planform metrics within reach (parallelized across epochs via GEOS GIL-free threads)
+        def _compute_epoch(d: datetime.date):
             w_full = wetted_by_date[d]
             w_g = _extract_polygonal(w_full.intersection(reach_clip)) if reach_clip is not None else w_full
             if w_g is None:
-                continue
-            env_g = _fill_polygon_holes(w_g) or w_g
-            wetted_km2 = _scaled_area_km2(w_g, crs)
-            env_km2 = _scaled_area_km2(env_g, crs)
+                return None
+            # Prepare once on this epoch's geometry for reuse in braiding + consecutive period diffs
+            shapely.prepare(w_g)
+            env_g = _fill_polygon_holes(w_g, validated=True) or w_g
+            wetted_km2 = _scaled_area_km2(w_g, crs, validated=True)
+            env_km2 = _scaled_area_km2(env_g, crs, validated=True)
             env_km2 = max(env_km2, wetted_km2)
             island_km2 = max(0.0, env_km2 - wetted_km2)
             island_frac = (island_km2 / env_km2) if env_km2 > 1e-12 else 0.0
-            island_count = sum(len(p.interiors) for p in _iter_polygons(w_g))
+            island_count = sum(len(p.interiors) for p in _iter_polygons(w_g, validated=True))
 
             cl_g = _resolve_epoch_centerline(cl_by_date, d, reach_clip)
             axis_line, reach_len_m = _estimate_reach_axis_and_length(env_g, cl_g, crs)
             reach_len_km = reach_len_m / 1000.0
             mean_bank_w_m = ((env_km2 * 1e6) / reach_len_m) if reach_len_m > 1e-3 else float("nan")
             mean_eff_w_m = ((wetted_km2 * 1e6) / reach_len_m) if reach_len_m > 1e-3 else float("nan")
-            bi = _compute_braiding_intensity(w_g, axis_line, mean_bank_w_m if math.isfinite(mean_bank_w_m) else 100.0)
-
-            epoch_geom_cache[d] = (w_g, env_g, wetted_km2, reach_len_m)
-            epoch_rows.append({
+            bi = _compute_braiding_intensity(
+                w_g,
+                axis_line,
+                mean_bank_w_m if math.isfinite(mean_bank_w_m) else 100.0,
+                prepared=True,
+            )
+            row = {
                 "Reach_ID": reach_id,
                 "Date": d.isoformat(),
                 "Epoch": _tag(d),
@@ -454,12 +510,29 @@ def analyze_planform_budget(
                 "Mean_Bank_to_Bank_Width_m": float(mean_bank_w_m),
                 "Mean_Effective_Width_m": float(mean_eff_w_m),
                 "Braiding_Intensity_Index": float(bi),
-            })
+            }
+            return d, (w_g, env_g, wetted_km2, reach_len_m), row
 
-        # Per-period polygon budgets
-        for d1, d2 in unique_pairs:
-            if d1 not in epoch_geom_cache or d2 not in epoch_geom_cache:
+        epoch_geom_cache: Dict[datetime.date, Tuple[BaseGeometry, BaseGeometry, float, float]] = {}
+        epoch_plan = compute_analytics_worker_plan(n_tasks=len(dates_sorted), mode="thread_geos")
+        if epoch_plan.outer_workers > 1 and len(dates_sorted) > 1:
+            with ThreadPoolExecutor(max_workers=epoch_plan.outer_workers) as pool:
+                epoch_results = list(pool.map(_compute_epoch, dates_sorted))
+        else:
+            epoch_results = [_compute_epoch(d) for d in dates_sorted]
+
+        for er in epoch_results:
+            if er is None:
                 continue
+            d_k, cache_val, row = er
+            epoch_geom_cache[d_k] = cache_val
+            epoch_rows.append(row)
+
+        # Per-period polygon budgets (parallelized across periods; prepared w_g reused across pairs)
+        valid_pairs = [(d1, d2) for d1, d2 in unique_pairs if d1 in epoch_geom_cache and d2 in epoch_geom_cache]
+
+        def _compute_period(pair: Tuple[datetime.date, datetime.date]):
+            d1, d2 = pair
             w1, _, area1_km2, len1_m = epoch_geom_cache[d1]
             w2, _, area2_km2, len2_m = epoch_geom_cache[d2]
             dt_years = max(1.0 / 365.25, (d2 - d1).days / 365.25)
@@ -470,23 +543,23 @@ def analyze_planform_budget(
             accretion_g = _extract_polygonal(w1.difference(w2))
             unchanged_g = _extract_polygonal(w1.intersection(w2))
 
-            erosion_km2 = _scaled_area_km2(erosion_g, crs)
-            accretion_km2 = _scaled_area_km2(accretion_g, crs)
-            unchanged_km2 = _scaled_area_km2(unchanged_g, crs)
+            erosion_km2 = _scaled_area_km2(erosion_g, crs, validated=True)
+            accretion_km2 = _scaled_area_km2(accretion_g, crs, validated=True)
+            unchanged_km2 = _scaled_area_km2(unchanged_g, crs, validated=True)
             gross_km2 = erosion_km2 + accretion_km2
             net_km2 = erosion_km2 - accretion_km2
 
             mobility_m_yr = ((gross_km2 * 1e6) / (2.0 * mean_len_m * dt_years)) if mean_len_m > 1e-3 else float("nan")
             turnover_per_yr = (gross_km2 / (2.0 * mean_wetted_km2 * dt_years)) if mean_wetted_km2 > 1e-12 else float("nan")
 
-            lod_ero_g = _lod_filter_slivers(erosion_g, lod_m)
-            lod_acc_g = _lod_filter_slivers(accretion_g, lod_m)
-            lod_ero_km2 = _scaled_area_km2(lod_ero_g, crs)
-            lod_acc_km2 = _scaled_area_km2(lod_acc_g, crs)
+            lod_ero_g = _lod_filter_slivers(erosion_g, lod_m, validated=True)
+            lod_acc_g = _lod_filter_slivers(accretion_g, lod_m, validated=True)
+            lod_ero_km2 = _scaled_area_km2(lod_ero_g, crs, validated=True)
+            lod_acc_km2 = _scaled_area_km2(lod_acc_g, crs, validated=True)
 
             t1, t2 = _tag(d1), _tag(d2)
             period_label = f"{t1}_{t2}"
-            period_rows.append({
+            p_row = {
                 "Reach_ID": reach_id,
                 "Period": period_label,
                 "Start_Date": d1.isoformat(),
@@ -502,8 +575,8 @@ def analyze_planform_budget(
                 "LoD_m": float(lod_m),
                 "LoD_Filtered_Erosion_km2": float(lod_ero_km2),
                 "LoD_Filtered_Accretion_km2": float(lod_acc_km2),
-            })
-
+            }
+            p_polys: List[Tuple[BaseGeometry, Dict[str, Any]]] = []
             if out_change_polygons:
                 for cls_name, cg, c_area, lod_area in (
                     ("Erosion", erosion_g, erosion_km2, lod_ero_km2),
@@ -511,16 +584,32 @@ def analyze_planform_budget(
                     ("Unchanged", unchanged_g, unchanged_km2, unchanged_km2),
                 ):
                     if cg is not None and not cg.is_empty:
-                        change_geoms.append(cg)
-                        change_recs.append({
-                            "Reach_ID": reach_id,
-                            "Period": period_label,
-                            "Start_Date": d1.isoformat(),
-                            "End_Date": d2.isoformat(),
-                            "Change_Class": cls_name,
-                            "Area_km2": float(c_area),
-                            "LoD_Filtered_Area_km2": float(lod_area),
-                        })
+                        p_polys.append((
+                            cg,
+                            {
+                                "Reach_ID": reach_id,
+                                "Period": period_label,
+                                "Start_Date": d1.isoformat(),
+                                "End_Date": d2.isoformat(),
+                                "Change_Class": cls_name,
+                                "Area_km2": float(c_area),
+                                "LoD_Filtered_Area_km2": float(lod_area),
+                            },
+                        ))
+            return p_row, p_polys
+
+        period_plan = compute_analytics_worker_plan(n_tasks=len(valid_pairs), mode="thread_geos")
+        if period_plan.outer_workers > 1 and len(valid_pairs) > 1:
+            with ThreadPoolExecutor(max_workers=period_plan.outer_workers) as pool:
+                period_results = list(pool.map(_compute_period, valid_pairs))
+        else:
+            period_results = [_compute_period(pair) for pair in valid_pairs]
+
+        for p_row, p_polys in period_results:
+            period_rows.append(p_row)
+            for cg, c_rec in p_polys:
+                change_geoms.append(cg)
+                change_recs.append(c_rec)
 
     epoch_df = pd.DataFrame(epoch_rows)
     budget_df = pd.DataFrame(period_rows)

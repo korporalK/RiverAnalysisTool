@@ -16,6 +16,8 @@ import math
 import os
 import re
 import shutil
+import sqlite3
+import struct
 import tempfile
 import uuid
 import warnings
@@ -26,6 +28,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 import numpy as np
 import pandas as pd
 import pyproj
+import shapely
 from osgeo import gdal, ogr, osr
 from shapely import wkb as shapely_wkb
 from shapely.geometry import (
@@ -382,6 +385,74 @@ def reproject_geometries(
     return [shapely_transform(tf, g) if (g is not None and not g.is_empty) else g for g in geometries]
 
 
+def _batch_decode_wkb(raw_wkbs: Sequence[Optional[bytes]], force_2d: bool = True) -> List[Optional[BaseGeometry]]:
+    """Batch-decodes WKB byte blobs and optionally strips Z/M via Shapely 2.0 ufuncs."""
+    n = len(raw_wkbs)
+    if n == 0:
+        return []
+    valid_idx = [i for i, b in enumerate(raw_wkbs) if b is not None]
+    out: List[Optional[BaseGeometry]] = [None] * n
+    if not valid_idx:
+        return out
+    try:
+        decoded = shapely.from_wkb([raw_wkbs[i] for i in valid_idx])
+        if force_2d:
+            decoded = shapely.force_2d(decoded)
+        for pos, geom in zip(valid_idx, decoded):
+            out[pos] = geom
+    except Exception:
+        for i in valid_idx:
+            shp = shapely_wkb.loads(raw_wkbs[i])  # type: ignore[arg-type]
+            if force_2d and shp is not None:
+                shp = _force_2d_geometry(shp)
+            out[i] = shp
+    return out
+
+
+def _read_ogr_layer(
+    ds: Any,
+    lyr_name: Optional[str],
+    container: str,
+    driver_name: str,
+    target_crs: Optional[pyproj.CRS] = None,
+    where: Optional[str] = None,
+    force_2d: bool = True,
+) -> VectorLayer:
+    lyr = _resolve_ogr_layer(ds, lyr_name, container, driver_name)
+    if where:
+        lyr.SetAttributeFilter(where)
+    srs = lyr.GetSpatialRef()
+    src_crs = _coerce_pyproj_crs(srs) if srs is not None else pyproj.CRS("EPSG:4326")
+    defn = lyr.GetLayerDefn()
+    field_names = [defn.GetFieldDefn(i).GetName() for i in range(defn.GetFieldCount())]
+    gtype_name = ogr.GeometryTypeToName(lyr.GetGeomType()) or "Unknown"
+    actual_name = lyr.GetName() or (lyr_name or "")
+
+    raw_wkbs: List[Optional[bytes]] = []
+    records: List[Dict[str, Any]] = []
+
+    lyr.ResetReading()
+    for feat in lyr:
+        gref = feat.GetGeometryRef()
+        raw_wkbs.append(bytes(gref.ExportToWkb()) if gref is not None else None)
+        records.append({fn: feat.GetField(fn) for fn in field_names})
+
+    geoms = _batch_decode_wkb(raw_wkbs, force_2d=force_2d)
+
+    out_crs = src_crs
+    if target_crs is not None and target_crs != src_crs:
+        geoms = reproject_geometries(geoms, src_crs, target_crs)
+        out_crs = target_crs
+
+    return VectorLayer(
+        geometries=geoms,
+        records=records,
+        crs=out_crs,
+        layer_name=actual_name,
+        geom_type=gtype_name,
+    )
+
+
 def read_vector(
     path: str,
     layer: Optional[str] = None,
@@ -396,47 +467,49 @@ def read_vector(
     """
     container, lyr_name, driver_name = split_vector_target(path, layer=layer)
     logger.debug("Reading vector layer=%r from %s (%s)", lyr_name, container, driver_name)
+    dst_crs = _coerce_pyproj_crs(target_crs) if target_crs is not None else None
     ds = _open_ogr_ds(container, driver_name, update=False)
     try:
-        lyr = _resolve_ogr_layer(ds, lyr_name, container, driver_name)
-        if where:
-            lyr.SetAttributeFilter(where)
-        srs = lyr.GetSpatialRef()
-        src_crs = _coerce_pyproj_crs(srs) if srs is not None else pyproj.CRS("EPSG:4326")
-        defn = lyr.GetLayerDefn()
-        field_names = [defn.GetFieldDefn(i).GetName() for i in range(defn.GetFieldCount())]
-        gtype_name = ogr.GeometryTypeToName(lyr.GetGeomType()) or "Unknown"
-        actual_name = lyr.GetName() or (lyr_name or "")
-
-        geoms: List[Optional[BaseGeometry]] = []
-        records: List[Dict[str, Any]] = []
-
-        lyr.ResetReading()
-        for feat in lyr:
-            gref = feat.GetGeometryRef()
-            shp = shapely_wkb.loads(bytes(gref.ExportToWkb())) if gref is not None else None
-            if force_2d and shp is not None:
-                shp = _force_2d_geometry(shp)
-            geoms.append(shp)
-            rec = {fn: feat.GetField(fn) for fn in field_names}
-            records.append(rec)
+        return _read_ogr_layer(
+            ds,
+            lyr_name,
+            container,
+            driver_name,
+            target_crs=dst_crs,
+            where=where,
+            force_2d=force_2d,
+        )
     finally:
         ds = None
 
-    out_crs = src_crs
-    if target_crs is not None:
-        dst_crs = _coerce_pyproj_crs(target_crs)
-        if dst_crs != src_crs:
-            geoms = reproject_geometries(geoms, src_crs, dst_crs)
-            out_crs = dst_crs
 
-    return VectorLayer(
-        geometries=geoms,
-        records=records,
-        crs=out_crs,
-        layer_name=actual_name,
-        geom_type=gtype_name,
-    )
+def read_vectors(
+    path: str,
+    layers: Sequence[str],
+    target_crs: Optional[Union[int, str, pyproj.CRS]] = None,
+    force_2d: bool = True,
+) -> Dict[str, VectorLayer]:
+    """
+    Reads multiple layers from a multi-layer vector container (e.g. `.gpkg`, `.gdb`,
+    `.sqlite`) using a single dataset open.
+    """
+    container, _, driver_name = split_vector_target(path)
+    dst_crs = _coerce_pyproj_crs(target_crs) if target_crs is not None else None
+    ds = _open_ogr_ds(container, driver_name, update=False)
+    result: Dict[str, VectorLayer] = {}
+    try:
+        for lyr_name in layers:
+            result[lyr_name] = _read_ogr_layer(
+                ds,
+                lyr_name,
+                container,
+                driver_name,
+                target_crs=dst_crs,
+                force_2d=force_2d,
+            )
+    finally:
+        ds = None
+    return result
 
 
 def _infer_ogr_geom_type(geoms: Sequence[Optional[BaseGeometry]], geom_type: Optional[str] = None) -> int:
@@ -507,7 +580,7 @@ def _coerce_ogr_geometry(shp: Optional[BaseGeometry], target_wkb: int) -> Option
     return ogr.CreateGeometryFromWkb(shp.wkb)
 
 
-def _infer_ogr_field_type(values: Sequence[Any]) -> int:
+def _infer_ogr_field_type(values: Iterable[Any]) -> int:
     has_non_null = False
     all_bool = True
     all_int = True
@@ -626,16 +699,273 @@ def _ensure_container(container: str, driver_name: str, overwrite: bool = True) 
         ds = None
 
 
+def _infer_ogr_field_type_from_series(series: pd.Series) -> int:
+    """Infer OGR field type directly from a pandas Series without Python dict conversion."""
+    dtype = series.dtype
+    if pd.api.types.is_bool_dtype(dtype):
+        return ogr.OFTInteger
+    if pd.api.types.is_integer_dtype(dtype):
+        non_null = series.dropna()
+        if non_null.empty:
+            return ogr.OFTInteger
+        max_abs = max(abs(int(non_null.min())), abs(int(non_null.max())))
+        return ogr.OFTInteger64 if max_abs > 2_000_000_000 else ogr.OFTInteger
+    if pd.api.types.is_float_dtype(dtype):
+        return ogr.OFTReal
+    if pd.api.types.is_datetime64_any_dtype(dtype):
+        return ogr.OFTDateTime
+    return _infer_ogr_field_type(series.tolist())
+
+
+def _quote_sql_ident(name: str) -> str:
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def _extract_gpkg_envelope(blob: Optional[bytes]) -> Optional[Tuple[float, float, float, float]]:
+    """
+    Extract ``(minx, maxx, miny, maxy)`` from a GeoPackage binary geometry header.
+    Falls back to decoding WKB bounds when the header omits an envelope.
+    """
+    if not blob or len(blob) < 8 or blob[:2] != b"GP":
+        return None
+    flags = blob[3]
+    if (flags >> 4) & 0x01:  # empty geometry bit
+        return None
+    endian = "<" if (flags & 0x01) else ">"
+    env_ind = (flags >> 1) & 0x07
+    if env_ind == 1 and len(blob) >= 40:
+        minx, maxx, miny, maxy = struct.unpack(endian + "4d", blob[8:40])
+        return (minx, maxx, miny, maxy)
+    if env_ind in (2, 3) and len(blob) >= 56:
+        minx, maxx, miny, maxy = struct.unpack(endian + "4d", blob[8:40])
+        return (minx, maxx, miny, maxy)
+    if env_ind == 4 and len(blob) >= 72:
+        minx, maxx, miny, maxy = struct.unpack(endian + "4d", blob[8:40])
+        return (minx, maxx, miny, maxy)
+    env_sizes = {0: 0, 1: 32, 2: 48, 3: 48, 4: 64}
+    offset = 8 + env_sizes.get(env_ind, 0)
+    if offset >= len(blob):
+        return None
+    try:
+        g = shapely_wkb.loads(bytes(blob[offset:]))
+        if g is None or g.is_empty:
+            return None
+        b = g.bounds
+        return (float(b[0]), float(b[2]), float(b[1]), float(b[3]))
+    except Exception:
+        return None
+
+
+def _gpkg_table_exists(cur: sqlite3.Cursor, name: str) -> bool:
+    row = cur.execute(
+        "SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?",
+        (name,),
+    ).fetchone()
+    return row is not None
+
+
+def _gpkg_atomic_sqlite_replace(container: str, temp_layer_name: str, target_layer_name: str) -> None:
+    """
+    Atomically replaces ``target_layer_name`` with ``temp_layer_name`` inside a
+    GeoPackage via SQLite ``BEGIN IMMEDIATE ... COMMIT`` table/metadata rename and
+    R-tree rebuild, avoiding ``ds.CopyLayer``'s full second layer write.
+    """
+    conn = sqlite3.connect(container, isolation_level=None, timeout=30.0)
+    in_tx = False
+    try:
+        cur = conn.cursor()
+        # Inspect geometry metadata & existing triggers before mutating
+        old_gc = cur.execute(
+            "SELECT column_name FROM gpkg_geometry_columns WHERE table_name = ?",
+            (target_layer_name,),
+        ).fetchone()
+        tmp_gc = cur.execute(
+            "SELECT column_name FROM gpkg_geometry_columns WHERE table_name = ?",
+            (temp_layer_name,),
+        ).fetchone()
+        old_geom_col = old_gc[0] if old_gc else None
+        tmp_geom_col = tmp_gc[0] if tmp_gc else None
+
+        old_triggers = [
+            row[0]
+            for row in cur.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?",
+                (target_layer_name,),
+            ).fetchall()
+        ]
+        tmp_triggers = cur.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?",
+            (temp_layer_name,),
+        ).fetchall()
+
+        has_ogr_contents = _gpkg_table_exists(cur, "gpkg_ogr_contents")
+        has_extensions = _gpkg_table_exists(cur, "gpkg_extensions")
+
+        old_rtree_name = f"rtree_{target_layer_name}_{old_geom_col}" if old_geom_col else None
+        tmp_rtree_name = f"rtree_{temp_layer_name}_{tmp_geom_col}" if tmp_geom_col else None
+        new_rtree_name = f"rtree_{target_layer_name}_{tmp_geom_col}" if tmp_geom_col else None
+
+        had_tmp_rtree = bool(tmp_rtree_name and _gpkg_table_exists(cur, tmp_rtree_name))
+        had_old_rtree = bool(old_rtree_name and _gpkg_table_exists(cur, old_rtree_name))
+
+        # Discover primary key (FID) column on temp table for R-tree rebuild
+        fid_col = "fid"
+        for col_info in cur.execute(f"PRAGMA table_info({_quote_sql_ident(temp_layer_name)})").fetchall():
+            if col_info[5] == 1:
+                fid_col = col_info[1]
+                break
+
+        cur.execute("BEGIN IMMEDIATE")
+        in_tx = True
+
+        # Drop old target triggers, R-tree virtual table, metadata rows, and table
+        for trig_name in old_triggers:
+            cur.execute(f"DROP TRIGGER IF EXISTS {_quote_sql_ident(trig_name)}")
+        if had_old_rtree and old_rtree_name:
+            cur.execute(f"DROP TABLE IF EXISTS {_quote_sql_ident(old_rtree_name)}")
+        cur.execute("DELETE FROM gpkg_geometry_columns WHERE table_name = ?", (target_layer_name,))
+        if has_ogr_contents:
+            cur.execute("DELETE FROM gpkg_ogr_contents WHERE table_name = ?", (target_layer_name,))
+        if has_extensions:
+            cur.execute("DELETE FROM gpkg_extensions WHERE table_name = ?", (target_layer_name,))
+        cur.execute("DELETE FROM gpkg_contents WHERE table_name = ?", (target_layer_name,))
+        cur.execute(f"DROP TABLE IF EXISTS {_quote_sql_ident(target_layer_name)}")
+
+        # Drop temp triggers & temp R-tree virtual table before renaming
+        for trig_name, _ in tmp_triggers:
+            cur.execute(f"DROP TRIGGER IF EXISTS {_quote_sql_ident(trig_name)}")
+        if had_tmp_rtree and tmp_rtree_name:
+            cur.execute(f"DROP TABLE IF EXISTS {_quote_sql_ident(tmp_rtree_name)}")
+
+        # Rename staging table and repoint GPKG metadata tables
+        cur.execute(
+            f"ALTER TABLE {_quote_sql_ident(temp_layer_name)} RENAME TO {_quote_sql_ident(target_layer_name)}"
+        )
+        cur.execute(
+            "UPDATE gpkg_contents SET table_name = ?, identifier = ? WHERE table_name = ?",
+            (target_layer_name, target_layer_name, temp_layer_name),
+        )
+        if tmp_geom_col:
+            cur.execute(
+                "UPDATE gpkg_geometry_columns SET table_name = ? WHERE table_name = ?",
+                (target_layer_name, temp_layer_name),
+            )
+        if has_ogr_contents:
+            cur.execute(
+                "UPDATE gpkg_ogr_contents SET table_name = ? WHERE table_name = ?",
+                (target_layer_name, temp_layer_name),
+            )
+        if has_extensions:
+            cur.execute(
+                "UPDATE gpkg_extensions SET table_name = ? WHERE table_name = ?",
+                (target_layer_name, temp_layer_name),
+            )
+
+        # Rebuild spatial R-tree index from GPKG binary header envelopes in Python
+        if had_tmp_rtree and tmp_geom_col and new_rtree_name:
+            cur.execute(
+                f"CREATE VIRTUAL TABLE {_quote_sql_ident(new_rtree_name)} "
+                "USING rtree(id, minx, maxx, miny, maxy)"
+            )
+            rtree_rows: List[Tuple[int, float, float, float, float]] = []
+            for fid_val, blob in cur.execute(
+                f"SELECT {_quote_sql_ident(fid_col)}, {_quote_sql_ident(tmp_geom_col)} "
+                f"FROM {_quote_sql_ident(target_layer_name)} "
+                f"WHERE {_quote_sql_ident(tmp_geom_col)} IS NOT NULL"
+            ):
+                env = _extract_gpkg_envelope(blob)
+                if env is not None:
+                    rtree_rows.append((int(fid_val), env[0], env[1], env[2], env[3]))
+            if rtree_rows:
+                cur.executemany(
+                    f"INSERT INTO {_quote_sql_ident(new_rtree_name)}(id, minx, maxx, miny, maxy) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    rtree_rows,
+                )
+
+            # Recreate GDAL's exact R-tree triggers with renamed identifiers
+            for trig_name, trig_sql in tmp_triggers:
+                if not trig_sql or not trig_name.startswith("rtree_"):
+                    continue
+                new_sql = trig_sql
+                if tmp_rtree_name and new_rtree_name:
+                    new_sql = new_sql.replace(tmp_rtree_name, new_rtree_name)
+                if temp_layer_name in trig_name:
+                    new_sql = new_sql.replace(
+                        trig_name,
+                        trig_name.replace(temp_layer_name, target_layer_name),
+                    )
+                new_sql = new_sql.replace(
+                    _quote_sql_ident(temp_layer_name),
+                    _quote_sql_ident(target_layer_name),
+                )
+                new_sql = new_sql.replace(
+                    f"ON {temp_layer_name}",
+                    f"ON {_quote_sql_ident(target_layer_name)}",
+                )
+                new_sql = new_sql.replace(
+                    f"'{temp_layer_name}'",
+                    f"'{target_layer_name}'",
+                )
+                new_sql = new_sql.replace(
+                    f"'{temp_layer_name.lower()}'",
+                    f"'{target_layer_name.lower()}'",
+                )
+                cur.execute(new_sql)
+
+        # Recreate non-R-tree triggers (e.g. gpkg_ogr_contents feature-count triggers) for spatial & non-spatial tables
+        for trig_name, trig_sql in tmp_triggers:
+            if not trig_sql or trig_name.startswith("rtree_"):
+                continue
+            new_sql = trig_sql
+            if temp_layer_name in trig_name:
+                new_sql = new_sql.replace(
+                    trig_name,
+                    trig_name.replace(temp_layer_name, target_layer_name),
+                )
+            new_sql = new_sql.replace(
+                _quote_sql_ident(temp_layer_name),
+                _quote_sql_ident(target_layer_name),
+            )
+            new_sql = new_sql.replace(
+                f"ON {temp_layer_name}",
+                f"ON {_quote_sql_ident(target_layer_name)}",
+            )
+            new_sql = new_sql.replace(
+                f"'{temp_layer_name}'",
+                f"'{target_layer_name}'",
+            )
+            new_sql = new_sql.replace(
+                f"'{temp_layer_name.lower()}'",
+                f"'{target_layer_name.lower()}'",
+            )
+            cur.execute(new_sql)
+
+        cur.execute("COMMIT")
+        in_tx = False
+    except Exception:
+        if in_tx:
+            try:
+                conn.execute("ROLLBACK")
+            except Exception:
+                pass
+        raise
+    finally:
+        conn.close()
+
+
 def _write_layer_contents(
     ds: Any,
     layer_name: str,
     geom_list: Sequence[Optional[BaseGeometry]],
-    rec_list: Sequence[Dict[str, Any]],
+    rec_list: Optional[Sequence[Dict[str, Any]]],
     all_fields: Sequence[str],
     srs: osr.SpatialReference,
     target_wkb: int,
     driver_name: str,
     field_types: Optional[Dict[str, str]],
+    *,
+    df_records: Optional[pd.DataFrame] = None,
 ) -> None:
     create_opts = ["OVERWRITE=YES"] if driver_name == "GPKG" else []
     lyr = ds.CreateLayer(
@@ -665,8 +995,10 @@ def _write_layer_contents(
     for fn in all_fields:
         if field_types and fn in field_types:
             oft = type_map.get(field_types[fn].upper(), ogr.OFTString)
+        elif df_records is not None:
+            oft = _infer_ogr_field_type_from_series(df_records[fn])
         else:
-            oft = _infer_ogr_field_type([r.get(fn) for r in rec_list])
+            oft = _infer_ogr_field_type(r.get(fn) for r in (rec_list or ()))
         fd = ogr.FieldDefn(fn, oft)
         if oft == ogr.OFTString:
             fd.SetWidth(255)
@@ -684,6 +1016,20 @@ def _write_layer_contents(
         if idx >= 0:
             field_idx_pairs.append((fn, idx))
 
+    def _set_feature_value(feat: ogr.Feature, idx: int, val: Any) -> None:
+        if val is None or (isinstance(val, (float, np.floating)) and not math.isfinite(float(val))):
+            return
+        if val is pd.NA:
+            return
+        if isinstance(val, (datetime.datetime, datetime.date)):
+            feat.SetField(idx, val.isoformat())
+        elif isinstance(val, (np.integer, bool)):
+            feat.SetField(idx, int(val))
+        elif isinstance(val, np.floating):
+            feat.SetField(idx, float(val))
+        else:
+            feat.SetField(idx, val)
+
     tx_started = False
     try:
         if lyr.StartTransaction() == 0:
@@ -692,26 +1038,31 @@ def _write_layer_contents(
         tx_started = False
 
     try:
-        for shp, rec in zip(geom_list, rec_list):
-            feat = ogr.Feature(defn)
-            if target_wkb != ogr.wkbNone and shp is not None and not shp.is_empty:
-                og = _coerce_ogr_geometry(shp, target_wkb)
-                if og is not None:
-                    feat.SetGeometry(og)
-            for fn, idx in field_idx_pairs:
-                val = rec.get(fn)
-                if val is None or (isinstance(val, (float, np.floating)) and not math.isfinite(float(val))):
-                    continue
-                if isinstance(val, (datetime.datetime, datetime.date)):
-                    feat.SetField(idx, val.isoformat())
-                elif isinstance(val, (np.integer, bool)):
-                    feat.SetField(idx, int(val))
-                elif isinstance(val, np.floating):
-                    feat.SetField(idx, float(val))
-                else:
-                    feat.SetField(idx, val)
-            lyr.CreateFeature(feat)
-            feat = None
+        if df_records is not None:
+            col_names = [fn for fn, _ in field_idx_pairs]
+            col_indices = [idx for _, idx in field_idx_pairs]
+            row_iter = df_records[col_names].itertuples(index=False, name=None) if col_names else (() for _ in range(len(geom_list)))
+            for shp, row_vals in zip(geom_list, row_iter):
+                feat = ogr.Feature(defn)
+                if target_wkb != ogr.wkbNone and shp is not None and not shp.is_empty:
+                    og = _coerce_ogr_geometry(shp, target_wkb)
+                    if og is not None:
+                        feat.SetGeometry(og)
+                for idx, val in zip(col_indices, row_vals):
+                    _set_feature_value(feat, idx, val)
+                lyr.CreateFeature(feat)
+                feat = None
+        else:
+            for shp, rec in zip(geom_list, rec_list or ()):
+                feat = ogr.Feature(defn)
+                if target_wkb != ogr.wkbNone and shp is not None and not shp.is_empty:
+                    og = _coerce_ogr_geometry(shp, target_wkb)
+                    if og is not None:
+                        feat.SetGeometry(og)
+                for fn, idx in field_idx_pairs:
+                    _set_feature_value(feat, idx, rec.get(fn))
+                lyr.CreateFeature(feat)
+                feat = None
         if tx_started:
             lyr.CommitTransaction()
         lyr.SyncToDisk()
@@ -741,6 +1092,8 @@ def write_vector(
     an existing input layer. Returns the normalized output path (including `/layer`
     for multi-layer containers).
     """
+    df_records: Optional[pd.DataFrame] = None
+    rec_list: Optional[Sequence[Dict[str, Any]]] = None
     if isinstance(geometries, VectorLayer):
         vl = geometries
         geom_list = list(vl.geometries)
@@ -752,34 +1105,38 @@ def write_vector(
         df_crs = getattr(df, "crs", None)
         if "geometry" in df.columns:
             geom_list = list(df["geometry"])
-            rec_df = df.drop(columns=["geometry"])
+            df_records = df.drop(columns=["geometry"])
         else:
             geom_list = [None] * len(df)
-            rec_df = df
-        rec_list = rec_df.to_dict(orient="records")
+            df_records = df
         crs_obj = _coerce_pyproj_crs(crs if crs is not None else df_crs)
     else:
         geom_list = list(geometries)
         rec_list = list(records) if records is not None else [{} for _ in geom_list]
         crs_obj = _coerce_pyproj_crs(crs)
 
-    if len(rec_list) != len(geom_list):
-        raise ValueError(f"Length mismatch: {len(geom_list)} geometries vs {len(rec_list)} records")
+    n_recs = len(df_records) if df_records is not None else len(rec_list or ())
+    if n_recs != len(geom_list):
+        raise ValueError(f"Length mismatch: {len(geom_list)} geometries vs {n_recs} records")
 
     container, lyr_name, driver_name = split_vector_target(path, layer=layer)
     if driver_name in _MULTI_LAYER_CONTAINERS and not lyr_name:
         lyr_name = "layer"
 
     # Collect all field names in deterministic insertion order
-    all_fields: List[str] = []
-    seen_fields = set()
-    for rec in rec_list:
-        for k in rec.keys():
-            if k in ("OBJECTID", "FID", "Shape_Length", "Shape_Area", "geometry"):
-                continue
-            if k not in seen_fields:
-                seen_fields.add(k)
-                all_fields.append(k)
+    _skip_fields = {"OBJECTID", "FID", "Shape_Length", "Shape_Area", "geometry"}
+    if df_records is not None:
+        all_fields = [str(k) for k in df_records.columns if str(k) not in _skip_fields]
+    else:
+        all_fields = []
+        seen_fields = set()
+        for rec in (rec_list or ()):
+            for k in rec.keys():
+                if k in _skip_fields:
+                    continue
+                if k not in seen_fields:
+                    seen_fields.add(k)
+                    all_fields.append(k)
 
     # Validate attribute column count before touching disk
     validate_field_count_for_format(path, len(all_fields), context="write_vector")
@@ -820,6 +1177,7 @@ def write_vector(
                 _write_layer_contents(
                     ds, lyr_name or stem or "layer", geom_list, rec_list,
                     all_fields, srs, target_wkb, driver_name, field_types,
+                    df_records=df_records,
                 )
             finally:
                 ds = None
@@ -855,6 +1213,7 @@ def write_vector(
             _write_layer_contents(
                 ds, target_layer_name, geom_list, rec_list,
                 all_fields, srs, target_wkb, driver_name, field_types,
+                df_records=df_records,
             )
         else:
             temp_layer_name = f"__ra_tmp_{uuid.uuid4().hex[:10]}"
@@ -862,6 +1221,7 @@ def write_vector(
                 _write_layer_contents(
                     ds, temp_layer_name, geom_list, rec_list,
                     all_fields, srs, target_wkb, driver_name, field_types,
+                    df_records=df_records,
                 )
             except Exception:
                 # Roll back only the staging layer; original layer remains intact!
@@ -874,25 +1234,44 @@ def write_vector(
                         break
                 raise
 
-            # Staging layer succeeded — now replace original layer safely
-            for idx in range(ds.GetLayerCount()):
-                if ds.GetLayerByIndex(idx).GetName() == target_layer_name:
-                    ds.DeleteLayer(idx)
-                    break
+            # Fast atomic SQLite table + metadata rename for GeoPackage (eliminates CopyLayer 2x write)
+            if driver_name == "GPKG":
+                ds = None
+                try:
+                    _gpkg_atomic_sqlite_replace(container, temp_layer_name, target_layer_name)
+                    temp_layer_name = None
+                except Exception as exc:
+                    logger.debug(
+                        "Fast GPKG SQLite rename failed (%s); falling back to OGR CopyLayer.",
+                        exc,
+                    )
+                    ds = _open_ogr_ds(container, driver_name, update=True)
 
-            copied = ds.CopyLayer(ds.GetLayerByName(temp_layer_name), target_layer_name, options=["OVERWRITE=YES"] if driver_name == "GPKG" else [])
-            if copied is None:
-                # Attempt fallback rewrite into target_layer_name from memory before dropping temp
-                _write_layer_contents(
-                    ds, target_layer_name, geom_list, rec_list,
-                    all_fields, srs, target_wkb, driver_name, field_types,
+            if temp_layer_name is not None:
+                # Standard OGR CopyLayer fallback (OpenFileGDB, SQLite, or GPKG fallback)
+                for idx in range(ds.GetLayerCount()):
+                    if ds.GetLayerByIndex(idx).GetName() == target_layer_name:
+                        ds.DeleteLayer(idx)
+                        break
+
+                copied = ds.CopyLayer(
+                    ds.GetLayerByName(temp_layer_name),
+                    target_layer_name,
+                    options=["OVERWRITE=YES"] if driver_name == "GPKG" else [],
                 )
-            copied = None
-            for idx in range(ds.GetLayerCount()):
-                if ds.GetLayerByIndex(idx).GetName() == temp_layer_name:
-                    ds.DeleteLayer(idx)
-                    break
-            temp_layer_name = None
+                if copied is None:
+                    # Attempt fallback rewrite into target_layer_name from memory before dropping temp
+                    _write_layer_contents(
+                        ds, target_layer_name, geom_list, rec_list,
+                        all_fields, srs, target_wkb, driver_name, field_types,
+                        df_records=df_records,
+                    )
+                copied = None
+                for idx in range(ds.GetLayerCount()):
+                    if ds.GetLayerByIndex(idx).GetName() == temp_layer_name:
+                        ds.DeleteLayer(idx)
+                        break
+                temp_layer_name = None
 
         logger.debug("Wrote %d features to %s (layer=%r)", len(geom_list), container, target_layer_name)
     finally:
@@ -971,11 +1350,9 @@ def write_table(
                 raise ImportError("Writing .xlsx tables requires openpyxl (`pip install \"river-analysis[excel]\"`).") from exc
             return raw
 
-    records = df.to_dict(orient="records")
     return write_vector(
         path=path,
-        geometries=[None] * len(records),
-        records=records,
+        geometries=df,
         crs=pyproj.CRS("EPSG:4326"),
         layer=layer,
         geom_type="NONE",
