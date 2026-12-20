@@ -250,7 +250,7 @@ def test_tier1_local_windows_mirzapur_sirsa_and_upstream(parity_context: Dict[st
     """
     Phase 5 local window zero-regression checks:
       - Mirzapur-Sirsa (82d3m29s E, 25d15m18s N): Case 1 tentacle remains severed & 0 mm parity.
-      - Upstream (78d17m39s E, 30d5m10s N): Gorge-to-Piedmont bankfull lock & 0 mm parity.
+      - Upstream (78d17m39s E, 30d5m10s N): Gorge-to-Piedmont channel lock & 0 mm parity.
     """
     guide: LineString = parity_context["guide"]
     gen_l: LineString = parity_context["gen_l"]
@@ -310,7 +310,7 @@ def test_tier1_local_windows_mirzapur_sirsa_and_upstream(parity_context: Dict[st
     # Pre-fix Upstream RB drifted 27 km into Dehradun (> 130 km in window vs ~62.8 km cleaned)
     assert up_gr.length < pre_up_rb_len - 50_000.0
 
-    # Check lateral offset from centerline in upstream window stays within bankfull ceiling (< 2.0 km)
+    # Check lateral offset from centerline in upstream window stays within channel ceiling (< 2.0 km)
     utm_3857 = DynamicUTMTransformer("EPSG:3857")
     for sub_geom in (up_gl, up_gr):
         parts = [sub_geom] if isinstance(sub_geom, LineString) else list(sub_geom.geoms)

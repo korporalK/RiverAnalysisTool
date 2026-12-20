@@ -24,7 +24,7 @@ Execute parts in order; each part produces the layers consumed by the next.
 
 1. **Part 1 — Extract (`river-analysis extract` / `extract_banklines` / Tool 1.1)**
    - Input: guide polyline (`--guide`) or declarative river config (`--config`), plus year range (`--start-year`, `--end-year`).
-   - Output container (`.gpkg` or `.gdb`) with 4 layers: `Annual_River_Polygons`, `Annual_Left_Banks`, `Annual_Right_Banks`, `Annual_Centerlines` (with `Date` attribute).
+   - Output container (`.gpkg` or `.gdb`) with 4 layers: `Annual_River_Polygons` (seasonal median-composite wetted polygon with small bars filled and large islands kept), `Annual_Left_Banks`, `Annual_Right_Banks`, `Annual_Centerlines` (with `Date` recording the median scene acquisition date or effective season-window midpoint fallback).
    - Done when: all target years appear in the JSON summary (`years`) and all 4 output layers exist with non-empty geometry.
    - Read [`references/extraction.md`](references/extraction.md) for Cloud STAC sources, native River Config options vs YAML, raster storage modes, DEM barrier, and mega-corridor chunking.
 
@@ -32,7 +32,7 @@ Execute parts in order; each part produces the layers consumed by the next.
    - Run in sequence:
      1. `river-analysis change` (`analyze_bank_change`) -> creates `transects`, `baseline`, `intersects` with migration rates (`NBM`, `EPR`, `LRR`, `WLR`) and widths.
      2. `river-analysis custom-period` (`calculate_custom_period_change`) -> appends pairwise or explicit period `NBM`/`EPR` fields (and `LoD`).
-     3. `river-analysis morphometrics` (`compute_morphometrics`) -> appends planform morphodynamic/kinematic fields + `Normal_Width_m`.
+     3. `river-analysis morphometrics` (`compute_morphometrics`) -> appends planform morphodynamic/kinematic fields + `Normal_Wetted_Width_m` (orthogonal bank-to-bank wetted width).
      4. `river-analysis dynamics` (`classify_channel_dynamics`) -> appends fluvial regime, stability hazard, and planform mechanism classifications.
    - Done when: enriched `transects` layer contains bank migration rates, `NBM_*` period fields, morphometric fields, and `Fluvial_Regime_*` / `Stability_Hazard_*` / `Planform_Mech_*` columns.
    - Read [`references/analysis.md`](references/analysis.md) for flags, period modes, width-normalized parameterization, and the 29-field schema.

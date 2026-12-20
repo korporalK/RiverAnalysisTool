@@ -552,7 +552,7 @@ def tier2_reach_span_filter(
     Guarantees:
     - Retains polygons spanning the reach (braided channels, anabranches, secondary branches).
     - Discards isolated off-channel ponds, oxbows, fish tanks, and roadside ditches located
-      in agricultural fields (> max_lateral_distance_m from the primary active channel).
+      in agricultural fields (> max_lateral_distance_m from the primary wetted channel).
     """
     total_guide_len = guide_line.length
     span_threshold = max(min_reach_span_m, total_guide_len * min_reach_span_ratio)
@@ -573,7 +573,7 @@ def tier2_reach_span_filter(
         if not poly.intersects(corridor_envelope):
             continue
 
-        # Lateral Proximity Filter: small water bodies must be near primary active channel
+        # Lateral Proximity Filter: small water bodies must be near primary wetted channel
         if primary_anchor is not None and poly.area < min_primary_channel_area_m2:
             if poly.distance(primary_anchor) > max_lateral_distance_m:
                 log_msg(f"Discarded off-channel water body ({poly.area/1e6:.4f} km2) > {max_lateral_distance_m:.0f}m from primary channel")
@@ -2323,7 +2323,7 @@ def prune_hairpin_loops(
     Detects and prunes dead-end cul-de-sac chutes and hairpin loops where the bankline
     travels into a narrow blind bay/canal, rounds the tip, and retraces itself.
     Uses iterative multi-pass refinement selecting the tightest throat pinch (i*, j*)
-    while protecting active channels, opposite bank, and the main-stem centerline.
+    while protecting wetted channels, opposite bank, and the main-stem centerline.
     """
     if line is None or line.is_empty:
         return line
@@ -3804,7 +3804,7 @@ def snap_bankline_to_outer_wet_boundary(
 ) -> Tuple[LineString, dict]:
     """
     Anchors the bankline strictly to the outermost wet boundary (``best_poly.exterior``,
-    never interior island rings) of active channel polygons within ``tolerance_m``.
+    never interior island rings) of wetted channel polygons within ``tolerance_m``.
 
     1. Densifies bankline to <= ``densify_step_m`` spacing before snapping.
     2. Respects the full configured ``max_search_dist_m`` (zero artificial 40 m ceiling).
@@ -4134,7 +4134,7 @@ def prune_macro_paleochannel_loops(
     
       rho_water = (Step 1 Water Area inside Loop) / (Total Enclosed Area) < min_water_density
     
-    Protected Active Channel Invariant:
+    Protected Wetted Channel Invariant:
     Loops with rho_water >= min_water_density and peak_d <= w_ceiling_mid + 500.0
     (respecting active RiverConfig regime corridor bounds and non-braidplain safety
     bounds without any hardcoded W <= 4,500 m veto) are strictly protected.
@@ -4446,7 +4446,7 @@ def prune_macro_paleochannel_loops(
 
         rho_water = min(1.0, water_inside / total_enclosed_area) if total_enclosed_area > 0 else 0.0
 
-        # Protected Active Channel & Braidplain Invariant:
+        # Protected Wetted Channel & Braidplain Invariant:
         # A loop with significant active water (rho_water >= min_water_density) is protected
         # when its peak lateral departure stays within the reach's corridor ceiling
         # (W_corridor + 500 m) and respects non-braidplain safety bounds (without any
@@ -4470,7 +4470,7 @@ def prune_macro_paleochannel_loops(
             w_ceiling_mid = 8500.0
 
         if rho_water >= min_water_density and is_braidplain_regime:
-            log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: Water density rho={rho_water*100:.1f}% >= {min_water_density*100:.0f}% (Active Channel/Braidplain within W_ceiling={w_ceiling_mid:.0f}m). STRICTLY PROTECTED.")
+            log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: Water density rho={rho_water*100:.1f}% >= {min_water_density*100:.0f}% (Wetted Channel/Braidplain within W_ceiling={w_ceiling_mid:.0f}m). STRICTLY PROTECTED.")
             continue
 
         # Prune Macro Paleochannel Loop:
@@ -4482,7 +4482,7 @@ def prune_macro_paleochannel_loops(
                 log_msg(f"  Macro Loop at [{s_entry/1000.0:.2f}km -> {s_exit/1000.0:.2f}km]: Resection curve would cross or intersect opposite bank. Resection REJECTED to maintain topological invariant LB ∩ RB = ∅.")
                 continue
 
-        # Active-Channel Non-Cutting Invariant (all rivers):
+        # Wetted-Channel Non-Cutting Invariant (all rivers):
         # A paleochannel resection must cut across a dry neck/floodplain, NEVER slice
         # straight across active river water in an active braided corridor.
         if water_tree is not None and resect_curve.length > 0:
@@ -5921,7 +5921,7 @@ def build_bank_corridor_polygon(
     guide_line: Optional[LineString] = None,
 ) -> Polygon:
     """
-    Construct a valid polygon enclosing the active channel belt between
+    Construct a valid polygon enclosing the wetted channel belt between
     ``left_bank`` and ``right_bank``.
     """
     if left_bank is None or right_bank is None or left_bank.is_empty or right_bank.is_empty:

@@ -678,7 +678,7 @@ def run_part2_benchmarks() -> Dict[str, Any]:
             "lod_2013_2022_m": round(float((dyn.get("lod_by_period_m") or {}).get("2013_2022", float("nan"))), 3),
             "narrowing_high_crit_hazard_pct": round(narrow_high_pct, 2),
             "legacy_incision_label_present": has_incision_label,
-            "has_normal_width_field": int("Normal_Width_m" in t_df.columns),
+            "has_normal_width_field": int("Normal_Wetted_Width_m" in t_df.columns or "Normal_Width_m" in t_df.columns),
             "has_curv_grad_field": int("Curv_Grad" in t_df.columns),
             "curv_grad_median": round(float(pd.to_numeric(t_df["Curv_Grad"], errors="coerce").abs().median()), 6)
             if "Curv_Grad" in t_df.columns

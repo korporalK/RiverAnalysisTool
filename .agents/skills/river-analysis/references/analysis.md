@@ -50,7 +50,7 @@ Appends `NBM_<y1>_<y2>_{L,R}_m`, `EPR_<y1>_<y2>_{L,R}_m_yr`, `LoD_<y1>_<y2>_m`, 
 
 CLI: `river-analysis morphometrics` | Python: `river_analysis.compute_morphometrics(...)` | ArcGIS Pro: `2.3 Bankline Morphometrics & Kinematics`
 
-Appends all **29 canonical morphodynamic & kinematic fields** (`MORPHOMETRIC_FIELDS`) plus `Normal_Width_m`:
+Appends all **29 canonical morphodynamic & kinematic fields** (`MORPHOMETRIC_FIELDS`) plus `Normal_Wetted_Width_m` (orthogonal bank-to-bank wetted width including enclosed mid-channel islands/bars; **not** hydraulic bankfull width [Leopold et al., 1964; Williams, 1978] and **not** island-excluded effective flow width [Yamazaki et al., 2014]):
 
 - **Kinematics & Geometry (5):** `C_curr_m`, `W_curr_m`, `Vel_C_m_yr`, `Accel_C_m_yr2`, `Vel_W_m_yr`
 - **Curvature & Hydrodynamics (5):** `Curv_Center_1_m`, `Radius_Rc_m`, `Hickin_Rc_W`, `Curv_LB_1_m`, `Curv_RB_1_m`

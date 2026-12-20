@@ -131,14 +131,19 @@ def _make_doc(
 
 TOOL_SUMMARIES: Dict[str, str] = {
     "RiverBodyExtractor": (
-        "<div><p><b>1.1 Automated River Bankline, Polygon &amp; Centerline Extractor</b> extracts annual "
-        "River Polygons (keeping large islands), non-crossing Left and Right Banklines, and Centerlines "
-        "from a river guide line and satellite imagery.</p>"
+        "<div><p><b>1.1 Automated River Bankline, Polygon &amp; Centerline Extractor</b> extracts seasonal "
+        "median-composite wetted River Polygons (small mid-channel bars/holes filled up to "
+        "<code>max_island_area_m2</code>, large islands preserved; not hydraulic bankfull stage), "
+        "outer non-crossing Left and Right Banklines, and medial Centerlines from a river guide line "
+        "and satellite imagery.</p>"
         "<p><b>Cloud STAC (Default):</b> Streams free public Sentinel-2 (10 m) imagery from Element 84 Earth Search (AWS) "
         "and fills cloud gaps with free Landsat 8/9 (30 m) imagery from Microsoft Planetary Computer. "
         "No login or API key is required. Direct agency download (Copernicus CDSE + USGS M2M) and offline "
         "Local Imagery Folder modes are also supported.</p>"
-        "<p><b>River Configuration (Optional):</b> Set dry-season dates, cloud limits, Otsu water thresholds, "
+        "<p><b>River Configuration (Optional):</b> Set dry-season dates (default <code>10-15</code> to "
+        "<code>11-30</code>, cross-year wrap supported), excluded months (<code>exclude_months</code>, e.g., "
+        "South Asian monsoon <code>6,7,8,9</code>, East African bimodal rains <code>3,4,5,10,11,12</code>, "
+        "or Arctic ice <code>11,12,1,2,3,4</code>), cloud limits, Otsu water thresholds, "
         "exclusion polygons, and minimum bank clearance directly in the dialog—no YAML file needed—or "
         "load/export a reusable YAML file.</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, "
@@ -151,7 +156,7 @@ TOOL_SUMMARIES: Dict[str, str] = {
         "<div><p><b>2.1 River Bank Change Analysis</b> creates automatically sized, non-crossing transects "
         "across multi-year Left and Right banklines and calculates Net Bankline Movement (NBM, m), "
         "End Point Rate (EPR, m/yr), Linear Regression Rate (LRR, m/yr &amp; R2), Weighted Linear "
-        "Regression (WLR, m/yr, R2 &amp; SE), and annual channel widths.</p>"
+        "Regression (WLR, m/yr, R2 &amp; SE), and epoch bank-to-bank wetted widths (not hydraulic bankfull width).</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, "
         "<code>overwriteOutput</code>, and <code>outputCoordinateSystem</code>. Ignores <code>extent</code>, "
         "<code>mask</code>, and raster environments.</p></div>"
@@ -165,8 +170,10 @@ TOOL_SUMMARIES: Dict[str, str] = {
         "<code>mask</code>, and raster environments.</p></div>"
     ),
     "BanklineMorphometricsCalculator": (
-        "<div><p><b>2.3 Bankline Morphometrics &amp; Kinematics</b> computes 29 channel shape and movement "
-        "metrics on each transect, including centerline curvature, bend tightness ratio (Rc/W), "
+        "<div><p><b>2.3 Bankline Morphometrics &amp; Kinematics</b> computes channel shape and movement "
+        "metrics on each transect, including orthogonal bank-to-bank wetted width "
+        "(<code>Normal_Wetted_Width_m</code>, including enclosed islands/bars; not hydraulic bankfull width "
+        "or island-excluded effective flow width), centerline curvature, bend tightness ratio (Rc/W), "
         "migration speed, acceleration, upstream spatial lags, local sinuosity, bank asymmetry, and "
         "meander neck-cutoff distance.</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, "
@@ -183,7 +190,7 @@ TOOL_SUMMARIES: Dict[str, str] = {
     ),
     "RiverMigrationForecaster": (
         "<div><p><b>3.1 River Channel Migration Forecaster</b> predicts future banklines, centerlines, "
-        "channel polygons, and 68%/95% uncertainty corridors using coupled centerline and channel-width "
+        "wetted channel polygons, and 68%/95% uncertainty corridors using coupled centerline and channel-width "
         "models (so predicted banks never cross), trained strictly on past data with spatial "
         "cross-validation.</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, "
@@ -309,10 +316,10 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "out_right_bank='Annual_Right_Banks'",
         ),
         "out_polygon": _make_doc(
-            "Optional output layer name for the extracted annual active River Polygons (closed channel-belt water envelope).",
+            "Optional output layer name for the extracted annual seasonal median-composite wetted River Polygons (closed channel-belt water envelope).",
             "Valid feature class / layer name, or leave blank to skip writing river polygons.",
             "Annual_River_Polygons",
-            "Saves the cleaned closed water polygon per year for surface-area budgets, mapping, and bar/island tracking.",
+            "Saves the seasonal median-composite wetted river polygon per year (small bars/holes filled, large islands preserved; not hydraulic bankfull stage) for surface-area budgets, mapping, and bar/island tracking. Output Date records the median scene acquisition date (or effective season-window midpoint fallback).",
             "out_polygon='Annual_River_Polygons'",
         ),
         "out_centerline": _make_doc(
@@ -323,14 +330,14 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "out_centerline='Annual_Centerlines'",
         ),
         "save_monthly": _make_doc(
-            "Writes intermediate step-by-step diagnostic layers (raw water polygons, corridor-filtered polygons, hole-filled polygons, and pruned channel envelope) alongside the final banklines.",
+            "Writes intermediate step-by-step diagnostic layers (raw water polygons, corridor-filtered polygons, selectively hole-filled polygons Step3_HoleFilled_Channel_Polygons with small holes filled and large islands preserved, and pruned channel envelope) alongside the final banklines.",
             "Boolean (Checked = True, Unchecked = False).",
             "True (Checked)",
             "Keep checked to visually inspect how clouds, tributaries, or braids were handled at each cleaning stage; uncheck to save disk space and slightly reduce runtime.",
             "save_monthly=True",
         ),
         "river_config_yaml": _make_doc(
-            "Optional YAML configuration file defining reusable river settings (per-reach corridor widths, seasonal window, Otsu water-threshold rails, and exclusion masks). Not required for standard runs—you can also enter key overrides directly in the fields below.",
+            "Optional YAML configuration file defining reusable river settings (per-reach corridor widths, seasonal window, excluded months, Otsu water-threshold rails, and exclusion masks). Not required for standard runs—you can also enter key overrides directly in the fields below.",
             "Existing .yaml or .yml file. Leave blank to auto-build a configuration from your guide polyline and the fields below.",
             "None (optional)",
             "Loads a saved multi-regime river profile. Any River Configuration field filled in below overrides the matching YAML value for this run.",
@@ -340,7 +347,7 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "Start date of the annual satellite search window in month-day (MM-DD) format—typically the start of the dry/low-flow season when riverbanks are clearest and clouds are fewest.",
             "String in MM-DD format (01-01 through 12-31). Leave blank to inherit from River Config YAML or use the built-in default (10-15).",
             "Blank (built-in default: '10-15')",
-            "Shifts which calendar months are composited each year. Choosing a consistent low-flow dry-season window avoids monsoon clouds and temporary flood inundation.",
+            "Shifts which calendar months are composited each year. Choosing a consistent low-flow dry-season window avoids monsoon clouds and temporary flood inundation. Pair with Exclude Months for full-year or bimodal climates.",
             "season_start='11-01'",
         ),
         "season_end": _make_doc(
@@ -349,6 +356,13 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "Blank (built-in default: '11-30')",
             "Wider windows collect more cloud-free satellite passes; narrower windows keep water stage more uniform from year to year.",
             "season_end='12-31'",
+        ),
+        "exclude_months": _make_doc(
+            "Optional comma-separated calendar months to exclude from satellite queries and compositing (useful for wet seasons, bimodal rains, or river-ice months anywhere globally). Examples: South Asian monsoon '6,7,8,9', East African bimodal rains '3,4,5,10,11,12', Arctic ice-bound months '11,12,1,2,3,4'.",
+            "Comma-separated month numbers (1-12) or English month names (e.g., '6,7,8,9' or 'Jun,Jul,Aug,Sep'). Must leave at least one active month inside the season window.",
+            "Blank (inherits from YAML or no months excluded)",
+            "Splits the annual search window into clean sub-windows so excluded months never consume STAC/M2M query caps or contaminate the seasonal median composite.",
+            "exclude_months='6,7,8,9'",
         ),
         "max_cloud_cover_pct": _make_doc(
             "Maximum scene-level cloud cover percentage allowed when querying satellite imagery.",
@@ -1132,14 +1146,14 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "out_forecast_banklines='River.gdb/Forecast_Banklines'",
         ),
         "out_forecast_centerlines": _make_doc(
-            "Optional output polyline feature class for forecasted active channel centerlines. Leave blank to skip.",
+            "Optional output polyline feature class for forecasted channel centerlines. Leave blank to skip.",
             "Output polyline feature class (.gdb or .gpkg).",
             "None (optional)",
             "Visualizes predicted lateral shift of the river axis separately from channel widening or narrowing.",
             "out_forecast_centerlines='River.gdb/Forecast_Centerlines'",
         ),
         "out_forecast_polygons": _make_doc(
-            "Optional output polygon feature class enclosing the predicted active river channel footprint for each horizon year. Leave blank to skip.",
+            "Optional output polygon feature class enclosing the predicted outer wetted river channel footprint for each horizon year. Leave blank to skip.",
             "Output polygon feature class (.gdb or .gpkg).",
             "None (optional)",
             "Useful for mapping future channel footprint, land-loss area, and infrastructure exposure.",
@@ -1322,9 +1336,9 @@ def build_master_toolbox_xml(tool_count: int = 7) -> str:
     )
     ET.SubElement(data_id_info, "idPurp").text = (
         "ArcGIS Pro 3.x+ toolbox, CLI, and standalone Python library (`river_analysis`): "
-        "Part 1 extracts river polygons, banklines, and centerlines from free "
-        "Sentinel-2 and Landsat imagery; Part 2 measures historical bank erosion, channel shape metrics, "
-        "and fluvial regimes; Part 3 forecasts future migration and outputs summary tables and charts."
+        "Part 1 extracts seasonal median-composite wetted river polygons (small bars filled, large islands preserved), "
+        "outer banklines, and centerlines from free Sentinel-2 and Landsat imagery; Part 2 measures historical bank erosion, "
+        "bank-to-bank wetted width and shape metrics, and fluvial regimes; Part 3 forecasts future migration and outputs summary tables and charts."
     )
     ET.SubElement(data_id_info, "idAbs").text = (
         "RiverAnalysisTools organizes geoprocessing tools into sequential workflow stages:\n"

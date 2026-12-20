@@ -138,10 +138,10 @@ Open this folder in **Antigravity**, **Claude Code**, **OpenAI Codex**, or **Cur
 
 | Part | Tool | Purpose |
 | :---: | :--- | :--- |
-| 1 | `1.1 RiverBodyExtractor` | Metric extraction of annual river polygons, clean banklines, and centerlines |
+| 1 | `1.1 RiverBodyExtractor` | Metric extraction of seasonal-composite wetted river polygons, outer banklines, and centerlines |
 | 2 | `2.1 RiverBankChangeAnalysis` | Auto-UTM reprojection, non-crossing transects, NBM, EPR, LRR, and WLR |
 | 2 | `2.2 CustomPeriodChangeCalculator` | Pairwise and event-driven sub-period change rates with physical LoD |
-| 2 | `2.3 BanklineMorphometricsCalculator` | Planform shape, curvature, velocity, and Normal_Width_m morphometrics |
+| 2 | `2.3 BanklineMorphometricsCalculator` | Planform shape, curvature, velocity, and Normal_Wetted_Width_m (bank-to-bank wetted width) |
 | 2 | `2.4 ChannelDynamicsCalculator` | Physical-LoD fluvial regime and bank stability hazard classification |
 | 3 | `3.1 RiverMigrationForecaster` | Strictly causal coupled C+/-W/2 ML/Kalman forecast & CQR uncertainty corridors |
 | 3 | `3.2 RiverSummaryStatistics` | Native summary tables and 300-DPI diagnostic charts |

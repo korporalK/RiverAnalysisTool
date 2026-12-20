@@ -23,6 +23,33 @@ VALID_SENSORS = frozenset(
     {"SENTINEL_2", "LANDSAT_89", "LANDSAT_8", "LANDSAT_9", "LANDSAT_5", "LANDSAT_7"}
 )
 _MM_DD_RE = re.compile(r"^\d{2}-\d{2}$")
+_INT_TOKEN_RE = re.compile(r"^[+-]?\d+$")
+_MONTH_NAME_MAP: Dict[str, int] = {
+    "jan": 1,
+    "january": 1,
+    "feb": 2,
+    "february": 2,
+    "mar": 3,
+    "march": 3,
+    "apr": 4,
+    "april": 4,
+    "may": 5,
+    "jun": 6,
+    "june": 6,
+    "jul": 7,
+    "july": 7,
+    "aug": 8,
+    "august": 8,
+    "sep": 9,
+    "sept": 9,
+    "september": 9,
+    "oct": 10,
+    "october": 10,
+    "nov": 11,
+    "november": 11,
+    "dec": 12,
+    "december": 12,
+}
 
 
 def _require_dict(mapping: Any, ctx: str) -> Dict[str, Any]:
@@ -101,6 +128,95 @@ def _validate_mm_dd(val: str, field_name: str) -> str:
     return val
 
 
+def _parse_single_month(token: Any, field_name: str = "exclude_months") -> int:
+    if isinstance(token, bool):
+        raise ValueError(f"Field '{field_name}' must contain month numbers 1..12, not boolean {token!r}")
+    if isinstance(token, int):
+        month = int(token)
+    elif isinstance(token, str):
+        cleaned = token.strip()
+        if not cleaned:
+            raise ValueError(f"Field '{field_name}' contains an empty month entry")
+        low = cleaned.lower()
+        if low in _MONTH_NAME_MAP:
+            month = _MONTH_NAME_MAP[low]
+        elif _INT_TOKEN_RE.match(cleaned):
+            month = int(cleaned)
+        else:
+            raise ValueError(
+                f"Field '{field_name}' has invalid month {token!r}; expected 1..12 or English month name"
+            )
+    else:
+        raise ValueError(
+            f"Field '{field_name}' entries must be integers 1..12 or month names, got {type(token).__name__}"
+        )
+    if not (1 <= month <= 12):
+        raise ValueError(f"Field '{field_name}' month {month} is out of range (expected 1..12)")
+    return month
+
+
+def normalize_exclude_months(raw: Any, field_name: str = "exclude_months") -> List[int]:
+    """
+    Normalize excluded calendar months into a deduplicated, ascending list of ints in 1..12.
+
+    Accepts ``None``, ``""``, a comma-separated string of month numbers/names
+    (e.g. ``"6,7,8,9"`` or ``"Jun,Jul,Aug,Sep"``), or a sequence of ints/strings.
+    Rejects booleans, non-integer numbers, out-of-range values, and unknown names.
+    """
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            return []
+        tokens = [part.strip() for part in stripped.split(",")]
+        return sorted({_parse_single_month(tok, field_name=field_name) for tok in tokens})
+    if isinstance(raw, (bool, int, float, bytes, bytearray)):
+        raise ValueError(
+            f"Field '{field_name}' must be a sequence of month numbers 1..12 or a comma-separated string, "
+            f"got {type(raw).__name__}"
+        )
+    if not isinstance(raw, Sequence):
+        raise ValueError(
+            f"Field '{field_name}' must be a sequence of month numbers 1..12 or a comma-separated string, "
+            f"got {type(raw).__name__}"
+        )
+    return sorted({_parse_single_month(item, field_name=field_name) for item in raw})
+
+
+def months_in_season_window(season_start: str, season_end: str) -> List[int]:
+    """
+    Return the ordered list of calendar months (1..12) covered by a ``MM-DD`` season window.
+
+    - Same-year window (e.g. ``10-15..11-30``) -> ``[10, 11]``.
+    - Cross-year window (e.g. ``12-01..02-15``) -> ``[12, 1, 2]``.
+    - Full-year wrap (e.g. ``03-15..03-14``) -> ``[1, 2, ..., 12]``.
+    """
+    s_clean = _validate_mm_dd(str(season_start).strip(), "season_start")
+    e_clean = _validate_mm_dd(str(season_end).strip(), "season_end")
+    sm, sd = int(s_clean[:2]), int(s_clean[3:])
+    em, ed = int(e_clean[:2]), int(e_clean[3:])
+    if (em, ed) < (sm, sd):
+        if em == sm and ed < sd:
+            return list(range(1, 13))
+        return list(range(sm, 13)) + list(range(1, em + 1))
+    return list(range(sm, em + 1))
+
+
+def _validate_effective_season_window(
+    season_start: str,
+    season_end: str,
+    exclude_months: Sequence[int],
+) -> None:
+    window_months = months_in_season_window(season_start, season_end)
+    remaining = set(window_months) - set(exclude_months)
+    if not remaining:
+        raise ValueError(
+            f"exclude_months={list(exclude_months)} excludes the entire season window "
+            f"({season_start}..{season_end}; months {window_months}). At least one month must remain."
+        )
+
+
 def _is_valid_utm_epsg(epsg: Any) -> bool:
     if isinstance(epsg, bool) or not isinstance(epsg, int):
         return False
@@ -175,6 +291,7 @@ class YearDefaultsConfig:
     max_cloud_cover_pct: float
     default_sensor: str
     adaptive_otsu_rails: List[float]
+    exclude_months: List[int] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -401,12 +518,16 @@ def _parse_year_defaults(raw: Any) -> YearDefaultsConfig:
             f"Field 'year_defaults.adaptive_otsu_rails'={r_parsed} must satisfy -1.0 <= min < max <= 1.0"
         )
 
+    excl_months = normalize_exclude_months(d.get("exclude_months"), field_name="year_defaults.exclude_months")
+    _validate_effective_season_window(s_start, s_end, excl_months)
+
     return YearDefaultsConfig(
         season_start_mm_dd=s_start,
         season_end_mm_dd=s_end,
         max_cloud_cover_pct=cloud,
         default_sensor=sensor,
         adaptive_otsu_rails=r_parsed,
+        exclude_months=excl_months,
     )
 
 
@@ -591,6 +712,7 @@ def apply_river_config_overrides(
     *,
     season_start: Optional[str] = None,
     season_end: Optional[str] = None,
+    exclude_months: Optional[Union[Sequence[int], str]] = None,
     max_cloud_cover_pct: Optional[float] = None,
     otsu_rail_min: Optional[float] = None,
     otsu_rail_max: Optional[float] = None,
@@ -645,12 +767,19 @@ def apply_river_config_overrides(
             f"Adaptive Otsu rails [{r_min}, {r_max}] must satisfy -1.0 <= otsu_rail_min < otsu_rail_max <= 1.0"
         )
 
+    if exclude_months is None:
+        new_excl_months = list(yd.exclude_months)
+    else:
+        new_excl_months = normalize_exclude_months(exclude_months, field_name="exclude_months")
+    _validate_effective_season_window(s_start, s_end, new_excl_months)
+
     new_yd = replace(
         yd,
         season_start_mm_dd=s_start,
         season_end_mm_dd=s_end,
         max_cloud_cover_pct=cloud,
         adaptive_otsu_rails=[r_min, r_max],
+        exclude_months=new_excl_months,
     )
 
     sf = cfg.spatial_filters
@@ -745,6 +874,7 @@ def river_config_to_dict(cfg: RiverConfig) -> Dict[str, Any]:
         "year_defaults": {
             "season_start_mm_dd": cfg.year_defaults.season_start_mm_dd,
             "season_end_mm_dd": cfg.year_defaults.season_end_mm_dd,
+            "exclude_months": [int(m) for m in cfg.year_defaults.exclude_months],
             "max_cloud_cover_pct": float(cfg.year_defaults.max_cloud_cover_pct),
             "default_sensor": cfg.year_defaults.default_sensor,
             "adaptive_otsu_rails": [float(v) for v in cfg.year_defaults.adaptive_otsu_rails],

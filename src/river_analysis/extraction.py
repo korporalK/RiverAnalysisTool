@@ -76,6 +76,7 @@ from river_analysis._stac_ingest import (
     compute_water_mask_from_local_raster,
     normalize_raster_storage_mode,
     run_nogee_stac_tile,
+    split_date_window_excluding_months,
 )
 from river_analysis._terrain import (
     build_copernicus_vsicurl_vrt,
@@ -94,6 +95,7 @@ from river_analysis.config import (
     YearDefaultsConfig,
     apply_river_config_overrides,
     load_river_config,
+    normalize_exclude_months,
     save_river_config,
 )
 from river_analysis.credentials import CredentialsConfig
@@ -316,36 +318,58 @@ class USGSM2MClient:
         end_date: str,
         max_cloud: int = 40,
         dataset_name: Optional[str] = None,
+        exclude_months: Optional[Sequence[int]] = None,
     ) -> List[Dict[str, Any]]:
         if not self.api_key and not self.login():
             return []
         if not dataset_name:
             yr = int(start_date.split("-")[0])
             dataset_name = "landsat_ot_c2_l2" if yr >= 2013 else ("landsat_etm_c2_l2" if yr >= 1999 else "landsat_tm_c2_l2")
+        excl_list = normalize_exclude_months(exclude_months)
+        excl_set = set(excl_list)
+        segments = split_date_window_excluding_months(start_date, end_date, excl_list)
         min_lon, min_lat, max_lon, max_lat = bbox
-        payload = {
-            "datasetName": dataset_name,
-            "maxResults": 10,
-            "sortOrder": "ASC",
-            "sceneFilter": {
-                "spatialFilter": {
-                    "filterType": "mbr",
-                    "lowerLeft": {"latitude": min_lat, "longitude": min_lon},
-                    "upperRight": {"latitude": max_lat, "longitude": max_lon},
+        deduped: Dict[str, Dict[str, Any]] = {}
+        ordered: List[Dict[str, Any]] = []
+        for seg_start, seg_end in segments:
+            payload = {
+                "datasetName": dataset_name,
+                "maxResults": 10,
+                "sortOrder": "ASC",
+                "sceneFilter": {
+                    "spatialFilter": {
+                        "filterType": "mbr",
+                        "lowerLeft": {"latitude": min_lat, "longitude": min_lon},
+                        "upperRight": {"latitude": max_lat, "longitude": max_lon},
+                    },
+                    "acquisitionFilter": {"start": seg_start, "end": seg_end},
+                    "cloudCoverFilter": {"min": 0, "max": max_cloud},
                 },
-                "acquisitionFilter": {"start": start_date, "end": end_date},
-                "cloudCoverFilter": {"min": 0, "max": max_cloud},
-            },
-        }
-        logger.info("[USGS M2M] Searching %s (%s..%s, cloud <= %s%%)...", dataset_name, start_date, end_date, max_cloud)
-        resp = self.session.post(f"{self.BASE_URL}/scene-search", json=payload, timeout=60)
-        data = resp.json()
-        if data.get("errorCode"):
-            logger.warning("[USGS M2M] Scene search error: %s", data.get("errorCode"))
-            return []
-        results = data.get("data", {}).get("results", [])
-        logger.info("[USGS M2M] Found %d candidate Landsat scene(s).", len(results))
-        return results
+            }
+            logger.info("[USGS M2M] Searching %s (%s..%s, cloud <= %s%%)...", dataset_name, seg_start, seg_end, max_cloud)
+            resp = self.session.post(f"{self.BASE_URL}/scene-search", json=payload, timeout=60)
+            data = resp.json()
+            if data.get("errorCode"):
+                logger.warning("[USGS M2M] Scene search error (%s..%s): %s", seg_start, seg_end, data.get("errorCode"))
+                continue
+            for scene in data.get("data", {}).get("results", []):
+                eid = str(scene.get("entityId") or scene.get("displayId") or "")
+                acq_dt = str(scene.get("publishDate") or "")
+                temporal = scene.get("temporalCoverage") or {}
+                t_start = str(temporal.get("startDate") or acq_dt)[:10]
+                if excl_set and len(t_start) >= 7:
+                    try:
+                        if int(t_start[5:7]) in excl_set:
+                            continue
+                    except ValueError:
+                        pass
+                if eid:
+                    if eid in deduped:
+                        continue
+                    deduped[eid] = scene
+                ordered.append(scene)
+        logger.info("[USGS M2M] Found %d candidate Landsat scene(s).", len(ordered))
+        return ordered
 
     def download_bands(self, entity_id: str, dest_dir: str, dataset_name: Optional[str] = None) -> List[str]:
         if not self.api_key and not self.login():
@@ -436,12 +460,28 @@ class CopernicusCDSEClient:
         end_date: str,
         out_tif_path: str,
         max_cloud: int = 25,
+        exclude_months: Optional[Sequence[int]] = None,
     ) -> bool:
         if not self.access_token and not self.login():
             return False
         if os.path.exists(out_tif_path) and os.path.getsize(out_tif_path) > 1000:
             logger.info("[CDSE] Using cached Sentinel-2 Process API raster: %s", out_tif_path)
             return True
+        excl_list = normalize_exclude_months(exclude_months)
+        if excl_list:
+            segments = split_date_window_excluding_months(start_date, end_date, excl_list)
+            if len(segments) == 1:
+                start_date, end_date = segments[0]
+            else:
+                logger.warning(
+                    "[CDSE] Process API returns a single composite TIFF and cannot exclude interior months %s "
+                    "across %d split segments for %s..%s. Proceeding with full window; use source_mode='nogee_stac' "
+                    "for exact multi-segment month exclusion.",
+                    excl_list,
+                    len(segments),
+                    start_date,
+                    end_date,
+                )
         os.makedirs(os.path.dirname(os.path.abspath(out_tif_path)), exist_ok=True)
         min_lon, min_lat, max_lon, max_lat = bbox
         mid_lat = 0.5 * (min_lat + max_lat)
@@ -1109,7 +1149,7 @@ def _run_9step_slice(
                 s2_polys.append(part)
 
     if not s2_polys:
-        raise RuntimeError(f"Step 2 produced 0 active channel polygons for {cfg_slice.river.id} {year}")
+        raise RuntimeError(f"Step 2 produced 0 wetted channel polygons for {cfg_slice.river.id} {year}")
 
     s3_polys: List[Polygon] = [
         pe.tier3_eradicate_holes(p, guide_line=guide_slice, config=cfg_slice, scale_ground=scale_ground)
@@ -2224,6 +2264,7 @@ def _fetch_year_imagery_tiles(
                 stream_min_area_m2=min_area_m2,
                 sensor_type=sensor_type,
                 telemetry_cb=telemetry_cb,
+                exclude_months=cfg.year_defaults.exclude_months,
             )
 
         if tile_workers == 1 or len(tiles) == 1:
@@ -2256,6 +2297,7 @@ def _fetch_year_imagery_tiles(
                 w_end,
                 raw_tif,
                 max_cloud=int(round(cfg.year_defaults.max_cloud_cover_pct)),
+                exclude_months=cfg.year_defaults.exclude_months,
             ):
                 mask_out = os.path.join(yr_tiles_dir, f"cdse_s2_{yr}_masks.tif")
                 logger.info("[%d] Generating water mask from CDSE Sentinel-2 composite...", yr)
@@ -2281,7 +2323,13 @@ def _fetch_year_imagery_tiles(
                     )
         if creds.has_usgs() and (yr < 2016 or "landsat" in sensor_type.lower() or not glob.glob(os.path.join(yr_tiles_dir, "*_masks.tif"))):
             usgs = USGSM2MClient(creds.usgs_username, creds.usgs_token)
-            scenes = usgs.search_scenes(bbox, w_start, w_end, max_cloud=int(cfg.year_defaults.max_cloud_cover_pct))
+            scenes = usgs.search_scenes(
+                bbox,
+                w_start,
+                w_end,
+                max_cloud=int(cfg.year_defaults.max_cloud_cover_pct),
+                exclude_months=cfg.year_defaults.exclude_months,
+            )
             if scenes:
                 usgs.download_bands(scenes[0].get("entityId", ""), os.path.join(yr_tiles_dir, "landsat_bands"))
             usgs.logout()
@@ -2437,6 +2485,7 @@ def _stage2_extract_year_subprocess(payload: Dict[str, Any]) -> Stage2Result:
             max_chunk_workers=payload["max_chunk_workers"],
             barrier_cache_dir=payload["barrier_cache_dir"],
             parallel_years=1,
+            _warn_local_tiles_exclude_months=(str(payload.get("source_mode") or "local_tiles") == "local_tiles"),
         )
         qa_rep = dict(res.qa_reports[yr])
         if payload.get("source_tag"):
@@ -2572,6 +2621,106 @@ def _extract_single_year_subprocess(payload: Dict[str, Any]) -> Dict[str, Any]:
                 pass
 
 
+def _clamp_mm_dd_for_year(mm_dd: str, year: int) -> str:
+    """Clamp ``02-29`` to ``02-28`` on non-leap years so date math never raises."""
+    parts = str(mm_dd).strip().split("-")
+    month, day = int(parts[0]), int(parts[1])
+    import calendar as _cal
+
+    last_day = _cal.monthrange(int(year), month)[1]
+    return f"{month:02d}-{min(day, last_day):02d}"
+
+
+def _collect_selected_dates_from_tiles_dir(tiles_dir: str, year: int) -> List[str]:
+    """Read unique ISO acquisition dates from tile ``_nogee_stats.json`` / ``_nogee_config.csv``."""
+    if not tiles_dir or not os.path.isdir(tiles_dir):
+        return []
+    yr_tag = f"_{int(year)}_nogee_"
+    found: List[str] = []
+    for path in sorted(glob.glob(os.path.join(tiles_dir, "*_nogee_stats.json"))):
+        if yr_tag not in os.path.basename(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as sf:
+                data = json.load(sf)
+            for dt_raw in data.get("selected_dates") or []:
+                s = str(dt_raw).strip()[:10]
+                if len(s) == 10:
+                    found.append(s)
+        except Exception:
+            continue
+    for path in sorted(glob.glob(os.path.join(tiles_dir, "*_nogee_config.csv"))):
+        if yr_tag not in os.path.basename(path):
+            continue
+        try:
+            with open(path, "r", newline="", encoding="utf-8") as cf:
+                reader = csv.DictReader(cf)
+                row = next(reader, None)
+            if row and row.get("selected_dates"):
+                for part in str(row["selected_dates"]).split(","):
+                    s = part.strip()[:10]
+                    if len(s) == 10:
+                        found.append(s)
+        except Exception:
+            continue
+    return sorted(set(found))
+
+
+def _compute_epoch_survey_date_str(
+    yr: int,
+    season_start: str,
+    season_end: str,
+    exclude_months: Optional[Sequence[int]] = None,
+    selected_dates: Optional[Sequence[str]] = None,
+) -> str:
+    """
+    Compute the representative epoch survey date formatted as ``DD/MM/YYYY``.
+
+    Prefers the median actual acquisition date from ``selected_dates`` when
+    available; otherwise falls back to the midpoint of the effective season
+    window for ``yr`` (respecting cross-year wrapping and ``exclude_months``).
+    """
+    parsed_dates: List[datetime.date] = []
+    for raw in selected_dates or ():
+        s = str(raw).strip()[:10]
+        if not s:
+            continue
+        try:
+            parsed_dates.append(datetime.date.fromisoformat(s))
+        except ValueError:
+            continue
+    if parsed_dates:
+        parsed_dates.sort()
+        mid = len(parsed_dates) // 2
+        if len(parsed_dates) % 2 == 1:
+            chosen = parsed_dates[mid]
+        else:
+            d_lo, d_hi = parsed_dates[mid - 1], parsed_dates[mid]
+            chosen = d_lo + datetime.timedelta(days=(d_hi - d_lo).days // 2)
+        return chosen.strftime("%d/%m/%Y")
+
+    s_mm_dd = _clamp_mm_dd_for_year(season_start, int(yr))
+    s_parts = [int(p) for p in s_mm_dd.split("-")]
+    e_parts = [int(p) for p in str(season_end).strip().split("-")]
+    cross = (e_parts[0] < s_parts[0]) or (e_parts[0] == s_parts[0] and e_parts[1] < s_parts[1])
+    end_yr = int(yr) + 1 if cross else int(yr)
+    e_mm_dd = _clamp_mm_dd_for_year(season_end, end_yr)
+    w_start = f"{int(yr)}-{s_mm_dd}"
+    w_end = f"{end_yr}-{e_mm_dd}"
+    segments = split_date_window_excluding_months(w_start, w_end, exclude_months)
+    seg_dates = [(datetime.date.fromisoformat(a), datetime.date.fromisoformat(b)) for a, b in segments]
+    total_days = sum((b - a).days + 1 for a, b in seg_dates)
+    target_idx = (total_days - 1) // 2
+    offset = 0
+    for a, b in seg_dates:
+        seg_len = (b - a).days + 1
+        if target_idx < offset + seg_len:
+            chosen = a + datetime.timedelta(days=(target_idx - offset))
+            return chosen.strftime("%d/%m/%Y")
+        offset += seg_len
+    return seg_dates[0][0].strftime("%d/%m/%Y")
+
+
 def extract_banklines(
     guide_polyline: Optional[str] = None,
     *,
@@ -2616,6 +2765,7 @@ def extract_banklines(
     min_scenes_early_stop: int = 2,
     season_start: Optional[str] = None,
     season_end: Optional[str] = None,
+    exclude_months: Optional[Union[Sequence[int], str]] = None,
     max_cloud_cover_pct: Optional[float] = None,
     otsu_rail_min: Optional[float] = None,
     otsu_rail_max: Optional[float] = None,
@@ -2629,6 +2779,7 @@ def extract_banklines(
     parallel_years: Optional[int] = None,
     download_semaphore: Optional[Any] = None,
     phase_tracker: Optional[Any] = None,
+    _warn_local_tiles_exclude_months: bool = True,
 ) -> ExtractionResult:
     """
     Tool 1.1: Extract annual River Polygons, Left/Right Banklines, and Centerlines
@@ -2666,6 +2817,7 @@ def extract_banklines(
         cfg,
         season_start=season_start,
         season_end=season_end,
+        exclude_months=exclude_months,
         max_cloud_cover_pct=max_cloud_cover_pct,
         otsu_rail_min=otsu_rail_min,
         otsu_rail_max=otsu_rail_max,
@@ -2674,6 +2826,13 @@ def extract_banklines(
         geomorphic_regimes=geomorphic_regimes,
         default_half_width_m=max(1500.0, float(buffer_km) * 1000.0),
     )
+
+    if mode == "local_tiles" and cfg.year_defaults.exclude_months and _warn_local_tiles_exclude_months:
+        logger.warning(
+            "exclude_months=%s was provided with source_mode='local_tiles'; unlabeled local rasters "
+            "cannot be filtered by acquisition month and will be processed as supplied.",
+            cfg.year_defaults.exclude_months,
+        )
 
     exported_cfg_path: Optional[str] = None
     if export_config_yaml is not None and str(export_config_yaml).strip():
@@ -2903,6 +3062,7 @@ def extract_banklines(
                     "parallel_years": wplan.parallel_years,
                     "season_start": cfg.year_defaults.season_start_mm_dd,
                     "season_end": cfg.year_defaults.season_end_mm_dd,
+                    "exclude_months": list(cfg.year_defaults.exclude_months),
                     "max_cloud_cover_pct": float(cfg.year_defaults.max_cloud_cover_pct),
                     "adaptive_otsu_rails": list(cfg.year_defaults.adaptive_otsu_rails),
                     "min_channel_clearance_m": float(cfg.spatial_filters.min_channel_clearance_m),
@@ -2987,6 +3147,7 @@ def extract_banklines(
                     stream_kernel_radius=kernel_radius,
                     stream_min_area_m2=min_area_m2,
                     sensor_type=sensor_type,
+                    exclude_months=cfg.year_defaults.exclude_months,
                 )
 
             if phase_tracker is not None:
@@ -3048,6 +3209,7 @@ def extract_banklines(
                         w_end,
                         raw_tif,
                         max_cloud=int(round(cfg.year_defaults.max_cloud_cover_pct)),
+                        exclude_months=cfg.year_defaults.exclude_months,
                     ):
                         mask_out = os.path.join(yr_tiles_dir, f"cdse_s2_{yr}_masks.tif")
                         logger.info("[%d] Generating water mask from CDSE Sentinel-2 composite...", yr)
@@ -3073,7 +3235,13 @@ def extract_banklines(
                             )
                 if creds.has_usgs() and (yr < 2016 or "landsat" in sensor_type.lower() or not glob.glob(os.path.join(yr_tiles_dir, "*_masks.tif"))):
                     usgs = USGSM2MClient(creds.usgs_username, creds.usgs_token)
-                    scenes = usgs.search_scenes(bbox, w_start, w_end, max_cloud=int(cfg.year_defaults.max_cloud_cover_pct))
+                    scenes = usgs.search_scenes(
+                        bbox,
+                        w_start,
+                        w_end,
+                        max_cloud=int(cfg.year_defaults.max_cloud_cover_pct),
+                        exclude_months=cfg.year_defaults.exclude_months,
+                    )
                     if scenes:
                         usgs.download_bands(scenes[0].get("entityId", ""), os.path.join(yr_tiles_dir, "landsat_bands"))
                     usgs.logout()
@@ -3165,7 +3333,14 @@ def extract_banklines(
         out_crs = rep["metric_crs"]
         utm_cl_len_km = round(DynamicUTMTransformer(out_crs).compute_polyline_utm_length_m(list(rep["centerline"].coords)) / 1000.0, 3)
 
-        survey_date_str = f"15/10/{yr}"
+        selected_dates = _collect_selected_dates_from_tiles_dir(yr_tiles_dir, yr)
+        survey_date_str = _compute_epoch_survey_date_str(
+            yr,
+            cfg.year_defaults.season_start_mm_dd,
+            cfg.year_defaults.season_end_mm_dd,
+            exclude_months=cfg.year_defaults.exclude_months,
+            selected_dates=selected_dates,
+        )
         uncy_m = _estimate_bank_uncertainty_m(yr, target_resolution_m, sensor_type)
         poly_geom = rep["polygon"]
         poly_geoms.append(poly_geom)
@@ -3222,6 +3397,7 @@ def extract_banklines(
             "parallel_years": wplan.parallel_years,
             "season_start": cfg.year_defaults.season_start_mm_dd,
             "season_end": cfg.year_defaults.season_end_mm_dd,
+            "exclude_months": list(cfg.year_defaults.exclude_months),
             "max_cloud_cover_pct": float(cfg.year_defaults.max_cloud_cover_pct),
             "adaptive_otsu_rails": list(cfg.year_defaults.adaptive_otsu_rails),
             "min_channel_clearance_m": float(cfg.spatial_filters.min_channel_clearance_m),

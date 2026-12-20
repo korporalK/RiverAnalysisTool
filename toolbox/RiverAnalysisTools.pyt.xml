@@ -17,7 +17,7 @@
     <idCitation>
       <resTitle>RiverAnalysisTools: River Extraction, Morphometric Analysis &amp; Migration Forecasting Toolbox</resTitle>
     </idCitation>
-    <idPurp>ArcGIS Pro 3.x+ toolbox, CLI, and standalone Python library (`river_analysis`): Part 1 extracts river polygons, banklines, and centerlines from free Sentinel-2 and Landsat imagery; Part 2 measures historical bank erosion, channel shape metrics, and fluvial regimes; Part 3 forecasts future migration and outputs summary tables and charts.</idPurp>
+    <idPurp>ArcGIS Pro 3.x+ toolbox, CLI, and standalone Python library (`river_analysis`): Part 1 extracts seasonal median-composite wetted river polygons (small bars filled, large islands preserved), outer banklines, and centerlines from free Sentinel-2 and Landsat imagery; Part 2 measures historical bank erosion, bank-to-bank wetted width and shape metrics, and fluvial regimes; Part 3 forecasts future migration and outputs summary tables and charts.</idPurp>
     <idAbs>RiverAnalysisTools organizes geoprocessing tools into sequential workflow stages:
 Part 1 - River Bankline &amp; Polygon Extraction:
    - 1.1 Automated River Bankline, Polygon &amp; Centerline Extractor (RiverBodyExtractor)

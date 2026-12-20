@@ -5,7 +5,7 @@ river_analysis.morphometrics
 
 Tool 3: Pure-Python (ZERO ArcPy) Bankline Morphometrics & Kinematics Calculator
 computing all 29 canonical morphodynamic/kinematic parameters across 7 physical
-families plus true local bank-normal channel width (`Normal_Width_m`).
+families plus true orthogonal bank-to-bank wetted width (`Normal_Wetted_Width_m`).
 
 Version 1 upgrades:
   - Auto-reprojects `EPSG:3857` (Web Mercator) inputs to local UTM via
@@ -18,7 +18,7 @@ Version 1 upgrades:
   - Replaces raw unsmoothed Menger curvature, index lags (`Lag_Up1..5`), index
     `k_win = 5`, and `|i - j| > 15` neck checks with scale-invariant arc-length
     and channel-width (`W_mean`) normalized geometry (`curvature_smooth_window_w`,
-    `lag_w_multiples`, `sinuosity_window_w`, `neck_min_arc_w`, `Normal_Width_m`).
+    `lag_w_multiples`, `sinuosity_window_w`, `neck_min_arc_w`, `Normal_Wetted_Width_m`).
 """
 
 from __future__ import annotations
@@ -182,7 +182,7 @@ def _compute_local_normal_widths(
     w_ray: np.ndarray,
 ) -> np.ndarray:
     """
-    Computes true local bank-normal channel width (`Normal_Width_m`) at each
+    Computes orthogonal bank-to-bank wetted width (`Normal_Wetted_Width_m`) at each
     station by projecting normal rays perpendicular to the local centerline
     tangent to intersect the contemporary Left and Right bank polylines.
     """
@@ -278,7 +278,7 @@ def compute_morphometrics(
 ) -> Dict[str, Any]:
     """
     Tool 3: Computes all 29 canonical morphodynamic & kinematic fields across 7
-    families plus `Normal_Width_m` on `transects` (or writes to `out_transects`).
+    families plus `Normal_Wetted_Width_m` on `transects` (or writes to `out_transects`).
     """
     t_vl = read_vector(transects, layer=transects_layer)
     i_vl = read_vector(intersects, layer=intersects_layer, target_crs=t_vl.crs)
@@ -667,7 +667,7 @@ def compute_morphometrics(
         else:
             spatial_var[i] = float(np.nanvar(v_curr[win_mask]))
 
-    # Write all 29 canonical fields + Normal_Width_m onto transect records
+    # Write all 29 canonical fields + Normal_Wetted_Width_m onto transect records
     tid_to_idx = {tid: i for i, tid in enumerate(sorted_tids)}
     arrays = {
         "C_curr_m": c_curr_arr,
@@ -701,7 +701,7 @@ def compute_morphometrics(
         "Scale_Correction_k": scale_k,
     }
     extra_arrays = {
-        "Normal_Width_m": normal_width_arr,
+        "Normal_Wetted_Width_m": normal_width_arr,
     }
 
     for rec in t_vl.records:

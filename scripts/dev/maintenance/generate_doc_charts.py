@@ -255,7 +255,7 @@ def build_chart_01_continental_overview() -> Path:
     s5 = [float(q["step5_envelope_area_km2"]) for q in qas]
     x2 = np.arange(len(nine_step_names))
     b1 = ax.bar(x2 - w, s1, w, label="Step 1 Raw Water", color="#74a9cf")
-    b2 = ax.bar(x2, s2, w, label="Step 2 Active Channel", color="#2b8cbe")
+    b2 = ax.bar(x2, s2, w, label="Step 2 Filtered Water", color="#2b8cbe")
     b3 = ax.bar(x2 + w, s5, w, label="Step 5 Channel Belt", color="#045a8d")
     ax.set_xticks(x2)
     ax.set_xticklabels(nine_step_names, fontsize=8.5)

@@ -290,7 +290,7 @@ def render_proof_figures():
     ax.set_xlim(bx0, bx1)
     ax.set_ylim(by0, by1)
     ax.set_title("Remediation Proof 2 — Upstream Off-Corridor Drift & Tile-Edge Artifacts Eliminated (78°17'39\"E, 30°5'10\"N)\n"
-                 "Pre-Fix Upstream_v1_8 (red/pink dashed) drifted 27.0 km into Dehradun & 78.06°E tile border; Cleaned Upstream_v1_8 (cyan/orange) hugs bankfull channel",
+                 "Pre-Fix Upstream_v1_8 (red/pink dashed) drifted 27.0 km into Dehradun & 78.06°E tile border; Cleaned Upstream_v1_8 (cyan/orange) hugs wetted channel",
                  color="white", fontsize=10.2, weight="bold")
     handles = [
         mlines.Line2D([], [], color="#FF1744", lw=2.2, ls="--", label="Pre-Fix Upstream_v1_8 RB (27.0 km Dehradun + tile-edge excursion)"),

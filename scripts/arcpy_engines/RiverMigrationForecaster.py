@@ -440,7 +440,7 @@ def run_river_migration_forecaster(
         poly_tier2 = poly_max.buffer(float(d_max["buf_68"]))
         poly_tier3 = poly_max.buffer(float(d_max["buf_dist"]))
         with arcpy.da.InsertCursor(out_risk_zoning, ["SHAPE@", "Tier_Level", "Tier_Name", "Buffer_m", "Area_sqkm", "Description"]) as z_cur:
-            z_cur.insertRow([poly_max, 1, "Tier 1: Active Predicted Channel", 0.0, round(poly_max.area / 1e6, 2), f"Projected active wetted channel boundary for {max_yr}."])
+            z_cur.insertRow([poly_max, 1, "Tier 1: Projected Wetted Channel", 0.0, round(poly_max.area / 1e6, 2), f"Projected outer wetted channel boundary for {max_yr}."])
             z_cur.insertRow([poly_tier2, 2, "Tier 2: 1-Sigma Moderate Hazard (68% CI)", round(float(d_max["buf_68"]), 1), round(poly_tier2.area / 1e6, 2), f"High probability of lateral erosion by {max_yr}."])
             z_cur.insertRow([poly_tier3, 3, "Tier 3: 2-Sigma Regulatory Setback (95% CI)", round(float(d_max["buf_dist"]), 1), round(poly_tier3.area / 1e6, 2), f"Statutory setback corridor where permanent construction should be restricted by {max_yr}."])
 

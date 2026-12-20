@@ -316,7 +316,7 @@ def collect_gdb_summary(gdb_path: Path) -> Dict[str, Any]:
         "Step1_Raw_Water_Polygons",
         "Step2_Reach_Span_Filtered",
         "Diff1_Discarded_OffChannel_Ponds",
-        "Step3_Solid_Bankfull_Polygons",
+        "Step3_HoleFilled_Channel_Polygons",
         "Diff2_Filled_Islands_and_Sandbars",
         "Step4b_Topographic_Barrier",
         "Step4_Unified_Corridor_Envelope",

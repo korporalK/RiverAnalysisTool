@@ -1030,6 +1030,7 @@ def test_tool1_1_clean_labels_legacy_compatibility_and_native_river_config(
         "river_config_yaml",
         "season_start",
         "season_end",
+        "exclude_months",
         "max_cloud_cover_pct",
         "otsu_rail_min",
         "otsu_rail_max",
@@ -1065,8 +1066,9 @@ def test_tool1_1_clean_labels_legacy_compatibility_and_native_river_config(
     assert pm["export_config_yaml"].hasError()
 
     # Valid values clear all errors and forward cleanly to extract_banklines
-    pm["season_start"].value = "11-01"
-    pm["season_end"].value = "12-15"
+    pm["season_start"].value = "01-01"
+    pm["season_end"].value = "12-31"
+    pm["exclude_months"].value = "6,7,8,9"
     pm["max_cloud_cover_pct"].value = 35.0
     pm["otsu_rail_min"].value = -0.05
     pm["otsu_rail_max"].value = 0.20
@@ -1102,8 +1104,9 @@ def test_tool1_1_clean_labels_legacy_compatibility_and_native_river_config(
 
     tool.execute(params, None)
     assert captured["source_mode"] == "nogee_stac"
-    assert captured["season_start"] == "11-01"
-    assert captured["season_end"] == "12-15"
+    assert captured["season_start"] == "01-01"
+    assert captured["season_end"] == "12-31"
+    assert captured["exclude_months"] == "6,7,8,9"
     assert captured["max_cloud_cover_pct"] == 35.0
     assert captured["otsu_rail_min"] == -0.05
     assert captured["otsu_rail_max"] == 0.20
@@ -1261,6 +1264,72 @@ def test_river_body_extractor_forwards_hardware_auto_and_env_workers(
     assert captured["max_tile_workers"] == 1
     assert captured["max_chunk_workers"] == 1
     assert captured["parallel_years"] == 1
+
+
+def test_tool1_1_exclude_months_validation_and_empty_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Validates exclude_months parsing, error messages, and empty effective window rejection."""
+    _install_mock_arcpy(monkeypatch)
+    pyt = _load_pyt()
+
+    # Direct helper checks
+    assert pyt._validate_exclude_months_text("") is None
+    assert pyt._validate_exclude_months_text("6,7,8,9") is None
+    assert pyt._validate_exclude_months_text("Jun, July, sep") is None
+    assert pyt._parse_exclude_months_text("9, 6, Jun, 12")[0] == [6, 9, 12]
+    assert pyt._validate_exclude_months_text("0") is not None
+    assert pyt._validate_exclude_months_text("13") is not None
+    assert pyt._validate_exclude_months_text("-1") is not None
+    assert pyt._validate_exclude_months_text("invalid_month") is not None
+
+    assert pyt._months_in_season_window("10-15", "11-30") == [10, 11]
+    assert pyt._months_in_season_window("11-15", "02-15") == [11, 12, 1, 2]
+    assert pyt._months_in_season_window("03-15", "03-14") == list(range(1, 13))
+
+    tool = pyt.RiverBodyExtractor()
+    params = tool.getParameterInfo()
+    pm = {p.name: p for p in params}
+    pm["in_guide_polyline"].value = "guide_utm43n.shp"
+
+    # Invalid token rejected
+    pm["exclude_months"].value = "6,15"
+    tool.updateMessages(params)
+    assert pm["exclude_months"].hasError()
+
+    # Same-year empty effective window rejected
+    pm["season_start"].value = "06-01"
+    pm["season_end"].value = "08-31"
+    pm["exclude_months"].value = "6,7,8"
+    tool.updateMessages(params)
+    assert pm["exclude_months"].hasError()
+
+    # Cross-year empty effective window rejected
+    pm["season_start"].value = "11-15"
+    pm["season_end"].value = "02-15"
+    pm["exclude_months"].value = "11,12,1,2"
+    tool.updateMessages(params)
+    assert pm["exclude_months"].hasError()
+
+    # Bimodal exclusion over full year leaves active months -> valid
+    pm["season_start"].value = "01-01"
+    pm["season_end"].value = "12-31"
+    pm["exclude_months"].value = "3,4,5,10,11,12"
+    tool.updateMessages(params)
+    assert not pm["exclude_months"].hasError()
+
+    # Excluding months outside window is allowed (no-op)
+    pm["season_start"].value = "10-15"
+    pm["season_end"].value = "11-30"
+    pm["exclude_months"].value = "6,7,8,9"
+    tool.updateMessages(params)
+    assert not pm["exclude_months"].hasError()
+
+    # XML metadata must include exclude_months
+    rbe_xml = os.path.join(TOOLBOX_DIR, "RiverAnalysisTools.RiverBodyExtractor.pyt.xml")
+    root = ET.parse(rbe_xml).getroot()
+    xp = root.find(".//parameters/param[@name='exclude_months']")
+    assert xp is not None
+    assert xp.attrib["datatype"] == "GPString"
+    assert xp.attrib["type"] == "Optional"
 
 
 

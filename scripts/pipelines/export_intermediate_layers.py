@@ -8,7 +8,7 @@ to final banklines, along with exact spatial difference layers between consecuti
 INTERMEDIATE LAYERS:
   Step1_Raw_Water_Polygons            - Direct polygonization of water mask rasters
   Step2_Reach_Span_Filtered           - Channel polygons filtered by longitudinal corridor span (holes preserved)
-  Step3_Solid_Bankfull_Polygons       - Solid channel polygons with interior island/sandbar holes filled
+  Step3_HoleFilled_Channel_Polygons   - Hole-filled wetted channel polygons with interior island/sandbar holes filled
   Step4_Unified_Corridor_Envelope     - Fused 2,010 km continuous envelope with 120m thalweg bridging ribbon
   Step5_Pruned_Channel_Envelope       - Solid corridor envelope after Tier 4 tributary stub & spike pruning
   Step6_Raw_Centerline                - Unsmoothed Medial Axis Voronoi Centerline
@@ -342,7 +342,7 @@ def run_intermediate_export(
     # 4. Setup Intermediate Feature Classes
     fc_s1 = ensure_feature_class(out_gdb, "Step1_Raw_Water_Polygons", "POLYGON", sr_3857, [("Batch", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
     fc_s2 = ensure_feature_class(out_gdb, "Step2_Reach_Span_Filtered", "POLYGON", sr_3857, [("Batch", "TEXT"), ("Area_km2", "DOUBLE"), ("Span_m", "DOUBLE"), ("Description", "TEXT")])
-    fc_s3 = ensure_feature_class(out_gdb, "Step3_Solid_Bankfull_Polygons", "POLYGON", sr_3857, [("Batch", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
+    fc_s3 = ensure_feature_class(out_gdb, "Step3_HoleFilled_Channel_Polygons", "POLYGON", sr_3857, [("Batch", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
     fc_s4 = ensure_feature_class(out_gdb, "Step4_Unified_Corridor_Envelope", "POLYGON", sr_3857, [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
     fc_s4b = ensure_feature_class(out_gdb, "Step4b_Topographic_Barrier", "POLYGON", sr_3857, [("Name", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")])
     fc_s4c = ensure_feature_class(out_gdb, "Step4c_Identified_Canals_and_Tributaries", "POLYGON", sr_3857, [("Bank", "TEXT"), ("Length_km", "DOUBLE"), ("Mouth_m", "DOUBLE"), ("DeltaGuide_m", "DOUBLE"), ("Xi", "DOUBLE"), ("Eta", "DOUBLE"), ("Description", "TEXT")])
@@ -489,7 +489,7 @@ def run_intermediate_export(
             else:
                 b_raw_polys = s1_by_batch.get(batch_label, [])
 
-            # Step 2: Active Channel Network & Reach Span Filter (ZERO BUFFER ANALYSIS)
+            # Step 2: Wetted Channel Network & Reach Span Filter (ZERO BUFFER ANALYSIS)
             # Evaluates natural water polygons directly without arbitrary centerline buffer clipping
             b_clean_polys = []
             for p in b_raw_polys:
@@ -595,23 +595,23 @@ def run_intermediate_export(
 
             for p, span in b_kept:
                 all_kept_polys.append((p, span, batch_label))
-                all_s2_rows.append((p.wkb, batch_label, round(p.area / 1e6, 4), round(span, 1), "Filtered active channel polygon with interior island/sandbar holes preserved"))
+                all_s2_rows.append((p.wkb, batch_label, round(p.area / 1e6, 4), round(span, 1), "Filtered wetted channel polygon with interior island/sandbar holes preserved"))
 
             for p in b_discarded:
                 candidate_discarded.append((p, batch_label))
     
-            # Step 3: Solid Bankfull Polygons (Holes Filled) & Diff 2: Filled Islands
+            # Step 3: Hole-Filled Channel Polygons (Holes Filled) & Diff 2: Filled Islands
             num_islands = 0
             for p, _ in b_kept:
                 solid_p = tier3_eradicate_holes(p, max_island_area_m2=1_000_000.0)
-                all_s3_rows.append((solid_p.wkb, batch_label, round(solid_p.area / 1e6, 4), "Bankfull channel polygon with interior sandbars/islands <= 1 km2 eradicated"))
+                all_s3_rows.append((solid_p.wkb, batch_label, round(solid_p.area / 1e6, 4), "Hole-filled wetted channel polygon with interior sandbars/islands <= 1 km2 eradicated"))
                 all_s3_polys.append(solid_p)
     
                 # Diff 2: Interior islands and sandbars (holes <= 1 km2 filled)
                 for ring in p.interiors:
                     island_poly = Polygon(ring)
                     if 100.0 <= island_poly.area <= 1_000_000.0:
-                        all_d2_rows.append((island_poly.wkb, batch_label, round(island_poly.area / 1e6, 4), "Mid-channel island, sandbar, or char absorbed into bankfull channel"))
+                        all_d2_rows.append((island_poly.wkb, batch_label, round(island_poly.area / 1e6, 4), "Mid-channel island, sandbar, or char absorbed into hole-filled channel polygon"))
                         num_islands += 1
     
             log_msg(f"  Batch [{b_idx}/10] {batch_label}: Step1={len(b_raw_polys)}, Step2={len(b_kept)}, Candidates Discarded={len(b_discarded)}, Diff2(Islands)={num_islands}")
@@ -1508,7 +1508,7 @@ def run_intermediate_export(
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Export Ganga Intermediate Layers")
-    parser.add_argument("--start-step", type=int, default=1, help="Start step (1=from raw rasters, 4=from Step 3 bankfull, 5=from Step 4 corridor envelope, 9=Step 9 smoothing/snapping)")
+    parser.add_argument("--start-step", type=int, default=1, help="Start step (1=from raw rasters, 4=from Step 3 hole-filled channel, 5=from Step 4 corridor envelope, 9=Step 9 smoothing/snapping)")
     parser.add_argument("--sync-target", choices=["intermediate1", "ganga_prod", "none"], default="intermediate1", help="Target GDB for synchronization (default: intermediate1)")
     args = parser.parse_args()
     run_intermediate_export(start_step=args.start_step, sync_target=args.sync_target)

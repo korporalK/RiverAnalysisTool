@@ -10,8 +10,9 @@
     "usage": [
       "Supply one projected guide polyline traced upstream to downstream (or a River Config YAML). Flow direction defines which side is Left Bank vs. Right Bank when looking downstream.",
       "Default Cloud STAC mode streams free 10 m Sentinel-2 L2A imagery (AWS Earth Search) and fills cloud gaps (>= 2% missing corridor pixels) with free 30 m Landsat 8/9 imagery (Microsoft Planetary Computer). No login or API key is needed.",
-      "All 9 extraction steps run in metric UTM coordinates (`dynamic_utm`) to avoid Web Mercator distortion, preserve large permanent islands in `Annual_River_Polygons`, and guarantee clean non-crossing banklines.",
-      "Adjust seasonal dates (`season_start`, `season_end`), cloud limits, Otsu water thresholds, exclusion polygons, and minimum bank clearance directly under River Configuration (Optional)—no YAML file required. Optionally export resolved settings via `export_config_yaml`.",
+      "All 9 extraction steps run in metric UTM coordinates (`dynamic_utm`) to avoid Web Mercator distortion, fill small bars/holes (`<= max_island_area_m2`, saved in `Step3_HoleFilled_Channel_Polygons` when diagnostics are enabled) while preserving larger islands in `Annual_River_Polygons`, and guarantee clean non-crossing outer banklines.",
+      "Outputs represent a seasonal median-composite wetted channel footprint (not hydraulic bankfull stage, not bare-bar active channel, and not island-excluded effective flow width). Output `Date` records the median scene acquisition date (or effective season-window midpoint fallback).",
+      "Adjust seasonal dates (`season_start`, `season_end`, default `10-15` to `11-30` with cross-year wrap), excluded months (`exclude_months`, e.g. South Asian monsoon `6,7,8,9`, East African bimodal rains `3,4,5,10,11,12`, or Arctic ice `11,12,1,2,3,4`), cloud limits, Otsu water thresholds, exclusion polygons, and minimum bank clearance directly under River Configuration (Optional)—no YAML file required. Optionally export resolved settings via `export_config_yaml`.",
       "Every ArcGIS Pro execution writes a full diagnostic trace log to `GpMessages/RiverBodyExtractor_<timestamp>.log`."
     ],
     "environments": {
@@ -29,8 +30,8 @@
         {"name": "snapRaster", "note": "Nested UTM 10 m / 30 m corridor grids are constructed deterministically per tile."}
       ]
     },
-    "syntax_cli": "river-analysis extract \\\n  --guide <guide.shp> --start-year 2020 --end-year 2023 \\\n  [--source-mode nogee_stac|m2m_download|local_tiles] \\\n  [--season-start 10-15 --season-end 11-30 --max-cloud-cover-pct 60] \\\n  [--otsu-rail-min -0.08 --otsu-rail-max 0.15] \\\n  [--exclusion-polygons <mask.gpkg>] \\\n  [--export-config-yaml <config.yaml>] \\\n  --out <outputs/river.gpkg>",
-    "syntax_python": "from river_analysis import extract_banklines\n\nres = extract_banklines(\n    guide_polyline='guide_utm.shp',\n    start_year=2020, end_year=2023,\n    source_mode='nogee_stac',\n    season_start='11-01', season_end='12-15',\n    max_cloud_cover_pct=45.0,\n    out_path='outputs/river.gpkg',\n)",
+    "syntax_cli": "river-analysis extract \\\n  --guide <guide.shp> --start-year 2020 --end-year 2023 \\\n  [--source-mode nogee_stac|m2m_download|local_tiles] \\\n  [--season-start 10-15 --season-end 11-30 --exclude-months 6,7,8,9 --max-cloud-cover-pct 60] \\\n  [--otsu-rail-min -0.08 --otsu-rail-max 0.15] \\\n  [--exclusion-polygons <mask.gpkg>] \\\n  [--export-config-yaml <config.yaml>] \\\n  --out <outputs/river.gpkg>",
+    "syntax_python": "from river_analysis import extract_banklines\n\nres = extract_banklines(\n    guide_polyline='guide_utm.shp',\n    start_year=2020, end_year=2023,\n    source_mode='nogee_stac',\n    season_start='01-01', season_end='12-31',\n    exclude_months=[6, 7, 8, 9],\n    max_cloud_cover_pct=45.0,\n    out_path='outputs/river.gpkg',\n)",
     "syntax_arcpy": "arcpy.ImportToolbox('toolbox/RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.RiverBodyExtractor(\n    in_guide_polyline, extraction_mode, imagery_source, start_year, end_year, sensor_type, ...\n)",
     "code_samples": [
       {
@@ -142,7 +143,7 @@
     "python_api": "river_analysis.compute_morphometrics(...) / RiverPipeline.morphometrics(...)",
     "usage": [
       "Appends 29 scale-invariant planform morphometric and kinematic fields onto the Transects layer, powering both fluvial dynamics classification (Tool 2.4) and causal ML migration forecasting (Tool 3.1).",
-      "Computes true orthogonal `Normal_Width_m`, spline-smoothed centerline curvature (`Curv_C`, `Curv_Grad`), dimensionless Hickin–Nanson bend ratio (`Rc_W_Ratio`), reach sinuosity, signed lateral migration `Asymmetry_Ratio` (`+1.0` for pure lateral shift), migration velocity/acceleration (with 2-epoch `NaN` guards), and upstream/downstream spatial lag features.",
+      "Computes orthogonal bank-to-bank wetted width (`Normal_Wetted_Width_m`, including enclosed mid-channel islands/bars; not hydraulic bankfull width or island-excluded effective flow width), spline-smoothed centerline curvature (`Curv_C`, `Curv_Grad`), dimensionless Hickin–Nanson bend ratio (`Rc_W_Ratio`), reach sinuosity, signed lateral migration `Asymmetry_Ratio` (`+1.0` for pure lateral shift), migration velocity/acceleration (with 2-epoch `NaN` guards), and upstream/downstream spatial lag features.",
       "Every morphometric field is calculated in metric units and automatically handles uneven epoch spacing."
     ],
     "environments": {
@@ -227,7 +228,7 @@
     "pyt_cli_command": "python scripts/run_toolbox_cli.py forecast",
     "python_api": "river_analysis.forecast_migration(...) / RiverPipeline.forecast(...)",
     "usage": [
-      "Forecasts future Left/Right banklines, centerlines, active river polygons, 68%/95% uncertainty corridors, and 3-level erosion risk zones for target years (e.g., `2026;2030;2035;2040;2050`).",
+      "Forecasts future Left/Right banklines, centerlines, wetted river polygons, 68%/95% uncertainty corridors, and 3-level erosion risk zones for target years (e.g., `2026;2030;2035;2040;2050`).",
       "Predicts centerline shift and log-width together (`C ± W/2`) with a width-scaled floor (`min_width_ratio=0.10`), so predicted banks never cross on narrow 40 m streams or wide 10 km rivers.",
       "Recomputes predictors strictly from past data (`strict_causal_features=True`) and compares 6 models (`Persistence`, `Ridge`, `Random Forest`, `HistGBR`, `Kinematic Kalman Filter`, `MLP`) using 5-fold spatial cross-validation.",
       "Uses Conformalized Quantile Regression (`CQR`) by default so 68% and 95% setback corridors widen naturally with longer forecast horizons."

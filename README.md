@@ -23,7 +23,7 @@ Run the full workflow starting from a single river guide line, or start directly
 
 | Part | Tools | Inputs | Outputs |
 | :--- | :--- | :--- | :--- |
-| **Part 1: Extract** | **1.1** Automated River Extractor | Guide polyline + years | Annual River Polygons (with islands), Left & Right Banklines, Centerlines |
+| **Part 1: Extract** | **1.1** Automated River Extractor | Guide polyline + years | Seasonal median-composite River Polygons (small bars filled, large islands kept), outer Left & Right Banklines, Centerlines |
 | **Part 2: Measure** | **2.1** Bank Change Analysis<br>**2.2** Custom Period Change<br>**2.3** Bankline Morphometrics<br>**2.4** Fluvial Regime & Dynamics | Multi-year Left & Right banklines | Non-crossing transects with NBM, EPR, LRR, WLR, channel widths, shape and curvature metrics (`Rc/W`), fluvial regimes, and stability hazard ratings |
 | **Part 3: Forecast & Report** | **3.1** Migration Forecaster<br>**3.2** Summary & Visual Insights | Enriched transects + intersects + baseline | Future banklines, centerlines, channel polygons, 68%/95% uncertainty corridors, summary tables, and 300 DPI charts |
 
@@ -110,7 +110,8 @@ Or simply tell your AI coding agent: *"I downloaded the RiverAnalysisTool data p
 ## Satellite Data, Formats & Configuration
 
 - **No Satellite Login Required (Default):** Tool 1.1 streams free 10 m **Sentinel-2 L2A** imagery (AWS Earth Search) and fills cloud gaps with free 30 m **Landsat 8/9** imagery (Microsoft Planetary Computer). Direct agency downloads (Copernicus CDSE / USGS M2M) and offline local GeoTIFF folders are also supported.
-- **No YAML Required:** Set dry-season dates, cloud limits, Otsu water thresholds, exclusion masks, and bank clearance directly in the ArcGIS Pro dialog, CLI flags, or Python arguments. Optionally export your settings to a reusable `.yaml` file.
+- **No YAML Required:** Set dry-season dates (default `10-15` to `11-30`, cross-year wrap supported), excluded months (`--exclude-months`, e.g. `6,7,8,9` for South Asian monsoon, `3,4,5,10,11,12` for East African bimodal rains, or `11,12,1,2,3,4` for Arctic ice), cloud limits, Otsu water thresholds, exclusion masks, and bank clearance directly in the ArcGIS Pro dialog, CLI flags, or Python arguments. Optionally export your settings to a reusable `.yaml` file.
+- **What Widths Mean:** Extracted polygons and `Normal_Wetted_Width_m` represent **seasonal median-composite bank-to-bank wetted** footprints (small bars filled, large islands preserved in polygons)—not hydraulic **bankfull width** (Leopold et al., 1964; Williams, 1978), not island-excluded **effective flow width** (Yamazaki et al., 2014), and not bare-bar **active channel width** (Boothroyd et al., 2021). Output `Date` records the median scene acquisition date (or effective season-window midpoint fallback).
 - **Wide Format & CRS Support:** Reads and writes GeoPackage (`.gpkg`), File Geodatabase (`.gdb`), Shapefile (`.shp`, `.shp.zip`), GeoJSON, FlatGeobuf (`.fgb`), KML/KMZ, GeoParquet, CSV, and Excel (`.xlsx`). Automatically drops `Z`/`M` dimensions and projects geographic (`EPSG:4326`) or Web Mercator (`EPSG:3857`) layers into local metric UTM so measurements have zero latitude distortion.
 
 ---

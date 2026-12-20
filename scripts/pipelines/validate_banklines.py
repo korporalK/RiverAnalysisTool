@@ -316,7 +316,7 @@ def main():
     print(f"  Right Bank:     {args.rb_fc}")
     print(f"  Water Envelope: {args.env_fc}")
     print(f"Intermediate GDB:     {args.gdb_inter}")
-    print(f"  Primary Water:  {args.ref_s2_fc} (Step 2 Active Channel Filtered)")
+    print(f"  Primary Water:  {args.ref_s2_fc} (Step 2 Wetted Channel Filtered)")
     print(f"  Secondary Water:{args.ref_s1_fc} (Step 1 Raw Water Mask)")
     print(f"Production GDB:       {args.gdb_prod}")
     print(f"  Guide Line:     {args.guide_fc}")

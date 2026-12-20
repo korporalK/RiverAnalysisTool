@@ -15,7 +15,7 @@ auditable intermediate & difference layer to a separate ArcGIS Pro File GDB:
   - Diff1_Discarded_OffChannel_Ponds
   - Step2_Reach_Span_Filtered
   - Diff2_Filled_Islands_and_Sandbars
-  - Step3_Solid_Bankfull_Polygons
+  - Step3_HoleFilled_Channel_Polygons
   - Step4b_Topographic_Barrier
   - Step4_Unified_Corridor_Envelope
   - Diff3_Corridor_Bridge_Connectors
@@ -723,15 +723,15 @@ def _push_interior_water_vertices_to_outer_shore(
     """
     If a macro-resection chord placed vertices inside the active braided river channel
     (e.g., across a wide 90-deg braidplain bend such as Dhubri Bend), builds a solid
-    bankfull water hull (mid-channel sandbar holes filled + 150 m micro-split close,
+    hole-filled wetted water hull (mid-channel sandbar holes filled + 150 m micro-split close,
     respecting negative-control exclusions) and casts a transverse outward ray from
-    every interior vertex to the outermost shoreline of the containing active channel
+    every interior vertex to the outermost shoreline of the containing wetted channel
     hull so the bankline hugs the true outer water edge with zero interior plunges.
     """
     if not water_polys or bankline.length <= 0:
         return bankline, 0
 
-    # Build solid bankfull channel hulls (fill mid-channel sandbar holes so a chord
+    # Build hole-filled wetted channel hulls (fill mid-channel sandbar holes so a chord
     # over a braided channel never drops back onto sandbars to form sawtooths!)
     filled_parts: List[Polygon] = []
     for p in water_polys:
@@ -826,7 +826,7 @@ def _push_interior_water_vertices_to_outer_shore(
                 elif isinstance(g, LineString):
                     cand_pts.append(Point(g.coords[-1]))
         if cand_pts:
-            # Pick outermost shore exit point of the active channel hull along the outward ray
+            # Pick outermost shore exit point of the wetted channel hull along the outward ray
             best = max(cand_pts, key=lambda q: (q.x - x) * nx + (q.y - y) * ny)
             out_c.append((float(best.x), float(best.y)))
             n_pushed += 1
@@ -1124,7 +1124,7 @@ def run_full_9step_corridor(
                     )
 
         if not s2_polys:
-            raise RuntimeError(f"Step 2 produced 0 active channel polygons for {cfg.river.id} {year} ({source_tag})")
+            raise RuntimeError(f"Step 2 produced 0 wetted channel polygons for {cfg.river.id} {year} ({source_tag})")
 
         log_msg(
             f"Step 2 Active Water: {len(s2_polys)} polygons ({sum(p.area for p in s2_polys)/1e6:.2f} km^2) | "
@@ -1156,7 +1156,7 @@ def run_full_9step_corridor(
             p_solid = rbe.tier3_eradicate_holes(p, guide_line=active_guide, config=cfg, scale_ground=scale_ground)
             s3_polys.append(p_solid)
             s3_rows.append(
-                (p_solid, {"Source": source_tag, "Area_km2": round(compute_polygon_utm_area_m2(p_solid, from_crs=work_crs) / 1e6, 4), "Description": "Solid bankfull channel polygon"})
+                (p_solid, {"Source": source_tag, "Area_km2": round(compute_polygon_utm_area_m2(p_solid, from_crs=work_crs) / 1e6, 4), "Description": "Hole-filled wetted channel polygon"})
             )
             for ring in p.interiors:
                 h_poly = Polygon(ring)
@@ -1168,12 +1168,12 @@ def run_full_9step_corridor(
                     )
 
         log_msg(
-            f"Step 3 Solid Bankfull: {len(s3_polys)} polygons ({sum(p.area for p in s3_polys)/1e6:.2f} km^2) | "
+            f"Step 3 Hole-Filled Channel: {len(s3_polys)} polygons ({sum(p.area for p in s3_polys)/1e6:.2f} km^2) | "
             f"Diff 2 Filled Sandbars: {len(d2_rows)}"
         )
         _write_polygons_fc(
             out_gdb,
-            "Step3_Solid_Bankfull_Polygons",
+            "Step3_HoleFilled_Channel_Polygons",
             s3_rows,
             [("Source", "TEXT"), ("Area_km2", "DOUBLE"), ("Description", "TEXT")],
         )

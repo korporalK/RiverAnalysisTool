@@ -40,8 +40,9 @@ Override seasonal window, cloud ceiling, Otsu rails, exclusion masks, and cleara
 
 | CLI Flag | Python kwarg | Built-in Default | Constraint / Notes |
 | :--- | :--- | :--- | :--- |
-| `--season-start` | `season_start` | `"10-15"` | `MM-DD` start of dry/low-flow acquisition window |
+| `--season-start` | `season_start` | `"10-15"` | `MM-DD` start of dry/low-flow acquisition window (supports cross-year wrap) |
 | `--season-end` | `season_end` | `"11-30"` | `MM-DD` end of acquisition window |
+| `--exclude-months` | `exclude_months` | `None` / `[]` | Comma-separated months (`1-12` or names) excluded from satellite queries and compositing (e.g. South Asian monsoon `6,7,8,9`, East African bimodal `3,4,5,10,11,12`, Arctic ice `11,12,1,2,3,4`) |
 | `--max-cloud-cover-pct` | `max_cloud_cover_pct` | `60.0` | `0.0..100.0` scene cloud cover ceiling |
 | `--otsu-rail-min` | `otsu_rail_min` | `-0.08` | `-1.0..1.0` lower MNDWI Otsu clamp |
 | `--otsu-rail-max` | `otsu_rail_max` | `0.15` | `-1.0..1.0`, must be `> otsu_rail_min` |
@@ -71,7 +72,7 @@ river-analysis extract \
   --guide data/guide.geojson \
   --source-mode nogee_stac \
   --start-year 2020 --end-year 2024 \
-  --season-start 11-01 --season-end 12-15 \
+  --season-start 01-01 --season-end 12-31 --exclude-months 6,7,8,9 \
   --max-cloud-cover-pct 40 \
   --raster-storage-mode stream_cleanup \
   --export-config-yaml outputs/my_river_config.yaml \
@@ -80,5 +81,6 @@ river-analysis extract \
 
 ## Outputs (`ExtractionResult`)
 
-- Container layers: `Annual_River_Polygons`, `Annual_Left_Banks`, `Annual_Right_Banks`, `Annual_Centerlines` (all carrying `Date` for Part 2).
+- Container layers: `Annual_River_Polygons` (seasonal median-composite wetted polygon; small holes `<= max_island_area_m2` filled, large islands kept; diagnostic Step 3 layer is `Step3_HoleFilled_Channel_Polygons`—not hydraulic bankfull stage or bare-bar active channel), `Annual_Left_Banks`, `Annual_Right_Banks`, `Annual_Centerlines` (all carrying `Date`, reflecting median scene acquisition date or effective season-window midpoint fallback).
+- Terminology references: optical wetted width (Pavelsky & Smith, 2008; Allen & Pavelsky, 2018; Yang et al., 2020); bank-to-bank vs. island-excluded effective width (Yamazaki et al., 2014); hydraulic bankfull width (Leopold et al., 1964; Williams, 1978); bare-bar active channel (Boothroyd et al., 2021).
 - `ExtractionResult` properties: `.polygon_path`, `.left_bank_path`, `.right_bank_path`, `.centerline_path`, `.years`, `.qa_reports`.
