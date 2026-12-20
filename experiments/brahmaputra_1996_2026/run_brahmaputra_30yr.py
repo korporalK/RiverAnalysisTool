@@ -306,7 +306,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--write-intermediate",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Write Step1/Step2/Step5_Unpruned/Step5_Pruned intermediate GPKG layers (default: True)",
+        help="Write all canonical 9-Step intermediate GPKG layers (Step1-Step8) (default: True)",
     )
     p.add_argument(
         "--auto-merge",

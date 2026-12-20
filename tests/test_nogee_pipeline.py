@@ -2470,6 +2470,236 @@ def test_pipelined_corridor_orchestrator_overlap_high_core_chunks_and_disk_backp
     assert abort_res == []
 
 
+def test_9step_intermediate_layers_complete_and_chunk_overlap_deduped(tmp_path, monkeypatch):
+    import json
+    import sqlite3
+    import pyproj
+    from shapely.geometry import LineString, Polygon, box
+    from shapely.ops import transform as shp_tf
+    from river_analysis import extraction as ext
+    from river_analysis.config import (
+        CoordinateSystemsConfig, DatumConfig, GeomorphicRegimeConfig,
+        RiverConfig, RiverMetaConfig, SpatialFiltersConfig, YearDefaultsConfig,
+    )
+
+    # 1. Direct unit check on seam-based overlap polygon deduplication
+    guide_unit = LineString([(0.0, 0.0), (0.0, 20_000.0)])
+    p_lo = box(-100, 1_000, 100, 2_000)      # centroid s = 1,500
+    p_ov = box(-100, 9_500, 100, 10_500)    # centroid s = 10,000 (present in both chunks!)
+    p_hi = box(-100, 18_000, 100, 19_000)   # centroid s = 18,500
+    deduped = ext._dedupe_chunk_polygons_by_seams(
+        [[p_lo, p_ov], [p_ov, p_hi]],
+        guide_unit,
+        [10_000.0],
+    )
+    assert len(deduped) == 3
+
+    # 2. Full station-chunked run_9step_corridor_pure_python writes all 14 canonical Step* layers
+    tiles_dir = tmp_path / "tiles"
+    tiles_dir.mkdir()
+    (tiles_dir / "t1_2022_nogee_polys.geojson").write_text(
+        json.dumps({
+            "type": "FeatureCollection",
+            "metadata": {"crs": "EPSG:32644", "res_m": 20.0},
+            "features": [{
+                "type": "Feature",
+                "properties": {"tile": "t1", "year": 2022},
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [[[250000, 3320000], [250500, 3320000], [250500, 3345000], [250000, 3345000], [250000, 3320000]]],
+                },
+            }],
+        }),
+        encoding="utf-8",
+    )
+
+    cfg = RiverConfig(
+        river=RiverMetaConfig(id="test_inter", name="Test", basin="Test", flow_direction="N", expected_flow_vector=[0.0, 1.0], expected_flow_direction_deg=0.0),
+        datum=DatumConfig(centerline_geojson="cl.geojson", stations_500m_geojson="st.geojson", dem_mosaic_vrt="", reference_ground_length_km=22.0, coordinate_systems=CoordinateSystemsConfig(4326, 3857, [32644])),
+        geomorphic_regimes=[GeomorphicRegimeConfig(name="r1", station_start_km=0.0, station_end_km=30.0, confinement_type="alluvial", corridor_half_width_m=500.0, max_braid_proximity_m=150.0, max_braid_gap_m=300.0, max_braid_dist_from_guide_m=450.0, macro_loop_departure_ceiling_m=400.0, closing_longitudinal_m=40.0, closing_lateral_m=20.0, max_island_area_m2=50_000.0, bridge_width_m=100.0, step2_max_prox_m=100.0, is_mountain_gorge=False)],
+        spatial_filters=SpatialFiltersConfig(max_transect_channel_width_m=1000.0, min_channel_clearance_m=20.0, water_density_threshold=0.15),
+        year_defaults=YearDefaultsConfig(season_start_mm_dd="07-01", season_end_mm_dd="10-15", max_cloud_cover_pct=50.0, default_sensor="SENTINEL_2", adaptive_otsu_rails=[-0.15, 0.2]),
+        repo_root=str(tmp_path),
+    )
+
+    guide_wgs = LineString([(78.41, 29.98), (78.41, 30.18)])
+    guide_3857 = shp_tf(pyproj.Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True).transform, guide_wgs)
+
+    def _fake_full_slice(**kwargs):
+        g = kwargs["guide_slice"]
+        c0, c1 = g.coords[0], g.coords[-1]
+        mid_y = 0.5 * (c0[1] + c1[1])
+        p = Polygon([(c0[0] - 50, c0[1]), (c0[0] + 50, c0[1]), (c1[0] + 50, c1[1]), (c1[0] - 50, c1[1])])
+        bar = box(c0[0] + 150, mid_y - 100, c0[0] + 250, mid_y + 100)
+        # Put one polygon on the guide seam midpoint across both slices to verify dedupe
+        ov_poly = box(c0[0] - 20, c0[1] + 500, c0[0] + 20, c0[1] + 900)
+        lb = LineString([(c0[0] - 50, c0[1]), (c1[0] - 50, c1[1])])
+        rb = LineString([(c0[0] + 50, c0[1]), (c1[0] + 50, c1[1])])
+        return {
+            "polygon": p,
+            "step5_poly": p,
+            "left_bank": lb,
+            "right_bank": rb,
+            "centerline": g,
+            "step1_polys": [p, ov_poly],
+            "s2_polys": [p],
+            "step3_polys": [p],
+            "step4_poly": p,
+            "step4_barrier": bar,
+            "step6_left_bank": lb,
+            "step6_right_bank": rb,
+            "step6_centerline": g,
+            "step7_left_bank": lb,
+            "step7_right_bank": rb,
+            "step8_left_bank": lb,
+            "step8_right_bank": rb,
+        }
+
+    monkeypatch.setattr(ext, "_run_9step_slice", _fake_full_slice)
+    out_gpkg = tmp_path / "chunked_inter.gpkg"
+    rep = ext.run_9step_corridor_pure_python(
+        cfg=cfg,
+        guide_3857=guide_3857,
+        year=2022,
+        source_tag="LOCAL_TILES",
+        tiles_dir=str(tiles_dir),
+        out_path=str(out_gpkg),
+        use_dem_barrier=False,
+        write_intermediate_layers=True,
+        guide_wgs84=guide_wgs,
+        corridor_chunk_km=12.0,
+        corridor_overlap_km=2.0,
+        max_chunk_workers=1,
+    )
+    assert rep["n_chunks"] >= 2
+    assert set(ext.INTERMEDIATE_STEP_LAYERS).issubset(set(rep["intermediate_layers"].keys()))
+
+    con = sqlite3.connect(str(out_gpkg))
+    try:
+        tables = {str(r[0]) for r in con.execute("SELECT table_name FROM gpkg_contents").fetchall()}
+        assert set(ext.INTERMEDIATE_STEP_LAYERS).issubset(tables)
+        for lname in ext.INTERMEDIATE_STEP_LAYERS:
+            cnt = con.execute(f'SELECT COUNT(*) FROM "{lname}"').fetchone()[0]
+            assert cnt >= 1, f"{lname} should have >=1 feature"
+        # Seam dedupe keeps each chunk's polygons strictly within its owned station span
+        assert con.execute('SELECT COUNT(*) FROM "Step2_Reach_Span_Filtered"').fetchone()[0] == rep["n_chunks"]
+        assert con.execute('SELECT COUNT(*) FROM "Step3_HoleFilled_Channel_Polygons"').fetchone()[0] == rep["n_chunks"]
+    finally:
+        con.close()
+
+
+def test_multiyear_extract_banklines_preserves_intermediate_layers_seq_and_parallel(tmp_path, monkeypatch):
+    import json
+    import sqlite3
+    from concurrent.futures import ThreadPoolExecutor
+    from shapely.geometry import LineString, Polygon
+    from river_analysis import extraction as ext
+    from river_analysis.config import (
+        CoordinateSystemsConfig, DatumConfig, GeomorphicRegimeConfig,
+        RiverConfig, RiverMetaConfig, SpatialFiltersConfig, YearDefaultsConfig,
+    )
+
+    cl_path = tmp_path / "cl.geojson"
+    cl_path.write_text(
+        json.dumps({
+            "type": "FeatureCollection",
+            "features": [{
+                "type": "Feature",
+                "properties": {},
+                "geometry": {"type": "LineString", "coordinates": [[78.41, 29.98], [78.41, 30.08]]},
+            }],
+        }),
+        encoding="utf-8",
+    )
+    tiles_root = tmp_path / "local_tiles"
+    for yr in (2021, 2022):
+        ydir = tiles_root / str(yr)
+        ydir.mkdir(parents=True)
+        (ydir / f"t1_{yr}_nogee_polys.geojson").write_text(
+            json.dumps({
+                "type": "FeatureCollection",
+                "metadata": {"crs": "EPSG:32644", "res_m": 20.0},
+                "features": [{
+                    "type": "Feature",
+                    "properties": {"tile": "t1", "year": yr},
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [[[250000, 3320000], [250500, 3320000], [250500, 3332000], [250000, 3332000], [250000, 3320000]]],
+                    },
+                }],
+            }),
+            encoding="utf-8",
+        )
+
+    cfg = RiverConfig(
+        river=RiverMetaConfig(id="test_my", name="Test", basin="Test", flow_direction="N", expected_flow_vector=[0.0, 1.0], expected_flow_direction_deg=0.0),
+        datum=DatumConfig(centerline_geojson="cl.geojson", stations_500m_geojson="cl.geojson", dem_mosaic_vrt="", reference_ground_length_km=11.0, coordinate_systems=CoordinateSystemsConfig(4326, 3857, [32644])),
+        geomorphic_regimes=[GeomorphicRegimeConfig(name="r1", station_start_km=0.0, station_end_km=20.0, confinement_type="alluvial", corridor_half_width_m=500.0, max_braid_proximity_m=150.0, max_braid_gap_m=300.0, max_braid_dist_from_guide_m=450.0, macro_loop_departure_ceiling_m=400.0, closing_longitudinal_m=40.0, closing_lateral_m=20.0, max_island_area_m2=50_000.0, bridge_width_m=100.0, step2_max_prox_m=100.0, is_mountain_gorge=False)],
+        spatial_filters=SpatialFiltersConfig(max_transect_channel_width_m=1000.0, min_channel_clearance_m=20.0, water_density_threshold=0.15),
+        year_defaults=YearDefaultsConfig(season_start_mm_dd="07-01", season_end_mm_dd="10-15", max_cloud_cover_pct=50.0, default_sensor="SENTINEL_2", adaptive_otsu_rails=[-0.15, 0.2]),
+        repo_root=str(tmp_path),
+    )
+
+    def _fake_slice(**kwargs):
+        g = kwargs["guide_slice"]
+        c0, c1 = g.coords[0], g.coords[-1]
+        p = Polygon([(c0[0] - 50, c0[1]), (c0[0] + 50, c0[1]), (c1[0] + 50, c1[1]), (c1[0] - 50, c1[1])])
+        lb = LineString([(c0[0] - 50, c0[1]), (c1[0] - 50, c1[1])])
+        rb = LineString([(c0[0] + 50, c0[1]), (c1[0] + 50, c1[1])])
+        return {
+            "polygon": p,
+            "step5_poly": p,
+            "left_bank": lb,
+            "right_bank": rb,
+            "centerline": g,
+            "step1_polys": [p],
+            "s2_polys": [p],
+            "step3_polys": [p],
+            "step4_poly": p,
+            "step4_barrier": None,
+            "step6_left_bank": lb,
+            "step6_right_bank": rb,
+            "step6_centerline": g,
+            "step7_left_bank": lb,
+            "step7_right_bank": rb,
+            "step8_left_bank": lb,
+            "step8_right_bank": rb,
+        }
+
+    monkeypatch.setattr(ext, "_run_9step_slice", _fake_slice)
+    monkeypatch.setattr(
+        "river_analysis._orchestrator.make_process_pool",
+        lambda max_workers, max_tasks_per_child=None: ThreadPoolExecutor(max_workers=max(1, int(max_workers))),
+    )
+
+    expected_layers = [l for l in ext.INTERMEDIATE_STEP_LAYERS if l != "Step4b_Topographic_Barrier"]
+    for label, par_yrs in (("seq", 1), ("par", 2)):
+        out_p = tmp_path / f"multi_{label}.gpkg"
+        res = ext.extract_banklines(
+            river_config=cfg,
+            source_mode="local_tiles",
+            start_year=2021,
+            end_year=2022,
+            tiles_dir=str(tiles_root),
+            out_path=str(out_p),
+            use_dem_barrier=False,
+            write_intermediate_layers=True,
+            parallel_years=par_yrs,
+            corridor_chunk_km=100.0,
+        )
+        assert all("intermediate_layers" not in res.qa_reports[y] for y in (2021, 2022))
+        con = sqlite3.connect(str(out_p))
+        try:
+            tables = {str(r[0]) for r in con.execute("SELECT table_name FROM gpkg_contents").fetchall()}
+            assert set(expected_layers).issubset(tables), f"{label} missing {set(expected_layers) - tables}"
+            for lname in expected_layers:
+                yrs_present = {int(r[0]) for r in con.execute(f'SELECT DISTINCT Year FROM "{lname}"').fetchall()}
+                assert yrs_present == {2021, 2022}, f"{label}/{lname} had years {yrs_present}"
+        finally:
+            con.close()
+
+
+
 
 
 
