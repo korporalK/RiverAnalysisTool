@@ -352,10 +352,15 @@ def _check_overwrite_output(paths: Sequence[Optional[str]]) -> None:
             )
 
 
-def _resolve_parallel_workers(explicit_cores: Optional[int], default_workers: int = 8) -> int:
+def _resolve_parallel_workers(
+    explicit_cores: Optional[int],
+    default_workers: Optional[int] = 8,
+) -> Optional[int]:
     """
     Resolves worker count from explicit tool `parallel_cores` or ArcGIS Pro's
     `arcpy.env.parallelProcessingFactor` when `parallel_cores` is auto (-1 / None).
+    Returns `default_workers` (which may be `None` for hardware auto-sizing)
+    when neither explicit cores nor `parallelProcessingFactor` is set.
     """
     if explicit_cores is not None and int(explicit_cores) >= 1:
         return int(explicit_cores)
@@ -2111,6 +2116,18 @@ class RiverBodyExtractor(object):
         )
         p_export_yaml.filter.list = ["yaml", "yml"]
 
+        p_auto_cal = arcpy.Parameter(
+            displayName="Auto-Discover Optimal Geomorphic Regimes",
+            name="auto_calibrate_regimes",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="River Configuration (Optional)",
+        )
+        p_auto_cal.filter.type = "ValueList"
+        p_auto_cal.filter.list = ["auto", "always", "off"]
+        p_auto_cal.value = "auto"
+
         # --- Advanced Options (collapsed by default) ---
         p_show_adv = arcpy.Parameter(
             displayName="Show Advanced Options",
@@ -2460,6 +2477,7 @@ class RiverBodyExtractor(object):
             p_excl_polys,
             p_min_clear,
             p_export_yaml,
+            p_auto_cal,
             p_show_adv,
             p_infill,
             p_buffer,
@@ -2743,7 +2761,29 @@ class RiverBodyExtractor(object):
         out_cl = _param_text(pm.get("out_centerline")) or "Annual_Centerlines"
         save_monthly = bool(pm["save_monthly"].value) if pm["save_monthly"].value is not None else True
         parallel_cores = int(pm["parallel_cores"].value) if pm["parallel_cores"].value is not None else -1
-        resolved_workers = _resolve_parallel_workers(parallel_cores, default_workers=8)
+        explicit_workers = _resolve_parallel_workers(parallel_cores, default_workers=None)
+        n_years_req = max(1, int(end_year) - int(start_year) + 1)
+        if explicit_workers is None:
+            worker_opt_kwargs: Dict[str, Any] = {
+                "max_tile_workers": None,
+                "max_chunk_workers": None,
+                "parallel_years": None,
+            }
+            worker_summary = "auto (hardware-aware)"
+        elif explicit_workers == 1:
+            worker_opt_kwargs = {
+                "max_tile_workers": 1,
+                "max_chunk_workers": 1,
+                "parallel_years": 1,
+            }
+            worker_summary = "1"
+        else:
+            worker_opt_kwargs = {
+                "max_chunk_workers": None,
+                "parallel_years": min(int(explicit_workers), n_years_req),
+            }
+            worker_summary = str(explicit_workers)
+        fallback_jobs = int(explicit_workers) if explicit_workers is not None else 8
         raster_storage_mode = _param_text(pm.get("raster_storage_mode")) or "full"
         raw_chunk_km = pm["corridor_chunk_km"].value if "corridor_chunk_km" in pm else 1000.0
         corridor_chunk_km = (
@@ -2767,6 +2807,7 @@ class RiverBodyExtractor(object):
         raw_min_clear = pm["min_channel_clearance_m"].value if "min_channel_clearance_m" in pm else None
         min_channel_clearance_m = float(raw_min_clear) if raw_min_clear is not None and str(raw_min_clear).strip() != "" else None
         export_config_yaml = _param_text(pm.get("export_config_yaml")) or None
+        auto_calibrate_regimes = _param_text(pm.get("auto_calibrate_regimes")) or "auto"
 
         _check_overwrite_output(
             [
@@ -2795,7 +2836,7 @@ class RiverBodyExtractor(object):
                 "source_mode": source_mode,
                 "years": f"{start_year}-{end_year}",
                 "out_gdb": out_gdb,
-                "max_workers": resolved_workers,
+                "max_workers": worker_summary,
             },
         ):
             ra = _try_import_river_analysis()
@@ -2814,7 +2855,7 @@ class RiverBodyExtractor(object):
                     credentials_file=_param_text(pm["credentials_json_file"]) or None,
                 )
                 arcpy.AddMessage(
-                    f"Extraction mode: {extraction_mode} | Output container: {out_gdb} | Workers: {resolved_workers} | Credentials summary: {creds_cfg.redacted_dict()}"
+                    f"Extraction mode: {extraction_mode} | Output container: {out_gdb} | Workers: {worker_summary} | Credentials summary: {creds_cfg.redacted_dict()}"
                 )
                 ext_opt_kwargs = _filter_supported_kwargs(
                     extract_banklines,
@@ -2837,6 +2878,8 @@ class RiverBodyExtractor(object):
                         "exclusion_polygons": exclusion_polygons,
                         "min_channel_clearance_m": min_channel_clearance_m,
                         "export_config_yaml": export_config_yaml,
+                        "auto_calibrate_regimes": auto_calibrate_regimes,
+                        **worker_opt_kwargs,
                     },
                 )
                 result = extract_banklines(
@@ -2862,7 +2905,7 @@ class RiverBodyExtractor(object):
                     enable_landsat_infill=enable_infill,
                     water_index_method=water_index_method,
                     credentials=creds_cfg,
-                    max_workers=resolved_workers,
+                    max_workers=explicit_workers,
                     write_intermediate_layers=save_monthly,
                     **ext_opt_kwargs,
                 )
@@ -2909,7 +2952,7 @@ class RiverBodyExtractor(object):
                 out_left_bank=out_lb,
                 out_right_bank=out_rb,
                 save_monthly=save_monthly,
-                n_jobs=resolved_workers,
+                n_jobs=fallback_jobs,
                 dem_path=dem_path,
                 use_dem_barrier=use_dem_barrier,
                 barrier_relief_m=barrier_relief_m,

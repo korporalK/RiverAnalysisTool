@@ -1207,3 +1207,60 @@ def test_every_valuelist_option_and_local_imagery_formats_documented_in_xml(
     assert "Direct Download (Copernicus CDSE + USGS M2M)" in img_src_dref
 
 
+def test_river_body_extractor_forwards_hardware_auto_and_env_workers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """Verifies parallel_cores=-1 forwards None (auto) when parallelProcessingFactor is unset, and 1 when '0'."""
+    mock_arcpy = _install_mock_arcpy(monkeypatch)
+    pyt = _load_pyt()
+    tool = pyt.RiverBodyExtractor()
+    params = tool.getParameterInfo()
+    pm = {p.name: p for p in params}
+    pm["in_guide_polyline"].value = "guide_utm43n.shp"
+    pm["out_gdb"].value = str(tmp_path / "out.gpkg")
+    pm["start_year"].value = 2018
+    pm["end_year"].value = 2020
+    pm["parallel_cores"].value = -1
+
+    captured: Dict[str, Any] = {}
+
+    class _FakeCreds:
+        def redacted_dict(self) -> Dict[str, Any]:
+            return {"status": "ok"}
+
+    class _FakeCredsCls:
+        @classmethod
+        def resolve(cls, **kwargs: Any) -> _FakeCreds:
+            return _FakeCreds()
+
+    def _fake_extract(**kwargs: Any) -> Any:
+        captured.update(kwargs)
+        return types.SimpleNamespace(left_count=1, right_count=1, years_extracted=[2018, 2019, 2020])
+
+    ra_pkg = types.ModuleType("river_analysis")
+    ra_creds = types.ModuleType("river_analysis.credentials")
+    ra_creds.CredentialsConfig = _FakeCredsCls
+    ra_ext = types.ModuleType("river_analysis.extraction")
+    ra_ext.extract_banklines = _fake_extract
+    monkeypatch.setitem(sys.modules, "river_analysis", ra_pkg)
+    monkeypatch.setitem(sys.modules, "river_analysis.credentials", ra_creds)
+    monkeypatch.setitem(sys.modules, "river_analysis.extraction", ra_ext)
+
+    mock_arcpy.env.parallelProcessingFactor = None
+    captured.clear()
+    tool.execute(params, None)
+    assert captured["max_workers"] is None
+    assert captured["max_tile_workers"] is None
+    assert captured["max_chunk_workers"] is None
+    assert captured["parallel_years"] is None
+
+    mock_arcpy.env.parallelProcessingFactor = "0"
+    captured.clear()
+    tool.execute(params, None)
+    assert captured["max_workers"] == 1
+    assert captured["max_tile_workers"] == 1
+    assert captured["max_chunk_workers"] == 1
+    assert captured["parallel_years"] == 1
+
+
+

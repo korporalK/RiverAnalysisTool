@@ -847,19 +847,68 @@ def generate_right_bank_baseline(
         p_b2 = substring(boundary, 0.0, d_end)
         path_b = LineString(list(p_b1.coords) + list(p_b2.coords))
 
-    mid_dist = ref_line.length * 0.5
-    eps_mid = min(10.0, ref_line.length * 0.01)
-    p_mid = ref_line.interpolate(mid_dist)
-    p_before = ref_line.interpolate(max(0.0, mid_dist - eps_mid))
-    p_after = ref_line.interpolate(min(ref_line.length, mid_dist + eps_mid))
-    dx, dy = p_after.x - p_before.x, p_after.y - p_before.y
-    length = math.hypot(dx, dy) or 1.0
-    nx, ny = dy / length, -dx / length
-    probe = Point(p_mid.x + offset_m * nx, p_mid.y + offset_m * ny)
+    def _orient_start_to_end(pth: LineString) -> LineString:
+        if Point(pth.coords[0]).distance(p_start_flank) > Point(pth.coords[-1]).distance(p_start_flank):
+            return shapely.reverse(pth)
+        return pth
 
-    chosen = path_a if path_a.distance(probe) < path_b.distance(probe) else path_b
-    if Point(chosen.coords[0]).distance(p_start_flank) > Point(chosen.coords[-1]).distance(p_start_flank):
-        chosen = shapely.reverse(chosen)
+    cand_a = _orient_start_to_end(path_a)
+    cand_b = _orient_start_to_end(path_b)
+
+    ref_r_probe = ref_line.simplify(max(0.5, float(offset_m) * 0.05))
+    ref_l_probe = ref_lb.simplify(max(0.5, float(offset_m) * 0.05)) if ref_lb is not None else None
+
+    def _flank_right_score(pth: LineString) -> Tuple[float, float]:
+        """Score how consistently `pth` (upstream->downstream) stays on the right outer flank."""
+        if pth.length <= 1e-6:
+            return (-1.0, -1e9)
+        eps_t = min(max(1.0, float(offset_m) * 0.25), pth.length * 0.02)
+        pos_r = 0
+        pos_l = 0
+        n_valid = 0
+        crosses_r: List[float] = []
+        for frac in np.linspace(0.1, 0.9, 21):
+            d = float(pth.length) * float(frac)
+            pt = pth.interpolate(d)
+            p1 = pth.interpolate(max(0.0, d - eps_t))
+            p2 = pth.interpolate(min(pth.length, d + eps_t))
+            vx, vy = p2.x - p1.x, p2.y - p1.y
+            vn = math.hypot(vx, vy)
+            if vn <= 1e-9:
+                continue
+            tx_i, ty_i = vx / vn, vy / vn
+            _, qr = nearest_points(pt, ref_r_probe)
+            cr = tx_i * (qr.y - pt.y) - ty_i * (qr.x - pt.x)
+            crosses_r.append(cr)
+            if cr > 0.0:
+                pos_r += 1
+            if ref_l_probe is not None:
+                _, ql = nearest_points(pt, ref_l_probe)
+                if (tx_i * (ql.y - pt.y) - ty_i * (ql.x - pt.x)) > 0.0:
+                    pos_l += 1
+            n_valid += 1
+        if n_valid == 0:
+            return (-1.0, -1e9)
+        frac_score = float(pos_r) / n_valid + (float(pos_l) / n_valid if ref_l_probe is not None else 0.0)
+        return (frac_score, float(np.median(crosses_r)))
+
+    score_a = _flank_right_score(cand_a)
+    score_b = _flank_right_score(cand_b)
+    if abs(score_a[0] - score_b[0]) > 1e-6:
+        chosen = cand_a if score_a[0] > score_b[0] else cand_b
+    elif abs(score_a[1] - score_b[1]) > 1e-6:
+        chosen = cand_a if score_a[1] > score_b[1] else cand_b
+    else:
+        mid_dist = ref_line.length * 0.5
+        eps_mid = min(10.0, ref_line.length * 0.01)
+        p_mid = ref_line.interpolate(mid_dist)
+        p_before = ref_line.interpolate(max(0.0, mid_dist - eps_mid))
+        p_after = ref_line.interpolate(min(ref_line.length, mid_dist + eps_mid))
+        dx, dy = p_after.x - p_before.x, p_after.y - p_before.y
+        length = math.hypot(dx, dy) or 1.0
+        nx, ny = dy / length, -dx / length
+        probe = Point(p_mid.x + offset_m * nx, p_mid.y + offset_m * ny)
+        chosen = cand_a if cand_a.distance(probe) < cand_b.distance(probe) else cand_b
 
     filtered_pts = [chosen.coords[0]]
     for k in range(1, len(chosen.coords) - 1):
@@ -901,6 +950,36 @@ def _extract_intersection_points(geom_a: LineString, geom_b: LineString) -> List
     return []
 
 
+def _chunk_linestrings_with_owner(
+    lines: Sequence[LineString],
+    max_verts: int = 64,
+) -> Tuple[List[LineString], List[int]]:
+    """
+    Splits multi-thousand-vertex `LineString`s into vertex-bounded chunks while
+    recording each chunk's source line index. Preserves exact segments with tight
+    bounding boxes so `STRtree` rejects non-local reaches instead of scanning
+    entire mega-river polylines on every transect query.
+    """
+    chunks: List[LineString] = []
+    owners: List[int] = []
+    step = max(2, int(max_verts) - 1)
+    for owner_idx, g in enumerate(lines):
+        if g is None or g.is_empty:
+            continue
+        coords = list(g.coords)
+        n = len(coords)
+        if n <= max_verts:
+            chunks.append(g)
+            owners.append(owner_idx)
+        else:
+            for start in range(0, n - 1, step):
+                seg_coords = coords[start : start + max_verts]
+                if len(seg_coords) >= 2:
+                    chunks.append(LineString(seg_coords))
+                    owners.append(owner_idx)
+    return chunks, owners
+
+
 def generate_non_crossing_transects(
     baseline: LineString,
     left_vl: Optional[VectorLayer],
@@ -920,8 +999,19 @@ def generate_non_crossing_transects(
     macro_smooth = max(0.0, float(smoothing_dist_m))
     orientation_line = _to_single_line(smooth_polyline_gaussian(baseline, macro_smooth)) if macro_smooth > 0 else baseline
 
-    all_lb = [_to_single_line(g) for g in left_vl.geometries if g is not None and not g.is_empty] if left_vl else []
-    lb_tree = STRtree(all_lb) if all_lb else None
+    span_bank_lines: List[LineString] = []
+    for vl_src in (left_vl, right_vl):
+        if vl_src is None:
+            continue
+        for g in vl_src.geometries:
+            if g is None or g.is_empty:
+                continue
+            if isinstance(g, MultiLineString):
+                span_bank_lines.extend(p for p in g.geoms if not p.is_empty)
+            else:
+                span_bank_lines.append(_to_single_line(g))
+    span_chunks, _ = _chunk_linestrings_with_owner(span_bank_lines)
+    span_tree = STRtree(span_chunks) if span_chunks else None
 
     candidates: Dict[int, LineString] = {}
     tid = 1
@@ -942,17 +1032,17 @@ def generate_non_crossing_transects(
         tip = Point(pt.x + max_test_len * math.cos(perp_rad), pt.y + max_test_len * math.sin(perp_rad))
         test_ray = LineString([pt, tip])
 
-        farthest_lb_dist = 0.0
-        if lb_tree is not None:
-            for idx in lb_tree.query(test_ray):
-                lb_g = all_lb[int(idx)]
-                if not test_ray.disjoint(lb_g):
-                    for hit_pt in _extract_intersection_points(test_ray, lb_g):
+        farthest_bank_dist = 0.0
+        if span_tree is not None:
+            for idx in span_tree.query(test_ray):
+                chunk_g = span_chunks[int(idx)]
+                if not test_ray.disjoint(chunk_g):
+                    for hit_pt in _extract_intersection_points(test_ray, chunk_g):
                         d_hit = float(test_ray.project(hit_pt))
-                        if d_hit > farthest_lb_dist:
-                            farthest_lb_dist = d_hit
+                        if d_hit > farthest_bank_dist:
+                            farthest_bank_dist = d_hit
 
-        actual_len = (farthest_lb_dist + extend_margin) if farthest_lb_dist > 0.0 else float(default_length_m)
+        actual_len = (farthest_bank_dist + extend_margin) if farthest_bank_dist > 0.0 else float(default_length_m)
         end_pt = Point(pt.x + actual_len * math.cos(perp_rad), pt.y + actual_len * math.sin(perp_rad))
         candidates[tid] = LineString([pt, end_pt])
         tid += 1
@@ -984,14 +1074,21 @@ def generate_non_crossing_transects(
         if not bank_lines:
             return dates_set, []
 
-        b_tree = STRtree(bank_lines)
+        chunks, owners = _chunk_linestrings_with_owner(bank_lines)
+        b_tree = STRtree(chunks)
         hits: List[Dict[str, Any]] = []
         for cand_tid, t_geom in candidates.items():
+            seen_per_bank: Dict[int, List[Tuple[float, float]]] = defaultdict(list)
             for b_idx in b_tree.query(t_geom):
-                bi = int(b_idx)
-                bg = bank_lines[bi]
-                if t_geom.intersects(bg):
-                    for pt in _extract_intersection_points(t_geom, bg):
+                ci = int(b_idx)
+                cg = chunks[ci]
+                if t_geom.intersects(cg):
+                    bi = owners[ci]
+                    prev_pts = seen_per_bank[bi]
+                    for pt in _extract_intersection_points(t_geom, cg):
+                        if any(abs(pt.x - px) < 1e-6 and abs(pt.y - py) < 1e-6 for px, py in prev_pts):
+                            continue
+                        prev_pts.append((pt.x, pt.y))
                         hits.append({
                             "TransectID": cand_tid,
                             "Bank_Side": side_label,

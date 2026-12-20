@@ -16,6 +16,7 @@ from typing import Optional, Tuple, Union
 import click
 
 from river_analysis._logging import configure_logging, run_preflight_checks
+from river_analysis._resources import parse_auto_int
 from river_analysis.change import analyze_bank_change, calculate_custom_period_change
 from river_analysis.credentials import CredentialsConfig
 from river_analysis.dynamics import classify_channel_dynamics
@@ -210,6 +211,42 @@ def main(log_level: str = "INFO", log_file: Optional[str] = None) -> None:
     default=None,
     help="Optional output path (.yaml) to save the resolved River Configuration for reproducibility.",
 )
+@click.option(
+    "--auto-calibrate-regimes",
+    default="auto",
+    show_default=True,
+    type=click.Choice(["auto", "always", "off"], case_sensitive=False),
+    help="Auto-discover optimal geomorphic regimes from corridor imagery/DEM ('auto', 'always', or 'off').",
+)
+@click.option(
+    "--parallel-years",
+    default="auto",
+    show_default=True,
+    help="Max parallel year processes ('auto' or positive integer).",
+)
+@click.option(
+    "--chunk-workers",
+    default="auto",
+    show_default=True,
+    help="Max parallel chunk subprocesses per year ('auto' or positive integer).",
+)
+@click.option(
+    "--tile-workers",
+    default="auto",
+    show_default=True,
+    help="Parallel tile workers per year process ('auto' or positive integer).",
+)
+@click.option(
+    "--workers",
+    default="auto",
+    show_default=True,
+    help="Parallel raster band/vectorize workers ('auto' or positive integer).",
+)
+@click.option(
+    "--dem-barrier-cache",
+    default=None,
+    help="Optional directory to cache static DEM valley-wall barrier polygons across multi-year runs.",
+)
 @click.option("--credentials-file", default=None, help="Optional path to api_credentials.json (only needed for CDSE/USGS M2M or optional Planetary Computer key).")
 def cmd_extract(
     guide: Optional[str],
@@ -242,9 +279,22 @@ def cmd_extract(
     exclusion_polygons: Optional[str],
     min_channel_clearance_m: Optional[float],
     export_config_yaml: Optional[str],
+    auto_calibrate_regimes: str,
+    parallel_years: str,
+    chunk_workers: str,
+    tile_workers: str,
+    workers: str,
+    dem_barrier_cache: Optional[str],
     credentials_file: Optional[str],
 ) -> None:
     creds = CredentialsConfig.resolve(credentials_file=credentials_file)
+    try:
+        par_years_val = parse_auto_int(parallel_years)
+        chunk_workers_val = parse_auto_int(chunk_workers)
+        tile_workers_val = parse_auto_int(tile_workers)
+        band_workers_val = parse_auto_int(workers)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc)) from exc
     eff_chunk_km = None if corridor_chunk_km is None or float(corridor_chunk_km) <= 0.0 else float(corridor_chunk_km)
     if str(resolution_m).strip().lower() == "adaptive":
         res_arg: Union[float, str] = "adaptive"
@@ -287,6 +337,12 @@ def cmd_extract(
         exclusion_polygons=exclusion_polygons,
         min_channel_clearance_m=min_channel_clearance_m,
         export_config_yaml=export_config_yaml,
+        auto_calibrate_regimes=str(auto_calibrate_regimes).lower(),
+        parallel_years=par_years_val,
+        max_chunk_workers=chunk_workers_val,
+        max_tile_workers=tile_workers_val,
+        max_workers=band_workers_val,
+        barrier_cache_dir=dem_barrier_cache,
         credentials=creds,
     )
     payload = {
