@@ -16,6 +16,8 @@ import math
 import os
 import re
 import shutil
+import tempfile
+import uuid
 import warnings
 import zipfile
 from dataclasses import dataclass
@@ -205,13 +207,75 @@ def _coerce_pyproj_crs(crs: Union[None, int, str, pyproj.CRS, osr.SpatialReferen
     return pyproj.CRS.from_user_input(s)
 
 
+_ARCGIS_PROJ_FALLBACK_DIR = r"C:\Program Files\ArcGIS\Pro\Resources\pedata\gdaldata"
+_PROJ_ENV_LOCKED_FALLBACK = False
+
+
+def _ensure_compatible_proj_data() -> Optional[str]:
+    """
+    On Windows environments where GDAL >= 3.10 coexists with an older ``proj.db``
+    (e.g. PostGIS or conda ``DATABASE.LAYOUT.VERSION.MINOR = 2``), auto-switches
+    ``PROJ_DATA``/``PROJ_LIB`` to ArcGIS Pro's ``pedata\\gdaldata`` directory if present.
+    """
+    global _PROJ_ENV_LOCKED_FALLBACK
+    if _PROJ_ENV_LOCKED_FALLBACK and os.path.isdir(_ARCGIS_PROJ_FALLBACK_DIR):
+        os.environ["PROJ_DATA"] = _ARCGIS_PROJ_FALLBACK_DIR
+        os.environ["PROJ_LIB"] = _ARCGIS_PROJ_FALLBACK_DIR
+        return _ARCGIS_PROJ_FALLBACK_DIR
+
+    try:
+        test_srs = osr.SpatialReference()
+        err = test_srs.ImportFromEPSG(4326)
+        if err == 0 and test_srs.ExportToWkt():
+            return None
+    except Exception:
+        pass
+
+    if os.path.isdir(_ARCGIS_PROJ_FALLBACK_DIR):
+        try:
+            os.environ["PROJ_DATA"] = _ARCGIS_PROJ_FALLBACK_DIR
+            os.environ["PROJ_LIB"] = _ARCGIS_PROJ_FALLBACK_DIR
+            try:
+                osr.SetPROJSearchPaths([_ARCGIS_PROJ_FALLBACK_DIR])
+            except Exception:
+                pass
+            _PROJ_ENV_LOCKED_FALLBACK = True
+            return _ARCGIS_PROJ_FALLBACK_DIR
+        except Exception:
+            pass
+    return None
+
+
 def _pyproj_to_osr(crs: pyproj.CRS) -> osr.SpatialReference:
     srs = osr.SpatialReference()
     epsg = crs.to_epsg()
-    if epsg:
-        srs.ImportFromEPSG(int(epsg))
-    else:
-        srs.ImportFromWkt(crs.to_wkt())
+
+    def _import_into(target_srs: osr.SpatialReference) -> None:
+        if epsg:
+            rc = target_srs.ImportFromEPSG(int(epsg))
+            if rc != 0:
+                target_srs.ImportFromWkt(crs.to_wkt())
+        else:
+            target_srs.ImportFromWkt(crs.to_wkt())
+
+    try:
+        _import_into(srs)
+    except RuntimeError as exc:
+        msg = str(exc)
+        if "DATABASE.LAYOUT.VERSION" in msg or "proj.db" in msg.lower():
+            fallback = _ensure_compatible_proj_data()
+            if fallback is not None:
+                srs = osr.SpatialReference()
+                try:
+                    _import_into(srs)
+                except RuntimeError:
+                    srs = osr.SpatialReference()
+                    srs.ImportFromWkt(crs.to_wkt())
+            else:
+                srs = osr.SpatialReference()
+                srs.ImportFromWkt(crs.to_wkt())
+        else:
+            raise
     srs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
     return srs
 
@@ -403,6 +467,37 @@ def _infer_ogr_geom_type(geoms: Sequence[Optional[BaseGeometry]], geom_type: Opt
 def _coerce_ogr_geometry(shp: Optional[BaseGeometry], target_wkb: int) -> Optional[ogr.Geometry]:
     if shp is None or shp.is_empty:
         return None
+    if isinstance(shp, GeometryCollection):
+        if target_wkb in (ogr.wkbPolygon, ogr.wkbMultiPolygon, ogr.wkbPolygon25D, ogr.wkbMultiPolygon25D):
+            poly_parts: List[Polygon] = []
+            for sub in shp.geoms:
+                if isinstance(sub, Polygon) and not sub.is_empty:
+                    poly_parts.append(sub)
+                elif isinstance(sub, MultiPolygon):
+                    poly_parts.extend(p for p in sub.geoms if not p.is_empty)
+            if not poly_parts:
+                return None
+            shp = MultiPolygon(poly_parts)
+        elif target_wkb in (ogr.wkbLineString, ogr.wkbMultiLineString, ogr.wkbLineString25D, ogr.wkbMultiLineString25D):
+            line_parts: List[LineString] = []
+            for sub in shp.geoms:
+                if isinstance(sub, LineString) and not sub.is_empty:
+                    line_parts.append(sub)
+                elif isinstance(sub, MultiLineString):
+                    line_parts.extend(l for l in sub.geoms if not l.is_empty)
+            if not line_parts:
+                return None
+            shp = MultiLineString(line_parts)
+        elif target_wkb in (ogr.wkbPoint, ogr.wkbMultiPoint, ogr.wkbPoint25D, ogr.wkbMultiPoint25D):
+            pt_parts: List[Point] = []
+            for sub in shp.geoms:
+                if isinstance(sub, Point) and not sub.is_empty:
+                    pt_parts.append(sub)
+                elif isinstance(sub, MultiPoint):
+                    pt_parts.extend(p for p in sub.geoms if not p.is_empty)
+            if not pt_parts:
+                return None
+            shp = pt_parts[0] if (target_wkb in (ogr.wkbPoint, ogr.wkbPoint25D) and len(pt_parts) == 1) else MultiPoint(pt_parts)
     if target_wkb in (ogr.wkbMultiLineString, ogr.wkbMultiLineString25D) and isinstance(shp, LineString):
         shp = MultiLineString([shp])
     elif target_wkb in (ogr.wkbMultiPolygon, ogr.wkbMultiPolygon25D) and isinstance(shp, Polygon):
@@ -413,20 +508,68 @@ def _coerce_ogr_geometry(shp: Optional[BaseGeometry], target_wkb: int) -> Option
 
 
 def _infer_ogr_field_type(values: Sequence[Any]) -> int:
-    non_null = [v for v in values if v is not None and not (isinstance(v, float) and math.isnan(v))]
-    if not non_null:
+    has_non_null = False
+    all_bool = True
+    all_int = True
+    any_big_int = False
+    all_num = True
+    all_date = True
+    for v in values:
+        if v is None or (isinstance(v, (float, np.floating)) and math.isnan(float(v))):
+            continue
+        has_non_null = True
+        if isinstance(v, bool):
+            all_int = False
+            all_date = False
+        elif isinstance(v, (int, np.integer)):
+            all_bool = False
+            all_date = False
+            if abs(int(v)) > 2_000_000_000:
+                any_big_int = True
+        elif isinstance(v, (float, np.floating)):
+            all_bool = False
+            all_int = False
+            all_date = False
+        elif isinstance(v, (datetime.datetime, datetime.date)):
+            all_bool = False
+            all_int = False
+            all_num = False
+        else:
+            return ogr.OFTString
+    if not has_non_null:
         return ogr.OFTString
-    if all(isinstance(v, bool) for v in non_null):
+    if all_bool:
         return ogr.OFTInteger
-    if all(isinstance(v, (int, np.integer)) and not isinstance(v, bool) for v in non_null):
-        if any(abs(int(v)) > 2_000_000_000 for v in non_null):
-            return ogr.OFTInteger64
-        return ogr.OFTInteger
-    if all(isinstance(v, (int, float, np.integer, np.floating)) and not isinstance(v, bool) for v in non_null):
+    if all_int:
+        return ogr.OFTInteger64 if any_big_int else ogr.OFTInteger
+    if all_num:
         return ogr.OFTReal
-    if all(isinstance(v, (datetime.datetime, datetime.date)) for v in non_null):
+    if all_date:
         return ogr.OFTDateTime
     return ogr.OFTString
+
+
+def validate_field_count_for_format(target_path: str, total_fields: int, context: str = "") -> None:
+    """
+    Validates that `total_fields` fits safely within the target vector format's
+    attribute-column limit before creating or replacing any layer.
+    """
+    _, _, driver_name = split_vector_target(target_path)
+    ctx_prefix = f"[{context}] " if context else ""
+    if driver_name == "GPKG" and total_fields > 1950:
+        raise ValueError(
+            f"{ctx_prefix}Output requires {total_fields} attribute columns, exceeding the safe "
+            "GeoPackage/SQLite limit (1950 columns; hard limit 2000). "
+            "Switch period_mode to 'Consecutive' or pass a smaller 'Custom' list of period_combinations "
+            "(or use FileGDB .gdb / FlatGeobuf .fgb for wide tables)."
+        )
+    if driver_name == "ESRI Shapefile" and total_fields > 250:
+        raise ValueError(
+            f"{ctx_prefix}Output requires {total_fields} attribute columns, exceeding the safe "
+            "ESRI Shapefile DBF limit (250 columns; hard limit 255). "
+            "Switch period_mode to 'Consecutive' or pass a smaller 'Custom' list of period_combinations, "
+            "or write to GeoPackage (.gpkg) / FileGDB (.gdb)."
+        )
 
 
 _SINGLE_FILE_WRITABLE_DRIVERS = (
@@ -452,23 +595,25 @@ def _resolve_writable_ogr_driver(driver_name: str):
     return None
 
 
+def _remove_single_file_dataset(path: str, driver_name: str) -> None:
+    if driver_name == "ESRI Shapefile":
+        stem = os.path.splitext(path)[0]
+        for ext in (".shp", ".shx", ".dbf", ".prj", ".cpg", ".sbn", ".sbx", ".shp.xml"):
+            if os.path.exists(stem + ext):
+                os.remove(stem + ext)
+    elif os.path.isdir(path):
+        shutil.rmtree(path)
+    elif os.path.exists(path):
+        os.remove(path)
+
+
 def _ensure_container(container: str, driver_name: str, overwrite: bool = True) -> None:
     parent = os.path.dirname(os.path.abspath(container))
     if parent:
         os.makedirs(parent, exist_ok=True)
     if driver_name in _SINGLE_FILE_WRITABLE_DRIVERS:
-        if os.path.exists(container):
-            if not overwrite:
-                raise FileExistsError(f"Output file already exists: {container}")
-            if driver_name == "ESRI Shapefile":
-                stem = os.path.splitext(container)[0]
-                for ext in (".shp", ".shx", ".dbf", ".prj", ".cpg", ".sbn", ".sbx", ".shp.xml"):
-                    if os.path.exists(stem + ext):
-                        os.remove(stem + ext)
-            elif os.path.isdir(container):
-                shutil.rmtree(container)
-            else:
-                os.remove(container)
+        if os.path.exists(container) and not overwrite:
+            raise FileExistsError(f"Output file already exists: {container}")
         return
 
     if not os.path.exists(container):
@@ -479,6 +624,104 @@ def _ensure_container(container: str, driver_name: str, overwrite: bool = True) 
         if ds is None:
             raise RuntimeError(f"Failed to create {driver_name} container: {container}")
         ds = None
+
+
+def _write_layer_contents(
+    ds: Any,
+    layer_name: str,
+    geom_list: Sequence[Optional[BaseGeometry]],
+    rec_list: Sequence[Dict[str, Any]],
+    all_fields: Sequence[str],
+    srs: osr.SpatialReference,
+    target_wkb: int,
+    driver_name: str,
+    field_types: Optional[Dict[str, str]],
+) -> None:
+    create_opts = ["OVERWRITE=YES"] if driver_name == "GPKG" else []
+    lyr = ds.CreateLayer(
+        layer_name,
+        srs=srs if target_wkb != ogr.wkbNone else None,
+        geom_type=target_wkb,
+        options=create_opts,
+    )
+    if lyr is None:
+        raise RuntimeError(f"Failed to create layer {layer_name!r}")
+
+    type_map = {
+        "TEXT": ogr.OFTString,
+        "STRING": ogr.OFTString,
+        "DOUBLE": ogr.OFTReal,
+        "FLOAT": ogr.OFTReal,
+        "REAL": ogr.OFTReal,
+        "LONG": ogr.OFTInteger64,
+        "INTEGER64": ogr.OFTInteger64,
+        "SHORT": ogr.OFTInteger,
+        "INTEGER": ogr.OFTInteger,
+        "DATE": ogr.OFTDateTime,
+        "DATETIME": ogr.OFTDateTime,
+    }
+
+    actual_field_names: Dict[str, str] = {}
+    for fn in all_fields:
+        if field_types and fn in field_types:
+            oft = type_map.get(field_types[fn].upper(), ogr.OFTString)
+        else:
+            oft = _infer_ogr_field_type([r.get(fn) for r in rec_list])
+        fd = ogr.FieldDefn(fn, oft)
+        if oft == ogr.OFTString:
+            fd.SetWidth(255)
+        rc = lyr.CreateField(fd)
+        if rc != 0:
+            raise RuntimeError(f"Failed to add field {fn!r} to layer {layer_name!r}")
+        defn = lyr.GetLayerDefn()
+        actual_field_names[fn] = defn.GetFieldDefn(defn.GetFieldCount() - 1).GetName()
+
+    defn = lyr.GetLayerDefn()
+    # Precompute field indices once outside the row loop
+    field_idx_pairs: List[Tuple[str, int]] = []
+    for fn in all_fields:
+        idx = defn.GetFieldIndex(actual_field_names[fn])
+        if idx >= 0:
+            field_idx_pairs.append((fn, idx))
+
+    tx_started = False
+    try:
+        if lyr.StartTransaction() == 0:
+            tx_started = True
+    except Exception:
+        tx_started = False
+
+    try:
+        for shp, rec in zip(geom_list, rec_list):
+            feat = ogr.Feature(defn)
+            if target_wkb != ogr.wkbNone and shp is not None and not shp.is_empty:
+                og = _coerce_ogr_geometry(shp, target_wkb)
+                if og is not None:
+                    feat.SetGeometry(og)
+            for fn, idx in field_idx_pairs:
+                val = rec.get(fn)
+                if val is None or (isinstance(val, (float, np.floating)) and not math.isfinite(float(val))):
+                    continue
+                if isinstance(val, (datetime.datetime, datetime.date)):
+                    feat.SetField(idx, val.isoformat())
+                elif isinstance(val, (np.integer, bool)):
+                    feat.SetField(idx, int(val))
+                elif isinstance(val, np.floating):
+                    feat.SetField(idx, float(val))
+                else:
+                    feat.SetField(idx, val)
+            lyr.CreateFeature(feat)
+            feat = None
+        if tx_started:
+            lyr.CommitTransaction()
+        lyr.SyncToDisk()
+    except Exception:
+        if tx_started:
+            try:
+                lyr.RollbackTransaction()
+            except Exception:
+                pass
+        raise
 
 
 def write_vector(
@@ -494,7 +737,9 @@ def write_vector(
     """
     Writes geometries and attribute records to `.gpkg`, `.gdb`, `.sqlite`,
     `.shp`, `.geojson`, `.fgb`, `.kml`, `.parquet`, `.gml`, `.gpx`, `.tab`, or `.dxf`.
-    Returns the normalized output path (including `/layer` for multi-layer containers).
+    Uses atomic temporary-layer / staging writes so a failed write never destroys
+    an existing input layer. Returns the normalized output path (including `/layer`
+    for multi-layer containers).
     """
     if isinstance(geometries, VectorLayer):
         vl = geometries
@@ -504,6 +749,7 @@ def write_vector(
         geom_type = geom_type or vl.geom_type
     elif isinstance(geometries, pd.DataFrame):
         df = geometries
+        df_crs = getattr(df, "crs", None)
         if "geometry" in df.columns:
             geom_list = list(df["geometry"])
             rec_df = df.drop(columns=["geometry"])
@@ -511,7 +757,7 @@ def write_vector(
             geom_list = [None] * len(df)
             rec_df = df
         rec_list = rec_df.to_dict(orient="records")
-        crs_obj = _coerce_pyproj_crs(crs)
+        crs_obj = _coerce_pyproj_crs(crs if crs is not None else df_crs)
     else:
         geom_list = list(geometries)
         rec_list = list(records) if records is not None else [{} for _ in geom_list]
@@ -524,7 +770,31 @@ def write_vector(
     if driver_name in _MULTI_LAYER_CONTAINERS and not lyr_name:
         lyr_name = "layer"
 
-    # KML/GeoJSON/GPX require WGS84 geographic coordinates per specification
+    # Collect all field names in deterministic insertion order
+    all_fields: List[str] = []
+    seen_fields = set()
+    for rec in rec_list:
+        for k in rec.keys():
+            if k in ("OBJECTID", "FID", "Shape_Length", "Shape_Area", "geometry"):
+                continue
+            if k not in seen_fields:
+                seen_fields.add(k)
+                all_fields.append(k)
+
+    # Validate attribute column count before touching disk
+    validate_field_count_for_format(path, len(all_fields), context="write_vector")
+
+    if driver_name == "ESRI Shapefile":
+        long_fields = [fn for fn in all_fields if len(fn) > 10]
+        if long_fields:
+            warnings.warn(
+                f"ESRI Shapefile truncates attribute names > 10 characters ({long_fields[:5]}); "
+                "consider GeoPackage (.gpkg), FileGDB (.gdb), or FlatGeobuf (.fgb) for full field names.",
+                UserWarning,
+                stacklevel=2,
+            )
+
+    # KML requires WGS84 geographic coordinates per specification
     if driver_name == "KML" and crs_obj.to_epsg() != 4326:
         geom_list = reproject_geometries(geom_list, crs_obj, pyproj.CRS("EPSG:4326"))
         crs_obj = pyproj.CRS("EPSG:4326")
@@ -537,109 +807,106 @@ def write_vector(
         drv = _resolve_writable_ogr_driver(driver_name)
         if drv is None:
             raise RuntimeError(f"GDAL/OGR driver not available in this environment: {driver_name}")
-        ds = drv.CreateDataSource(container)
-        if ds is None:
-            raise RuntimeError(f"Failed to create {driver_name} datasource: {container}")
-    else:
-        ds = _open_ogr_ds(container, driver_name, update=True)
+        parent_dir = os.path.dirname(os.path.abspath(container)) or "."
+        base_name = os.path.basename(container)
+        stem, ext = os.path.splitext(base_name)
+        stage_dir = tempfile.mkdtemp(prefix=f"._ra_stage_{stem}_", dir=parent_dir)
+        stage_path = os.path.join(stage_dir, base_name)
+        try:
+            ds = drv.CreateDataSource(stage_path)
+            if ds is None:
+                raise RuntimeError(f"Failed to create staged {driver_name} datasource: {stage_path}")
+            try:
+                _write_layer_contents(
+                    ds, lyr_name or stem or "layer", geom_list, rec_list,
+                    all_fields, srs, target_wkb, driver_name, field_types,
+                )
+            finally:
+                ds = None
 
+            if os.path.exists(container):
+                _remove_single_file_dataset(container, driver_name)
+
+            if driver_name == "ESRI Shapefile":
+                stage_stem = os.path.splitext(stage_path)[0]
+                target_stem = os.path.splitext(container)[0]
+                for side_ext in (".shp", ".shx", ".dbf", ".prj", ".cpg", ".sbn", ".sbx", ".shp.xml"):
+                    src_p = stage_stem + side_ext
+                    if os.path.exists(src_p):
+                        shutil.move(src_p, target_stem + side_ext)
+            else:
+                shutil.move(stage_path, container)
+        finally:
+            if os.path.isdir(stage_dir):
+                shutil.rmtree(stage_dir, ignore_errors=True)
+        logger.debug("Wrote %d features to %s (layer=%r)", len(geom_list), container, lyr_name)
+        return container
+
+    # Atomic temp-layer replacement for multi-layer containers (GPKG, OpenFileGDB, SQLite)
+    ds = _open_ogr_ds(container, driver_name, update=True)
+    target_layer_name = lyr_name or "layer"
+    temp_layer_name: Optional[str] = None
     try:
-        if driver_name in _MULTI_LAYER_CONTAINERS and lyr_name:
-            existing = ds.GetLayerByName(lyr_name)
-            if existing is not None:
-                if not overwrite:
-                    raise FileExistsError(f"Layer '{lyr_name}' already exists in {container}")
+        existing = ds.GetLayerByName(target_layer_name)
+        if existing is not None and not overwrite:
+            raise FileExistsError(f"Layer '{target_layer_name}' already exists in {container}")
+
+        if existing is None:
+            _write_layer_contents(
+                ds, target_layer_name, geom_list, rec_list,
+                all_fields, srs, target_wkb, driver_name, field_types,
+            )
+        else:
+            temp_layer_name = f"__ra_tmp_{uuid.uuid4().hex[:10]}"
+            try:
+                _write_layer_contents(
+                    ds, temp_layer_name, geom_list, rec_list,
+                    all_fields, srs, target_wkb, driver_name, field_types,
+                )
+            except Exception:
+                # Roll back only the staging layer; original layer remains intact!
                 for idx in range(ds.GetLayerCount()):
-                    if ds.GetLayerByIndex(idx).GetName() == lyr_name:
+                    if ds.GetLayerByIndex(idx).GetName() == temp_layer_name:
+                        try:
+                            ds.DeleteLayer(idx)
+                        except Exception:
+                            pass
+                        break
+                raise
+
+            # Staging layer succeeded — now replace original layer safely
+            for idx in range(ds.GetLayerCount()):
+                if ds.GetLayerByIndex(idx).GetName() == target_layer_name:
+                    ds.DeleteLayer(idx)
+                    break
+
+            copied = ds.CopyLayer(ds.GetLayerByName(temp_layer_name), target_layer_name, options=["OVERWRITE=YES"] if driver_name == "GPKG" else [])
+            if copied is None:
+                # Attempt fallback rewrite into target_layer_name from memory before dropping temp
+                _write_layer_contents(
+                    ds, target_layer_name, geom_list, rec_list,
+                    all_fields, srs, target_wkb, driver_name, field_types,
+                )
+            copied = None
+            for idx in range(ds.GetLayerCount()):
+                if ds.GetLayerByIndex(idx).GetName() == temp_layer_name:
+                    ds.DeleteLayer(idx)
+                    break
+            temp_layer_name = None
+
+        logger.debug("Wrote %d features to %s (layer=%r)", len(geom_list), container, target_layer_name)
+    finally:
+        if temp_layer_name is not None and ds is not None:
+            try:
+                for idx in range(ds.GetLayerCount()):
+                    if ds.GetLayerByIndex(idx).GetName() == temp_layer_name:
                         ds.DeleteLayer(idx)
                         break
-
-        create_opts = ["OVERWRITE=YES"] if driver_name == "GPKG" else []
-        lyr = ds.CreateLayer(lyr_name or "layer", srs=srs if target_wkb != ogr.wkbNone else None, geom_type=target_wkb, options=create_opts)
-        if lyr is None:
-            raise RuntimeError(f"Failed to create layer {lyr_name!r} in {container}")
-
-        # Collect all field names in deterministic insertion order
-        all_fields: List[str] = []
-        seen_fields = set()
-        for rec in rec_list:
-            for k in rec.keys():
-                if k in ("OBJECTID", "FID", "Shape_Length", "Shape_Area", "geometry"):
-                    continue
-                if k not in seen_fields:
-                    seen_fields.add(k)
-                    all_fields.append(k)
-
-        if driver_name == "ESRI Shapefile":
-            long_fields = [fn for fn in all_fields if len(fn) > 10]
-            if long_fields:
-                warnings.warn(
-                    f"ESRI Shapefile truncates attribute names > 10 characters ({long_fields[:5]}); "
-                    "consider GeoPackage (.gpkg), FileGDB (.gdb), or FlatGeobuf (.fgb) for full field names.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-
-        type_map = {
-            "TEXT": ogr.OFTString,
-            "STRING": ogr.OFTString,
-            "DOUBLE": ogr.OFTReal,
-            "FLOAT": ogr.OFTReal,
-            "REAL": ogr.OFTReal,
-            "LONG": ogr.OFTInteger64,
-            "INTEGER64": ogr.OFTInteger64,
-            "SHORT": ogr.OFTInteger,
-            "INTEGER": ogr.OFTInteger,
-            "DATE": ogr.OFTDateTime,
-            "DATETIME": ogr.OFTDateTime,
-        }
-
-        actual_field_names: Dict[str, str] = {}
-        for fn in all_fields:
-            if field_types and fn in field_types:
-                oft = type_map.get(field_types[fn].upper(), ogr.OFTString)
-            else:
-                oft = _infer_ogr_field_type([r.get(fn) for r in rec_list])
-            fd = ogr.FieldDefn(fn, oft)
-            if oft == ogr.OFTString:
-                fd.SetWidth(255)
-            lyr.CreateField(fd)
-            defn = lyr.GetLayerDefn()
-            actual_field_names[fn] = defn.GetFieldDefn(defn.GetFieldCount() - 1).GetName()
-
-        defn = lyr.GetLayerDefn()
-        for shp, rec in zip(geom_list, rec_list):
-            feat = ogr.Feature(defn)
-            if target_wkb != ogr.wkbNone and shp is not None and not shp.is_empty:
-                og = _coerce_ogr_geometry(shp, target_wkb)
-                if og is not None:
-                    feat.SetGeometry(og)
-            for fn in all_fields:
-                val = rec.get(fn)
-                if val is None or (isinstance(val, (float, np.floating)) and not math.isfinite(float(val))):
-                    continue
-                out_fn = actual_field_names[fn]
-                idx = feat.GetFieldIndex(out_fn)
-                if idx < 0:
-                    continue
-                if isinstance(val, (datetime.datetime, datetime.date)):
-                    feat.SetField(idx, val.isoformat())
-                elif isinstance(val, (np.integer, bool)):
-                    feat.SetField(idx, int(val))
-                elif isinstance(val, np.floating):
-                    feat.SetField(idx, float(val))
-                else:
-                    feat.SetField(idx, val)
-            lyr.CreateFeature(feat)
-            feat = None
-        lyr.SyncToDisk()
-        logger.debug("Wrote %d features to %s (layer=%r)", len(geom_list), container, lyr_name)
-    finally:
+            except Exception:
+                pass
         ds = None
 
-    if driver_name in _MULTI_LAYER_CONTAINERS and lyr_name:
-        return os.path.join(container, lyr_name)
-    return container
+    return os.path.join(container, target_layer_name)
 
 
 def read_table(path: str, layer: Optional[str] = None) -> pd.DataFrame:

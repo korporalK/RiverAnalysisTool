@@ -20,7 +20,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 import numpy as np
 import pyproj
 import shapely.ops
-from shapely.geometry import GeometryCollection, LineString, MultiPolygon, Polygon
+from shapely.geometry import GeometryCollection, LineString, MultiLineString, MultiPolygon, Polygon
 from shapely.geometry.base import BaseGeometry
 
 
@@ -69,7 +69,11 @@ def resolve_corridor_metric_crs(
 
     min_lon, min_lat, max_lon, max_lat = [float(v) for v in guide_wgs84.bounds]
     lon_span = max(0.0, max_lon - min_lon)
-    mid_pt = guide_wgs84.interpolate(0.5, normalized=True) if hasattr(guide_wgs84, "interpolate") else guide_wgs84.centroid
+    mid_pt = (
+        guide_wgs84.interpolate(0.5, normalized=True)
+        if isinstance(guide_wgs84, (LineString, MultiLineString))
+        else guide_wgs84.centroid
+    )
     lon_c, lat_c = float(mid_pt.x), float(mid_pt.y)
     _, central_epsg = DynamicUTMTransformer.get_zone_and_epsg(lon_c, lat_c)
 
@@ -230,6 +234,94 @@ def compute_polygon_utm_area_m2(
         pg_utm = utm.project_geometry_to_local_utm(pg, float(lon_c), float(lat_c))
         total_m2 += float(pg_utm.area)
     return total_m2
+
+
+def compute_local_scale_factors(
+    geoms: Sequence[Optional[BaseGeometry]],
+    crs: Optional[Union[int, str, pyproj.CRS]],
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Compute per-geometry local projection distortion factors ``(linear_k, areal_k)``
+    at each geometry centroid using ``pyproj.Proj(crs).get_factors(lon, lat)``.
+
+    For projected CRSs, ``linear_k = sqrt(meridional_scale * parallel_scale)``
+    and ``areal_k = areal_scale`` so raw projected lengths/widths should be divided
+    by ``linear_k`` and raw projected areas divided by ``areal_k`` to recover true
+    ellipsoidal metric values. Returns arrays of ``1.0`` when the CRS is geographic,
+    missing, unsupported, or yields non-finite factors.
+    """
+    n = len(geoms)
+    linear_k = np.ones(n, dtype=np.float64)
+    areal_k = np.ones(n, dtype=np.float64)
+    if n == 0 or crs is None:
+        return linear_k, areal_k
+
+    try:
+        crs_obj = crs if isinstance(crs, pyproj.CRS) else pyproj.CRS.from_user_input(crs)
+    except Exception:
+        return linear_k, areal_k
+
+    if not crs_obj.is_projected:
+        return linear_k, areal_k
+
+    try:
+        proj = pyproj.Proj(crs_obj)
+        to_wgs = pyproj.Transformer.from_crs(crs_obj, pyproj.CRS("EPSG:4326"), always_xy=True)
+    except Exception:
+        return linear_k, areal_k
+
+    xs = np.full(n, np.nan, dtype=np.float64)
+    ys = np.full(n, np.nan, dtype=np.float64)
+    valid = np.zeros(n, dtype=bool)
+    for i, g in enumerate(geoms):
+        if g is None or g.is_empty:
+            continue
+        try:
+            c = g.centroid
+            cx, cy = float(c.x), float(c.y)
+            if math.isfinite(cx) and math.isfinite(cy):
+                xs[i] = cx
+                ys[i] = cy
+                valid[i] = True
+        except Exception:
+            continue
+
+    if not np.any(valid):
+        return linear_k, areal_k
+
+    try:
+        xv = xs[valid]
+        yv = ys[valid]
+        if xv.size == 1:
+            lon0, lat0 = to_wgs.transform(float(xv[0]), float(yv[0]))
+            lons_arr = np.array([lon0], dtype=np.float64)
+            lats_arr = np.array([lat0], dtype=np.float64)
+        else:
+            lons, lats = to_wgs.transform(xv.tolist(), yv.tolist())
+            lons_arr = np.asarray(lons, dtype=np.float64)
+            lats_arr = np.asarray(lats, dtype=np.float64)
+        fin_ll = np.isfinite(lons_arr) & np.isfinite(lats_arr)
+        valid_idx = np.flatnonzero(valid)
+        if np.any(fin_ll):
+            sub_idx = valid_idx[fin_ll]
+            ll_lon = lons_arr[fin_ll]
+            ll_lat = lats_arr[fin_ll]
+            if ll_lon.size == 1:
+                factors = proj.get_factors(float(ll_lon[0]), float(ll_lat[0]))
+            else:
+                factors = proj.get_factors(ll_lon.tolist(), ll_lat.tolist())
+            mer = np.atleast_1d(np.asarray(factors.meridional_scale, dtype=np.float64))
+            par = np.atleast_1d(np.asarray(factors.parallel_scale, dtype=np.float64))
+            ar = np.atleast_1d(np.asarray(factors.areal_scale, dtype=np.float64))
+            prod = mer * par
+            lk = np.where(np.isfinite(prod) & (prod > 1e-6), np.sqrt(np.maximum(prod, 1e-12)), 1.0)
+            ak = np.where(np.isfinite(ar) & (ar > 1e-6), ar, 1.0)
+            linear_k[sub_idx] = lk
+            areal_k[sub_idx] = ak
+    except Exception:
+        return np.ones(n, dtype=np.float64), np.ones(n, dtype=np.float64)
+
+    return linear_k, areal_k
 
 
 class DynamicUTMTransformer:

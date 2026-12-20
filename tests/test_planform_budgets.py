@@ -1,0 +1,133 @@
+# -*- coding: utf-8 -*-
+"""Unit tests for Tool 2.5 (river_analysis.planform): polygon budgets & braiding."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pyproj
+import pytest
+from shapely.geometry import LineString, Polygon
+
+from river_analysis import PlanformBudgetResult, analyze_planform_budget
+from river_analysis.crs import compute_local_scale_factors
+from river_analysis.io import read_vector, write_vector
+
+
+def test_planform_shifting_rectangle_with_island_hole_exact_math(tmp_path: Path) -> None:
+    """
+    Synthetic 1000 m x 200 m channel shifting right by 50 m over 2 years (with a 200 m x 50 m
+    mid-channel island hole in epoch 1 and shifted island in epoch 2).
+    """
+    crs = "EPSG:32645"  # Centered at x=500,000 (k ~ 0.9996)
+    x0 = 500000.0
+    y0 = 2700000.0
+
+    # Epoch 1 (2020): outer [x0, x0+200] x [y0, y0+1000], island [x0+75, x0+125] x [y0+400, y0+600]
+    ext1 = [(x0, y0), (x0 + 200, y0), (x0 + 200, y0 + 1000), (x0, y0 + 1000)]
+    hole1 = [(x0 + 75, y0 + 400), (x0 + 125, y0 + 400), (x0 + 125, y0 + 600), (x0 + 75, y0 + 600)]
+    p1 = Polygon(ext1, holes=[hole1])
+
+    # Epoch 2 (2022): shifted +50 m in X (outer [x0+50, x0+250], no island -> single thread)
+    ext2 = [(x0 + 50, y0), (x0 + 250, y0), (x0 + 250, y0 + 1000), (x0 + 50, y0 + 1000)]
+    p2 = Polygon(ext2)
+
+    poly_gpkg = tmp_path / "river.gpkg"
+    cl_gpkg = tmp_path / "cl.gpkg"
+    write_vector(
+        str(poly_gpkg),
+        [p1, p2],
+        [{"Date": "2020-01-01"}, {"Date": "2022-01-01"}],
+        crs=crs,
+        layer="polys",
+    )
+    write_vector(
+        str(cl_gpkg),
+        [
+            LineString([(x0 + 100, y0), (x0 + 100, y0 + 1000)]),
+            LineString([(x0 + 150, y0), (x0 + 150, y0 + 1000)]),
+        ],
+        [{"Date": "2020-01-01"}, {"Date": "2022-01-01"}],
+        crs=crs,
+        layer="cl",
+    )
+
+    out_chg = tmp_path / "change.gpkg"
+    out_csv = tmp_path / "budget.csv"
+    res = analyze_planform_budget(
+        river_polygons=str(poly_gpkg),
+        centerlines=str(cl_gpkg),
+        polygons_layer="polys",
+        centerlines_layer="cl",
+        date_field="Date",
+        period_mode="Consecutive",
+        out_change_polygons=str(out_chg),
+        out_csv_path=str(out_csv),
+        lod_m=15.0,
+    )
+    assert isinstance(res, PlanformBudgetResult)
+    assert out_csv.exists()
+    chg_vl = read_vector(str(out_chg))
+    assert {r["Change_Class"] for r in chg_vl.records} == {"Erosion", "Accretion", "Unchanged"}
+
+    ep = res.epoch_metrics_df.set_index("Epoch")
+    # Account for exact UTM central meridian scale factor (~0.9996 linear, ~0.9992 areal)
+    lk, ak = compute_local_scale_factors([p1], pyproj.CRS.from_user_input(crs))
+    exp_env_km2 = 0.200 / float(ak[0])
+    exp_isl_km2 = 0.010 / float(ak[0])
+    exp_wet1_km2 = 0.190 / float(ak[0])
+    exp_len_km = 1.000 / float(lk[0])
+
+    assert ep.loc["2020", "Envelope_Area_km2"] == pytest.approx(exp_env_km2, rel=1e-3)
+    assert ep.loc["2020", "Island_Area_km2"] == pytest.approx(exp_isl_km2, rel=1e-3)
+    assert ep.loc["2020", "Wetted_Water_Area_km2"] == pytest.approx(exp_wet1_km2, rel=1e-3)
+    assert ep.loc["2020", "Island_Count"] == 1
+    assert ep.loc["2020", "Island_Area_Fraction"] == pytest.approx(0.05, rel=1e-3)
+    assert ep.loc["2020", "Reach_Length_km"] == pytest.approx(exp_len_km, rel=1e-3)
+    assert ep.loc["2020", "Mean_Bank_to_Bank_Width_m"] == pytest.approx(200.0 / float(lk[0]), rel=1e-3)
+    assert ep.loc["2020", "Mean_Effective_Width_m"] == pytest.approx(190.0 / float(lk[0]), rel=1e-3)
+    # 2020 has an island across ~20% of reach -> BI > 1.0; 2022 has no island -> BI == 1.0
+    assert ep.loc["2020", "Braiding_Intensity_Index"] > 1.1
+    assert ep.loc["2022", "Braiding_Intensity_Index"] == pytest.approx(1.0, abs=1e-6)
+
+    b = res.period_budgets_df.iloc[0]
+    # Erosion = right 50m strip (0.050 km2) + vanished island (0.010 km2) = 0.060 km2 (scaled)
+    # Accretion = left 50m strip (0.050 km2)
+    # Unchanged = 0.140 km2
+    assert b["Erosion_Area_km2"] == pytest.approx(0.060 / float(ak[0]), rel=1e-3)
+    assert b["Accretion_Area_km2"] == pytest.approx(0.050 / float(ak[0]), rel=1e-3)
+    assert b["Unchanged_Area_km2"] == pytest.approx(0.140 / float(ak[0]), rel=1e-3)
+    assert b["Gross_Reworking_Area_km2"] == pytest.approx(b["Erosion_Area_km2"] + b["Accretion_Area_km2"], rel=1e-9)
+    assert b["Net_Area_Change_km2"] == pytest.approx(b["Erosion_Area_km2"] - b["Accretion_Area_km2"], rel=1e-9)
+    assert b["Channel_Turnover_Rate_per_yr"] > 0.0
+    assert b["Mean_Lateral_Mobility_m_yr"] > 0.0
+
+
+def test_planform_lod_sliver_filtering_and_local_areal_k(tmp_path: Path) -> None:
+    """Sub-LoD 10 m sliver disappears under lod_m=15 m; off-meridian custom TM areal_k removes area inflation."""
+    tm_crs = pyproj.CRS.from_proj4(
+        "+proj=tmerc +lat_0=29.20357 +lon_0=94.121565 +k=0.9998 +x_0=500000 +y_0=0 +datum=WGS84 +units=m +no_defs"
+    )
+    tf = pyproj.Transformer.from_crs("EPSG:4326", tm_crs, always_xy=True).transform
+    cx, cy = tf(82.44, 30.20)  # Far west where areal_k ~ 1.0313
+
+    # 1000 x 200 rectangle shifting by only 10 m (< lod_m=15 m)
+    p1 = Polygon([(cx, cy), (cx + 200, cy), (cx + 200, cy + 1000), (cx, cy + 1000)])
+    p2 = Polygon([(cx + 10, cy), (cx + 210, cy), (cx + 210, cy + 1000), (cx + 10, cy + 1000)])
+    _, ak = compute_local_scale_factors([p1], tm_crs)
+    assert ak[0] > 1.03
+
+    gpkg = tmp_path / "tm_sliver.gpkg"
+    write_vector(
+        str(gpkg),
+        [p1, p2],
+        [{"Date": "2020-01-01"}, {"Date": "2022-01-01"}],
+        crs=tm_crs,
+        layer="polys",
+    )
+    res = analyze_planform_budget(str(gpkg), polygons_layer="polys", lod_m=15.0)
+    b = res.period_budgets_df.iloc[0]
+    raw_ero_km2 = 0.010
+    assert b["Erosion_Area_km2"] < raw_ero_km2 * 0.98  # corrected down by areal_k > 1.03
+    assert b["Erosion_Area_km2"] == pytest.approx(raw_ero_km2 / float(ak[0]), rel=1e-3)
+    assert b["LoD_Filtered_Erosion_km2"] == pytest.approx(0.0, abs=1e-9)
+    assert b["LoD_Filtered_Accretion_km2"] == pytest.approx(0.0, abs=1e-9)

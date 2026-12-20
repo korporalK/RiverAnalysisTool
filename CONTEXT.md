@@ -76,6 +76,18 @@ _Avoid_: Land cover change, erosion class
 Projected future Left/Right Banklines, Medial Centerlines, and Channel Polygons for a target horizon predicted via coupled Centerline + Log-Width ($C \pm W/2$) dynamics.
 _Avoid_: Uncoupled bank extrapolation
 
-**Setback Corridor**:
-The calibrated anisotropic uncertainty envelope (68% and 95% confidence bounds) enclosing future channel migration risk zones.
-_Avoid_: Uniform buffer, static hazard band
+**Setback Corridor / Indicative Migration Corridor**:
+The calibrated anisotropic uncertainty envelope (68% and 95% Prediction Interval (`PI`) bounds) enclosing screen-level future channel migration risk zones; requires hydraulic, geotechnical, and embankment review before engineering or regulatory setback design.
+_Avoid_: Uniform buffer, static hazard band, guaranteed setback
+
+**Local Scale Correction (`Scale_Correction_k`)**:
+The exact local linear projection scale factor computed via `pyproj.Proj.get_factors()` at each transect/feature centroid and used to correct planar distances, widths, radii, and rates (with areal factor `k_area` for Tool 2.5 polygon budgets).
+_Avoid_: Constant `0.9996`, unscaled planar distance
+
+**Planform Budget (Tool 2.5)**:
+A polygon-first mass-balance summary of wetted river channel area, enclosed island area, island-excluded effective width (Yamazaki et al., 2014), braiding intensity, erosion/accretion/reworked area, lateral mobility, and annual turnover rate with `lod_m` morphological-opening sliver filtering.
+_Avoid_: Single-transect erosion extrapolation
+
+**Skill Score vs Zero-Change Persistence**:
+Out-of-sample forecast skill computed relative to the null `Zero-Change Persistence` baseline ($1 - \mathrm{MSE}_{\text{model}} / \mathrm{MSE}_{\text{zero}}$); positive values indicate improvement over assuming no net future migration.
+_Avoid_: Unbenchmarked RMSE, random-split R²

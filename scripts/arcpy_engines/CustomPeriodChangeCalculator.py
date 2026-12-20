@@ -261,8 +261,34 @@ def _to_date_only(val):
         return val.date()
     if isinstance(val, datetime.date):
         return val
-    date_string = str(val).split(" ")[0].strip().strip("'\"")
-    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%m/%d/%Y", "%d/%m/%Y", "%Y"):
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        fv = float(val)
+        if math.isfinite(fv) and fv.is_integer() and 1900 <= int(fv) <= 2150:
+            return datetime.date(int(fv), 1, 1)
+        return None
+    raw_str = str(val).strip().strip("'\"")
+    if not raw_str:
+        return None
+    import re as _re
+    date_string = _re.split(r"[T ]+(?=\d{2}:\d{2})", raw_str, maxsplit=1)[0].strip()
+    if date_string.endswith("Z"):
+        date_string = date_string[:-1].strip()
+    if not date_string:
+        return None
+    for fmt in (
+        "%Y-%m-%d",
+        "%d/%m/%Y",
+        "%Y/%m/%d",
+        "%m/%d/%Y",
+        "%d-%m-%Y",
+        "%Y%m%d",
+        "%d-%b-%Y",
+        "%d %b %Y",
+        "%b %d, %Y",
+        "%B %d, %Y",
+        "%d %B %Y",
+        "%Y",
+    ):
         try:
             return datetime.datetime.strptime(date_string, fmt).date()
         except ValueError:

@@ -26,10 +26,13 @@ if _SRC_DIR not in sys.path and os.path.isdir(_SRC_DIR):
     sys.path.insert(0, _SRC_DIR)
 
 from river_analysis.reporting import (  # noqa: E402
+    _build_dynamic_censor_caps,
     _discover_period_labels,
     _discover_width_columns,
+    _safe_int_year,
     _select_primary_period,
     compute_distribution_metrics,
+    load_forecast_diagnostics,
 )
 
 
@@ -135,7 +138,12 @@ def generate_rates_and_widths_summary(df: pd.DataFrame, gdb_path: str, csv_dir: 
             p_lbl = c[len("Migration_"):-2].replace("_", "-")
             rate_specs.append((c, f"Net Centerline Migration ({p_lbl})", "Channel Evolution", "m"))
 
-    rows = [compute_distribution_metrics(df[col], col, lbl, cat, u) for col, lbl, cat, u in rate_specs if col in df.columns]
+    dyn_caps = _build_dynamic_censor_caps(df)
+    rows = [
+        compute_distribution_metrics(df[col], col, lbl, cat, u, censor_caps=dyn_caps)
+        for col, lbl, cat, u in rate_specs
+        if col in df.columns
+    ]
     df_res = pd.DataFrame(rows)
     fields_schema = [
         ("Metric_Field", "TEXT", "Field Name", 50),
@@ -153,6 +161,8 @@ def generate_rates_and_widths_summary(df: pd.DataFrame, gdb_path: str, csv_dir: 
         ("Range_Span", "DOUBLE", "Range Span"),
         ("Skewness", "DOUBLE", "Skewness"),
         ("Uncapped_Share_Pct", "DOUBLE", "Uncapped Share (%)"),
+        ("Mean_Abs", "DOUBLE", "Mean Absolute Value"),
+        ("P90_Abs", "DOUBLE", "90th Percentile Absolute Value"),
     ]
     _write_gdb_and_csv(df_res, "Summary_Stats_Historical_Rates_and_Widths", gdb_path, csv_dir, fields_schema)
     return df_res
@@ -161,7 +171,8 @@ def generate_rates_and_widths_summary(df: pd.DataFrame, gdb_path: str, csv_dir: 
 def generate_morphometrics_summary(df: pd.DataFrame, gdb_path: str, csv_dir: Optional[str] = None) -> pd.DataFrame:
     """Table 2: Bankline Morphometrics and Kinematics Summary."""
     morph_specs = [
-        ("Curv_Center_1_m", "Centerline Menger Curvature", "Planform Geometry", "1/m"),
+        ("Normal_Wetted_Width_m", "Orthogonal Normal Wetted Width", "Cross-Section", "m"),
+        ("Curv_Center_1_m", "Centerline Curvature (Smoothed)", "Planform Geometry", "1/m"),
         ("Radius_Rc_m", "Bend Radius of Curvature (Rc)", "Planform Geometry", "m"),
         ("Hickin_Rc_W", "Hickin-Nanson Ratio (Rc / W)", "Hydrodynamics", "dimensionless"),
         ("Curv_LB_1_m", "Left Bankline Curvature", "Planform Geometry", "1/m"),
@@ -176,15 +187,21 @@ def generate_morphometrics_summary(df: pd.DataFrame, gdb_path: str, csv_dir: Opt
         ("Asymmetry_Ratio", "Cross-Sectional Migration Asymmetry", "Cross-Section", "dimensionless"),
         ("Neck_Dist_m", "Meander Neck Chord Distance", "Cut-Off Hazard", "m"),
         ("Neck_Width_Ratio", "Meander Neck Width Ratio (D_neck / W)", "Cut-Off Hazard", "dimensionless"),
-        ("Disp_Volatility", "Historical Positional Volatility", "Kinematics", "m"),
+        ("Disp_Volatility", "Historical Velocity Volatility", "Kinematics", "m/yr"),
         ("Historical_LRR_R2", "Historical Trajectory Linearity (R2)", "Kinematics", "dimensionless"),
         ("Vel_C_m_yr", "Centerline Lateral Velocity", "Kinematics", "m/yr"),
         ("Accel_C_m_yr2", "Centerline Lateral Acceleration", "Kinematics", "m/yr2"),
         ("Vel_W_m_yr", "Channel Width Adjustment Rate", "Kinematics", "m/yr"),
         ("WLR_C_m_yr", "Weighted Centerline Migration Rate", "Kinematics", "m/yr"),
+        ("WLR_C_R2", "Weighted Centerline Linearity (R2)", "Kinematics", "dimensionless"),
         ("Scale_Correction_k", "Geodetic Metric Scale Factor", "Geodesy", "dimensionless"),
     ]
-    rows = [compute_distribution_metrics(df[col], col, lbl, cat, u) for col, lbl, cat, u in morph_specs if col in df.columns]
+    dyn_caps = _build_dynamic_censor_caps(df)
+    rows = [
+        compute_distribution_metrics(df[col], col, lbl, cat, u, censor_caps=dyn_caps)
+        for col, lbl, cat, u in morph_specs
+        if col in df.columns
+    ]
     df_res = pd.DataFrame(rows)
     fields_schema = [
         ("Metric_Field", "TEXT", "Field Name", 50),
@@ -208,35 +225,62 @@ def generate_morphometrics_summary(df: pd.DataFrame, gdb_path: str, csv_dir: Opt
 
 
 def generate_regimes_and_hazards_summary(df: pd.DataFrame, gdb_path: str, csv_dir: Optional[str] = None) -> pd.DataFrame:
-    """Table 3: Dynamically Discovered Geomorphic Regimes & Stability Hazards."""
+    """Table 3: Dynamically Discovered Geomorphic Regimes & Stability Hazards (groupby, NaN-safe)."""
     cols = list(df.columns)
     rows: List[Dict[str, Any]] = []
-    total_n = max(1, len(df))
+    total_n = len(df)
+    primary_period = _select_primary_period(cols)
+    class_cols = []
     for col in sorted(cols):
         if col.startswith("Stability_Hazard_"):
-            fam, p_lbl = "Bank Stability Hazard Index", col[len("Stability_Hazard_"):]
+            class_cols.append((col, "Bank Stability Hazard Index", col[len("Stability_Hazard_"):]))
         elif col.startswith("Fluvial_Regime_"):
-            fam, p_lbl = "Advanced Fluvial Regime", col[len("Fluvial_Regime_"):]
+            class_cols.append((col, "Advanced Fluvial Regime", col[len("Fluvial_Regime_"):]))
         elif col.startswith("Planform_Mech_"):
-            fam, p_lbl = "Planform Evolution Mechanism", col[len("Planform_Mech_"):]
-        else:
-            continue
+            class_cols.append((col, "Planform Evolution Mechanism", col[len("Planform_Mech_"):]))
+    if "Reach_Planform_Hint" in cols:
+        class_cols.append(("Reach_Planform_Hint", "Reach Planform Stratum", primary_period or "reach"))
+
+    for col, fam, p_lbl in class_cols:
         mig_col = f"Migration_{p_lbl}_m"
         wc_col = f"WidthChange_{p_lbl}_m"
-        for val, cnt in df[col].value_counts(dropna=True).items():
-            s_val = str(val).strip()
-            if not s_val:
-                continue
-            sub = df[df[col] == val]
+        has_mig = mig_col in df.columns
+        has_wc = wc_col in df.columns
+        has_rc = "Hickin_Rc_W" in df.columns
+        tmp = {"_cat": df[col]}
+        if has_mig:
+            m_num = pd.to_numeric(df[mig_col], errors="coerce")
+            tmp["_mig"] = m_num
+            tmp["_abs_mig"] = m_num.abs()
+        if has_wc:
+            tmp["_wc"] = pd.to_numeric(df[wc_col], errors="coerce")
+        if has_rc:
+            tmp["_rc"] = pd.to_numeric(df["Hickin_Rc_W"], errors="coerce")
+        gdf = pd.DataFrame(tmp)
+        gdf = gdf[gdf["_cat"].notna()]
+        if gdf.empty:
+            continue
+        gdf["_cat_str"] = gdf["_cat"].astype(str).str.strip()
+        gdf = gdf[gdf["_cat_str"] != ""]
+        if gdf.empty:
+            continue
+        grp = gdf.groupby("_cat_str", sort=True)
+        counts = grp.size()
+        mean_mig = grp["_mig"].mean() if has_mig else None
+        mean_abs = grp["_abs_mig"].mean() if has_mig else None
+        mean_wc = grp["_wc"].mean() if has_wc else None
+        mean_rc = grp["_rc"].mean() if has_rc else None
+        for s_val, cnt in counts.items():
             rows.append({
                 "Period": p_lbl.replace("_", "-"),
                 "Classification_Family": fam,
-                "Category_Value": s_val,
+                "Category_Value": str(s_val),
                 "Transect_Count": int(cnt),
-                "Percent_Share": round((int(cnt) / float(total_n)) * 100.0, 2),
-                "Mean_Migration_m": round(float(sub[mig_col].mean()), 2) if mig_col in sub.columns else 0.0,
-                "Mean_WidthChange_m": round(float(sub[wc_col].mean()), 2) if wc_col in sub.columns else 0.0,
-                "Mean_Hickin_Rc_W": round(float(sub["Hickin_Rc_W"].mean()), 2) if "Hickin_Rc_W" in sub.columns else 0.0,
+                "Percent_Share": round((int(cnt) / float(total_n)) * 100.0, 2) if total_n > 0 else np.nan,
+                "Mean_Migration_m": round(float(mean_mig[s_val]), 2) if (mean_mig is not None and pd.notna(mean_mig[s_val])) else np.nan,
+                "Mean_Abs_Migration_m": round(float(mean_abs[s_val]), 2) if (mean_abs is not None and pd.notna(mean_abs[s_val])) else np.nan,
+                "Mean_WidthChange_m": round(float(mean_wc[s_val]), 2) if (mean_wc is not None and pd.notna(mean_wc[s_val])) else np.nan,
+                "Mean_Hickin_Rc_W": round(float(mean_rc[s_val]), 2) if (mean_rc is not None and pd.notna(mean_rc[s_val])) else np.nan,
             })
 
     df_res = pd.DataFrame(rows)
@@ -247,6 +291,7 @@ def generate_regimes_and_hazards_summary(df: pd.DataFrame, gdb_path: str, csv_di
         ("Transect_Count", "LONG", "Number of Transects"),
         ("Percent_Share", "DOUBLE", "Reach Share (%)"),
         ("Mean_Migration_m", "DOUBLE", "Mean Migration (m)"),
+        ("Mean_Abs_Migration_m", "DOUBLE", "Mean Absolute Migration (m)"),
         ("Mean_WidthChange_m", "DOUBLE", "Mean Width Change (m)"),
         ("Mean_Hickin_Rc_W", "DOUBLE", "Mean Hickin-Nanson (Rc/W)"),
     ]
@@ -260,10 +305,13 @@ def generate_forecast_summary(
     *,
     forecast_result: Optional[Any] = None,
 ) -> pd.DataFrame:
-    """Table 4: Multi-Horizon Forecasting Projections Summary (no hardcoded Ghaghra values)."""
+    """Table 4: Multi-Horizon Forecasting Projections Summary (reads forecast_diagnostics.json when available)."""
     rows: List[Dict[str, Any]] = []
+    diag = load_forecast_diagnostics(gdb_path) or (load_forecast_diagnostics(csv_dir) if csv_dir else None)
     if forecast_result is not None and not getattr(forecast_result, "horizon_summary_df", pd.DataFrame()).empty:
         rows = forecast_result.horizon_summary_df.to_dict(orient="records")
+    elif diag and diag.get("horizon_summary_df"):
+        rows = list(diag["horizon_summary_df"])
     else:
         corridor_fc = os.path.join(gdb_path, "Forecast_Uncertainty_Corridors")
         poly_fc = os.path.join(gdb_path, "Forecast_River_Polygons")
@@ -273,18 +321,23 @@ def generate_forecast_summary(
                 for yr, hdt, rmse_v, buf_v, area_v, hz in cur:
                     if hz and "Cumulative" in str(hz):
                         continue
-                    corr_map[int(yr)] = {
-                        "Year": int(yr),
-                        "Horizon_dt": float(hdt or 0.0),
-                        "RMSE_m": float(rmse_v or 0.0),
-                        "Buf_95_m": float(buf_v or 0.0),
-                        "Corr_Area_sqkm": float(area_v or 0.0),
+                    iyr = _safe_int_year(yr)
+                    if iyr is None:
+                        continue
+                    corr_map[iyr] = {
+                        "Year": iyr,
+                        "Horizon_dt": float(hdt) if hdt is not None else np.nan,
+                        "RMSE_m": float(rmse_v) if rmse_v is not None else np.nan,
+                        "Buf_95_m": float(buf_v) if buf_v is not None else np.nan,
+                        "Corr_Area_sqkm": float(area_v) if area_v is not None else np.nan,
                     }
         poly_map: Dict[int, float] = {}
         if arcpy.Exists(poly_fc):
             with arcpy.da.SearchCursor(poly_fc, ["Year", "Area_sqkm"]) as cur:
                 for yr, a in cur:
-                    poly_map[int(yr)] = float(a or 0.0)
+                    iyr = _safe_int_year(yr)
+                    if iyr is not None and a is not None:
+                        poly_map[iyr] = float(a)
         for yr in sorted(set(corr_map.keys()) | set(poly_map.keys())):
             cm = corr_map.get(yr, {})
             rows.append({
@@ -295,9 +348,11 @@ def generate_forecast_summary(
                 "Mean_Shift_m": np.nan,
                 "Max_Shift_m": np.nan,
                 "Chan_Area_sqkm": round(poly_map[yr], 2) if yr in poly_map else np.nan,
-                "RMSE_m": round(cm["RMSE_m"], 1) if "RMSE_m" in cm else np.nan,
-                "Buf_95_m": round(cm["Buf_95_m"], 1) if "Buf_95_m" in cm else np.nan,
-                "Corr_Area_sqkm": round(cm["Corr_Area_sqkm"], 2) if "Corr_Area_sqkm" in cm else np.nan,
+                "RMSE_m": round(cm["RMSE_m"], 1) if ("RMSE_m" in cm and pd.notna(cm["RMSE_m"])) else np.nan,
+                "Buf_68_m": np.nan,
+                "Buf_95_m": round(cm["Buf_95_m"], 1) if ("Buf_95_m" in cm and pd.notna(cm["Buf_95_m"])) else np.nan,
+                "Corr_Area_sqkm": round(cm["Corr_Area_sqkm"], 2) if ("Corr_Area_sqkm" in cm and pd.notna(cm["Corr_Area_sqkm"])) else np.nan,
+                "Uncertainty_Method": "DISK",
             })
 
     df_res = pd.DataFrame(rows)
@@ -309,9 +364,11 @@ def generate_forecast_summary(
         ("Mean_Shift_m", "DOUBLE", "Mean Centerline Shift (m)"),
         ("Max_Shift_m", "DOUBLE", "Max Centerline Shift (m)"),
         ("Chan_Area_sqkm", "DOUBLE", "Wetted Channel Footprint (sq km)"),
-        ("RMSE_m", "DOUBLE", "Calibrated Model RMSE (m)"),
-        ("Buf_95_m", "DOUBLE", "95% CI Buffer Distance (m)"),
-        ("Corr_Area_sqkm", "DOUBLE", "Uncertainty Corridor Area (sq km)"),
+        ("RMSE_m", "DOUBLE", "Projected PI RMSE (m)"),
+        ("Buf_68_m", "DOUBLE", "68% PI Half-Width (m)"),
+        ("Buf_95_m", "DOUBLE", "95% PI Corridor Half-Width (m)"),
+        ("Corr_Area_sqkm", "DOUBLE", "Indicative Corridor Area (sq km)"),
+        ("Uncertainty_Method", "TEXT", "Uncertainty Method", 30),
     ]
     _write_gdb_and_csv(df_res, "Summary_Stats_Forecast_Projections", gdb_path, csv_dir, fields_schema)
     return df_res
@@ -410,16 +467,40 @@ def generate_master_executive_summary(
 
     if forecast_df is not None and not forecast_df.empty:
         for _, f_row in forecast_df.iterrows():
-            yr = int(f_row["Year"])
+            yr = _safe_int_year(f_row.get("Year"))
+            if yr is None:
+                continue
             if pd.notna(f_row.get("RMSE_m")):
                 master_rows.append({
                     "Tool_Source": "Tool 3.1: River Migration Forecaster",
-                    "Metric_Family": "Multi-Horizon Uncertainty",
-                    "Key_Indicator": f"Forecast Horizon RMSE ({yr})",
+                    "Metric_Family": "Multi-Horizon Forecast Uncertainty",
+                    "Key_Indicator": f"Forecast Horizon Projected RMSE ({yr})",
                     "Value_Mean_or_Total": round(float(f_row["RMSE_m"]), 2),
                     "Value_Std_Dev": None,
                     "Min_or_LowerBound": None,
-                    "Max_or_UpperBound": round(float(f_row["Buf_95_m"]), 2) if pd.notna(f_row.get("Buf_95_m")) else None,
+                    "Max_or_UpperBound": None,
+                    "Unit": "m",
+                })
+            if pd.notna(f_row.get("Buf_68_m")):
+                master_rows.append({
+                    "Tool_Source": "Tool 3.1: River Migration Forecaster",
+                    "Metric_Family": "Indicative Migration Corridor",
+                    "Key_Indicator": f"Forecast 68% PI Half-Width ({yr})",
+                    "Value_Mean_or_Total": round(float(f_row["Buf_68_m"]), 2),
+                    "Value_Std_Dev": None,
+                    "Min_or_LowerBound": None,
+                    "Max_or_UpperBound": None,
+                    "Unit": "m",
+                })
+            if pd.notna(f_row.get("Buf_95_m")):
+                master_rows.append({
+                    "Tool_Source": "Tool 3.1: River Migration Forecaster",
+                    "Metric_Family": "Indicative Migration Corridor",
+                    "Key_Indicator": f"Forecast 95% PI Corridor Half-Width ({yr})",
+                    "Value_Mean_or_Total": round(float(f_row["Buf_95_m"]), 2),
+                    "Value_Std_Dev": None,
+                    "Min_or_LowerBound": None,
+                    "Max_or_UpperBound": None,
                     "Unit": "m",
                 })
             if pd.notna(f_row.get("Chan_Area_sqkm")):
@@ -429,8 +510,19 @@ def generate_master_executive_summary(
                     "Key_Indicator": f"Predicted Wetted Channel Area ({yr})",
                     "Value_Mean_or_Total": round(float(f_row["Chan_Area_sqkm"]), 2),
                     "Value_Std_Dev": None,
-                    "Min_or_LowerBound": round(float(f_row["Chan_Area_sqkm"]), 2),
-                    "Max_or_UpperBound": round(float(f_row["Corr_Area_sqkm"]), 2) if pd.notna(f_row.get("Corr_Area_sqkm")) else None,
+                    "Min_or_LowerBound": None,
+                    "Max_or_UpperBound": None,
+                    "Unit": "sq km",
+                })
+            if pd.notna(f_row.get("Corr_Area_sqkm")):
+                master_rows.append({
+                    "Tool_Source": "Tool 3.1: River Migration Forecaster",
+                    "Metric_Family": "Indicative Migration Corridor Footprint",
+                    "Key_Indicator": f"Predicted 95% PI Corridor Area ({yr})",
+                    "Value_Mean_or_Total": round(float(f_row["Corr_Area_sqkm"]), 2),
+                    "Value_Std_Dev": None,
+                    "Min_or_LowerBound": None,
+                    "Max_or_UpperBound": None,
                     "Unit": "sq km",
                 })
 

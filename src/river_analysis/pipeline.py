@@ -25,13 +25,14 @@ from river_analysis.dynamics import classify_channel_dynamics
 from river_analysis.extraction import ExtractionResult, extract_banklines
 from river_analysis.forecasting import ForecastResult, forecast_migration
 from river_analysis.morphometrics import compute_morphometrics
+from river_analysis.planform import PlanformBudgetResult, analyze_planform_budget
 from river_analysis.reporting import generate_insight_plots, generate_summary_statistics
 
 
 class RiverPipeline:
     """
     Unified high-level orchestrator for the 100% open-source, zero-ArcPy
-    River Analysis pipeline (Part 1 Tool 1.1 -> Part 2 Tools 2.1-2.4 -> Part 3 Tools 3.1-3.2).
+    River Analysis pipeline (Part 1 Tool 1.1 -> Part 2 Tools 2.1-2.5 -> Part 3 Tools 3.1-3.2).
     """
 
     def __init__(
@@ -153,6 +154,37 @@ class RiverPipeline:
             **kwargs,
         )
 
+    def planform_budget(
+        self,
+        river_polygons: str,
+        date_field: str = "Date",
+        period_mode: str = "Consecutive",
+        period_combinations: Optional[Sequence[Any]] = None,
+        *,
+        reach_segments: Optional[str] = None,
+        centerlines: Optional[str] = None,
+        out_budget_table: Optional[str] = None,
+        out_change_polygons: Optional[str] = None,
+        out_csv_path: Optional[str] = None,
+        lod_m: float = 15.0,
+        **kwargs: Any,
+    ) -> PlanformBudgetResult:
+        """Tool 2.5: Polygon-first planform budgets, effective width, braiding intensity, and turnover."""
+        c = self.default_container
+        return analyze_planform_budget(
+            river_polygons=river_polygons,
+            date_field=date_field,
+            period_mode=period_mode,
+            period_combinations=period_combinations,
+            reach_segments=reach_segments,
+            centerlines=centerlines,
+            out_budget_table=out_budget_table or os.path.join(c, "Planform_Budget_Table"),
+            out_change_polygons=out_change_polygons or os.path.join(c, "Planform_Change_Polygons"),
+            out_csv_path=out_csv_path or os.path.join(self.workspace_dir, "tables", "planform_budget.csv"),
+            lod_m=lod_m,
+            **kwargs,
+        )
+
     def forecast(
         self,
         transects: str,
@@ -187,10 +219,28 @@ class RiverPipeline:
         out_csv_dir: Optional[str] = None,
         out_figures_dir: Optional[str] = None,
         forecast_result: Optional[ForecastResult] = None,
+        diagnostics_json_path: Optional[str] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         csv_dir = out_csv_dir or os.path.join(self.workspace_dir, "tables")
         fig_dir = out_figures_dir or os.path.join(self.workspace_dir, "figures")
+        diag_path = diagnostics_json_path
+        if diag_path is None and forecast_result is not None:
+            diag_path = getattr(forecast_result, "out_diagnostics_json", None)
+        if diag_path is None:
+            for candidate_dir in (
+                fig_dir,
+                csv_dir,
+                os.path.dirname(os.path.abspath(transects)),
+                self.workspace_dir,
+            ):
+                if not candidate_dir:
+                    continue
+                cand = os.path.join(candidate_dir, "forecast_diagnostics.json")
+                if os.path.isfile(cand):
+                    diag_path = cand
+                    break
+
         tables = generate_summary_statistics(
             transects=transects,
             out_tables_path=out_tables_path or self.default_container,
@@ -198,14 +248,18 @@ class RiverPipeline:
             forecast_result=forecast_result,
             **kwargs,
         )
+        # Note: pass transect attributes once when generating insight figures.
         from river_analysis.io import read_vector
 
-        df_t = read_vector(transects).to_dataframe(include_geometry=False)
+        df_t = None
+        if fig_dir:
+            df_t = read_vector(transects).to_dataframe(include_geometry=False)
         figures = generate_insight_plots(
             out_figures_dir=fig_dir,
             benchmark_df=forecast_result.benchmark_df if forecast_result is not None else None,
             forecast_result=forecast_result,
             transects_df=df_t,
+            diagnostics_json_path=diag_path,
         )
         return {"tables": tables, "figures": figures}
 

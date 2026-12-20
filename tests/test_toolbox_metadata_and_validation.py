@@ -102,7 +102,7 @@ def test_toolbox_categories_and_backward_compatible_class_names(monkeypatch: pyt
     tb = pyt.Toolbox()
 
     assert tb.alias == "RiverAnalysisTools"
-    assert len(tb.tools) == 7
+    assert len(tb.tools) == 8
     assert not os.path.exists(os.path.join(TOOLBOX_DIR, "RiverAnalysisTools.RiverStaticDatumBuilder.pyt.xml"))
 
     expected = [
@@ -111,6 +111,7 @@ def test_toolbox_categories_and_backward_compatible_class_names(monkeypatch: pyt
         ("CustomPeriodChangeCalculator", "2.2 Custom Period Change Calculator", "Part 2 - Historical Change & Morphometric Analysis"),
         ("BanklineMorphometricsCalculator", "2.3 Bankline Morphometrics & Kinematics", "Part 2 - Historical Change & Morphometric Analysis"),
         ("ChannelDynamicsCalculator", "2.4 Fluvial Regime & Channel Dynamics", "Part 2 - Historical Change & Morphometric Analysis"),
+        ("PlanformBudgetAnalyzer", "2.5 Planform Budget & Braiding Analyzer", "Part 2 - Historical Change & Morphometric Analysis"),
         ("RiverMigrationForecaster", "3.1 River Channel Migration Forecaster", "Part 3 - Channel Migration Forecasting & Reporting"),
         ("RiverSummaryStatistics", "3.2 Summary Statistics & Visual Insights", "Part 3 - Channel Migration Forecasting & Reporting"),
     ]
@@ -473,10 +474,48 @@ def test_tools_2_1_to_3_2_validation_and_updates(monkeypatch: pytest.MonkeyPatch
     assert p4[2].enabled is False
     assert pm4["dynamics_config"].enabled is False
 
-    # Tool 3.1: RiverMigrationForecaster Version 1 causal defaults, invalid horizon & advanced params gating
+    # Tool 2.4 updateMessages: geographic CRS warns (non-blocking), start > end errors
+    p4[0].value = "transects_geo4326.shp"
+    p4[1].value = "Custom Selection (Specify in Table Below)"
+    p4[2].values = [["2024", "2000"]]
+    t4.updateMessages(p4)
+    assert not p4[0].hasError()
+    assert getattr(p4[0], "_warning_message", None)
+    assert p4[2].hasError()
+
+    # Tool 2.5: PlanformBudgetAnalyzer validation & custom period gating
+    t25 = pyt.PlanformBudgetAnalyzer()
+    p25 = t25.getParameterInfo()
+    pm25 = {p.name: p for p in p25}
+    assert pm25["period_combinations"].enabled is False
+    pm25["in_polygons"].value = "polys_geo4326.shp"
+    pm25["period_mode"].value = "Custom"
+    pm25["lod_m"].value = -5.0
+    pm25["period_combinations"].values = [["2024", "2020"]]
+    t25.updateParameters(p25)
+    assert pm25["period_combinations"].enabled is True
+    t25.updateMessages(p25)
+    assert not pm25["in_polygons"].hasError()
+    assert getattr(pm25["in_polygons"], "_warning_message", None)
+    assert pm25["lod_m"].hasError()
+    assert pm25["period_combinations"].hasError()
+
+    # Date helper prefers DD/MM/YYYY, handles ISO T/Z and whole float years
+    import datetime as _dt
+    assert pyt._to_date_only_helper("05/06/2020") == _dt.date(2020, 6, 5)
+    assert pyt._to_date_only_helper("2020-10-15T12:00:00Z") == _dt.date(2020, 10, 15)
+    assert pyt._to_date_only_helper(1996.0) == _dt.date(1996, 1, 1)
+
+    # Tool 3.1: RiverMigrationForecaster canonical 10-model ValueList, causal defaults & validation
     t5 = pyt.RiverMigrationForecaster()
     p5 = t5.getParameterInfo()
     pm5 = {p.name: p for p in p5}
+    assert "Zero-Change Persistence" in pm5["model_family"].filter.list
+    assert "Velocity Extrapolation (1-Step)" in pm5["model_family"].filter.list
+    assert "CMZ Historical Envelope (HMZ)" in pm5["model_family"].filter.list
+    assert "Conformal Quantile (CQR)" in pm5["model_family"].filter.list
+    assert "EKF-Hybrid (KF + HistGBR)" in pm5["model_family"].filter.list
+    assert len(pm5["model_family"].filter.list) == 10
     assert pm5["show_advanced_options"].value is False
     assert pm5["strict_causal_features"].value is True
     assert pm5["strict_causal_features"].enabled is False
@@ -526,7 +565,7 @@ def test_cli_help_and_validate_only(tmp_path: Any) -> None:
     assert "RiverStaticDatumBuilder" not in res_list.stdout
     assert "RiverBodyExtractor" in res_list.stdout
 
-    for subcmd in ("extract", "bank-change", "custom-period", "morphometrics", "dynamics", "forecast", "summary"):
+    for subcmd in ("extract", "bank-change", "custom-period", "morphometrics", "dynamics", "planform-budget", "forecast", "summary"):
         res_sub = subprocess.run([sys.executable, cli_path, subcmd, "--help"], capture_output=True, text=True, check=False)
         assert res_sub.returncode == 0, f"{subcmd} --help failed: {res_sub.stderr}"
 
@@ -595,9 +634,18 @@ def test_all_7_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
     )
     ra_chg.calculate_custom_period_change = _rec("calculate_custom_period_change", {"periods": [("2000", "2024")]})
     ra_morph = types.ModuleType("river_analysis.morphometrics")
-    ra_morph.compute_morphometrics = _rec("compute_morphometrics", {"out_transects": "morph.gpkg"})
+    ra_morph.compute_morphometrics = _rec("compute_morphometrics", {"output_path": "morph_real.gpkg"})
     ra_dyn = types.ModuleType("river_analysis.dynamics")
     ra_dyn.classify_channel_dynamics = _rec("classify_channel_dynamics", {"periods": ["2000_2024"]})
+    ra_plan = types.ModuleType("river_analysis.planform")
+    ra_plan.analyze_planform_budget = _rec(
+        "analyze_planform_budget",
+        types.SimpleNamespace(
+            budget_table_path="pb_tbl.gpkg",
+            change_polygons_path="pb_chg.gpkg",
+            csv_path="pb.csv",
+        ),
+    )
     ra_fc = types.ModuleType("river_analysis.forecasting")
     ra_fc.forecast_migration = _rec(
         "forecast_migration",
@@ -620,6 +668,7 @@ def test_all_7_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
         ("river_analysis.change", ra_chg),
         ("river_analysis.morphometrics", ra_morph),
         ("river_analysis.dynamics", ra_dyn),
+        ("river_analysis.planform", ra_plan),
         ("river_analysis.forecasting", ra_fc),
         ("river_analysis.reporting", ra_rep),
     ):
@@ -672,15 +721,16 @@ def test_all_7_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
     t2.execute(p2, None)
     assert calls["calculate_custom_period_change"]["kwargs"]["period_combinations"] == [("2000", "2024")]
 
-    # 3
+    # 3 (verify output_path key is honored instead of stale out_transects)
     t3 = pyt.BanklineMorphometricsCalculator()
     p3 = t3.getParameterInfo()
     p3[0].value = "tr.gpkg"
     p3[1].value = "int.gpkg"
     p3[2].value = "bl.gpkg"
     p3[3].value = "Year"
-    t3.execute(p3, None)
+    res3 = t3.execute(p3, None)
     assert calls["compute_morphometrics"]["kwargs"]["out_transects"] == "tr.gpkg"
+    assert res3["output_path"] == "morph_real.gpkg"
 
     # 4
     t4 = pyt.ChannelDynamicsCalculator()
@@ -689,6 +739,20 @@ def test_all_7_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
     p4[2].values = [["2000", "2024"]]
     t4.execute(p4, None)
     assert calls["classify_channel_dynamics"]["kwargs"]["period_combinations"] == [("2000", "2024")]
+
+    # 2.5 PlanformBudgetAnalyzer
+    t25 = pyt.PlanformBudgetAnalyzer()
+    p25 = t25.getParameterInfo()
+    pm25 = {p.name: p for p in p25}
+    pm25["in_polygons"].value = "polys.gpkg"
+    pm25["date_field"].value = "Date"
+    pm25["period_mode"].value = "Consecutive"
+    pm25["lod_m"].value = 20.0
+    pm25["out_csv_path"].value = str(tmp_path / "pb.csv")
+    t25.execute(p25, None)
+    assert calls["analyze_planform_budget"]["kwargs"]["river_polygons"] == "polys.gpkg"
+    assert calls["analyze_planform_budget"]["kwargs"]["lod_m"] == 20.0
+    assert calls["analyze_planform_budget"]["kwargs"]["period_mode"] == "Consecutive"
 
     # 5
     t5 = pyt.RiverMigrationForecaster()
@@ -713,7 +777,7 @@ def test_all_7_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
     assert calls["forecast_migration"]["kwargs"]["sample_weight_mode"] == "inverse_dt_overlap"
     assert calls["forecast_migration"]["kwargs"]["use_log_width"] is True
 
-    # 6
+    # 6 (verify Tool 3.2 does NOT load repo test JSON and forwards diagnostics_json_path when present)
     t6 = pyt.RiverSummaryStatistics()
     p6 = t6.getParameterInfo()
     p6[0].value = "tr.gpkg"
@@ -722,6 +786,14 @@ def test_all_7_tools_delegate_to_river_analysis_signatures(monkeypatch: pytest.M
     t6.execute(p6, None)
     assert calls["generate_summary_statistics"]["kwargs"]["out_tables_path"] == "tr.gpkg"
     assert calls["generate_insight_plots"]["kwargs"]["out_figures_dir"] == str(tmp_path / "figs")
+    assert "exp_json_path" not in calls["generate_insight_plots"]["kwargs"]
+    assert calls["generate_insight_plots"]["kwargs"]["diagnostics_json_path"] is None
+
+    diag_file = tmp_path / "figs" / "forecast_diagnostics.json"
+    diag_file.parent.mkdir(parents=True, exist_ok=True)
+    diag_file.write_text("{}", encoding="utf-8")
+    t6.execute(p6, None)
+    assert calls["generate_insight_plots"]["kwargs"]["diagnostics_json_path"] == str(diag_file)
 
 
 def test_initial_enabled_parity_across_all_7_tools(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -920,6 +992,18 @@ def test_core_parameters_expanded_by_default_across_all_7_tools(monkeypatch: pyt
             "in_transects",
             "period_mode",
             "period_combinations",
+        },
+        "PlanformBudgetAnalyzer": {
+            "in_polygons",
+            "date_field",
+            "period_mode",
+            "period_combinations",
+            "in_centerlines",
+            "in_reach_segments",
+            "lod_m",
+            "out_budget_table",
+            "out_change_polygons",
+            "out_csv_path",
         },
         "RiverMigrationForecaster": {
             "in_transects",

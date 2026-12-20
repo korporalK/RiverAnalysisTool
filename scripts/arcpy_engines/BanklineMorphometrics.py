@@ -73,10 +73,34 @@ def _parse_date_val(val):
         return val
     if val is None:
         return None
-    s = str(val).split(" ")[0].strip().strip("'\"")
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        fv = float(val)
+        if math.isfinite(fv) and fv.is_integer() and 1900 <= int(fv) <= 2150:
+            return datetime.date(int(fv), 1, 1)
+        return None
+    raw_str = str(val).strip().strip("'\"")
+    if not raw_str:
+        return None
+    import re as _re
+    s = _re.split(r"[T ]+(?=\d{2}:\d{2})", raw_str, maxsplit=1)[0].strip()
+    if s.endswith("Z"):
+        s = s[:-1].strip()
     if len(s) == 4 and s.isdigit():
         return datetime.date(int(s), 1, 1)
-    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%Y/%m/%d", "%m/%d/%Y", "%d-%m-%Y", "%Y"):
+    for fmt in (
+        "%Y-%m-%d",
+        "%d/%m/%Y",
+        "%Y/%m/%d",
+        "%m/%d/%Y",
+        "%d-%m-%Y",
+        "%Y%m%d",
+        "%d-%b-%Y",
+        "%d %b %Y",
+        "%b %d, %Y",
+        "%B %d, %Y",
+        "%d %B %Y",
+        "%Y",
+    ):
         try:
             return datetime.datetime.strptime(s, fmt).date()
         except ValueError:
@@ -763,6 +787,7 @@ def calculate_bankline_morphometrics(
         "p_width": p_width,
         "p_left": p_left,
         "p_right": p_right,
+        "p_uncy": p_uncy,
         "transects_data": transects_data,
         "sorted_tids": sorted_tids,
         "c_curr_arr": c_curr_arr,

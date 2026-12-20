@@ -4,17 +4,21 @@
 
 CLI: `river-analysis forecast` | Python: `river_analysis.forecast_migration(...)` | ArcGIS Pro: `3.1 River Channel Migration Forecaster`
 
-Benchmarks 6 hindcast models via spatio-temporal blocked cross-validation (contiguous reach blocks + spatial buffer gap + rolling-origin temporal splits) and projects multi-horizon banklines, centerlines, channel polygons, and 95% CI uncertainty/hazard corridors.
+Benchmarks 8 base models (plus 2 optional extended models) via blocked spatio-temporal and multi-step rolling-origin cross-validation (reporting `Skill_Score_vs_ZeroChange`), writes `Multi_Horizon_CV_Metrics` and `forecast_diagnostics.json`, and projects multi-horizon banklines, centerlines, channel polygons, and indicative 68%/95% Prediction Interval (PI) migration corridors (screen-level; requires hydraulic/geotechnical and embankment review).
 
 ### Model Families (`--model` / `model_family`)
 
 - `Gradient Boosting (HistGBR)` *(default)*
-- `Persistence`
+- `Zero-Change Persistence`
+- `Velocity Extrapolation (1-Step)`
+- `CMZ Historical Envelope (HMZ)`
 - `Ridge Regression`
 - `Random Forest`
 - `Kinematic Kalman Filter (KF)`
 - `Multi-Layer Perceptron (MLP)`
-- Optional extended models (Python `include_extended_models=True`): `Conformal Quantile (CQR)`, `EKF-Hybrid (KF + HistGBR)`
+- Optional extended models (`--include-extended-models` / `include_extended_models=True`): `Conformal Quantile (CQR)`, `EKF-Hybrid (KF + HistGBR)`
+
+> **Predictability Limits:** Sudden avulsions, embankment construction, dam regulation, and extreme floods limit statistical predictability; treat 68%/95% PI corridors as indicative screening zones rather than guaranteed engineering setbacks.
 
 ### CLI Flags & Python `forecast_migration()` Parameters
 
@@ -34,8 +38,12 @@ Benchmarks 6 hindcast models via spatio-temporal blocked cross-validation (conti
 | `--out-figures-dir` | `out_figures_dir` | `None` | Optional directory for model/geomorphic insight PNGs |
 | `--uncertainty-method` | `uncertainty_method` | `cqr` | `cqr` (Conformalized Quantile Regression), `ekf_hybrid`, or `empirical` |
 | `--spatial-cv-folds` | `spatial_cv_folds` | `5` | Contiguous reach blocks for spatio-temporal CV |
+| `--spatial-buffer-transects` | `spatial_buffer_transects` | `5` | Minimum transect buffer guard between train/validation blocks |
+| `--include-extended-models` | `include_extended_models` | `False` | Include `Conformal Quantile (CQR)` and `EKF-Hybrid (KF + HistGBR)` |
+| `--max-training-pairs-per-transect` | `max_training_pairs_per_transect` | `120` | Max horizon-stratified training epoch pairs per transect |
 | `--sample-weight-mode` | `sample_weight_mode` | `inverse_dt_overlap` | `inverse_dt_overlap`, `inverse_dt`, or `uniform` |
 | `--min-width-m` / `--min-width-ratio` | `min_width_m` / `min_width_ratio` | `None` / `0.10` | Minimum channel width floor (auto-scaled to `min_width_ratio * P5(W)` when omitted) |
+| `--min-buffer-m` / `--min-buffer-ratio` | `min_buffer_m` / `min_buffer_ratio` | `None` / `0.10` | Minimum prediction interval half-width floor |
 | `--use-log-width` / `--no-log-width` | `use_log_width` | `True` | Model width evolution in log-ratio space (`Delta ln W`) to guarantee positive widths |
 | `--strict-causal-features` / `--no-strict-causal-features` | `strict_causal_features` | `True` | Compute historical morphometrics strictly causally (`<= t1`); alias `--strict-causal` |
 
@@ -63,6 +71,7 @@ CLI: `river-analysis summarize` | Python: `generate_summary_statistics(...)` + `
 | `--out-tables-db` | `out_tables_path` | Optional `.gpkg` or `.gdb` container for summary tables |
 | `--out-csv-dir` | `out_csv_dir` | Optional directory for CSV summary tables |
 | `--out-figures-dir` | `out_figures_dir` | Optional directory for 8 300-DPI PNG figures |
+| `--forecast-diagnostics` | `diagnostics_json_path` | Optional path to `forecast_diagnostics.json` (auto-discovered alongside outputs when omitted) |
 
 ### 5 Summary Tables Generated
 

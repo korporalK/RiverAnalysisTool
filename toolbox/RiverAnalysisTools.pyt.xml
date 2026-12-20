@@ -26,6 +26,7 @@ Part 2 - Historical Change &amp; Morphometric Analysis:
    - 2.2 Custom Period Change Calculator (CustomPeriodChangeCalculator)
    - 2.3 Bankline Morphometrics &amp; Kinematics (BanklineMorphometricsCalculator)
    - 2.4 Fluvial Regime &amp; Channel Dynamics (ChannelDynamicsCalculator)
+   - 2.5 Planform Budget &amp; Braiding Analyzer (PlanformBudgetAnalyzer)
 Part 3 - Channel Migration Forecasting &amp; Reporting:
    - 3.1 River Channel Migration Forecaster (RiverMigrationForecaster)
    - 3.2 Summary Statistics &amp; Visual Insights (RiverSummaryStatistics)

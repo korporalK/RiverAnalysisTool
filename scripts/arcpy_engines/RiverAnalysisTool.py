@@ -237,10 +237,34 @@ def parse_date_field(date_val):
         return date_val
     if date_val is None:
         return None
-    s = str(date_val).split(" ")[0].strip().strip("'\"")
+    if isinstance(date_val, (int, float)) and not isinstance(date_val, bool):
+        fv = float(date_val)
+        if math.isfinite(fv) and fv.is_integer() and 1900 <= int(fv) <= 2150:
+            return datetime.date(int(fv), 1, 1)
+        return None
+    raw_s = str(date_val).strip().strip("'\"")
+    if not raw_s:
+        return None
+    import re as _re
+    s = _re.split(r"[T ]+(?=\d{2}:\d{2})", raw_s, maxsplit=1)[0].strip()
+    if s.endswith("Z"):
+        s = s[:-1].strip()
     if len(s) == 4 and s.isdigit():
         return datetime.date(int(s), 1, 1)
-    for fmt in ("%d/%m/%Y", "%Y/%m/%d", "%m/%d/%Y", "%Y-%m-%d", "%d-%m-%Y", "%Y"):
+    for fmt in (
+        "%Y-%m-%d",
+        "%d/%m/%Y",
+        "%Y/%m/%d",
+        "%m/%d/%Y",
+        "%d-%m-%Y",
+        "%Y%m%d",
+        "%d-%b-%Y",
+        "%d %b %Y",
+        "%b %d, %Y",
+        "%B %d, %Y",
+        "%d %B %Y",
+        "%Y",
+    ):
         try:
             return datetime.datetime.strptime(s, fmt).date()
         except (ValueError, TypeError):
@@ -1331,16 +1355,47 @@ def main(
             if l_ok and r_ok:
                 full_coverage_tids.append(tid)
 
+        # Spatial grid bucket pruning avoids O(N^2) g1.crosses(g2) checks
         conflict_adj = defaultdict(set)
-        for i in range(len(full_coverage_tids)):
-            t1 = full_coverage_tids[i]
-            g1 = all_candidate_geoms[t1]
-            for j in range(i + 1, len(full_coverage_tids)):
-                t2 = full_coverage_tids[j]
-                g2 = all_candidate_geoms[t2]
-                if g1.crosses(g2):
-                    conflict_adj[t1].add(t2)
-                    conflict_adj[t2].add(t1)
+        extents = {}
+        lens = []
+        for tid in full_coverage_tids:
+            g = all_candidate_geoms[tid]
+            ext = g.extent
+            extents[tid] = (ext.XMin, ext.YMin, ext.XMax, ext.YMax)
+            lens.append(max(ext.XMax - ext.XMin, ext.YMax - ext.YMin))
+        cell_size = max(1.0, float(np.median(lens)) * 1.5) if lens else 100.0
+        grid = defaultdict(list)
+        for tid in full_coverage_tids:
+            xmin, ymin, xmax, ymax = extents[tid]
+            gx0, gx1 = int(math.floor(xmin / cell_size)), int(math.floor(xmax / cell_size))
+            gy0, gy1 = int(math.floor(ymin / cell_size)), int(math.floor(ymax / cell_size))
+            for gx in range(gx0, gx1 + 1):
+                for gy in range(gy0, gy1 + 1):
+                    grid[(gx, gy)].append(tid)
+
+        tested_pairs = set()
+        for bucket in grid.values():
+            bn = len(bucket)
+            if bn < 2:
+                continue
+            for bi in range(bn):
+                t1 = bucket[bi]
+                x10, y10, x11, y11 = extents[t1]
+                g1 = all_candidate_geoms[t1]
+                for bj in range(bi + 1, bn):
+                    t2 = bucket[bj]
+                    pair_key = (t1, t2) if t1 < t2 else (t2, t1)
+                    if pair_key in tested_pairs:
+                        continue
+                    tested_pairs.add(pair_key)
+                    x20, y20, x21, y21 = extents[t2]
+                    if x11 < x20 or x21 < x10 or y11 < y20 or y21 < y10:
+                        continue
+                    g2 = all_candidate_geoms[t2]
+                    if g1.crosses(g2) or g1.overlaps(g2):
+                        conflict_adj[t1].add(t2)
+                        conflict_adj[t2].add(t1)
 
         surviving_tids = set(full_coverage_tids)
         while True:
