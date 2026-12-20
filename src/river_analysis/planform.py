@@ -219,10 +219,12 @@ def _compute_braiding_intensity(
     """
     Computes cross-section-averaged active channel thread count (Egozi & Ashmore, 2008)
     by intersecting `n_samples` orthogonal cross-sections along `axis_line` with
-    the wetted water polygon.
+    the wetted water polygon. Returns `NaN` (with a warning) when geometry or
+    cross-section intersections are empty or fail instead of fabricating `1.0`.
     """
-    if axis_line is None or axis_line.length <= 1e-6 or wetted_geom.is_empty:
-        return 1.0
+    if wetted_geom is None or axis_line is None or axis_line.length <= 1e-6 or wetted_geom.is_empty:
+        logger.warning("Braiding intensity unavailable (NaN): empty wetted geometry or degenerate axis line.")
+        return float("nan")
     total_len = float(axis_line.length)
     minx, miny, maxx, maxy = wetted_geom.bounds
     span = max(approx_width_m * 3.0, math.hypot(maxx - minx, maxy - miny) * 0.5, 10.0)
@@ -239,7 +241,8 @@ def _compute_braiding_intensity(
     norm = np.hypot(dx, dy)
     ok = norm > 1e-9
     if not np.any(ok):
-        return 1.0
+        logger.warning("Braiding intensity unavailable (NaN): all sampled axis tangents were degenerate.")
+        return float("nan")
     dx_ok = dx[ok] / norm[ok]
     dy_ok = dy[ok] / norm[ok]
     nx, ny = -dy_ok, dx_ok
@@ -251,10 +254,15 @@ def _compute_braiding_intensity(
     ray_coords[:, 1, 1] = pc_ok[:, 1] + span * ny
     rays = shapely.linestrings(ray_coords)
 
-    inters = shapely.intersection(wetted_geom, rays)
+    try:
+        inters = shapely.intersection(wetted_geom, rays)
+    except Exception as exc:
+        logger.warning("Braiding intensity unavailable (NaN): cross-section intersection failed (%s).", exc)
+        return float("nan")
     non_empty = ~shapely.is_empty(inters)
     if not np.any(non_empty):
-        return 1.0
+        logger.warning("Braiding intensity unavailable (NaN): no cross-section rays intersected the wetted polygon.")
+        return float("nan")
 
     counts: List[int] = []
     for inter in inters[non_empty]:
@@ -276,7 +284,10 @@ def _compute_braiding_intensity(
                         seg_count += int(np.count_nonzero(shapely.length(sub_geoms) > 1e-6))
         if seg_count > 0:
             counts.append(seg_count)
-    return float(np.mean(counts)) if counts else 1.0
+    if not counts:
+        logger.warning("Braiding intensity unavailable (NaN): intersections produced no non-degenerate channel segments.")
+        return float("nan")
+    return float(np.mean(counts))
 
 
 def _lod_filter_slivers(

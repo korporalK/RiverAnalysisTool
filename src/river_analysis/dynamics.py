@@ -36,6 +36,11 @@ from river_analysis.io import (
 
 logger = logging.getLogger(__name__)
 
+# Hickin & Nanson (1984) bend-migration curvature-ratio band (peak ~2-3;
+# upper cutoff 3.2 is a heuristic classification bound).
+HICKIN_PEAK_MIN: float = 2.0
+HICKIN_PEAK_MAX: float = 3.2
+
 DEFAULT_DYNAMICS_CONFIG: Dict[str, Any] = {
     "default_uncy_m": 10.0,
     "uncy_1_m": None,
@@ -55,8 +60,8 @@ DEFAULT_DYNAMICS_CONFIG: Dict[str, Any] = {
     "accel_regime_w_yr2": 0.002,
     "accel_hazard_mod_w_yr2": 0.001,
     "accel_hazard_high_w_yr2": 0.005,
-    "hickin_lower": 2.0,
-    "hickin_upper": 3.2,
+    "hickin_lower": HICKIN_PEAK_MIN,
+    "hickin_upper": HICKIN_PEAK_MAX,
     "neck_critical": 1.2,
     "neck_high": 2.0,
     "neck_chute": 3.5,

@@ -602,12 +602,12 @@ def test_vectorized_ols_and_per_reach_causal_and_reporting(tmp_path: Path, monke
     expected_cols = {
         "Period", "Classification_Family", "Category_Value", "Transect_Count",
         "Percent_Share", "Mean_Migration_m", "Mean_Abs_Migration_m", "P90_Abs_Migration_m",
-        "Erosion_Pct", "Accretion_Pct", "Mean_WidthChange_m", "Mean_Hickin_Rc_W",
+        "Leftward_Shift_Pct", "Rightward_Shift_Pct", "Mean_WidthChange_m", "Mean_Hickin_Rc_W",
     }
     assert expected_cols == set(t3.columns)
     strat = t3[t3["Classification_Family"] == "Bank Stability Hazard Index (by Reach_Planform_Hint)"]
     assert not strat.empty, "Cross-stratified Reach_Planform_Hint rows must be emitted!"
     br_high = strat.loc[strat["Category_Value"] == "Braided_or_Wide | High"].iloc[0]
     assert int(br_high["Transect_Count"]) == 2
-    assert float(br_high["Erosion_Pct"]) == pytest.approx(100.0, abs=0.01)
-    assert float(br_high["Accretion_Pct"]) == pytest.approx(0.0, abs=0.01)
+    assert float(br_high["Leftward_Shift_Pct"]) == pytest.approx(100.0, abs=0.01)
+    assert float(br_high["Rightward_Shift_Pct"]) == pytest.approx(0.0, abs=0.01)

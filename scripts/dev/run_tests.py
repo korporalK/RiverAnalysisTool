@@ -40,6 +40,7 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
         "tests/test_part2_audit_fixes.py",
         "tests/test_planform_budgets.py",
         "tests/test_part3_audit_fixes.py",
+        "tests/test_anomalies_and_reporting.py",
     ),
     "docs": ("tests/test_docs_site_build.py",),
     "toolbox": (
@@ -64,6 +65,7 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
     ),
     "forecast": (
         "tests/test_part3_audit_fixes.py",
+        "tests/test_anomalies_and_reporting.py",
         "tests/test_pylib_zero_arcpy.py",
         "tests/test_pylib_vs_toolbox_parity.py",
     ),
@@ -86,6 +88,7 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
         "tests/test_part2_audit_fixes.py",
         "tests/test_planform_budgets.py",
         "tests/test_part3_audit_fixes.py",
+        "tests/test_anomalies_and_reporting.py",
         "tests/test_pylib_zero_arcpy.py",
         "tests/test_pylib_vs_toolbox_parity.py",
     ),
@@ -104,6 +107,7 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
         "tests/test_part2_audit_fixes.py",
         "tests/test_planform_budgets.py",
         "tests/test_part3_audit_fixes.py",
+        "tests/test_anomalies_and_reporting.py",
         "tests/test_pylib_zero_arcpy.py",
         "tests/test_pylib_vs_toolbox_parity.py",
         "tests/test_dual_track_9step.py",
@@ -173,8 +177,8 @@ def detect_affected_files(changed_paths: Iterable[str]) -> Tuple[List[str], Opti
             selected.extend(["tests/test_utils_config.py", "tests/test_native_config_and_ux.py", "tests/test_nogee_pipeline.py"])
         elif p.startswith(("src/river_analysis/change.py", "src/river_analysis/morphometrics.py", "src/river_analysis/dynamics.py", "src/river_analysis/planform.py", "src/river_analysis/crs.py")):
             selected.extend(["tests/test_utils_crs.py", "tests/test_brahmaputra_static_datum.py", "tests/test_part2_audit_fixes.py", "tests/test_planform_budgets.py"])
-        elif p.startswith(("src/river_analysis/forecasting.py", "src/river_analysis/reporting.py", "src/river_analysis/pipeline.py")):
-            selected.extend(["tests/test_part3_audit_fixes.py", "tests/test_pylib_zero_arcpy.py", "tests/test_pylib_vs_toolbox_parity.py"])
+        elif p.startswith(("src/river_analysis/forecasting.py", "src/river_analysis/reporting.py", "src/river_analysis/anomalies.py", "src/river_analysis/pipeline.py")):
+            selected.extend(["tests/test_part3_audit_fixes.py", "tests/test_anomalies_and_reporting.py", "tests/test_pylib_zero_arcpy.py", "tests/test_pylib_vs_toolbox_parity.py"])
         elif p.startswith(("src/river_analysis/_logging.py", "src/river_analysis/cli.py", "src/river_analysis/credentials.py")):
             selected.append("tests/test_runtime_and_logging.py")
 

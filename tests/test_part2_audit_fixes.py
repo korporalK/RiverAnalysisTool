@@ -514,3 +514,133 @@ def test_morphometrics_and_dynamics_reach_id_isolation(tmp_path: Path) -> None:
     assert rec_by_tid[2]["WidthChange_Degree_2020_2022"] == rec_by_tid[1]["WidthChange_Degree_2020_2022"]
     assert rec_by_tid[2]["Process_2020_2022"] == rec_by_tid[1]["Process_2020_2022"]
     assert rec_by_tid[2]["Process_2020_2022"] != rec_by_tid[3]["Process_2020_2022"]
+
+
+def test_station_m_path_integral_varying_k() -> None:
+    """Station_m integrates ds/k_seg along the baseline instead of dividing cumulative s by local k."""
+    from river_analysis.change import _compute_true_baseline_stations
+
+    # 1) Exact piecewise check (including mid-segment interpolation) with mocked varying k
+    bl = LineString([(0.0, 0.0), (1000.0, 0.0), (2000.0, 0.0), (3000.0, 0.0)])
+    raw_q = np.array([0.0, 500.0, 1000.0, 1500.0, 2000.0, 3000.0])
+    fake_k = np.array([1.0, 1.02, 1.0])
+    with mock.patch("river_analysis.change.compute_local_scale_factors", return_value=(fake_k, fake_k ** 2)):
+        got = _compute_true_baseline_stations(bl, raw_q, "EPSG:32645", max_segment_length_m=0.0)
+    expected = np.array([
+        0.0,
+        500.0 / 1.0,
+        1000.0 / 1.0,
+        1000.0 / 1.0 + 500.0 / 1.02,
+        1000.0 / 1.0 + 1000.0 / 1.02,
+        1000.0 / 1.0 + 1000.0 / 1.02 + 1000.0 / 1.0,
+    ])
+    np.testing.assert_allclose(got, expected, rtol=0.0, atol=1e-9)
+
+    # 2) Continental custom TM baseline vs WGS84 geodesic length (beats old raw_s / k_local by km)
+    tm_crs = pyproj.CRS.from_proj4(
+        "+proj=tmerc +lat_0=29.20357 +lon_0=94.121565 +k=0.9998 +x_0=500000 +y_0=0 +datum=WGS84 +units=m +no_defs"
+    )
+    tf = pyproj.Transformer.from_crs("EPSG:4326", tm_crs, always_xy=True).transform
+    lons = np.linspace(82.44, 94.121565, 25)
+    lats = np.full_like(lons, 29.5)
+    pts_xy = [tf(float(lo), float(la)) for lo, la in zip(lons, lats)]
+    bl_tm = LineString(pts_xy)
+    geod = pyproj.Geod(ellps="WGS84")
+    geod_total_m = float(geod.line_length(lons.tolist(), lats.tolist()))
+
+    raw_end = np.array([bl_tm.length])
+    true_end = float(_compute_true_baseline_stations(bl_tm, raw_end, tm_crs)[0])
+    _, _ = compute_local_scale_factors([Point(pts_xy[-1])], tm_crs)
+    k_end = float(compute_local_scale_factors([Point(pts_xy[-1])], tm_crs)[0][0])
+    naive_end = bl_tm.length / k_end
+
+    # Path integral matches geodesic length within ~0.05%, while naive raw/k_local drifts by km
+    assert abs(true_end - geod_total_m) < 500.0
+    assert abs(naive_end - geod_total_m) > 3000.0
+    assert abs(true_end - geod_total_m) < abs(naive_end - geod_total_m) * 0.1
+
+
+def test_bank_rates_lrr_p_n_epochs_t_span_and_zero_variance(tmp_path: Path) -> None:
+    """_compute_bank_rates and analyze_bank_change preserve LRR_*_p, N_Epochs_*, and T_Span_yr with NaN guards."""
+    from scipy.stats import linregress
+
+    # n=2: N_Epochs_R == 2, T_Span_yr ~ 2.0, LRR_R_p and LRR_R_R2 are NaN
+    r2 = _compute_bank_rates(
+        [
+            {"date": datetime.date(2020, 1, 1), "ray_dist": 100.0, "uncy": 5.0},
+            {"date": datetime.date(2022, 1, 1), "ray_dist": 120.0, "uncy": 5.0},
+        ],
+        bank_suffix="R",
+        baseline_geom=None,
+        nbm_field_name="NBM_R",
+    )
+    assert r2["N_Epochs_R"] == 2
+    assert r2["T_Span_yr"] == pytest.approx((datetime.date(2022, 1, 1) - datetime.date(2020, 1, 1)).days / 365.25, abs=1e-9)
+    assert math.isnan(r2["LRR_R_p"])
+    assert math.isnan(r2["LRR_R_R2"])
+
+    # n=4 with clear linear trend + small jitter: LRR_R_p matches scipy.stats.linregress
+    dates4 = [datetime.date(2016, 1, 1), datetime.date(2018, 1, 1), datetime.date(2020, 1, 1), datetime.date(2022, 1, 1)]
+    dists4 = [100.0, 118.0, 141.0, 160.0]
+    t4 = [(d - dates4[0]).days / 365.25 for d in dates4]
+    ref = linregress(t4, dists4)
+    r4 = _compute_bank_rates(
+        [{"date": d, "ray_dist": y, "uncy": 5.0} for d, y in zip(dates4, dists4)],
+        bank_suffix="R",
+        baseline_geom=None,
+        nbm_field_name="NBM_R",
+    )
+    assert r4["N_Epochs_R"] == 4
+    assert r4["T_Span_yr"] == pytest.approx(t4[-1], abs=1e-9)
+    assert r4["LRR_R_p"] == pytest.approx(float(ref.pvalue), rel=1e-9, abs=1e-12)
+    assert r4["LRR_R_R2"] == pytest.approx(float(ref.rvalue ** 2), rel=1e-9)
+
+    # n=4 with zero variance in distances -> LRR_R_m_yr == 0, LRR_R_p and LRR_R_R2 are NaN
+    r_const = _compute_bank_rates(
+        [{"date": d, "ray_dist": 100.0, "uncy": 5.0} for d in dates4],
+        bank_suffix="L",
+        baseline_geom=None,
+        nbm_field_name="NBM_L",
+    )
+    assert r_const["N_Epochs_L"] == 4
+    assert r_const["LRR_L_m_yr"] == pytest.approx(0.0, abs=1e-12)
+    assert math.isnan(r_const["LRR_L_p"])
+    assert math.isnan(r_const["LRR_L_R2"])
+
+    # End-to-end Tool 2.1 emits LRR_L_p, LRR_R_p, N_Epochs_L, N_Epochs_R, T_Span_yr
+    # with Left spanning 2016-2020 (4 yr) and Right spanning 2016-2022 (6 yr)
+    ys = np.linspace(3001000.0, 3000000.0, 11)
+    lb = [LineString([(500200.0 + s, float(y)) for y in ys]) for s in (0.0, 15.0, 35.0)]
+    l_recs = [{"DSAS_date": f"01/01/{yr}", "DSAS_uncy": 5.0} for yr in (2016, 2018, 2020)]
+    rb = [LineString([(500000.0 + s, float(y)) for y in ys]) for s in (0.0, 12.0, 30.0, 48.0)]
+    r_recs = [{"DSAS_date": f"01/01/{yr}", "DSAS_uncy": 5.0} for yr in (2016, 2018, 2020, 2022)]
+    write_vector(str(tmp_path / "span.gpkg"), lb, l_recs, crs="EPSG:32645", layer="LB")
+    write_vector(str(tmp_path / "span.gpkg"), rb, r_recs, crs="EPSG:32645", layer="RB")
+
+    res = analyze_bank_change(
+        left_bank=f"{tmp_path / 'span.gpkg'}|layername=LB",
+        right_bank=f"{tmp_path / 'span.gpkg'}|layername=RB",
+        transect_spacing=250.0,
+        out_transects=str(tmp_path / "out_span.gpkg"),
+    )
+    df = res.transects_df
+    for col in ("LRR_L_p", "LRR_R_p", "N_Epochs_L", "N_Epochs_R", "T_Span_yr", "Station_m"):
+        assert col in df.columns
+    assert (df["N_Epochs_L"] == 3).all()
+    assert (df["N_Epochs_R"] == 4).all()
+    assert float(df["T_Span_yr"].iloc[0]) == pytest.approx(6.0, abs=0.02)
+    assert np.all(np.isfinite(df["LRR_R_p"]))
+
+
+def test_hickin_peak_constants_exported_and_linked() -> None:
+    """Single source of truth for Hickin curvature-ratio band in dynamics.py."""
+    from river_analysis.dynamics import (
+        DEFAULT_DYNAMICS_CONFIG,
+        HICKIN_PEAK_MAX,
+        HICKIN_PEAK_MIN,
+    )
+
+    assert HICKIN_PEAK_MIN == 2.0
+    assert HICKIN_PEAK_MAX == 3.2
+    assert DEFAULT_DYNAMICS_CONFIG["hickin_lower"] == HICKIN_PEAK_MIN
+    assert DEFAULT_DYNAMICS_CONFIG["hickin_upper"] == HICKIN_PEAK_MAX

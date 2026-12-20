@@ -16,6 +16,7 @@ from river_analysis._logging import (
     configure_logging,
     run_preflight_checks,
 )
+from river_analysis.anomalies import AnomalyPOIResult, detect_anomalies_and_pois
 from river_analysis.change import (
     BankChangeResult,
     analyze_bank_change,
@@ -58,6 +59,7 @@ __all__ = [
     "ExtractionResult",
     "BankChangeResult",
     "ForecastResult",
+    "AnomalyPOIResult",
     "RiverPipeline",
     "VectorLayer",
     "read_vector",
@@ -74,4 +76,5 @@ __all__ = [
     "forecast_migration",
     "generate_summary_statistics",
     "generate_insight_plots",
+    "detect_anomalies_and_pois",
 ]

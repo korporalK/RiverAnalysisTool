@@ -156,3 +156,44 @@ def test_lod_filter_slivers_exact_prefilter_equivalence() -> None:
             assert got is not None
             assert got.area == pytest.approx(expected.area, rel=1e-9, abs=1e-9)
             assert got.symmetric_difference(expected).area == pytest.approx(0.0, abs=1e-7)
+
+
+def test_compute_braiding_intensity_returns_nan_with_warning_on_empty_or_failed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Empty, degenerate, disjoint, or failing intersections must return NaN + warning, never 1.0."""
+    import logging
+    import math
+    from unittest import mock
+
+    from shapely.geometry import Polygon as ShpPolygon
+    from river_analysis.planform import _compute_braiding_intensity
+
+    valid_poly = Polygon([(0, 0), (100, 0), (100, 500), (0, 500)])
+    valid_axis = LineString([(50, 0), (50, 500)])
+    far_axis = LineString([(10000, 0), (10000, 500)])
+
+    cases = [
+        ("empty_wetted", ShpPolygon(), valid_axis),
+        ("none_axis", valid_poly, None),
+        ("zero_len_axis", valid_poly, LineString([(50, 0), (50, 0)])),
+        ("disjoint_axis", valid_poly, far_axis),
+    ]
+    for label, wetted, axis in cases:
+        with caplog.at_level(logging.WARNING, logger="river_analysis.planform"):
+            caplog.clear()
+            bi = _compute_braiding_intensity(wetted, axis, approx_width_m=50.0)
+        assert math.isnan(bi), f"{label} returned {bi} instead of NaN"
+        assert any("Braiding intensity unavailable" in rec.message for rec in caplog.records), (
+            f"{label} did not emit a warning"
+        )
+
+    # Simulated intersection exception
+    with (
+        caplog.at_level(logging.WARNING, logger="river_analysis.planform"),
+        mock.patch("river_analysis.planform.shapely.intersection", side_effect=RuntimeError("boom")),
+    ):
+        caplog.clear()
+        bi_err = _compute_braiding_intensity(valid_poly, valid_axis, approx_width_m=50.0)
+    assert math.isnan(bi_err)
+    assert any("intersection failed" in rec.message for rec in caplog.records)

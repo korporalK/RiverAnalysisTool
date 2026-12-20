@@ -19,6 +19,7 @@ import click
 import river_analysis
 from river_analysis._logging import configure_logging, run_preflight_checks
 from river_analysis._resources import parse_auto_int
+from river_analysis.anomalies import detect_anomalies_and_pois
 from river_analysis.change import analyze_bank_change, calculate_custom_period_change
 from river_analysis.credentials import CredentialsConfig
 from river_analysis.dynamics import classify_channel_dynamics
@@ -41,7 +42,7 @@ class GroupedCommandGroup(click.Group):
     _COMMAND_GROUPS = (
         ("Part 1 (Extraction)", ("extract",)),
         ("Part 2 (Change & Morphometrics)", ("change", "custom-period", "morphometrics", "dynamics", "planform-budget")),
-        ("Part 3 (Forecasting & Reporting)", ("forecast", "summarize")),
+        ("Part 3 (Forecasting & Reporting)", ("forecast", "summarize", "anomalies")),
         ("Diagnostics", ("doctor", "check-credentials")),
     )
 
@@ -795,6 +796,61 @@ def cmd_summarize(
         "figures_generated": figs,
         "diagnostics_json_used": diag_path,
     }, indent=2))
+
+
+@main.command(
+    "anomalies",
+    help="Detect QA anomalies, FDR-controlled trend/Gi* hotspots, MAD jumps, Pettitt breaks, and forecast PI exceedances.",
+)
+@click.option("--transects", required=True, help="Input enriched transects layer from Part 2.")
+@click.option("--intersects", default=None, help="Optional multi-epoch intersection points layer (enables MK/Sen, systemic shift & jump detectors).")
+@click.option("--planform-budget", default=None, help="Optional Tool 2.5 planform budget CSV path (enables Pettitt reach-scale break tests).")
+@click.option("--forecast-diagnostics", default=None, help="Optional forecast_diagnostics.json path (enables MODEL_FORECAST_OUTSIDE_PI diagnostics).")
+@click.option("--out-gpkg", default=None, help="Optional output GeoPackage path for Hotspots_And_Anomalies layers & tables.")
+@click.option("--out-geojson", default=None, help="Optional output EPSG:4326 GeoJSON path for Hotspots_And_Anomalies points.")
+@click.option("--out-csv-dir", default=None, help="Optional output directory for Summary_Stats_POIs_And_Anomalies.csv and QA_Flag_Summary.csv.")
+@click.option("--lod-multiplier", default=1.96, type=float, show_default=True, help="LoD materiality multiplier for Mann-Kendall/Sen trend gating.")
+@click.option("--fdr-q", default=0.05, type=float, show_default=True, help="Benjamini-Hochberg FDR target.")
+@click.option("--n-permutations", default=499, type=int, show_default=True, help="Conditional permutations for Getis-Ord Gi* inference.")
+@click.option("--seed", default=42, type=int, show_default=True, help="Random seed for reproducible Gi* permutation p-values.")
+def cmd_anomalies(
+    transects: str,
+    intersects: Optional[str],
+    planform_budget: Optional[str],
+    forecast_diagnostics: Optional[str],
+    out_gpkg: Optional[str],
+    out_geojson: Optional[str],
+    out_csv_dir: Optional[str],
+    lod_multiplier: float,
+    fdr_q: float,
+    n_permutations: int,
+    seed: int,
+) -> None:
+    fc_diag = None
+    if forecast_diagnostics and os.path.isfile(forecast_diagnostics):
+        with open(forecast_diagnostics, "r", encoding="utf-8") as f:
+            fc_diag = json.load(f)
+    res = detect_anomalies_and_pois(
+        transects=transects,
+        intersects=intersects,
+        planform_budget=planform_budget,
+        forecast_result=fc_diag,
+        out_gpkg=out_gpkg,
+        out_geojson=out_geojson,
+        out_csv_dir=out_csv_dir,
+        lod_multiplier=lod_multiplier,
+        fdr_q=fdr_q,
+        n_permutations=n_permutations,
+        seed=seed,
+    )
+    payload = {k: v for k, v in res.metadata.items() if not str(k).endswith("_vl")}
+    payload.update({
+        "out_gpkg": res.out_gpkg,
+        "out_geojson": res.out_geojson,
+        "summary_csv_path": res.summary_csv_path,
+        "qa_csv_path": res.qa_csv_path,
+    })
+    click.echo(json.dumps(payload, indent=2))
 
 
 @main.command("doctor", help="Run runtime pre-flight diagnostics (dependencies, GDAL/OGR drivers, scratch write access, STAC).")

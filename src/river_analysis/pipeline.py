@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional, Sequence, Union
 
 logger = logging.getLogger(__name__)
 
+from river_analysis.anomalies import AnomalyPOIResult, detect_anomalies_and_pois
 from river_analysis.change import (
     BankChangeResult,
     analyze_bank_change,
@@ -266,6 +267,41 @@ class RiverPipeline:
             diagnostics_json_path=diag_path,
         )
         return {"tables": tables, "figures": figures}
+
+    def detect_anomalies(
+        self,
+        transects: str,
+        *,
+        intersects: Optional[str] = None,
+        planform_budget: Optional[Any] = None,
+        forecast_result: Optional[Any] = None,
+        out_gpkg: Optional[str] = None,
+        out_geojson: Optional[str] = None,
+        out_csv_dir: Optional[str] = None,
+        lod_multiplier: float = 1.96,
+        fdr_q: float = 0.05,
+        n_permutations: int = 499,
+        seed: int = 42,
+        transects_vl: Optional[Any] = None,
+        **kwargs: Any,
+    ) -> AnomalyPOIResult:
+        """Runs the zero-fabrication QA gate and statistical Anomaly & POI detector."""
+        csv_dir = out_csv_dir or os.path.join(self.workspace_dir, "tables")
+        return detect_anomalies_and_pois(
+            transects=transects,
+            intersects=intersects,
+            planform_budget=planform_budget,
+            forecast_result=forecast_result,
+            out_gpkg=out_gpkg or self.default_container,
+            out_geojson=out_geojson or os.path.join(self.workspace_dir, "Hotspots_And_Anomalies.geojson"),
+            out_csv_dir=csv_dir,
+            lod_multiplier=lod_multiplier,
+            fdr_q=fdr_q,
+            n_permutations=n_permutations,
+            seed=seed,
+            transects_vl=transects_vl,
+            **kwargs,
+        )
 
     def run_post_extraction_suite(
         self,

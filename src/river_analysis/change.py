@@ -1400,6 +1400,49 @@ def generate_non_crossing_transects(
     return clean_transects, clean_hits
 
 
+def _compute_true_baseline_stations(
+    baseline_geom: LineString,
+    raw_stations: Sequence[float],
+    crs: Optional[Union[int, str, pyproj.CRS]],
+    *,
+    max_segment_length_m: float = 10_000.0,
+) -> np.ndarray:
+    """
+    Integrates true ellipsoidal along-baseline station distance ``∫ ds / k_seg``
+    along ``baseline_geom`` segments using ``compute_local_scale_factors`` at each
+    segment midpoint (subdividing segments longer than ``max_segment_length_m``).
+    Avoids multi-kilometer drift from dividing cumulative station by a local ``k``.
+    """
+    raw_arr = np.asarray(raw_stations, dtype=np.float64)
+    if (
+        raw_arr.size == 0
+        or crs is None
+        or not isinstance(baseline_geom, LineString)
+        or baseline_geom.is_empty
+    ):
+        return raw_arr
+    seg_geom = (
+        shapely.segmentize(baseline_geom, max_segment_length=float(max_segment_length_m))
+        if (max_segment_length_m is not None and max_segment_length_m > 0.0)
+        else baseline_geom
+    )
+    coords = np.asarray(seg_geom.coords, dtype=np.float64)
+    if coords.shape[0] < 2:
+        return raw_arr
+    xy = coords[:, :2]
+    seg_ds = np.hypot(np.diff(xy[:, 0]), np.diff(xy[:, 1]))
+    ok = np.isfinite(seg_ds) & (seg_ds > 0.0)
+    if not np.any(ok):
+        return raw_arr
+    seg_ds_ok = seg_ds[ok]
+    mid_xy = 0.5 * (xy[:-1][ok] + xy[1:][ok])
+    seg_k, _ = compute_local_scale_factors(shapely.points(mid_xy), crs)
+    seg_k = np.where(np.isfinite(seg_k) & (seg_k > 1e-6), seg_k, 1.0)
+    cum_raw = np.concatenate(([0.0], np.cumsum(seg_ds_ok)))
+    cum_true = np.concatenate(([0.0], np.cumsum(seg_ds_ok / seg_k)))
+    return np.interp(raw_arr, cum_raw, cum_true)
+
+
 def _compute_bank_rates(
     intersections: List[Dict[str, Any]],
     bank_suffix: str,
@@ -1409,10 +1452,11 @@ def _compute_bank_rates(
     default_uncy_m: float = 10.0,
 ) -> Dict[str, float]:
     """
-    Computes signed along-transect bank change rates (`NBM`, `EPR`, `LRR`, `WLR`,
-    `WLR_SE`, `WLR_HAC_SE`, `TheilSen`, `SCE`). Uses signed `ray_dist` consistently
-    (falling back to `point.distance(baseline_geom)` only when `ray_dist` is absent)
-    and divides raw projected distances by local linear scale factor `scale_k`.
+    Computes signed along-transect bank change rates (`NBM`, `EPR`, `LRR`, `LRR_p`,
+    `WLR`, `WLR_SE`, `WLR_HAC_SE`, `TheilSen`, `SCE`) plus sample size (`N_Epochs_*`)
+    and elapsed span (`T_Span_yr`). Uses signed `ray_dist` consistently (falling
+    back to `point.distance(baseline_geom)` only when `ray_dist` is absent) and
+    divides raw projected distances by local linear scale factor `scale_k`.
     """
     if len(intersections) < 2:
         return {}
@@ -1449,6 +1493,8 @@ def _compute_bank_rates(
     distances = [d["distance"] for d in all_distances]
     uncies = [max(0.1, float(d["uncy"])) for d in all_distances]
     n_pts = len(t_years)
+    res[f"N_Epochs_{bank_suffix}"] = int(n_pts)
+    res["T_Span_yr"] = float(time_delta)
 
     # Shoreline Change Envelope (Himmelstoss et al. 2021): always >= 0
     res[f"SCE_{bank_suffix}_m"] = float(max(distances) - min(distances))
@@ -1458,16 +1504,27 @@ def _compute_bank_rates(
     if ts_slope is not None:
         res[f"TheilSen_{bank_suffix}_m_yr"] = float(-ts_slope if bank_suffix == "L" else ts_slope)
 
+    x_var_ok = n_pts >= 2 and float(np.var(t_years)) > 0.0
+    y_var_ok = n_pts >= 2 and float(np.var(distances)) > 0.0
     try:
-        slope, _, r_val, _, _ = linregress(t_years, distances)
-        lrr = float(slope)
-        if bank_suffix == "L":
-            lrr = -lrr
-        res[f"LRR_{bank_suffix}_m_yr"] = lrr
-        # Suppress spurious R2 = 1.0 when n < 3
-        res[f"LRR_{bank_suffix}_R2"] = float(r_val ** 2) if n_pts >= 3 else float("nan")
+        if x_var_ok:
+            slope, _, r_val, p_val, _ = linregress(t_years, distances)
+            lrr = float(slope)
+            if bank_suffix == "L":
+                lrr = -lrr
+            res[f"LRR_{bank_suffix}_m_yr"] = lrr
+            # Guard R2 and p-value as NaN when n < 3 or response has zero variance
+            if n_pts >= 3 and y_var_ok and math.isfinite(float(r_val)) and math.isfinite(float(p_val)):
+                res[f"LRR_{bank_suffix}_R2"] = float(r_val ** 2)
+                res[f"LRR_{bank_suffix}_p"] = float(p_val)
+            else:
+                res[f"LRR_{bank_suffix}_R2"] = float("nan")
+                res[f"LRR_{bank_suffix}_p"] = float("nan")
+        else:
+            res[f"LRR_{bank_suffix}_R2"] = float("nan")
+            res[f"LRR_{bank_suffix}_p"] = float("nan")
     except Exception:
-        pass
+        res[f"LRR_{bank_suffix}_p"] = float("nan")
 
     try:
         weights = [1.0 / (u * u) for u in uncies]
@@ -1710,11 +1767,12 @@ def analyze_bank_change(
     shapely.prepare(baseline_geom)
     start_pts = shapely.points([t_geom.coords[0][:2] for _, t_geom in clean_transects])
     raw_stations = shapely.line_locate_point(baseline_geom, start_pts)
+    true_stations = _compute_true_baseline_stations(baseline_geom, raw_stations, crs)
     transect_records: List[Dict[str, Any]] = []
     transect_geoms: List[LineString] = []
     for idx_t, (tid_val, t_geom) in enumerate(clean_transects):
         k_local = scale_k_map.get(int(tid_val), 1.0)
-        station_m = float(raw_stations[idx_t]) / k_local
+        station_m = float(true_stations[idx_t])
         rec: Dict[str, Any] = {
             "TransectID": int(tid_val),
             "Station_m": station_m,
@@ -1733,7 +1791,10 @@ def analyze_bank_change(
         if left_rate_data:
             rec.update(_compute_bank_rates(left_rate_data, "L", baseline_geom, nbm_l_field, scale_k=k_local, default_uncy_m=default_uncy_m))
         if right_rate_data:
-            rec.update(_compute_bank_rates(right_rate_data, "R", baseline_geom, nbm_r_field, scale_k=k_local, default_uncy_m=default_uncy_m))
+            r_rates = _compute_bank_rates(right_rate_data, "R", baseline_geom, nbm_r_field, scale_k=k_local, default_uncy_m=default_uncy_m)
+            if "T_Span_yr" in rec and "T_Span_yr" in r_rates:
+                r_rates["T_Span_yr"] = max(float(rec["T_Span_yr"]), float(r_rates["T_Span_yr"]))
+            rec.update(r_rates)
 
         widths_row: List[float] = []
         uncies_row: List[float] = []

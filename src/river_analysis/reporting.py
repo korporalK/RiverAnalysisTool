@@ -66,6 +66,38 @@ def _get_pyplot() -> Any:
     return plt
 
 
+def _get_hickin_peak_band() -> Tuple[float, float]:
+    """Single source of truth for the Hickin-Nanson meandering peak band."""
+    try:
+        from river_analysis.dynamics import HICKIN_PEAK_MIN, HICKIN_PEAK_MAX
+
+        return float(HICKIN_PEAK_MIN), float(HICKIN_PEAK_MAX)
+    except Exception:
+        try:
+            from river_analysis.dynamics import DEFAULT_DYNAMICS_CONFIG
+
+            return (
+                float(DEFAULT_DYNAMICS_CONFIG.get("hickin_lower", 2.0)),
+                float(DEFAULT_DYNAMICS_CONFIG.get("hickin_upper", 3.2)),
+            )
+        except Exception:
+            return 2.0, 3.2
+
+
+def _adaptive_round(val: float, default_dec: int = 3) -> float:
+    """Rounds normally (>=0.01) to `default_dec`, preserving >=6 dec / 4 sig figs for tiny magnitudes."""
+    if not math.isfinite(val):
+        return np.nan
+    if val == 0.0:
+        return 0.0
+    av = abs(val)
+    if av < 0.01:
+        exp = int(math.floor(math.log10(av)))
+        dec = max(6, -exp + 3)
+        return float(round(val, min(dec, 12)))
+    return float(round(val, default_dec))
+
+
 def _safe_int_year(val: Any) -> Optional[int]:
     if val is None or (isinstance(val, float) and not math.isfinite(val)):
         return None
@@ -204,22 +236,22 @@ def compute_distribution_metrics(
         "Category": category,
         "Unit": unit,
         "Count_N": int(n),
-        "Mean_Val": round(mean_val, 3),
-        "Std_Dev": round(std_val, 3) if math.isfinite(std_val) else np.nan,
-        "Variance": round(var_val, 3) if math.isfinite(var_val) else np.nan,
-        "Median_Val": round(med_val, 3),
-        "IQR_Val": round(float(q75 - q25), 3),
-        "Min_Val": round(min_val, 3),
-        "Max_Val": round(max_val, 3),
-        "Range_Span": round(max_val - min_val, 3),
-        "Skewness": round(skew_val, 3) if math.isfinite(skew_val) else np.nan,
+        "Mean_Val": _adaptive_round(mean_val, 3),
+        "Std_Dev": _adaptive_round(std_val, 3) if math.isfinite(std_val) else np.nan,
+        "Variance": _adaptive_round(var_val, 3) if math.isfinite(var_val) else np.nan,
+        "Median_Val": _adaptive_round(med_val, 3),
+        "IQR_Val": _adaptive_round(float(q75 - q25), 3),
+        "Min_Val": _adaptive_round(min_val, 3),
+        "Max_Val": _adaptive_round(max_val, 3),
+        "Range_Span": _adaptive_round(max_val - min_val, 3),
+        "Skewness": _adaptive_round(skew_val, 3) if math.isfinite(skew_val) else np.nan,
         "Uncapped_Share_Pct": round(uncapped_pct, 2) if math.isfinite(uncapped_pct) else np.nan,
-        "Mean_Abs": round(mean_abs, 3),
-        "P90_Abs": round(p90_abs, 3),
+        "Mean_Abs": _adaptive_round(mean_abs, 3),
+        "P90_Abs": _adaptive_round(p90_abs, 3),
         "Neg_Count_N": int(len(neg_vals)),
         "Pos_Count_N": int(len(pos_vals)),
-        "Mean_Neg": round(float(np.mean(neg_vals)), 3) if len(neg_vals) > 0 else np.nan,
-        "Mean_Pos": round(float(np.mean(pos_vals)), 3) if len(pos_vals) > 0 else np.nan,
+        "Mean_Neg": _adaptive_round(float(np.mean(neg_vals)), 3) if len(neg_vals) > 0 else np.nan,
+        "Mean_Pos": _adaptive_round(float(np.mean(pos_vals)), 3) if len(pos_vals) > 0 else np.nan,
     }
 
 
@@ -630,9 +662,13 @@ def generate_summary_statistics(
     for col, fam, p_lbl in class_cols:
         mig_col = f"Migration_{p_lbl}_m"
         wc_col = f"WidthChange_{p_lbl}_m"
+        nbm_l_col = f"NBM_{p_lbl}_L_m"
+        nbm_r_col = f"NBM_{p_lbl}_R_m"
         has_mig = mig_col in df.columns
         has_wc = wc_col in df.columns
         has_rc = "Hickin_Rc_W" in df.columns
+        has_nbm_l = nbm_l_col in df.columns
+        has_nbm_r = nbm_r_col in df.columns
 
         has_stratum = "Reach_Planform_Hint" in df.columns and col != "Reach_Planform_Hint"
         tmp_dict: Dict[str, Any] = {"_cat": df[col]}
@@ -641,8 +677,16 @@ def generate_summary_statistics(
             m_valid = m_num.notna()
             tmp_dict["_mig"] = m_num
             tmp_dict["_abs_mig"] = m_num.abs()
-            tmp_dict["_is_eros"] = np.where(m_valid, (m_num < 0.0).astype(np.float64), np.nan)
-            tmp_dict["_is_accr"] = np.where(m_valid, (m_num > 0.0).astype(np.float64), np.nan)
+            # Signed centerline Migration = (L-R)/2 encodes lateral direction (+ = Right, - = Left),
+            # NOT bank erosion vs accretion!
+            tmp_dict["_is_left_shift"] = np.where(m_valid, (m_num < 0.0).astype(np.float64), np.nan)
+            tmp_dict["_is_right_shift"] = np.where(m_valid, (m_num > 0.0).astype(np.float64), np.nan)
+        if has_nbm_l:
+            nl_num = pd.to_numeric(df[nbm_l_col], errors="coerce")
+            tmp_dict["_is_l_retreat"] = np.where(nl_num.notna(), (nl_num < 0.0).astype(np.float64), np.nan)
+        if has_nbm_r:
+            nr_num = pd.to_numeric(df[nbm_r_col], errors="coerce")
+            tmp_dict["_is_r_retreat"] = np.where(nr_num.notna(), (nr_num < 0.0).astype(np.float64), np.nan)
         if has_wc:
             tmp_dict["_wc"] = pd.to_numeric(df[wc_col], errors="coerce")
         if has_rc:
@@ -665,13 +709,15 @@ def generate_summary_statistics(
         mean_mig = grouped["_mig"].mean() if has_mig else None
         mean_abs_mig = grouped["_abs_mig"].mean() if has_mig else None
         p90_abs_mig = grouped["_abs_mig"].quantile(0.90) if has_mig else None
-        eros_pct = (grouped["_is_eros"].mean() * 100.0) if has_mig else None
-        accr_pct = (grouped["_is_accr"].mean() * 100.0) if has_mig else None
+        left_shift_pct = (grouped["_is_left_shift"].mean() * 100.0) if has_mig else None
+        right_shift_pct = (grouped["_is_right_shift"].mean() * 100.0) if has_mig else None
+        l_retreat_pct = (grouped["_is_l_retreat"].mean() * 100.0) if has_nbm_l else None
+        r_retreat_pct = (grouped["_is_r_retreat"].mean() * 100.0) if has_nbm_r else None
         mean_wc = grouped["_wc"].mean() if has_wc else None
         mean_rc = grouped["_rc"].mean() if has_rc else None
 
         for s_val, cnt in counts.items():
-            t3_rows.append({
+            row_t3: Dict[str, Any] = {
                 "Period": p_lbl.replace("_", "-"),
                 "Classification_Family": fam,
                 "Category_Value": str(s_val),
@@ -680,11 +726,15 @@ def generate_summary_statistics(
                 "Mean_Migration_m": round(float(mean_mig[s_val]), 2) if (mean_mig is not None and pd.notna(mean_mig[s_val])) else np.nan,
                 "Mean_Abs_Migration_m": round(float(mean_abs_mig[s_val]), 2) if (mean_abs_mig is not None and pd.notna(mean_abs_mig[s_val])) else np.nan,
                 "P90_Abs_Migration_m": round(float(p90_abs_mig[s_val]), 2) if (p90_abs_mig is not None and pd.notna(p90_abs_mig[s_val])) else np.nan,
-                "Erosion_Pct": round(float(eros_pct[s_val]), 2) if (eros_pct is not None and pd.notna(eros_pct[s_val])) else np.nan,
-                "Accretion_Pct": round(float(accr_pct[s_val]), 2) if (accr_pct is not None and pd.notna(accr_pct[s_val])) else np.nan,
+                "Leftward_Shift_Pct": round(float(left_shift_pct[s_val]), 2) if (left_shift_pct is not None and pd.notna(left_shift_pct[s_val])) else np.nan,
+                "Rightward_Shift_Pct": round(float(right_shift_pct[s_val]), 2) if (right_shift_pct is not None and pd.notna(right_shift_pct[s_val])) else np.nan,
                 "Mean_WidthChange_m": round(float(mean_wc[s_val]), 2) if (mean_wc is not None and pd.notna(mean_wc[s_val])) else np.nan,
                 "Mean_Hickin_Rc_W": round(float(mean_rc[s_val]), 2) if (mean_rc is not None and pd.notna(mean_rc[s_val])) else np.nan,
-            })
+            }
+            if has_nbm_l or has_nbm_r:
+                row_t3["Left_Bank_Retreat_Pct"] = round(float(l_retreat_pct[s_val]), 2) if (l_retreat_pct is not None and pd.notna(l_retreat_pct[s_val])) else np.nan
+                row_t3["Right_Bank_Retreat_Pct"] = round(float(r_retreat_pct[s_val]), 2) if (r_retreat_pct is not None and pd.notna(r_retreat_pct[s_val])) else np.nan
+            t3_rows.append(row_t3)
 
         # Emit cross-stratified breakdown by Reach_Planform_Hint (fixing previously unused _stratum column)
         if has_stratum:
@@ -697,8 +747,10 @@ def generate_summary_statistics(
                 s_mean_mig = s_grouped["_mig"].mean() if has_mig else None
                 s_mean_abs_mig = s_grouped["_abs_mig"].mean() if has_mig else None
                 s_p90_abs_mig = s_grouped["_abs_mig"].quantile(0.90) if has_mig else None
-                s_eros_pct = (s_grouped["_is_eros"].mean() * 100.0) if has_mig else None
-                s_accr_pct = (s_grouped["_is_accr"].mean() * 100.0) if has_mig else None
+                s_left_shift_pct = (s_grouped["_is_left_shift"].mean() * 100.0) if has_mig else None
+                s_right_shift_pct = (s_grouped["_is_right_shift"].mean() * 100.0) if has_mig else None
+                s_l_retreat_pct = (s_grouped["_is_l_retreat"].mean() * 100.0) if has_nbm_l else None
+                s_r_retreat_pct = (s_grouped["_is_r_retreat"].mean() * 100.0) if has_nbm_r else None
                 s_mean_wc = s_grouped["_wc"].mean() if has_wc else None
                 s_mean_rc = s_grouped["_rc"].mean() if has_rc else None
 
@@ -706,7 +758,7 @@ def generate_summary_statistics(
                     if int(cnt) <= 0:
                         continue
                     key = (st_val, c_val)
-                    t3_rows.append({
+                    s_row_t3: Dict[str, Any] = {
                         "Period": p_lbl.replace("_", "-"),
                         "Classification_Family": f"{fam} (by Reach_Planform_Hint)",
                         "Category_Value": f"{st_val} | {c_val}",
@@ -715,11 +767,15 @@ def generate_summary_statistics(
                         "Mean_Migration_m": round(float(s_mean_mig[key]), 2) if (s_mean_mig is not None and pd.notna(s_mean_mig[key])) else np.nan,
                         "Mean_Abs_Migration_m": round(float(s_mean_abs_mig[key]), 2) if (s_mean_abs_mig is not None and pd.notna(s_mean_abs_mig[key])) else np.nan,
                         "P90_Abs_Migration_m": round(float(s_p90_abs_mig[key]), 2) if (s_p90_abs_mig is not None and pd.notna(s_p90_abs_mig[key])) else np.nan,
-                        "Erosion_Pct": round(float(s_eros_pct[key]), 2) if (s_eros_pct is not None and pd.notna(s_eros_pct[key])) else np.nan,
-                        "Accretion_Pct": round(float(s_accr_pct[key]), 2) if (s_accr_pct is not None and pd.notna(s_accr_pct[key])) else np.nan,
+                        "Leftward_Shift_Pct": round(float(s_left_shift_pct[key]), 2) if (s_left_shift_pct is not None and pd.notna(s_left_shift_pct[key])) else np.nan,
+                        "Rightward_Shift_Pct": round(float(s_right_shift_pct[key]), 2) if (s_right_shift_pct is not None and pd.notna(s_right_shift_pct[key])) else np.nan,
                         "Mean_WidthChange_m": round(float(s_mean_wc[key]), 2) if (s_mean_wc is not None and pd.notna(s_mean_wc[key])) else np.nan,
                         "Mean_Hickin_Rc_W": round(float(s_mean_rc[key]), 2) if (s_mean_rc is not None and pd.notna(s_mean_rc[key])) else np.nan,
-                    })
+                    }
+                    if has_nbm_l or has_nbm_r:
+                        s_row_t3["Left_Bank_Retreat_Pct"] = round(float(s_l_retreat_pct[key]), 2) if (s_l_retreat_pct is not None and pd.notna(s_l_retreat_pct[key])) else np.nan
+                        s_row_t3["Right_Bank_Retreat_Pct"] = round(float(s_r_retreat_pct[key]), 2) if (s_r_retreat_pct is not None and pd.notna(s_r_retreat_pct[key])) else np.nan
+                    t3_rows.append(s_row_t3)
 
     t3 = pd.DataFrame(t3_rows)
     _save_summary_table(t3, "Summary_Stats_Regimes_and_Hazards", out_tables_path, out_csv_dir)
@@ -745,7 +801,16 @@ def generate_summary_statistics(
     # 5. Master Executive Summary (non-overloaded bounds + gross/absolute + erosion/accretion!)
     master_rows: List[Dict[str, Any]] = []
 
-    def _add_dist_executive(col_name: str, tool_src: str, family: str, indicator: str, unit: str, dec: int = 2) -> None:
+    def _add_dist_executive(
+        col_name: str,
+        tool_src: str,
+        family: str,
+        indicator: str,
+        unit: str,
+        dec: int = 2,
+        *,
+        is_bank_rate: bool = True,
+    ) -> None:
         if col_name not in df.columns:
             return
         vals = pd.to_numeric(df[col_name], errors="coerce").dropna().to_numpy(dtype=np.float64)
@@ -755,39 +820,46 @@ def generate_summary_statistics(
         abs_v = np.abs(vals)
         neg_v = vals[vals < 0.0]
         pos_v = vals[vals > 0.0]
+        neg_mean = _adaptive_round(float(np.mean(neg_v)), dec) if len(neg_v) > 0 else np.nan
+        pos_mean = _adaptive_round(float(np.mean(pos_v)), dec) if len(pos_v) > 0 else np.nan
         master_rows.append({
             "Tool_Source": tool_src,
             "Metric_Family": family,
             "Key_Indicator": indicator,
-            "Value_Mean_or_Total": round(float(np.mean(vals)), dec),
-            "Value_Std_Dev": round(float(np.std(vals, ddof=1)), dec) if len(vals) > 1 else np.nan,
-            "Min_or_LowerBound": round(float(np.min(vals)), dec),
-            "Max_or_UpperBound": round(float(np.max(vals)), dec),
-            "Mean_Abs": round(float(np.mean(abs_v)), dec),
-            "P90_Abs": round(float(np.percentile(abs_v, 90)), dec),
-            "Erosion_Mean": round(float(np.mean(neg_v)), dec) if len(neg_v) > 0 else np.nan,
-            "Accretion_Mean": round(float(np.mean(pos_v)), dec) if len(pos_v) > 0 else np.nan,
+            "Value_Mean_or_Total": _adaptive_round(float(np.mean(vals)), dec),
+            "Value_Std_Dev": _adaptive_round(float(np.std(vals, ddof=1)), dec) if len(vals) > 1 else np.nan,
+            "Spread_Type": "SD" if len(vals) > 1 else "",
+            "Min_or_LowerBound": _adaptive_round(float(np.min(vals)), dec),
+            "Max_or_UpperBound": _adaptive_round(float(np.max(vals)), dec),
+            "Mean_Abs": _adaptive_round(float(np.mean(abs_v)), dec),
+            "P90_Abs": _adaptive_round(float(np.percentile(abs_v, 90)), dec),
+            "Erosion_Mean": neg_mean if is_bank_rate else np.nan,
+            "Accretion_Mean": pos_mean if is_bank_rate else np.nan,
+            "Leftward_Shift_Mean": neg_mean if not is_bank_rate else np.nan,
+            "Rightward_Shift_Mean": pos_mean if not is_bank_rate else np.nan,
+            "Insufficient_Data_Count": 0,
             "Unit": unit,
         })
 
-    _add_dist_executive("EPR_L_m_yr", "Tool 2.1: River Bank Change Analysis", "Historical Bankline Dynamics", "Left Bankline Migration Rate (EPR)", "m/yr", 2)
-    _add_dist_executive("EPR_R_m_yr", "Tool 2.1: River Bank Change Analysis", "Historical Bankline Dynamics", "Right Bankline Migration Rate (EPR)", "m/yr", 2)
+    _add_dist_executive("EPR_L_m_yr", "Tool 2.1: River Bank Change Analysis", "Historical Bankline Dynamics", "Left Bankline Migration Rate (EPR)", "m/yr", 2, is_bank_rate=True)
+    _add_dist_executive("EPR_R_m_yr", "Tool 2.1: River Bank Change Analysis", "Historical Bankline Dynamics", "Right Bankline Migration Rate (EPR)", "m/yr", 2, is_bank_rate=True)
 
     w_cols = _discover_width_columns(cols)
     if w_cols:
         yr_latest, col_latest = w_cols[-1]
-        _add_dist_executive(col_latest, "Tool 2.1: River Bank Change Analysis", "Channel Geometry Evolution", f"Bank-to-Bank Wetted Width (Year {yr_latest})", "m", 1)
+        _add_dist_executive(col_latest, "Tool 2.1: River Bank Change Analysis", "Channel Geometry Evolution", f"Bank-to-Bank Wetted Width (Year {yr_latest})", "m", 1, is_bank_rate=False)
     if "Normal_Wetted_Width_m" in cols:
-        _add_dist_executive("Normal_Wetted_Width_m", "Tool 2.3: Bankline Morphometrics", "Channel Geometry Evolution", "Orthogonal Normal Wetted Width", "m", 1)
+        _add_dist_executive("Normal_Wetted_Width_m", "Tool 2.3: Bankline Morphometrics", "Channel Geometry Evolution", "Orthogonal Normal Wetted Width", "m", 1, is_bank_rate=False)
 
     if primary_period and f"Migration_{primary_period}_m" in cols:
         _add_dist_executive(
             f"Migration_{primary_period}_m",
             "Tool 2.2/2.4: Channel Migration",
             "Total Historical Displacement",
-            f"Centerline Migration ({primary_period.replace('_', '-')})",
+            f"Centerline Lateral Shift ({primary_period.replace('_', '-')}; +Right/-Left)",
             "m",
             1,
+            is_bank_rate=False,
         )
 
     if "Hickin_Rc_W" in cols:
@@ -798,52 +870,74 @@ def generate_summary_statistics(
             master_rows.append({
                 "Tool_Source": "Tool 2.3: Bankline Morphometrics",
                 "Metric_Family": "Fluid Dynamic Scaling",
-                "Key_Indicator": "Reach Median Hickin-Nanson Ratio (Rc / W, IQR bounds)",
+                "Key_Indicator": "Reach Median Hickin-Nanson Ratio (Rc / W; Median & IQR)",
                 "Value_Mean_or_Total": round(float(np.median(rc_s)), 2),
                 "Value_Std_Dev": round(float(q75 - q25), 2),
+                "Spread_Type": "IQR",
                 "Min_or_LowerBound": round(float(q25), 2),
                 "Max_or_UpperBound": round(float(q75), 2),
                 "Mean_Abs": np.nan,
                 "P90_Abs": np.nan,
                 "Erosion_Mean": np.nan,
                 "Accretion_Mean": np.nan,
+                "Leftward_Shift_Mean": np.nan,
+                "Rightward_Shift_Mean": np.nan,
+                "Insufficient_Data_Count": 0,
                 "Unit": "dimensionless",
             })
 
     if total_n > 0 and primary_period and f"Stability_Hazard_{primary_period}" in cols:
         hcol = f"Stability_Hazard_{primary_period}"
-        hc_pct = round(100.0 * df[hcol].astype(str).str.contains("High|Critical", case=False, na=False).sum() / float(total_n), 1)
+        h_str = df[hcol].fillna("").astype(str).str.strip()
+        h_insuff = (h_str == "") | h_str.str.contains("Insufficient Data", case=False, na=False)
+        insuff_cnt = int(h_insuff.sum())
+        h_valid = h_str[~h_insuff]
+        classif_n = len(h_valid)
+        hc_pct = round(100.0 * h_valid.str.contains("High|Critical", case=False, na=False).sum() / float(classif_n), 1) if classif_n > 0 else np.nan
         master_rows.append({
             "Tool_Source": "Tool 2.4: Fluvial Regime Classifier",
             "Metric_Family": "Infrastructure Hazard Zoning",
             "Key_Indicator": f"High & Critical Stability Hazard Share ({primary_period.replace('_', '-')})",
             "Value_Mean_or_Total": hc_pct,
             "Value_Std_Dev": None,
+            "Spread_Type": "",
             "Min_or_LowerBound": 0.0,
             "Max_or_UpperBound": 100.0,
             "Mean_Abs": np.nan,
             "P90_Abs": np.nan,
             "Erosion_Mean": np.nan,
             "Accretion_Mean": np.nan,
-            "Unit": "% of reach",
+            "Leftward_Shift_Mean": np.nan,
+            "Rightward_Shift_Mean": np.nan,
+            "Insufficient_Data_Count": insuff_cnt,
+            "Unit": "% of classifiable",
         })
 
     if total_n > 0 and primary_period and f"Fluvial_Regime_{primary_period}" in cols:
         rcol = f"Fluvial_Regime_{primary_period}"
-        co_pct = round(100.0 * df[rcol].astype(str).str.contains("Cut-off", case=False, na=False).sum() / float(total_n), 1)
+        r_str = df[rcol].fillna("").astype(str).str.strip()
+        r_insuff = (r_str == "") | r_str.str.contains("Insufficient Data", case=False, na=False)
+        r_insuff_cnt = int(r_insuff.sum())
+        r_valid = r_str[~r_insuff]
+        r_classif_n = len(r_valid)
+        co_pct = round(100.0 * r_valid.str.contains("Cut-off", case=False, na=False).sum() / float(r_classif_n), 1) if r_classif_n > 0 else np.nan
         master_rows.append({
             "Tool_Source": "Tool 2.4: Fluvial Regime Classifier",
             "Metric_Family": "Geomorphic Threat Delineation",
-            "Key_Indicator": f"Meander Cut-off & Avulsion Threat Share ({primary_period.replace('_', '-')})",
+            "Key_Indicator": f"Meander Neck-Constriction Candidate Share ({primary_period.replace('_', '-')})",
             "Value_Mean_or_Total": co_pct,
             "Value_Std_Dev": None,
+            "Spread_Type": "",
             "Min_or_LowerBound": 0.0,
             "Max_or_UpperBound": 100.0,
             "Mean_Abs": np.nan,
             "P90_Abs": np.nan,
             "Erosion_Mean": np.nan,
             "Accretion_Mean": np.nan,
-            "Unit": "% of reach",
+            "Leftward_Shift_Mean": np.nan,
+            "Rightward_Shift_Mean": np.nan,
+            "Insufficient_Data_Count": r_insuff_cnt,
+            "Unit": "% of classifiable",
         })
 
     # Clean, non-overloaded forecast rows (each row carries strictly homogeneous bounds & units!)
@@ -935,6 +1029,11 @@ def generate_summary_statistics(
                 })
 
     t5 = pd.DataFrame(master_rows)
+    if not t5.empty:
+        if "Spread_Type" in t5.columns:
+            t5["Spread_Type"] = t5["Spread_Type"].fillna("")
+        if "Insufficient_Data_Count" in t5.columns:
+            t5["Insufficient_Data_Count"] = pd.to_numeric(t5["Insufficient_Data_Count"], errors="coerce").fillna(0).astype(int)
     _save_summary_table(t5, "Master_Executive_Summary_Statistics", out_tables_path, out_csv_dir)
     logger.info("Tool 3.2 generate_summary_statistics complete: wrote 5 summary tables")
 
@@ -978,6 +1077,7 @@ def generate_insight_plots(
     train_scores: Optional[Sequence[float]] = None,
     val_scores: Optional[Sequence[float]] = None,
     diagnostics_json_path: Optional[str] = None,
+    pi95_halfwidths: Optional[Any] = None,
 ) -> Dict[str, str]:
     """
     Tool 3.2b: Generates all 8 publication-grade (300 DPI) model & geomorphic
@@ -1320,9 +1420,13 @@ def generate_insight_plots(
                         alpha=0.6, s=22, color="#c0392b",
                         label=f"Observed Transects (N={len(sub)}, N_excluded={n_excl})",
                     )
+                    h_min, h_max = _get_hickin_peak_band()
                     ax.axvspan(
-                        2.0, 3.8, color="#e74c3c", alpha=0.12,
-                        label="Meandering reference band (Hickin & Nanson, 1984)\nnon-diagnostic for braided/confined reaches",
+                        h_min, h_max, color="#e74c3c", alpha=0.12,
+                        label=(
+                            f"Meandering reference band ({h_min:g}–{h_max:g}; Hickin & Nanson, 1984)\n"
+                            "non-diagnostic for braided/confined reaches"
+                        ),
                     )
                     ax.set_title(f"Curvature Ratio (Rc/W) vs. Migration Magnitude (N_excluded={n_excl})")
                     ax.set_xlabel("Rc / W (dimensionless)")
@@ -1366,10 +1470,57 @@ def generate_insight_plots(
                         win = min(15, max(3, len(e_ord) // 5))
                         roll = pd.Series(e_ord).rolling(win, center=True, min_periods=1).mean().to_numpy()
                         ax.plot(x_vals, roll, color="#e74c3c", lw=2.0, label=f"{win}-Transect Moving Average")
-                    p90 = float(np.percentile(e_ord, 90))
-                    exc = e_ord >= p90
-                    if np.any(exc):
-                        ax.scatter(x_vals[exc], e_ord[exc], color="#c0392b", s=18, zorder=4, label=f"≥ P90 Exceedance ({p90:.1f} m)")
+                    # Real PI95 exceedance when PI95 half-widths exist; honest fallback label otherwise
+                    pi95_arr: Optional[np.ndarray] = None
+                    if pi95_halfwidths is not None:
+                        if np.ndim(pi95_halfwidths) == 0:
+                            pv = float(pi95_halfwidths)
+                            if math.isfinite(pv) and pv > 0.0:
+                                pi95_arr = np.full(len(e_ord), pv, dtype=float)
+                        else:
+                            raw_pi = np.asarray(pi95_halfwidths, dtype=float)
+                            if len(raw_pi) == len(y_obs_a):
+                                cand_pi = raw_pi[fin][order]
+                                if np.any(np.isfinite(cand_pi) & (cand_pi > 0.0)):
+                                    pi95_arr = cand_pi
+                    if pi95_arr is None and forecast_result is not None:
+                        fr_pi = getattr(forecast_result, "holdout_pi95_hw", None)
+                        if fr_pi is not None and len(fr_pi) == len(y_obs_a):
+                            cand_pi = np.asarray(fr_pi, dtype=float)[fin][order]
+                            if np.any(np.isfinite(cand_pi) & (cand_pi > 0.0)):
+                                pi95_arr = cand_pi
+                    if pi95_arr is None and diag is not None:
+                        dg_pi = diag.get("holdout_pi95_hw")
+                        if dg_pi is not None and len(dg_pi) == len(y_obs_a):
+                            cand_pi = np.asarray(dg_pi, dtype=float)[fin][order]
+                            if np.any(np.isfinite(cand_pi) & (cand_pi > 0.0)):
+                                pi95_arr = cand_pi
+                    if pi95_arr is None and not h_df.empty and "Buf_95_m" in h_df.columns:
+                        b95_vals = pd.to_numeric(h_df["Buf_95_m"], errors="coerce").dropna().to_numpy(dtype=float)
+                        b95_vals = b95_vals[np.isfinite(b95_vals) & (b95_vals > 0.0)]
+                        if len(b95_vals) > 0:
+                            pi95_arr = np.full(len(e_ord), float(b95_vals[0]), dtype=float)
+
+                    if pi95_arr is not None:
+                        valid_pi = np.isfinite(pi95_arr) & (pi95_arr > 0.0)
+                        ax.plot(x_vals[valid_pi], pi95_arr[valid_pi], color="#8e44ad", ls="--", lw=1.4, label="PI95 Half-Width")
+                        exc = valid_pi & (e_ord > pi95_arr)
+                        n_valid_pi = int(np.sum(valid_pi))
+                        n_exc = int(np.sum(exc))
+                        cov_pct = (100.0 * (n_valid_pi - n_exc) / float(n_valid_pi)) if n_valid_pi > 0 else float("nan")
+                        if np.any(exc):
+                            ax.scatter(
+                                x_vals[exc], e_ord[exc], color="#c0392b", s=18, zorder=4,
+                                label=f"PI95 Exceedance ({n_exc}/{n_valid_pi}; emp. cov {cov_pct:.1f}%)",
+                            )
+                    else:
+                        p90 = float(np.percentile(e_ord, 90))
+                        exc = e_ord >= p90
+                        if np.any(exc):
+                            ax.scatter(
+                                x_vals[exc], e_ord[exc], color="#c0392b", s=18, zorder=4,
+                                label=f"Top-10% Spatial Residual (≥ P90 = {p90:.1f} m; no PI95)",
+                            )
                     ax.legend(fontsize=8)
                     ax.set_title("Along-Reach Holdout Absolute Prediction Error")
                     ax.set_xlabel(x_lbl)
