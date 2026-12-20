@@ -6,10 +6,10 @@ Verifies the pure-Python Esri Calcite / ArcGIS Pro documentation site build
 (`scripts/build_docs_site.py`), ensuring:
   - All 16 expected HTML pages and static assets build cleanly into `tmp_path`
   - Zero broken internal links, images, stylesheets, scripts, or fragment anchors
-  - All 7 tools and all 120 parameters from `RiverAnalysisTools*.pyt.xml` are rendered
+  - All 7 tools and all 121 parameters from `RiverAnalysisTools*.pyt.xml` are rendered
   - Changelog and Shared Global River Corpus Server roadmap content are present
   - Live benchmark numbers from `docs/benchmarks/v1_after_results.json` are rendered
-  - `assets/search-index.json` is valid JSON indexing all pages & all 120 parameters
+  - `assets/search-index.json` is valid JSON indexing all pages & all 121 parameters
 """
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ def built_site(tmp_path_factory: pytest.TempPathFactory) -> Tuple[Path, Dict]:
 def test_all_expected_pages_and_assets_exist(built_site: Tuple[Path, Dict]) -> None:
     out_dir, summary = built_site
     assert summary["tools_count"] == 7
-    assert summary["params_count"] == 120
+    assert summary["params_count"] == 121
     assert summary["images_copied"] >= 10
 
     for rel in EXPECTED_PAGES:
@@ -127,7 +127,7 @@ def test_zero_broken_internal_links_images_and_anchors(built_site: Tuple[Path, D
     assert not broken, "Broken internal references found:\n" + "\n".join(broken)
 
 
-def test_all_7_tools_and_120_parameters_rendered(built_site: Tuple[Path, Dict]) -> None:
+def test_all_7_tools_and_121_parameters_rendered(built_site: Tuple[Path, Dict]) -> None:
     out_dir, _ = built_site
     tool_xml_files = sorted((REPO_ROOT / "toolbox").glob("RiverAnalysisTools.*.pyt.xml"))
     assert len(tool_xml_files) == 7
@@ -154,7 +154,7 @@ def test_all_7_tools_and_120_parameters_rendered(built_site: Tuple[Path, Dict]) 
         for pname in params:
             assert f'id="param-{pname}"' in content, f"{matches[0].name} missing parameter {pname}"
 
-    assert rendered_param_count == 120
+    assert rendered_param_count == 121
 
 
 def test_changelog_roadmap_and_benchmarks_content(built_site: Tuple[Path, Dict]) -> None:
@@ -196,7 +196,7 @@ def test_search_index_valid_and_complete(built_site: Tuple[Path, Dict]) -> None:
     param_entries = [e for e in entries if e["kind"] == "parameter"]
 
     assert len(page_entries) == len(EXPECTED_PAGES)
-    assert len(param_entries) == 120
+    assert len(param_entries) == 121
 
     for e in entries:
         assert e.get("title") and e.get("url")
@@ -242,7 +242,7 @@ def test_xml_files_contain_anchored_online_doc_links() -> None:
             assert expected_anchor in dref, f"Missing dialogReference anchor for {cname}.{pname}"
             assert expected_anchor in cref, f"Missing commandReference anchor for {cname}.{pname}"
             total_checked += 1
-    assert total_checked == 120
+    assert total_checked == 121
 
 
 def test_responsive_full_width_layout_and_new_pages(built_site: Tuple[Path, Dict]) -> None:

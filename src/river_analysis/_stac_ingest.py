@@ -9,6 +9,7 @@ void-infill + adaptive water-seeded Otsu 10-band GeoTIFF tile generator.
 
 from __future__ import annotations
 
+import calendar
 import csv
 import datetime
 import json
@@ -31,6 +32,8 @@ from scipy.ndimage import distance_transform_edt, label as ndimage_label
 from shapely.geometry import LineString, MultiLineString, mapping
 from shapely.ops import transform as shp_transform
 from urllib3.util import Retry
+
+from river_analysis.config import normalize_exclude_months
 
 gdal.UseExceptions()
 
@@ -429,6 +432,99 @@ def compute_season_window(year: int, season_start: str = "10-15", season_end: st
     return f"{year}-{season_start}", f"{end_yr}-{season_end}"
 
 
+def split_date_window_excluding_months(
+    start_date: str,
+    end_date: str,
+    exclude_months: Optional[Sequence[int]] = None,
+) -> List[Tuple[str, str]]:
+    """
+    Split an inclusive ``YYYY-MM-DD`` date range into contiguous sub-ranges
+    omitting any calendar months in ``exclude_months``.
+
+    Handles cross-year spans and leap-year Februaries via ``calendar.monthrange``.
+    Raises ``ValueError`` if ``start_date > end_date`` or if no days remain.
+    """
+    s_date = datetime.date.fromisoformat(str(start_date).strip()[:10])
+    e_date = datetime.date.fromisoformat(str(end_date).strip()[:10])
+    if s_date > e_date:
+        raise ValueError(f"start_date ({start_date}) must be <= end_date ({end_date})")
+
+    excl_set = set(normalize_exclude_months(exclude_months))
+    if not excl_set:
+        return [(s_date.isoformat(), e_date.isoformat())]
+
+    segments: List[Tuple[datetime.date, datetime.date]] = []
+    cur_y, cur_m = s_date.year, s_date.month
+    end_ym = (e_date.year, e_date.month)
+    while (cur_y, cur_m) <= end_ym:
+        if cur_m not in excl_set:
+            last_day = calendar.monthrange(cur_y, cur_m)[1]
+            seg_s = max(s_date, datetime.date(cur_y, cur_m, 1))
+            seg_e = min(e_date, datetime.date(cur_y, cur_m, last_day))
+            if segments and (segments[-1][1] + datetime.timedelta(days=1)) == seg_s:
+                segments[-1] = (segments[-1][0], seg_e)
+            else:
+                segments.append((seg_s, seg_e))
+        if cur_m == 12:
+            cur_y += 1
+            cur_m = 1
+        else:
+            cur_m += 1
+
+    if not segments:
+        raise ValueError(
+            f"No days remain in date window {s_date.isoformat()}..{e_date.isoformat()} "
+            f"after excluding months {sorted(excl_set)}."
+        )
+    return [(a.isoformat(), b.isoformat()) for a, b in segments]
+
+
+def _tile_cache_matches(
+    csv_path: str,
+    *,
+    start_date: str,
+    end_date: str,
+    exclude_months: Sequence[int],
+) -> bool:
+    """
+    Validate whether an existing ``_nogee_config.csv`` matches the requested
+    date window and ``exclude_months``.
+
+    Legacy CSVs lacking an ``exclude_months`` column are reused ONLY when the
+    requested ``exclude_months`` list is empty.
+    """
+    if not os.path.exists(csv_path):
+        return False
+    req_excl = list(exclude_months)
+    try:
+        with open(csv_path, "r", newline="", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            fieldnames = list(reader.fieldnames or [])
+            row = next(reader, None)
+    except Exception:
+        return False
+    if row is None:
+        return False
+
+    if "start_date" in fieldnames:
+        cached_start = str(row.get("start_date") or "").strip()
+        if cached_start and cached_start != str(start_date).strip()[:10]:
+            return False
+    if "end_date" in fieldnames:
+        cached_end = str(row.get("end_date") or "").strip()
+        if cached_end and cached_end != str(end_date).strip()[:10]:
+            return False
+
+    if "exclude_months" not in fieldnames:
+        return len(req_excl) == 0
+
+    try:
+        cached_excl = normalize_exclude_months(row.get("exclude_months") or "")
+    except ValueError:
+        return False
+    return cached_excl == req_excl
+
+
 def _landsat_platform_priority(platform: str, dt_str: str) -> int:
     """Rank Collection-2 Landsat platforms (0: L8/9, 1: L5 or L7 SLC-on, 2: L7 SLC-off)."""
     plat = str(platform or "").strip().lower()
@@ -453,40 +549,45 @@ def _search_s2_stac(
     max_cloud_pct: float = 60.0,
     max_dates: int = 5,
     session: Optional[requests.Session] = None,
+    exclude_months: Optional[Sequence[int]] = None,
 ) -> Dict[str, Any]:
     http = session or get_stac_http_session()
     min_lon, min_lat, max_lon, max_lat = [float(v) for v in bbox_wgs84]
-    payload: Dict[str, Any] = {
-        "collections": [S2_COLLECTION],
-        "bbox": [min_lon, min_lat, max_lon, max_lat],
-        "datetime": f"{start_date}T00:00:00Z/{end_date}T23:59:59Z",
-        "query": {"eo:cloud_cover": {"lt": float(max_cloud_pct)}},
-        "limit": 50,
-    }
+    excl_list = normalize_exclude_months(exclude_months)
+    excl_set = set(excl_list)
+    segments = split_date_window_excluding_months(start_date, end_date, excl_list)
     features: List[Dict[str, Any]] = []
-    next_url: Optional[str] = STAC_SEARCH_URL
-    next_body: Optional[Dict[str, Any]] = payload
-    next_method = "POST"
-    for _ in range(15):
-        if next_url is None:
-            break
-        if session is None:
-            _rate_limit_host("element84", 0.10)
-        resp = (
-            http.post(next_url, json=next_body, timeout=30)
-            if next_method == "POST"
-            else http.get(next_url, timeout=30)
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        page_feats = data.get("features") or []
-        features.extend(page_feats)
-        next_link = next((lk for lk in (data.get("links") or []) if lk.get("rel") == "next" and lk.get("href")), None)
-        if next_link is None or not page_feats:
-            break
-        next_url = next_link["href"]
-        next_method = str(next_link.get("method", "GET")).upper()
-        next_body = next_link.get("body") if next_method == "POST" else None
+    for seg_start, seg_end in segments:
+        payload: Dict[str, Any] = {
+            "collections": [S2_COLLECTION],
+            "bbox": [min_lon, min_lat, max_lon, max_lat],
+            "datetime": f"{seg_start}T00:00:00Z/{seg_end}T23:59:59Z",
+            "query": {"eo:cloud_cover": {"lt": float(max_cloud_pct)}},
+            "limit": 50,
+        }
+        next_url: Optional[str] = STAC_SEARCH_URL
+        next_body: Optional[Dict[str, Any]] = payload
+        next_method = "POST"
+        for _ in range(15):
+            if next_url is None:
+                break
+            if session is None:
+                _rate_limit_host("element84", 0.10)
+            resp = (
+                http.post(next_url, json=next_body, timeout=30)
+                if next_method == "POST"
+                else http.get(next_url, timeout=30)
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            page_feats = data.get("features") or []
+            features.extend(page_feats)
+            next_link = next((lk for lk in (data.get("links") or []) if lk.get("rel") == "next" and lk.get("href")), None)
+            if next_link is None or not page_feats:
+                break
+            next_url = next_link["href"]
+            next_method = str(next_link.get("method", "GET")).upper()
+            next_body = next_link.get("body") if next_method == "POST" else None
 
     grouped: Dict[str, Dict[str, Dict[str, Any]]] = {}
     for feat in features:
@@ -500,6 +601,12 @@ def _search_s2_stac(
         dt_str = str(props.get("datetime") or "")[:10]
         if not dt_str:
             continue
+        if excl_set:
+            try:
+                if int(dt_str[5:7]) in excl_set:
+                    continue
+            except (ValueError, IndexError):
+                continue
         tile_id = str(props.get("grid:code") or props.get("s2:granule_id") or props.get("title") or "TILE")
         cloud = float(props.get("eo:cloud_cover", 100.0))
         bucket = grouped.setdefault(dt_str, {})
@@ -900,6 +1007,7 @@ def run_nogee_stac_tile(
     stream_min_area_m2: float = 15_000.0,
     sensor_type: Optional[str] = None,
     telemetry_cb: Optional[Callable[[str, float, bool, bool], None]] = None,
+    exclude_months: Optional[Sequence[int]] = None,
 ) -> Tuple[str, str]:
     """
     Ingests Sentinel-2 L2A STAC COGs + optional Planetary Computer Landsat void infill
@@ -907,6 +1015,9 @@ def run_nogee_stac_tile(
     directly to vectorized tile polygons (``stream_cleanup``) + companion config CSV.
     """
     storage_mode = normalize_raster_storage_mode(raster_storage_mode)
+    excl_months = normalize_exclude_months(exclude_months)
+    # Fail fast before checking cache or hitting the network if no days remain
+    split_date_window_excluding_months(start_date, end_date, excl_months)
     res_m = resolve_tile_resolution_m(target_resolution_m, tile_half_width_m=tile_half_width_m)
     out_tif = os.path.join(out_dir, f"{label}_{year}_nogee_masks.tif")
     out_csv = os.path.join(out_dir, f"{label}_{year}_nogee_config.csv")
@@ -916,11 +1027,26 @@ def run_nogee_stac_tile(
     t_tile0 = time.perf_counter()
     if storage_mode == "stream_cleanup":
         if os.path.exists(out_poly_cache) and os.path.exists(out_csv):
-            logger.info("[STAC %s %d] Using cached stream_cleanup output: %s", label, year, out_poly_cache)
-            return out_poly_cache, out_csv
+            if _tile_cache_matches(out_csv, start_date=start_date, end_date=end_date, exclude_months=excl_months):
+                logger.info("[STAC %s %d] Using cached stream_cleanup output: %s", label, year, out_poly_cache)
+                return out_poly_cache, out_csv
+            logger.info(
+                "[STAC %s %d] Invalidating stale stream_cleanup cache (date window or exclude_months=%s changed).",
+                label,
+                year,
+                excl_months,
+            )
     elif os.path.exists(out_tif) and os.path.exists(out_csv):
-        logger.info("[STAC %s %d] Using cached %s raster: %s", label, year, storage_mode, out_tif)
-        return out_tif, out_csv
+        if _tile_cache_matches(out_csv, start_date=start_date, end_date=end_date, exclude_months=excl_months):
+            logger.info("[STAC %s %d] Using cached %s raster: %s", label, year, storage_mode, out_tif)
+            return out_tif, out_csv
+        logger.info(
+            "[STAC %s %d] Invalidating stale %s cache (date window or exclude_months=%s changed).",
+            label,
+            year,
+            storage_mode,
+            excl_months,
+        )
 
     http = session or get_stac_http_session()
     grid = compute_snapped_utm_grid(bbox_wgs84, crs_epsg=crs_epsg, res_m=res_m)
@@ -975,6 +1101,7 @@ def run_nogee_stac_tile(
             stream_min_area_m2=stream_min_area_m2,
             sensor_type=sensor_type,
             bp_flag=bp_flag,
+            exclude_months=excl_months,
         )
     except Exception:
         tile_ok = False
@@ -1032,7 +1159,11 @@ def _run_nogee_stac_tile_body(
     stream_min_area_m2: float,
     sensor_type: Optional[str],
     bp_flag: List[bool],
+    exclude_months: Optional[Sequence[int]] = None,
 ) -> Tuple[str, str]:
+    excl_months = normalize_exclude_months(exclude_months)
+    excl_set = set(excl_months)
+    selected_dates_used: List[str] = []
     if use_landsat_primary:
         logger.info(
             "[STAC %s %d] Primary Landsat C2 L2 mode (%s): skipping S2 search.",
@@ -1045,7 +1176,7 @@ def _run_nogee_stac_tile_body(
         search = {"selected_dates": [], "scenes_by_date": {}}
     else:
         logger.info(
-            "[STAC %s %d] Grid %dx%d px (%.1fm, %s) | Searching Sentinel-2 L2A (%s..%s, cloud < %.0f%%)...",
+            "[STAC %s %d] Grid %dx%d px (%.1fm, %s) | Searching Sentinel-2 L2A (%s..%s, exclude_months=%s, cloud < %.0f%%)...",
             label,
             year,
             grid.width,
@@ -1054,6 +1185,7 @@ def _run_nogee_stac_tile_body(
             grid.epsg_str,
             start_date,
             end_date,
+            excl_months,
             float(max_cloud_pct),
         )
         search = _search_s2_stac(
@@ -1063,6 +1195,7 @@ def _run_nogee_stac_tile_body(
             max_cloud_pct=max_cloud_pct,
             max_dates=max_dates,
             session=http,
+            exclude_months=excl_months,
         )
         n_selected_dates = len(search["selected_dates"])
         n_selected_scenes = sum(len(v) for v in search["scenes_by_date"].values())
@@ -1153,6 +1286,8 @@ def _run_nogee_stac_tile_body(
                 for b in OPTICAL_BANDS:
                     date_bands[b].append(sc_arrs[b])
 
+        if date_bands["green"]:
+            selected_dates_used.append(dt_str)
         for b in OPTICAL_BANDS:
             if date_bands[b]:
                 mosaic = _chunked_nanmedian(date_bands[b])
@@ -1220,31 +1355,54 @@ def _run_nogee_stac_tile_body(
         )
         try:
             headers = {"Ocp-Apim-Subscription-Key": pc_subscription_key} if pc_subscription_key else {}
-            if use_host_rate_limit:
-                _rate_limit_host("planetarycomputer", 0.25)
-            r = http.post(
-                PC_STAC_SEARCH_URL,
-                json={
-                    "collections": ["landsat-c2-l2"],
-                    "bbox": [float(v) for v in bbox_wgs84],
-                    "datetime": f"{start_date}T00:00:00Z/{end_date}T23:59:59Z",
-                    "query": {
-                        "platform": {"in": ["landsat-9", "landsat-8", "landsat-5", "landsat-7"]},
-                        "eo:cloud_cover": {"lt": float(max_cloud_pct)},
+            ls_segments = split_date_window_excluding_months(start_date, end_date, excl_months)
+            raw_feats: List[Dict[str, Any]] = []
+            any_ls_ok = False
+            for seg_start, seg_end in ls_segments:
+                if use_host_rate_limit:
+                    _rate_limit_host("planetarycomputer", 0.25)
+                r = http.post(
+                    PC_STAC_SEARCH_URL,
+                    json={
+                        "collections": ["landsat-c2-l2"],
+                        "bbox": [float(v) for v in bbox_wgs84],
+                        "datetime": f"{seg_start}T00:00:00Z/{seg_end}T23:59:59Z",
+                        "query": {
+                            "platform": {"in": ["landsat-9", "landsat-8", "landsat-5", "landsat-7"]},
+                            "eo:cloud_cover": {"lt": float(max_cloud_pct)},
+                        },
+                        "limit": 50,
                     },
-                    "limit": 50,
-                },
-                headers=headers,
-                timeout=30,
-            )
-            if r.status_code == 200:
-                raw_feats = r.json().get("features", [])
+                    headers=headers,
+                    timeout=30,
+                )
+                if r.status_code == 200:
+                    any_ls_ok = True
+                    raw_feats.extend(r.json().get("features", []))
+                else:
+                    if int(r.status_code) in (429, 502, 503, 504):
+                        bp_flag[0] = True
+                    logger.warning(
+                        "[STAC %s %d] Landsat C2 L2 search (%s..%s) returned HTTP %s.",
+                        label,
+                        year,
+                        seg_start,
+                        seg_end,
+                        r.status_code,
+                    )
+            if any_ls_ok:
                 grouped_ls: Dict[str, Dict[str, Dict[str, Any]]] = {}
                 for feat in raw_feats:
                     props = feat.get("properties") or {}
                     dt_str = str(props.get("datetime") or "")[:10]
                     if not dt_str:
                         continue
+                    if excl_set:
+                        try:
+                            if int(dt_str[5:7]) in excl_set:
+                                continue
+                        except (ValueError, IndexError):
+                            continue
                     wrs_key = (
                         f"{props.get('landsat:wrs_path', '')}_{props.get('landsat:wrs_row', '')}".strip("_")
                         or str(feat.get("id") or "SCENE")
@@ -1338,6 +1496,7 @@ def _run_nogee_stac_tile_body(
                             if date_ls["green"]:
                                 dates_used += 1
                                 dates_scanned += 1
+                                selected_dates_used.append(dt_str)
                                 for bk in OPTICAL_BANDS:
                                     mosaic = _chunked_nanmedian(date_ls[bk])
                                     date_ls[bk].clear()
@@ -1409,6 +1568,9 @@ def _run_nogee_stac_tile_body(
                             if not np.any(ok):
                                 continue
                             ls_applied += 1
+                            feat_dt = str((feat.get("properties") or {}).get("datetime") or "")[:10]
+                            if feat_dt:
+                                selected_dates_used.append(feat_dt)
 
                             def _fetch_infill(pair: Tuple[str, str]) -> Tuple[str, Optional[np.ndarray]]:
                                 bk, pc_k = pair
@@ -1447,10 +1609,6 @@ def _run_nogee_stac_tile_body(
                         len(ranked_dates_ls),
                         bool(sas),
                     )
-            else:
-                if int(r.status_code) in (429, 502, 503, 504):
-                    bp_flag[0] = True
-                logger.warning("[STAC %s %d] Landsat C2 L2 search returned HTTP %s.", label, year, r.status_code)
         except Exception as exc:
             bp_flag[0] = True
             logger.warning("[STAC %s %d] Landsat C2 L2 failed: %s", label, year, exc)
@@ -1494,12 +1652,16 @@ def _run_nogee_stac_tile_body(
         time.perf_counter() - t_tile0,
     )
     os.makedirs(os.path.dirname(os.path.abspath(out_csv)), exist_ok=True)
+    selected_dates_sorted = sorted(set(selected_dates_used))
+    excl_csv_str = ",".join(str(m) for m in excl_months)
+    sel_dates_csv_str = ",".join(selected_dates_sorted)
     with open(out_csv, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(
             f,
             fieldnames=[
                 "system:index", "crs", "n_scenes", "mndwi_threshold_raw",
                 "mndwi_threshold_used", "ndvi_threshold_used", "missing_pct",
+                "start_date", "end_date", "exclude_months", "selected_dates",
             ],
         )
         w.writeheader()
@@ -1512,11 +1674,34 @@ def _run_nogee_stac_tile_body(
                 "mndwi_threshold_used": round(t_used, 4),
                 "ndvi_threshold_used": 0.25,
                 "missing_pct": missing_pct,
+                "start_date": str(start_date).strip()[:10],
+                "end_date": str(end_date).strip()[:10],
+                "exclude_months": excl_csv_str,
+                "selected_dates": sel_dates_csv_str,
             }
         )
 
     if storage_mode == "compact":
         _write_2band_compact_mask_tif(out_tif, grid, water=water, n_obs=n_obs)
+        with open(out_stats_json, "w", encoding="utf-8") as sf:
+            json.dump(
+                {
+                    "label": label,
+                    "year": int(year),
+                    "tile_crs": grid.epsg_str,
+                    "n_scenes": int(n_scenes),
+                    "dates_scanned": int(dates_scanned),
+                    "mndwi_threshold_raw": round(t_raw, 4),
+                    "mndwi_threshold_used": round(t_used, 4),
+                    "missing_pct": missing_pct,
+                    "start_date": str(start_date).strip()[:10],
+                    "end_date": str(end_date).strip()[:10],
+                    "exclude_months": excl_months,
+                    "selected_dates": selected_dates_sorted,
+                },
+                sf,
+                indent=2,
+            )
         return out_tif, out_csv
 
     if storage_mode == "stream_cleanup":
@@ -1578,6 +1763,10 @@ def _run_nogee_stac_tile_body(
             "mndwi_threshold_raw": round(t_raw, 4),
             "mndwi_threshold_used": round(t_used, 4),
             "missing_pct": missing_pct,
+            "start_date": str(start_date).strip()[:10],
+            "end_date": str(end_date).strip()[:10],
+            "exclude_months": excl_months,
+            "selected_dates": selected_dates_sorted,
         }
         with open(out_stats_json, "w", encoding="utf-8") as sf:
             json.dump(stats_payload, sf, indent=2)
@@ -1604,6 +1793,25 @@ def _run_nogee_stac_tile_body(
             "n_obs": n_obs,
         },
     )
+    with open(out_stats_json, "w", encoding="utf-8") as sf:
+        json.dump(
+            {
+                "label": label,
+                "year": int(year),
+                "tile_crs": grid.epsg_str,
+                "n_scenes": int(n_scenes),
+                "dates_scanned": int(dates_scanned),
+                "mndwi_threshold_raw": round(t_raw, 4),
+                "mndwi_threshold_used": round(t_used, 4),
+                "missing_pct": missing_pct,
+                "start_date": str(start_date).strip()[:10],
+                "end_date": str(end_date).strip()[:10],
+                "exclude_months": excl_months,
+                "selected_dates": selected_dates_sorted,
+            },
+            sf,
+            indent=2,
+        )
     return out_tif, out_csv
 
 

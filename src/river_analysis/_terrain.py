@@ -561,7 +561,7 @@ def detect_valley_confinement(
     """
     Width-adaptive valley confinement classifier with NoData/NaN protection.
     When `channel_width_m` or `config` is supplied (and `width_adaptive=True`),
-    flank probes are placed outside the active channel (`0.5 * W + 200 m`) so wide
+    flank probes are placed outside the wetted channel (`0.5 * W + 200 m`) so wide
     braided/gorge reaches never sample open water as valley flank.
     """
     eff_dem_path = _resolve_dem_input(dem_path, guide_line, proj_crs)

@@ -36,6 +36,7 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
         "tests/test_runtime_and_logging.py",
         "tests/test_utils_config.py",
         "tests/test_utils_crs.py",
+        "tests/test_exclude_months.py",
     ),
     "docs": ("tests/test_docs_site_build.py",),
     "toolbox": (
@@ -72,6 +73,7 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
         "tests/test_runtime_and_logging.py",
         "tests/test_utils_config.py",
         "tests/test_utils_crs.py",
+        "tests/test_exclude_months.py",
         "tests/test_native_config_and_ux.py",
         "tests/test_nogee_pipeline.py",
         "tests/test_brahmaputra_static_datum.py",
@@ -86,6 +88,7 @@ GROUP_FILES: Dict[str, Tuple[str, ...]] = {
         "tests/test_runtime_and_logging.py",
         "tests/test_utils_config.py",
         "tests/test_utils_crs.py",
+        "tests/test_exclude_months.py",
         "tests/test_native_config_and_ux.py",
         "tests/test_nogee_pipeline.py",
         "tests/test_brahmaputra_static_datum.py",

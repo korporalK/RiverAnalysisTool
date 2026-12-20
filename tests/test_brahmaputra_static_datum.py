@@ -299,8 +299,8 @@ def test_part2_narrow_40m_meandering_scale_invariance(tmp_path):
     )
     classify_channel_dynamics(transects=str(res_p), transects_layer="Transects")
     df = read_vector(str(res_p), layer="Transects").to_dataframe(include_geometry=False)
-    assert "Normal_Width_m" in df.columns
-    assert 38.0 <= float(df["Normal_Width_m"].mean()) <= 42.0
+    assert "Normal_Wetted_Width_m" in df.columns
+    assert 38.0 <= float(df["Normal_Wetted_Width_m"].mean()) <= 42.0
     assert float(df["Sinuosity_Local"].mean()) > 1.05
     assert float(df["Curv_Center_1_m"].abs().max()) > 0.005
     assert float(df["Neck_Dist_m"].min()) < 300.0
@@ -488,7 +488,7 @@ def test_part2_fractional_dates_lod_narrowing_and_scripts_parity(tmp_path, monke
     assert "Process_2018_2022" in cdc_df.columns
     assert "Process_2014_2022" not in cdc_df.columns
 
-    # Verify BanklineMorphometrics.py does not crash on omega multi-hit and computes Normal_Width_m
+    # Verify BanklineMorphometrics.py does not crash on omega multi-hit and computes Normal_Wetted_Width_m
     import scripts.arcpy_engines.BanklineMorphometrics as bm_script
     importlib.reload(bm_script)
     om_gdb = tmp_path / "bm_omega.gdb"

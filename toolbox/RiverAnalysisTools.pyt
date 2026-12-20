@@ -324,6 +324,63 @@ def _validate_mm_dd_text(val: str) -> Optional[str]:
     return None
 
 
+_MONTH_NAME_TO_NUM: Dict[str, int] = {
+    "jan": 1, "january": 1,
+    "feb": 2, "february": 2,
+    "mar": 3, "march": 3,
+    "apr": 4, "april": 4,
+    "may": 5,
+    "jun": 6, "june": 6,
+    "jul": 7, "july": 7,
+    "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10,
+    "nov": 11, "november": 11,
+    "dec": 12, "december": 12,
+}
+
+
+def _parse_exclude_months_text(val: str) -> Tuple[List[int], Optional[str]]:
+    """Parses comma-separated months (1-12 or month names) into sorted unique ints."""
+    raw = str(val or "").strip()
+    if not raw:
+        return [], None
+    months = set()
+    for token in raw.split(","):
+        tok = token.strip()
+        if not tok:
+            continue
+        low = tok.lower()
+        if low in _MONTH_NAME_TO_NUM:
+            months.add(_MONTH_NAME_TO_NUM[low])
+            continue
+        if tok.isdigit():
+            num = int(tok)
+            if 1 <= num <= 12:
+                months.add(num)
+                continue
+            return [], f"Invalid month '{tok}'. Use integers 1-12 or month names (e.g., '6,7,8,9' or 'Jun,Jul')."
+        return [], f"Invalid month token '{tok}'. Use comma-separated integers 1-12 or month names (e.g., '6,7,8,9')."
+    return sorted(months), None
+
+
+def _validate_exclude_months_text(val: str) -> Optional[str]:
+    """Validates a comma-separated month exclusion string; returns an error message or None."""
+    _, err = _parse_exclude_months_text(val)
+    return err
+
+
+def _months_in_season_window(season_start: str, season_end: str) -> List[int]:
+    """Returns calendar month numbers covered by an MM-DD window (supports cross-year wrap)."""
+    sm, sd = int(season_start[:2]), int(season_start[3:])
+    em, ed = int(season_end[:2]), int(season_end[3:])
+    if (em, ed) < (sm, sd):
+        if em == sm:
+            return list(range(1, 13))
+        return list(range(sm, 13)) + list(range(1, em + 1))
+    return list(range(sm, em + 1))
+
+
 def _check_overwrite_output(paths: Sequence[Optional[str]]) -> None:
     """Enforces `arcpy.env.overwriteOutput = False` when outputs already exist."""
     overwrite = getattr(arcpy.env, "overwriteOutput", True)
@@ -1875,10 +1932,11 @@ class Toolbox(object):
         self.alias = "RiverAnalysisTools"
         self.description = (
             "ArcGIS Pro toolbox for river bankline extraction, historical bank change analysis, "
-            "and channel migration forecasting: Part 1 extracts annual "
-            "river polygons, banklines, and centerlines from Sentinel-2 and Landsat imagery; "
-            "Part 2 measures bank erosion, channel shape metrics, and fluvial regimes; "
-            "Part 3 forecasts future river positions and generates summary tables and charts."
+            "and channel migration forecasting: Part 1 extracts seasonal median-composite wetted "
+            "river polygons (small bars filled, large islands preserved), outer banklines, and "
+            "centerlines from Sentinel-2 and Landsat imagery; Part 2 measures bank erosion, "
+            "bank-to-bank wetted width and shape metrics, and fluvial regimes; Part 3 forecasts "
+            "future river positions and generates summary tables and charts."
         )
         self.tools = [
             RiverBodyExtractor,
@@ -1901,12 +1959,14 @@ class RiverBodyExtractor(object):
         self.label = "1.1 Automated River Bankline, Polygon & Centerline Extractor"
         self.category = CAT_PART1
         self.description = (
-            "Extracts annual River Polygons, Left and Right Banklines, and Centerlines from a river "
-            "guide polyline and Sentinel-2 or Landsat satellite imagery. Default Cloud STAC mode "
-            "streams free public Sentinel-2 (10 m) imagery and fills cloud gaps with free Landsat (30 m) "
-            "imagery with no login required. Adjust seasonal dates, cloud limits, Otsu water thresholds, "
-            "exclusion polygons, and minimum bank clearance under River Configuration (Optional), or "
-            "load/export a YAML file. Environments: honors workspace, scratchGDB, overwriteOutput, "
+            "Extracts seasonal median-composite wetted River Polygons (small bars/holes filled, "
+            "large islands preserved; not hydraulic bankfull stage), outer Left and Right Banklines, "
+            "and medial Centerlines from a river guide polyline and Sentinel-2 or Landsat satellite "
+            "imagery. Default Cloud STAC mode streams free public Sentinel-2 (10 m) imagery and fills "
+            "cloud gaps with free Landsat (30 m) imagery with no login required. Adjust seasonal dates "
+            "(default 10-15 to 11-30), excluded months, cloud limits, Otsu water thresholds, exclusion "
+            "polygons, and minimum bank clearance under River Configuration (Optional), or load/export "
+            "a YAML file. Environments: honors workspace, scratchGDB, overwriteOutput, "
             "parallelProcessingFactor (when CPU Cores is -1), and outputCoordinateSystem; ignores "
             "extent, mask, cellSize, and snapRaster."
         )
@@ -2055,6 +2115,16 @@ class RiverBodyExtractor(object):
             category="River Configuration (Optional)",
         )
         p_season_end.value = None
+
+        p_exclude_months = arcpy.Parameter(
+            displayName="Exclude Months (1-12, Comma-Separated, Optional)",
+            name="exclude_months",
+            datatype="GPString",
+            parameterType="Optional",
+            direction="Input",
+            category="River Configuration (Optional)",
+        )
+        p_exclude_months.value = None
 
         p_max_cloud = arcpy.Parameter(
             displayName="Max Scene Cloud Cover (%, Optional)",
@@ -2471,6 +2541,7 @@ class RiverBodyExtractor(object):
             p_yaml,
             p_season_start,
             p_season_end,
+            p_exclude_months,
             p_max_cloud,
             p_otsu_min,
             p_otsu_max,
@@ -2589,6 +2660,7 @@ class RiverBodyExtractor(object):
                 pm["river_config_yaml"].setErrorMessage(f"River Config YAML file not found: {yaml_val}")
 
         # Native River Configuration validation
+        mmdd_valid = {}
         for mmdd_name in ("season_start", "season_end"):
             if mmdd_name in pm:
                 mmdd_val = _param_text(pm[mmdd_name])
@@ -2596,6 +2668,24 @@ class RiverBodyExtractor(object):
                     err = _validate_mm_dd_text(mmdd_val)
                     if err:
                         pm[mmdd_name].setErrorMessage(err)
+                    else:
+                        mmdd_valid[mmdd_name] = mmdd_val
+
+        if "exclude_months" in pm:
+            excl_val = _param_text(pm["exclude_months"])
+            if excl_val:
+                excl_months, excl_err = _parse_exclude_months_text(excl_val)
+                if excl_err:
+                    pm["exclude_months"].setErrorMessage(excl_err)
+                elif "season_start" in mmdd_valid and "season_end" in mmdd_valid:
+                    win_months = _months_in_season_window(mmdd_valid["season_start"], mmdd_valid["season_end"])
+                    remaining = [m for m in win_months if m not in set(excl_months)]
+                    if not remaining:
+                        pm["exclude_months"].setErrorMessage(
+                            f"Exclude Months ({excl_val}) removes all months in the season window "
+                            f"{mmdd_valid['season_start']} to {mmdd_valid['season_end']}. "
+                            "Keep at least one month active."
+                        )
 
         if "max_cloud_cover_pct" in pm and pm["max_cloud_cover_pct"].value is not None:
             mc_v = float(pm["max_cloud_cover_pct"].value)
@@ -2797,6 +2887,7 @@ class RiverBodyExtractor(object):
         # Native River Configuration overrides (None = inherit YAML or built-in default)
         season_start = _param_text(pm.get("season_start")) or None
         season_end = _param_text(pm.get("season_end")) or None
+        exclude_months = _param_text(pm.get("exclude_months")) or None
         raw_max_cloud = pm["max_cloud_cover_pct"].value if "max_cloud_cover_pct" in pm else None
         max_cloud_cover_pct = float(raw_max_cloud) if raw_max_cloud is not None and str(raw_max_cloud).strip() != "" else None
         raw_otsu_min = pm["otsu_rail_min"].value if "otsu_rail_min" in pm else None
@@ -2872,6 +2963,7 @@ class RiverBodyExtractor(object):
                         "early_stop_coverage_pct": early_stop_coverage_pct,
                         "season_start": season_start,
                         "season_end": season_end,
+                        "exclude_months": exclude_months,
                         "max_cloud_cover_pct": max_cloud_cover_pct,
                         "otsu_rail_min": otsu_rail_min,
                         "otsu_rail_max": otsu_rail_max,
@@ -2936,6 +3028,11 @@ class RiverBodyExtractor(object):
                     nogee_main(["--river", cfg.river.id, "--year", str(yr)])
                 return {"status": "completed", "mode": extraction_mode, "river": cfg.river.id}
 
+            if exclude_months:
+                arcpy.AddWarning(
+                    "exclude_months is only supported by the river_analysis backend; "
+                    "ignoring exclude_months in legacy ArcPy fallback mode."
+                )
             from RiverBodyExtractor import run_river_body_extractor
 
             return run_river_body_extractor(
@@ -2970,9 +3067,10 @@ class RiverBankChangeAnalysis(object):
         self.label = "2.1 River Bank Change Analysis"
         self.category = CAT_PART2
         self.description = (
-            "Measures historical bank movement (NBM, EPR, LRR, WLR) and annual channel widths "
-            "using automatically sized, non-crossing transects. Environments: honors workspace, scratchGDB, "
-            "overwriteOutput, and outputCoordinateSystem; ignores extent, mask, and raster environments."
+            "Measures historical bank movement (NBM, EPR, LRR, WLR) and epoch bank-to-bank wetted "
+            "widths (not hydraulic bankfull width) using automatically sized, non-crossing transects. "
+            "Environments: honors workspace, scratchGDB, overwriteOutput, and outputCoordinateSystem; "
+            "ignores extent, mask, and raster environments."
         )
         self.canRunInBackground = False
 

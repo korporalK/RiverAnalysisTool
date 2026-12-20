@@ -34,7 +34,7 @@ REQUIRED_AUDITABLE_LAYERS = [
     "Diff1_Discarded_OffChannel_Ponds",
     "Step2_Reach_Span_Filtered",
     "Diff2_Filled_Islands_and_Sandbars",
-    "Step3_Solid_Bankfull_Polygons",
+    "Step3_HoleFilled_Channel_Polygons",
     "Step4b_Topographic_Barrier",
     "Step4_Unified_Corridor_Envelope",
     "Diff3_Corridor_Bridge_Connectors",

@@ -722,12 +722,12 @@ pipe.run_post_extraction_suite(
     <div class="card-grid">
       <div class="calcite-card">
         <h3>{_icon("satellite-2", size=17)} Part 1 — Extract (Tool 1.1)</h3>
-        <p>Extracts annual <strong>River Polygons</strong> (keeping large islands), non-crossing <strong>Left &amp; Right Banklines</strong>, and <strong>Centerlines</strong> from free Sentinel-2 (10 m) and Landsat (30 m) imagery in metric UTM.</p>
+        <p>Extracts seasonal median-composite wetted <strong>River Polygons</strong> (small bars filled, large islands kept), outer non-crossing <strong>Left &amp; Right Banklines</strong>, and <strong>Centerlines</strong> from free Sentinel-2 (10 m) and Landsat (30 m) imagery in metric UTM.</p>
         <a href="tools/1-1-river-body-extractor.html">Tool 1.1 Reference &rarr;</a>
       </div>
       <div class="calcite-card teal">
         <h3>{_icon("layers", size=17)} Part 2 — Measure (Tools 2.1–2.4)</h3>
-        <p>Creates a width-scaled baseline and non-crossing transects, computes bank movement rates (<code>NBM</code>, <code>EPR</code>, <code>LRR</code>, <code>WLR</code>), custom intervals, channel shape metrics (<code>Normal_Width_m</code>, <code>Rc/W</code>), and fluvial regimes.</p>
+        <p>Creates a width-scaled baseline and non-crossing transects, computes bank movement rates (<code>NBM</code>, <code>EPR</code>, <code>LRR</code>, <code>WLR</code>), custom intervals, bank-to-bank wetted width (<code>Normal_Wetted_Width_m</code>), <code>Rc/W</code>, and fluvial regimes.</p>
         <a href="tools/2-1-river-bank-change-analysis.html">Tool 2.1 Reference &rarr;</a>
       </div>
       <div class="calcite-card">
@@ -1001,7 +1001,7 @@ flowchart TB
 
     <h2 id="part1-extraction">Part 1: Extracting River Geometry (Tool 1.1)</h2>
     <p><strong>Input:</strong> One guide polyline traced roughly upstream-to-downstream in a projected CRS (such as UTM), plus your target years. Flow direction sets which side is labeled <strong>Left Bank</strong> vs. <strong>Right Bank</strong> when looking downstream.</p>
-    <p><strong>How water is detected:</strong> Dry-season imagery minimizes clouds and keeps river stage comparable across years. An adaptive Otsu threshold automatically adjusts between clear mountain rivers and sediment-heavy plains while staying inside safe min/max bounds (<code>otsu_rail_min</code> / <code>otsu_rail_max</code>).</p>
+    <p><strong>How water is detected:</strong> Each year builds a per-pixel <strong>seasonal median composite</strong> of cloud-masked Sentinel-2 and Landsat water masks (default <code>10-15</code> to <code>11-30</code>, with cross-year wrapping and optional <code>exclude_months</code> for wet or ice-bound seasons). An adaptive Otsu threshold automatically adjusts between clear mountain rivers and sediment-heavy plains while staying inside safe min/max bounds (<code>otsu_rail_min</code> / <code>otsu_rail_max</code>). Outputs measure the <strong>bank-to-bank wetted envelope</strong> (similar in spirit to optical wetted-width products such as RivWidth, GRWL, and RivWidthCloud; Pavelsky &amp; Smith, 2008; Allen &amp; Pavelsky, 2018; Yang et al., 2020)—not hydraulic <em>bankfull</em> capacity (Leopold et al., 1964; Williams, 1978), not bare-bar <em>active channel</em> width (Boothroyd et al., 2021), and not island-excluded <em>effective flow width</em> (Yamazaki et al., 2014).</p>
 
     <h3 id="nine-step-diagram">The 9-Step Extraction Workflow</h3>
     {nine_step_mermaid}
@@ -1011,8 +1011,8 @@ flowchart TB
         <thead><tr><th>Step</th><th>What Happens</th><th>Why It Matters</th></tr></thead>
         <tbody>
           <tr><td><strong>1</strong></td><td>Clip water mask to guide corridor and erase <code>exclusion_polygons</code></td><td>Removes parallel canals, reservoirs, and ponds before vectorizing.</td></tr>
-          <tr><td><strong>2</strong></td><td>Filter connected water components against the guide line</td><td>Keeps the active main channel and connected braids while dropping isolated floodplain ponds.</td></tr>
-          <tr><td><strong>3</strong></td><td>Fill small speckle holes while keeping islands above <code>max_island_area_m2</code></td><td>Produces a clean channel polygon without erasing real permanent river islands.</td></tr>
+          <tr><td><strong>2</strong></td><td>Filter connected water components against the guide line</td><td>Keeps the filtered main-channel water and connected braids while dropping isolated floodplain ponds.</td></tr>
+          <tr><td><strong>3</strong></td><td>Fill small speckle holes while keeping islands above <code>max_island_area_m2</code> (<code>Step3_HoleFilled_Channel_Polygons</code>)</td><td>Produces a selectively hole-filled seasonal wetted channel polygon without erasing real large river islands.</td></tr>
           <tr><td><strong>4</strong></td><td>Weld narrow bridge shadows, weir breaks, and dam spillways</td><td>Prevents artificial splits in the main channel polygon.</td></tr>
           <tr><td><strong>5</strong></td><td>Cut tributary mouths at the mainstem junction</td><td>Stops side rivers from pulling extracted banklines kilometers up a tributary.</td></tr>
           <tr><td><strong>6</strong></td><td>Prune short side stubs and pixel spikes</td><td>Smooths jagged bank edges caused by drainage ditches or inlets.</td></tr>
@@ -1027,9 +1027,9 @@ flowchart TB
       <table>
         <thead><tr><th>Part 1 Output Layer</th><th>Geometry</th><th>Key Attributes</th><th>Used By</th></tr></thead>
         <tbody>
-          <tr><td><code>Annual_Left_Banks</code></td><td>Polyline</td><td><code>Year</code>, <code>Date</code></td><td>Tool 2.1 (<code>in_left_bank</code>)</td></tr>
-          <tr><td><code>Annual_Right_Banks</code></td><td>Polyline</td><td><code>Year</code>, <code>Date</code></td><td>Tool 2.1 (<code>in_right_bank</code>)</td></tr>
-          <tr><td><code>Annual_River_Polygons</code></td><td>Polygon (with island holes)</td><td><code>Year</code>, <code>Area_km2</code></td><td>Mapping, area budgets &amp; IoU checks</td></tr>
+          <tr><td><code>Annual_Left_Banks</code></td><td>Polyline</td><td><code>Year</code>, <code>Date</code> (median scene date or window midpoint)</td><td>Tool 2.1 (<code>in_left_bank</code>)</td></tr>
+          <tr><td><code>Annual_Right_Banks</code></td><td>Polyline</td><td><code>Year</code>, <code>Date</code> (median scene date or window midpoint)</td><td>Tool 2.1 (<code>in_right_bank</code>)</td></tr>
+          <tr><td><code>Annual_River_Polygons</code></td><td>Polygon (small bars filled, large islands kept)</td><td><code>Year</code>, <code>Area_km2</code></td><td>Mapping, area budgets &amp; IoU checks</td></tr>
           <tr><td><code>Annual_Centerlines</code></td><td>Polyline (<code>is_simple=True</code>)</td><td><code>Year</code>, <code>Length_km</code></td><td>QA checks &amp; profile plots</td></tr>
         </tbody>
       </table>
@@ -1044,7 +1044,7 @@ flowchart TB
         <tbody>
           <tr><td><strong>2.1 Bank Change Analysis</strong></td><td>Width-scaled baseline, non-crossing transects, <code>NBM</code>, <code>EPR</code>, <code>LRR</code>, <code>WLR</code> (with m/yr SE)</td><td>Fixed-width baselines self-intersect on sharp bends; width-scaled baselines work cleanly from 40 m creeks to 10 km braided rivers.</td></tr>
           <tr><td><strong>2.2 Custom Period Change</strong><br/><em>(Optional)</em></td><td>Sub-period <code>NBM</code>, <code>EPR</code>, and Level-of-Detection (<code>LoD</code>) flags</td><td>Isolates abrupt shifts before vs. after dam closure, barrage construction, or a major flood.</td></tr>
-          <tr><td><strong>2.3 Morphometrics</strong></td><td>Planform shape &amp; kinematics: <code>Normal_Width_m</code>, curvature, Hickin–Nanson <code>Rc/W</code>, sinuosity, <code>Asymmetry_Ratio</code>, speed, acceleration, upstream lags</td><td>Separates symmetrical widening from true lateral shift and flags bends in the active outer-bank erosion zone (<code>2.0 &lt;= Rc/W &lt;= 3.2</code>).</td></tr>
+          <tr><td><strong>2.3 Morphometrics</strong></td><td>Planform shape &amp; kinematics: <code>Normal_Wetted_Width_m</code> (orthogonal bank-to-bank wetted width), curvature, Hickin–Nanson <code>Rc/W</code>, sinuosity, <code>Asymmetry_Ratio</code>, speed, acceleration, upstream lags</td><td>Separates symmetrical widening from true lateral shift and flags bends in the active outer-bank erosion zone (<code>2.0 &lt;= Rc/W &lt;= 3.2</code>).</td></tr>
           <tr><td><strong>2.4 Channel Dynamics</strong></td><td>Fluvial regime classification + Bank Stability Hazard rating using <code>LoD = hypot(u1, u2)</code></td><td>Prevents sub-pixel sensor noise from being flagged as real erosion or narrowing.</td></tr>
         </tbody>
       </table>
@@ -1062,7 +1062,7 @@ flowchart TB
         <thead><tr><th>Symptom</th><th>Likely Cause</th><th>Fix</th></tr></thead>
         <tbody>
           <tr><td>Off-channel ponds or canals pulled into the river polygon</td><td>Monsoon connection or dark wetland</td><td>Supply <code>exclusion_polygons</code> or raise <code>otsu_rail_min</code> slightly (e.g., <code>-0.08 &rarr; -0.04</code>).</td></tr>
-          <tr><td>Cloud gaps remain even after Landsat infill</td><td>Monsoon dates selected</td><td>Move <code>season_start</code> / <code>season_end</code> to dry low-flow months and raise <code>max_cloud_cover_pct</code> to 70–80%.</td></tr>
+          <tr><td>Cloud gaps remain even after Landsat infill</td><td>Monsoon dates selected</td><td>Move <code>season_start</code> / <code>season_end</code> to dry low-flow months, exclude wet months via <code>exclude_months</code>, and raise <code>max_cloud_cover_pct</code> to 70–80%.</td></tr>
           <tr><td>Narrow 30 m channel gets pinched or dropped</td><td>Default clearance or 30 m sensor resolution</td><td>Lower <code>min_channel_clearance_m</code> (e.g., <code>10–15 m</code>) and use Sentinel-2 (10 m) for 2016+.</td></tr>
           <tr><td>Tool 1.1 rejects guide polyline</td><td>Guide polyline is in lat/lon (<code>EPSG:4326</code>)</td><td>Reproject the guide polyline to a metric projected CRS (UTM) before running.</td></tr>
         </tbody>
@@ -1075,7 +1075,7 @@ flowchart TB
 def build_river_config_page() -> Tuple[str, List[Tuple[str, str, int]]]:
     toc = [
         ("no-yaml", "Native River Configuration (No YAML Required)", 2),
-        ("controls", "All 7 Native Configuration Controls", 2),
+        ("controls", "Native Configuration Controls", 2),
         ("tuning-guide", "Practical Tuning Guide by River Type", 2),
         ("gui-cli-python", "Using River Config in GUI, CLI & Python", 2),
         ("reusable-yaml", "Reusable YAML Export & Override Precedence", 2),
@@ -1085,7 +1085,7 @@ def build_river_config_page() -> Tuple[str, List[Tuple[str, str, int]]]:
         "Settings Precedence Order",
         """
 flowchart LR
-    DEF["1. Built-in Defaults<br/>10-15 to 11-30 · Cloud &lt;= 60%"]:::output --> YAML["2. Optional YAML File<br/>--config / river_config_yaml"]:::part2
+    DEF["1. Built-in Defaults<br/>10-15 to 11-30 · No exclusions · Cloud &lt;= 60%"]:::output --> YAML["2. Optional YAML File<br/>--config / river_config_yaml"]:::part2
     YAML --> INLINE["3. Dialog / CLI / Python<br/>(Highest Priority)"]:::part1
     INLINE --> OUT["4. Optional YAML Export<br/>--export-config-yaml"]:::part3
 """,
@@ -1102,13 +1102,14 @@ flowchart LR
       You only need a projected guide polyline to run Tool 1.1. Every river-specific tuning parameter is exposed natively in the ArcGIS Pro dialog under <strong>River Configuration (Optional)</strong>, as a CLI flag, and as a Python keyword argument.
     </div>
 
-    <h2 id="controls">All 7 Native Configuration Controls</h2>
+    <h2 id="controls">Native Configuration Controls</h2>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Setting</th><th>ArcGIS Pro Parameter</th><th>CLI Flag</th><th>Default</th><th>What It Controls</th></tr></thead>
         <tbody>
           <tr><td>Dry-Season Start</td><td><code>season_start</code></td><td><code>--season-start</code></td><td><code>10-15</code></td><td>Annual search window start (<code>MM-DD</code>)</td></tr>
           <tr><td>Dry-Season End</td><td><code>season_end</code></td><td><code>--season-end</code></td><td><code>11-30</code></td><td>Annual search window end (<code>MM-DD</code>; supports New Year wrap)</td></tr>
+          <tr><td>Exclude Months</td><td><code>exclude_months</code></td><td><code>--exclude-months</code></td><td><code>None</code></td><td>Comma-separated months (<code>1–12</code> or names) skipped by satellite queries and compositing</td></tr>
           <tr><td>Cloud Ceiling</td><td><code>max_cloud_cover_pct</code></td><td><code>--max-cloud-cover-pct</code></td><td><code>60.0</code> (%)</td><td>Maximum scene cloud cover for STAC/agency queries</td></tr>
           <tr><td>Otsu Lower Rail</td><td><code>otsu_rail_min</code></td><td><code>--otsu-rail-min</code></td><td><code>-0.08</code></td><td>Prevents dark wet sand/shadows from classifying as water</td></tr>
           <tr><td>Otsu Upper Rail</td><td><code>otsu_rail_max</code></td><td><code>--otsu-rail-max</code></td><td><code>0.15</code></td><td>Prevents bright sandbars from dropping turbid river water</td></tr>
@@ -1123,7 +1124,9 @@ flowchart LR
       <table>
         <thead><tr><th>River Environment</th><th>Recommended Adjustments</th><th>Rationale</th></tr></thead>
         <tbody>
-          <tr><td><strong>South Asian / Monsoon Alluvial</strong><br/>(Ganga, Yamuna, Brahmaputra)</td><td><code>season_start='10-15'</code>, <code>season_end='12-15'</code>, <code>otsu_rail_min=-0.08</code>, <code>otsu_rail_max=0.15</code></td><td>Post-monsoon baseflow reveals stable banks with minimal cloud cover and handles bright exposed braid bars.</td></tr>
+          <tr><td><strong>South Asian / Monsoon Alluvial</strong><br/>(Ganga, Yamuna, Brahmaputra)</td><td><code>season_start='10-15'</code>, <code>season_end='12-15'</code> (or full year with <code>exclude_months=[6,7,8,9]</code>), <code>otsu_rail_min=-0.08</code>, <code>otsu_rail_max=0.15</code></td><td>Post-monsoon baseflow avoids monsoon floods and clouds while handling bright exposed braid bars.</td></tr>
+          <tr><td><strong>East African Bimodal Rains</strong><br/>(Tana, Athi, Jubba)</td><td><code>season_start='01-01'</code>, <code>season_end='12-31'</code>, <code>exclude_months=[3,4,5,10,11,12]</code></td><td>One contiguous window cannot skip both rainy seasons; month exclusion cleanly restricts queries to both dry intervals.</td></tr>
+          <tr><td><strong>Arctic / High-Latitude Ice-Bound</strong><br/>(Yukon, Lena, Mackenzie)</td><td><code>season_start='01-01'</code>, <code>season_end='12-31'</code>, <code>exclude_months=[11,12,1,2,3,4]</code></td><td>Excludes frozen winter months and snow-covered channel ice from optical composites.</td></tr>
           <tr><td><strong>Persistently Cloudy Tropical</strong><br/>(Amazon, Ucayali, Mekong)</td><td>Widen window (e.g., 3–4 months), set <code>max_cloud_cover_pct=75</code>, keep Landsat infill enabled</td><td>Captures enough cloud-free composite passes across fragmented dry windows.</td></tr>
           <tr><td><strong>Narrow or Confined Channels</strong><br/>(&lt; 60 m wide)</td><td>Set <code>min_channel_clearance_m=10–15</code>, prefer Sentinel-2 (10 m) for 2016+</td><td>Prevents opposing banks from snapping together at tight bends or bridge piers.</td></tr>
           <tr><td><strong>Canals, Reservoirs or Aquaculture</strong></td><td>Provide <code>exclusion_polygons</code> mask</td><td>Permanently prevents adjacent engineered water bodies from pulling banklines outward.</td></tr>
@@ -1144,7 +1147,8 @@ flowchart LR
       <div role="tabpanel" class="code-tab-panel" data-tab-id="rc-cli">
         <pre><code>river-analysis extract \\
   --guide my_river_utm.shp --start-year 2022 --end-year 2022 \\
-  --season-start 11-01 --season-end 12-15 --max-cloud-cover-pct 45 \\
+  --season-start 01-01 --season-end 12-31 --exclude-months 6,7,8,9 \\
+  --max-cloud-cover-pct 45 \\
   --otsu-rail-min -0.05 --otsu-rail-max 0.15 \\
   --exclusion-polygons lakes.gpkg/reservoirs --min-channel-clearance-m 30 \\
   --export-config-yaml my_river_config.yaml \\
@@ -1156,8 +1160,9 @@ flowchart LR
 res = extract_banklines(
     guide_polyline="my_river_utm.shp",
     start_year=2022,
-    season_start="11-01",
-    season_end="12-15",
+    season_start="01-01",
+    season_end="12-31",
+    exclude_months=[6, 7, 8, 9],
     max_cloud_cover_pct=45.0,
     otsu_rail_min=-0.05,
     otsu_rail_max=0.15,
@@ -1440,7 +1445,7 @@ def build_cli_and_python_page() -> Tuple[str, List[Tuple[str, str, int]]]:
           <tr><td>Part 1</td><td><code>river-analysis extract</code></td><td>Tool 1.1</td><td>9-Step Polygon-First river extraction via Cloud STAC, Direct Download, or Local Tiles</td></tr>
           <tr><td>Part 2</td><td><code>river-analysis change</code></td><td>Tool 2.1</td><td>Scale-invariant baseline, non-crossing transects &amp; migration rates</td></tr>
           <tr><td>Part 2</td><td><code>river-analysis custom-period</code></td><td>Tool 2.2</td><td>Pairwise &amp; event-driven sub-period NBM/EPR/LoD change</td></tr>
-          <tr><td>Part 2</td><td><code>river-analysis morphometrics</code></td><td>Tool 2.3</td><td>Planform morphodynamic &amp; kinematic fields (Rc/W, Normal_Width_m)</td></tr>
+          <tr><td>Part 2</td><td><code>river-analysis morphometrics</code></td><td>Tool 2.3</td><td>Planform morphodynamic &amp; kinematic fields (Rc/W, Normal_Wetted_Width_m)</td></tr>
           <tr><td>Part 2</td><td><code>river-analysis dynamics</code></td><td>Tool 2.4</td><td>Physical-LoD fluvial regime classification &amp; stability hazards</td></tr>
           <tr><td>Part 3</td><td><code>river-analysis forecast</code></td><td>Tool 3.1</td><td>Strictly causal coupled C&plusmn;W/2 ML/KF forecasting &amp; CQR corridors</td></tr>
           <tr><td>Part 3</td><td><code>river-analysis summarize</code></td><td>Tool 3.2</td><td>Summary tables &amp; 300 DPI diagnostic charts</td></tr>
@@ -1574,7 +1579,7 @@ cp -r .agents/skills/river-analysis ~/.claude/skills/</code></pre>
         <pre class="wrap-pre" data-lang="Prompt"><code class="language-text">Read .agents/skills/river-analysis/SKILL.md and references/troubleshooting.md. Run `river-analysis doctor --check-network` and `river-analysis check-credentials`, and report whether Cloud STAC and OGR vector drivers (GPKG, OpenFileGDB, FlatGeobuf, Shapefile, GeoJSON) are ready.</code></pre>
       </div>
       <div role="tabpanel" class="code-tab-panel" data-tab-id="prompt-extract">
-        <pre class="wrap-pre" data-lang="Prompt"><code class="language-text">Read .agents/skills/river-analysis/references/extraction.md. Run Tool 1.1 (`river-analysis extract`) using my guide line at &lt;path/to/guide.geojson&gt; for years 2019 to 2024 with dry-season dates 10-15 to 12-15, cloud cap 50%, export the resolved YAML config, and save outputs to outputs/my_river.gpkg. Report year coverage and bankline checks.</code></pre>
+        <pre class="wrap-pre" data-lang="Prompt"><code class="language-text">Read .agents/skills/river-analysis/references/extraction.md. Run Tool 1.1 (`river-analysis extract`) using my guide line at &lt;path/to/guide.geojson&gt; for years 2019 to 2024 with dry-season dates 10-15 to 12-15 (or full year with --exclude-months 6,7,8,9), cloud cap 50%, export the resolved YAML config, and save outputs to outputs/my_river.gpkg. Report year coverage and bankline checks.</code></pre>
       </div>
       <div role="tabpanel" class="code-tab-panel" data-tab-id="prompt-forecast">
         <pre class="wrap-pre" data-lang="Prompt"><code class="language-text">Read .agents/skills/river-analysis/references/analysis.md and references/forecasting.md. Run Tools 2.1 through 3.2 on sample_data/left_bank.shp and sample_data/right_bank.shp into outputs/yamuna_run.gpkg with 200 m transects, causal features enabled, and CQR corridors for 2026;2030;2035. Summarize top erosion zones and model accuracy.</code></pre>
@@ -1814,7 +1819,7 @@ def build_examples_and_benchmarks_page(bm: Dict[str, Any]) -> Tuple[str, List[Tu
     </div>
     <ul>
       <li><strong>Optical Cloud Penetration:</strong> Sentinel-2 and Landsat are passive optical sensors. Persistently cloudy monsoon windows can still leave voids even after Landsat infill; choose dry-season windows (<code>season_start</code>/<code>season_end</code>) or supply pre-classified SAR water masks via Local Imagery Folder mode.</li>
-      <li><strong>Discharge / Stage Normalization:</strong> Multi-year water-surface width reflects both geomorphic change and river stage <code>Q(t)</code>. Always select a consistent low-flow dry-season window across years when comparing historical epochs.</li>
+      <li><strong>Discharge / Stage Normalization &amp; Width Terminology:</strong> Outputs represent a <strong>seasonal median-composite bank-to-bank wetted footprint</strong> (<code>Normal_Wetted_Width_m</code> includes enclosed mid-channel islands/bars; small holes are filled while large islands stay in <code>Annual_River_Polygons</code>). This is <em>not</em> hydraulic <strong>bankfull width</strong> (which requires topographic/field bank-top indicators; Leopold et al., 1964; Williams, 1978), <em>not</em> island-excluded <strong>effective flow width</strong> (Yamazaki et al., 2014), and <em>not</em> bare-bar <strong>active channel width</strong> (Boothroyd et al., 2021). Multi-year wetted width reflects both geomorphic change and river stage <code>Q(t)</code>; use a consistent low-flow window (and <code>exclude_months</code> where needed) across years.</li>
       <li><strong>Hydrologically Merged Floodplains:</strong> If breached levees or monsoon flooding physically connect aquaculture ponds or paddy fields to the mainstem in the water mask, use <code>exclusion_polygons</code> to mask off-channel water cleanly.</li>
       <li><strong>1D Continuous Migration vs. Sudden 2D Avulsions/Cut-offs:</strong> Tool 3.1 models continuous lateral bank migration and width evolution along non-crossing orthogonal rays. Sudden neck cut-offs or multi-kilometer avulsion jumps are outside 1D ray-based extrapolation (captured conservatively as wider CQR uncertainty corridors).</li>
       <li><strong>Copernicus GLO-30 DSM Canopy Bias:</strong> Optional HAND terrain barriers use GLO-30 (a Digital Surface Model, not bare-earth). In densely forested tropical floodplains, tall riparian canopy can elevate DSM pixels; supply a bare-earth DEM via <code>dem_path</code> when available.</li>

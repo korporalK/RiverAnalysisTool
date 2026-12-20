@@ -420,7 +420,7 @@ def generate_summary_statistics(
         master_rows.append({
             "Tool_Source": "Tool 2.1: River Bank Change Analysis",
             "Metric_Family": "Channel Geometry Evolution",
-            "Key_Indicator": f"Active Channel Width (Year {yr_latest})",
+            "Key_Indicator": f"Bank-to-Bank Wetted Width (Year {yr_latest})",
             "Value_Mean_or_Total": round(float(df[col_latest].mean()), 1),
             "Value_Std_Dev": round(float(df[col_latest].std()), 1),
             "Min_or_LowerBound": round(float(df[col_latest].min()), 1),
@@ -518,7 +518,7 @@ def generate_summary_statistics(
             master_rows.append({
                 "Tool_Source": "Tool 3.1: River Migration Forecaster",
                 "Metric_Family": "Predicted Channel Footprint",
-                "Key_Indicator": f"Predicted Active Channel Area ({yr})",
+                "Key_Indicator": f"Predicted Wetted Channel Area ({yr})",
                 "Value_Mean_or_Total": round(float(chan_a), 2),
                 "Value_Std_Dev": None,
                 "Min_or_LowerBound": round(float(chan_a), 2),

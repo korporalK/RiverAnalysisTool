@@ -5,7 +5,7 @@ Extension for RiverAnalysisTools / River_Migration Toolkit
 Author: Raihan Ahmad Khan / Antigravity
 
 Calculates all 29 canonical physical, hydrodynamic, and kinematic parameters
-plus local bank-normal channel width (`Normal_Width_m`) across 7 physical
+plus orthogonal bank-to-bank wetted width (`Normal_Wetted_Width_m`) across 7 physical
 families in 100% parity with `river_analysis.morphometrics`.
 """
 
@@ -345,7 +345,7 @@ def calculate_bankline_morphometrics(
     default_uncy_m=10.0,
 ):
     """
-    Computes all 29 canonical morphodynamic parameters plus `Normal_Width_m`
+    Computes all 29 canonical morphodynamic parameters plus `Normal_Wetted_Width_m`
     in 100% parity with `river_analysis.morphometrics.compute_morphometrics`.
     """
     arcpy.AddMessage("Step 1/5: Loading transect geometries and CRS...")
@@ -719,7 +719,7 @@ def calculate_bankline_morphometrics(
         ("WLR_C_m_yr", "DOUBLE", "Weighted Centerline Migration Rate (m/yr)"),
         ("WLR_C_R2", "DOUBLE", "Weighted Migration Linearity R2"),
         ("Scale_Correction_k", "DOUBLE", "Geodetic Metric Scale Factor"),
-        ("Normal_Width_m", "DOUBLE", "Local Bank-Normal Channel Width (m)"),
+        ("Normal_Wetted_Width_m", "DOUBLE", "Orthogonal Bank-to-Bank Wetted Width (m)"),
     ]
 
     existing_fields = [f.name for f in arcpy.ListFields(target_fc)]
@@ -753,7 +753,7 @@ def calculate_bankline_morphometrics(
         if arcpy.Exists(fc_mem):
             arcpy.management.Delete(fc_mem)
 
-    arcpy.AddMessage(f"Successfully populated 29 morphometrics + Normal_Width_m across {n_transects} transects.")
+    arcpy.AddMessage(f"Successfully populated 29 morphometrics + Normal_Wetted_Width_m across {n_transects} transects.")
     return {
         "output_fc": target_fc,
         "n_transects": n_transects,

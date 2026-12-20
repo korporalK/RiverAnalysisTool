@@ -605,7 +605,7 @@ def calculate_channel_dynamics(
         has_morphometrics = any(morph_fields.values())
 
         width_col = next(
-            (f for cand in ("normal_width_m", "w_curr_m", "mean_width_m") for f in existing_field_names if f.lower() == cand),
+            (f for cand in ("normal_wetted_width_m", "normal_width_m", "w_curr_m", "mean_width_m") for f in existing_field_names if f.lower() == cand),
             None,
         )
         mean_u_col = next((f for f in existing_field_names if f.lower() in ("mean_uncy_m", "uncy_m", "dsas_uncy")), None)

@@ -1723,7 +1723,7 @@ def forecast_migration(
             risk_target,
             [tier1, tier2, tier3],
             [
-                {"Tier_Level": 1, "Tier_Name": "Tier 1: Active Predicted Channel", "Buffer_m": 0.0, "Area_sqkm": round(tier1.area / 1e6, 2), "Description": f"Projected active wetted channel boundary for {max_yr}."},
+                {"Tier_Level": 1, "Tier_Name": "Tier 1: Projected Wetted Channel", "Buffer_m": 0.0, "Area_sqkm": round(tier1.area / 1e6, 2), "Description": f"Projected outer wetted channel boundary for {max_yr}."},
                 {"Tier_Level": 2, "Tier_Name": "Tier 2: 1-Sigma Moderate Hazard (68% CI)", "Buffer_m": round(buf_68, 1), "Area_sqkm": round(tier2.area / 1e6, 2), "Description": f"High probability of bank failure and lateral erosion by {max_yr}."},
                 {"Tier_Level": 3, "Tier_Name": "Tier 3: 2-Sigma Regulatory Setback (95% CI)", "Buffer_m": round(buf_95, 1), "Area_sqkm": round(tier3.area / 1e6, 2), "Description": f"Statutory setback corridor where permanent construction should be restricted by {max_yr}."},
             ],

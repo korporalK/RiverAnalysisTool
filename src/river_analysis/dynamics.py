@@ -300,7 +300,7 @@ def classify_stability_hazard(
 ) -> str:
     """
     Exploratory geomorphic stability & bank-erosion hazard index.
-    Active channel narrowing (`width_change < 0`) is excluded from positive
+    Wetted channel narrowing (`width_change < 0`) is excluded from positive
     widening/erosion hazard points, and acceleration is normalized by `w_ref`.
     """
     cfg = resolve_dynamics_config(dynamics_config)
@@ -637,7 +637,7 @@ def classify_channel_dynamics(
 
     width_col = next(
         (
-            f for cand in ("normal_width_m", "w_curr_m", "mean_width_m")
+            f for cand in ("normal_wetted_width_m", "normal_width_m", "w_curr_m", "mean_width_m")
             for f in field_names if f.lower() == cand
         ),
         None,
