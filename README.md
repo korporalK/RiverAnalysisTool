@@ -126,8 +126,9 @@ Or simply tell your AI coding agent: *"I downloaded the RiverAnalysisTool data p
 | [How the Workflow Works](https://korporalk.github.io/RiverAnalysisTool/workflow.html) | Step-by-step data flow, the 9-step extraction process, and troubleshooting |
 | [Benchmarks & Known Limitations](https://korporalk.github.io/RiverAnalysisTool/examples-and-benchmarks.html) | Accuracy numbers, river case studies, and physical limits of optical extraction and 1D forecasting |
 | [Roadmap](https://korporalk.github.io/RiverAnalysisTool/roadmap.html) | Upcoming `v1.0.0` work and the planned Shared Global River Corpus Server |
-| [Versioning Policy](docs/VERSIONING.md) & [Changelog](CHANGELOG.md) | `0.1.0` Alpha versioning rules and release history |
+| [Versioning Policy](docs/VERSIONING.md) & [Changelog](CHANGELOG.md) | Pre-release `0.1.0` Alpha rules (`v1.0.0` reserved for final publication release) and release history |
 | [Repository Structure](docs/REPO_STRUCTURE_AND_DATA_LAYOUT.md) | Tracked source directories vs. local untracked data folders |
+| **Research Manuscripts (`papers/`)** | In-progress preprints (arXiv links will be added once published): [`papers/article1_bankline_extraction/`](papers/article1_bankline_extraction/) (automated multi-sensor bankline, polygon & centerline extraction) and [`papers/article2_brahmaputra_migration/`](papers/article2_brahmaputra_migration/) (30-year Brahmaputra–Yarlung Tsangpo–Jamuna migration, planform budgets & forecasting). Earlier blueprints and peer-review audits are archived in [`docs/research/`](docs/research/README.md). |
 
 ### Running Tests (Contributors)
 

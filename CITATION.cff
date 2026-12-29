@@ -10,9 +10,11 @@ authors:
   - family-names: Ganie
     given-names: Aadil Hamid
     email: aadilhamid3079@gmail.com
+    orcid: "https://orcid.org/0009-0008-2515-4811"
   - family-names: Khan
     given-names: Raihan Ahmad
     email: raihanahmadkhan@gmail.com
+    orcid: "https://orcid.org/0009-0008-2060-6559"
 repository-code: "https://github.com/korporalK/RiverAnalysisTool"
 url: "https://korporalk.github.io/RiverAnalysisTool/"
 abstract: >-
@@ -44,9 +46,11 @@ references:
       - family-names: Ganie
         given-names: Aadil Hamid
         email: aadilhamid3079@gmail.com
+        orcid: "https://orcid.org/0009-0008-2515-4811"
       - family-names: Khan
         given-names: Raihan Ahmad
         email: raihanahmadkhan@gmail.com
+        orcid: "https://orcid.org/0009-0008-2060-6559"
     repository-code: "https://github.com/korporalK/RiverAnalysisTool"
     license: CC-BY-SA-4.0
     version: "0.1.0"

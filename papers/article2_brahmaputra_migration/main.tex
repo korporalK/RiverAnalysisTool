@@ -1,0 +1,535 @@
+% =============================================================================
+% Article 2 -- Multi-Decadal Planform Morphodynamics & Predictability Limits
+%             of the Brahmaputra-Yarlung-Jamuna River (1996-2025)
+% Target Venue: AGU Journal of Geophysical Research: Earth Surface
+%   (<= 25 AGU Publication Units: Words/500 + N_fig + N_tab)
+% arXiv Categories: Primary physics.geo-ph; Cross-list stat.AP, cs.LG
+% Compiler: pdfLaTeX -> BibTeX -> pdfLaTeX x3 (arXiv-safe, dual PDF + HTML)
+% =============================================================================
+\documentclass[11pt,letterpaper]{article}
+
+% --- Encoding & Typography ---
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=0.90in]{geometry}
+\usepackage{setspace}
+\setstretch{1.04}
+
+% --- Mathematics & Units ---
+\usepackage{amsmath,amssymb,mathtools}
+
+% --- Figures, Tables & Flow ---
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{needspace}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+
+% --- Citations (Author-Year, arXiv/AGU compatible) ---
+\usepackage[authoryear,round,sort&compress]{natbib}
+\setlength{\bibsep}{2.0pt}
+\bibliographystyle{plainnat}
+
+% --- Colors & Hyperlinks (colorblind-safe Okabe-Ito accents) ---
+\usepackage{xcolor}
+\definecolor{okBlue}{HTML}{0072B2}
+\definecolor{okTeal}{HTML}{009E73}
+\definecolor{okSlate}{HTML}{334155}
+\usepackage{hyperref}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=okBlue,
+  citecolor=okBlue,
+  urlcolor=okTeal,
+  pdftitle={Multi-Decadal Planform Morphodynamics and Limits of Unforced Optical Forecasting Along the Brahmaputra-Yarlung-Jamuna River (1996-2025)},
+  pdfauthor={Aadil Hamid Ganie; Raihan Ahmad Khan},
+  pdfsubject={Fluvial geomorphology, multi-decadal optical bankline change, conformalized quantile regression},
+  pdfkeywords={Brahmaputra, Jamuna, fluvial morphodynamics, stage-sampling bias, braiding intensity, conformalized quantile regression}
+}
+
+% --- Clean Section Styling ---
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries\color{okSlate}}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{okSlate}}{\thesubsection}{0.5em}{}
+\titleformat{\subsubsection}{\normalsize\itshape\color{okSlate}}{\thesubsubsection}{0.5em}{}
+
+% --- Shared Domain Notation Macros (consistent with companion Article 1) ---
+\newcommand{\Wn}{W_{n}}                  % Perpendicular outer bank-to-bank wetted width [m]
+\newcommand{\Weff}{W_{\mathrm{eff}}}     % Island-excluded effective water width [m]
+\newcommand{\Wbf}{W_{\mathrm{bf}}}       % Hydraulic bankfull width (reference distinction) [m]
+\newcommand{\LoD}{\mathrm{LoD}_{95}}     % Nominal 95% Level of Detection [m]
+\newcommand{\SSzero}{SS_{\mathrm{zero}}} % Murphy Skill Score vs Zero-Change Persistence
+\newcommand{\kscale}{k}                  % Local linear projection scale factor
+\newcommand{\karea}{k_{A}}               % Local areal projection scale factor
+
+% --- Document Metadata (native author block; LaTeXML/arXiv-HTML safe) ---
+\title{\textbf{Multi-Decadal Planform Morphodynamics and Limits of Unforced Optical Forecasting Along the Brahmaputra--Yarlung--Jamuna River (1996--2025)}}
+
+\author{Aadil Hamid Ganie\thanks{Email: \href{mailto:aadilhamid3079@gmail.com}{\texttt{aadilhamid3079@gmail.com}} \,|\, ORCID: \href{https://orcid.org/0009-0008-2515-4811}{\texttt{0009-0008-2515-4811}} (corresponding author)} \and Raihan Ahmad Khan\thanks{Email: \href{mailto:raihanahmadkhan@gmail.com}{\texttt{raihanahmadkhan@gmail.com}} \,|\, ORCID: \href{https://orcid.org/0009-0008-2060-6559}{\texttt{0009-0008-2060-6559}}}}
+
+\date{\small Preprint --- Prepared for arXiv (\texttt{physics.geo-ph}; cross-list \texttt{stat.AP}, \texttt{cs.LG})\\Target journal: AGU \textit{Journal of Geophysical Research: Earth Surface}}
+
+% =============================================================================
+\begin{document}
+\maketitle
+
+% --- AGU Key Points (<= 140 chars each, no math symbols) ---
+\section*{Key Points}
+\begin{itemize}\setlength{\itemsep}{1.5pt}
+  \item Thirty years of satellite banklines trace a shift from bedrock stability to rapid Jamuna reworking across 3,262~km.
+  \item Intra-seasonal water-stage sampling drives jumps an order of magnitude larger than the Landsat to Sentinel-2 resolution gap.
+  \item Unforced optical forecasts fail in the gorge and Jamuna; conformal intervals match archive coverage through 2050.
+\end{itemize}
+
+% --- Plain Language Summary (<= 190 words) ---
+\section*{Plain Language Summary}
+\noindent
+The Brahmaputra River flows from a high-altitude Tibetan basin through a steep Himalayan gorge before crossing wide alluvial plains in Assam and Bangladesh. We mapped both outer riverbanks and mid-channel islands every year from 1996 to 2025 along more than 3,200~km of river to distinguish real erosion from water-level swings and mapping errors. A sharp jump in mapped river area between 2016 and 2017---often blamed on switching from Landsat to sharper Sentinel-2 imagery---occurred mainly because automated scene selection sampled higher post-monsoon water levels in late 2017; a winter comparison spanning 11~days shows sensor differences account for less than five percent of area. Rock-walled sections at the Tsangpo--Siang Gorge and Guwahati stayed nearly fixed and single-threaded, whereas braiding increased downstream to peak in the Bangladesh Jamuna, where both wetted area and island area expanded. Ten forecasting models driven purely by past bank geometry lost skill in the gorge (rebounding shadow noise) and at the 1-year Jamuna holdout (switching channels). Sensitivity checks excluding a 2010 floodplain-bleed artifact still yield wide Jamuna corridors, supporting zero-shift point guidance paired with tested uncertainty envelopes through 2050.
+
+% --- Abstract (<= 240 words) ---
+\needspace{12\baselineskip}
+\begin{abstract}
+\noindent
+Multi-decadal optical records of large rivers mix geomorphic change with sensor transitions, intra-seasonal water-stage shifts, and localized mapping artifacts. We analyze 30 annual dry-season composites (1996--2025; 21 Landsat, 9 Sentinel-2) along the 3,262~km Brahmaputra--Yarlung--Jamuna corridor using 14,701 orthogonal transects (907,067 intersections) and island-preserving polygons spanning the Yarlung Plateau (R1), Tsangpo--Siang Gorge (R2), Assam Valley (R3), and Bangladesh Jamuna (R4). The bedrock R2 gorge serves as a precision datum (single-epoch scatter $11.80$~m Landsat, $8.64$~m Sentinel-2; transition bias $-0.49$~m), where symmetric canyon-shadow errors partly cancel on medial centerlines ($10.0$--$13.7\%$ exceeding detection thresholds versus $17.4$--$23.9\%$ on single banks). Over a 77.2~km Jamuna sub-reach, stage sampling caused a $+57.13\%$ Landsat-8 jump (2016--2017)---an order of magnitude larger than a winter Landsat-8 versus Sentinel-2 check ($+4.95\%$, overlap IoU $0.901$). A 2010 floodplain bleed ($+1{,}005.6$~km$^{2}$) and 1999 dropout explain extreme R4 swings. Local-ray braiding intensity rises downstream from R2 ($1.04$) and R1 ($1.08$) through R3 ($1.44$) to R4 ($2.20$), while R3 and R4 expand in both wetted ($+13.5\%$/$+24.7\%$) and island area ($+173.4\%$/$+55.6\%$). Across ten unforced geometry-only forecasting models, R2 exploits shadow-noise rebound and R4 loses to persistence (Murphy skill $-0.2353$), triggering zero-shift fallback on both reaches; multi-year skill remains stage-dependent. Under strict non-overlap, conformalized quantile regression matches archive coverage ($67.8$--$68.1\%$ and $94.3$--$94.9\%$); removing 2010 shifts R4 2050 half-widths by only $-6.5\%$.
+\end{abstract}
+
+\vspace{2pt}
+\noindent\textbf{Keywords:} Brahmaputra--Jamuna; fluvial morphodynamics; planform mass balance; stage-sampling bias; braiding intensity; conformalized quantile regression.
+
+% =============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Three decades of global optical satellite imagery now support continuous annual mapping of the world's largest rivers \citep{pekel2016gsw,drusch2012sentinel2,wulder2022landsat}. Global hydrographic datasets provide static mean-discharge channel graphs \citep{yamazaki2014gwdlr,allen2018grwl,yamazaki2019merithydro,altenau2021sword}, while morphology-independent frameworks convert annual water masks into erosion, accretion, and island-turnover budgets \citep{rowland2016scream,schwenk2017rivmap,langhorst2023erosion,greenberg2023mobility}. Turning those archives into reliable geomorphic rates and bank-range envelopes along a continental mega-river still confronts four linked challenges.
+
+First, optical sensors observe seasonal \emph{wetted} water edges rather than hydraulic bankfull channels \citep{leopold1964fluvial,williams1978bankfull,boothroyd2021gee}. Wide dry-season compositing windows sample receding monsoon flow in one year and late baseflow in another, generating apparent jumps and reversals easily mistaken for bank erosion or Landsat-to-Sentinel-2 resolution shifts. Second, single planar projections spanning wide longitudinal corridors accumulate ellipsoidal distortion unless scaled locally. Third, coastal-style transect tools \citep{himmelstoss2021dsas,long2012ekf} project left and right banks independently, allowing predicted banks to cross and ignoring coupled centerline-and-width dynamics. Fourth, forecasting studies often report raw-position $R^{2}$ instead of displacement skill against zero-change persistence \citep{murphy1988skill,roberts2017cv,meyer2018spatiotemporal}, mistaking mapping-noise rebound for predictive skill, or emit nominal intervals without strictly non-overlapping out-of-sample checks \citep{romano2019cqr,gneiting2007scoring}.
+
+The Brahmaputra--Yarlung--Jamuna River spans nearly every fluvial confinement (lateral restriction by rock or valley walls) and planform (map-view channel shape) regime in one unbroken corridor. Classic syntheses established its massive sediment load and post-1950 Assam earthquake aggradation (bed-elevation rise from net sediment deposition) \citep{goswami1985brahmaputra,sarker2014brahmaputra}, braiding and sand-bar switching \citep{coleman1969brahmaputra,bristow1987brahmaputra,ashworth2000jamuna,best2007brahmaputra,best2022jamuna}, and multi-scale retreat waves, bedrock narrows, and fault-bounded island mobility \citep{sarma2005brahmaputra,takagi2007brahmaputra,baki2012jamuna,mount2013wavelet,lahiri2014majuli,dixon2018confluences}. Prior work focused mostly on individual national reaches across multi-year snapshots rather than one continuous annual Landsat-to-Sentinel-2 record paired with precision controls and out-of-sample probabilistic forecasting.
+
+Here we examine 30 consecutive annual dry-season optical composites (1996--2025) along 3,262~km of the Brahmaputra--Yarlung--Jamuna corridor using 14,701 orthogonal transects and island-preserving polygons, building on the companion automated extraction methodology (Ganie \& Khan, companion manuscript). We address three questions:
+\begin{enumerate}\setlength{\itemsep}{1pt}
+  \item \emph{Signal versus artifact:} How much apparent bank motion arises from projection distortion, sensor resolution, intra-seasonal stage sampling, or localized floodplain bleed rather than geomorphic change?
+  \item \emph{Longitudinal morphodynamics:} How do wetted width, island-excluded effective width, island storage, local braiding intensity, lateral mobility, and bedrock pinning evolve from Tibet to the Jamuna delta?
+  \item \emph{Limits of unforced annual optical forecasting:} Where do geometry-only models beat zero-change persistence across 1-year and 5--10-year horizons, where do they fall back to noise rebound or channel switching, and what do strictly non-overlapping conformalized intervals physically bound through 2050?
+\end{enumerate}
+
+% =============================================================================
+\section{Study Area: The Brahmaputra--Yarlung--Jamuna Corridor}
+\label{sec:study_area}
+
+Rising near Mount Kailash in southwestern Tibet as the Yarlung Tsangpo, the river flows eastward for ${\sim}1{,}700$~km along the Indus--Yarlung suture through alternating bedrock gorges and gravel-bed tectonic grabens (fault-bounded valley troughs, including Shigatse and Zedang). It then bends around Namcha Barwa into the eastern Himalayan syntaxis (a sharp structural curve in the mountain belt) and emerges onto the low-gradient Assam plain near Pasighat. After receiving the Lohit, Subansiri, and neighboring tributaries, it turns south near Dhubri into Bangladesh as the Jamuna toward the Ganga (Padma) confluence near Goalundo/Aricha. Intense June--September monsoon floods and glacial melt deliver high suspended-sediment fluxes \citep{goswami1985brahmaputra,best2007brahmaputra}, followed by an October--February recession used for dry-season optical compositing.
+
+We partition the corridor into four contiguous reaches (Figure~\ref{fig:basin_aoi}; Table~\ref{tab:reaches}):
+\begin{itemize}\setlength{\itemsep}{1.5pt}
+  \item \textbf{R1: Yarlung Plateau} (station 0--1,680~km; 30-year mean reach-axis length 1,765.5~km; 7,571 transects). Alternating bedrock segments and braided alluvial basins (Shigatse, Zedang).
+  \item \textbf{R2: Tsangpo--Siang Gorge} (1,680--2,285~km; mean 613.3~km; 2,385 transects). Steep Himalayan bedrock canyon emerging at Pasighat, where negligible lateral bank creep provides a static precision datum \citep{lea2016registration}.
+  \item \textbf{R3: Assam Valley} (2,285--2,970~km; mean 686.3~km; 3,199 transects). Wide braidplain (flat valley floor holding shifting, interwoven channels and bars) passing Dibrugarh (bank revetments, i.e., rock armor protecting shorelines), Bogibeel Bridge (opened 2018), fault-bounded Majuli Island \citep{lahiri2014majuli}, and the Precambrian bedrock narrows at Guwahati/Pandu \citep{sarma2005brahmaputra}.
+  \item \textbf{R4: Bangladesh Jamuna} (2,970~km to Goalundo/Aricha approach; mean 265.8~km; 1,546 transects). Mega-braided sand-bed belt hosting mobile chars (mid-channel sandbars or vegetated islands), 4.8~km guide bunds (armored embankments funneling flow through a bridge opening) at Jamuna Bridge (opened 1998), and rapid anabranch (individual channel thread) switching and chute cutoffs (new shortcut channels carved across the inside of bends) \citep{ashworth2000jamuna,takagi2007brahmaputra,best2022jamuna}.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\textwidth,alt={Map of the 3262 km Brahmaputra-Yarlung-Jamuna corridor showing reaches R1 through R4, five landmarks, the 77.2 km Jamuna diagnostic box, and zoom views of R2 gorge and R4 Jamuna}]{../figures/article2/fig2_1_brahmaputra_basin_aoi.pdf}
+  \caption{Longitudinal Brahmaputra--Yarlung--Jamuna study corridor (1996--2025; 14,701 transects at 200~m spacing), with arrows indicating flow direction and north up in all panels. (a)~Four physiographic reaches (R1--R4), five named landmarks, and the black rectangle marking the 77.20~km R4 diagnostic sub-reach (Figure~\ref{fig:stage_proof}). (b)~Bedrock-confined R2 gorge (2025, EPSG:32646), serving as the internal static precision control. (c)~Mega-braided R4 Jamuna (2025, EPSG:32645), showing preserved mid-channel islands within the outer wetted envelope.}
+  \label{fig:basin_aoi}
+\end{figure}
+
+% =============================================================================
+\needspace{4\baselineskip}
+\section{Data and Methods}
+\label{sec:methods}
+
+\subsection{Annual Optical Composites and Width Definitions}
+Thirty annual dry-season composites (1996--2025) were extracted in a single continuous Transverse Mercator projection centered at $29.20357^{\circ}\mathrm{N}$, $94.121565^{\circ}\mathrm{E}$ ($k_{0} = 0.9998$, false easting $500{,}000$~m, false northing $0$~m, WGS84) to avoid UTM zone-boundary seams across ${\sim}15^{\circ}$ of longitude. Epochs 1996--2012 rely on Landsat~5/7 (30~m; Landsat~7 scan-line-corrector-off scenes after May 2003 are deprioritized behind Landsat~5), 2013--2016 on Landsat~8/7 (30~m), and 2017--2025 on Sentinel-2 Level-2A (20~m processing grid) with Landsat void infill \citep{drusch2012sentinel2,wulder2022landsat}. Water masking combined the Modified Normalized Difference Water Index \citep[MNDWI, green-minus-shortwave-infrared ratio separating water from sand;][]{xu2006mndwi} with complementary indices \citep{mcfeeters1996ndwi,feyisa2014awei}, clamped Otsu thresholding (automatic histogram split maximizing water--land variance) \citep{otsu1979threshold}, island-preserving morphology, and topographic valley-wall barriers based on Height Above Nearest Drainage \citep[HAND, pixel height above the nearest connected river pixel;][]{renno2008hand,nobre2011hand}.
+
+We distinguish three width definitions throughout: \emph{bank-to-bank wetted width} ($\Wn$) is the perpendicular distance between outer left and right wetted banklines, enclosing bars and islands; \emph{effective water width} ($\Weff$) is island-excluded wetted area divided by reach length \citep{yamazaki2014gwdlr}; and \emph{bankfull width} ($\Wbf$) is the hydraulic top-of-bank width requiring topographic or gauge data \citep{leopold1964fluvial,williams1978bankfull}, never measured directly from optical edges alone. The merged archive yields planar centerline lengths of $3{,}338.3$~km (1996) and $3{,}262.1$~km (2025), with a 30-year mean of $3{,}338.0$~km (versus $3{,}331.0$~km summed across clipped reach axes due to small clip-boundary overlaps). Segment-level checks find zero left-to-right bank crossings in 29 of 30 years; one pinch point occurs in 2017 inside R1 near station $790.25$~km where adjacent segments touch momentarily. Because the 1996--2025 archive stores nominal season-start stamps (15 October of each year) rather than per-tile acquisition medians, Section~\ref{sec:results_stage} audits candidate scene-date dispersion directly.
+
+\subsection{Orthogonal Transects, Ellipsoidal Scale Correction, and Sensor-Pair \texorpdfstring{$\LoD$}{LoD\_95}}
+Each reach uses a smooth baseline with non-crossing orthogonal transects cast every 200~m (14,701 transects; 907,067 intersections). Baseline-directed rays point from the right-bank side ($d_{i,\mathrm{R}}$) toward the left-bank side ($d_{i,\mathrm{L}}$) so centerline position is $C_{i}(t) = \tfrac{1}{2}(d_{i,\mathrm{L}} + d_{i,\mathrm{R}})$ and ray width is $d_{i,\mathrm{L}} - d_{i,\mathrm{R}}$. Perpendicular wetted width $\Wn$ is recomputed straight across the contemporary centerline tangent to prevent oblique-ray stretching on tight bends (on wide multi-thread reaches like R4, single-epoch tangents wobble slightly with bar migration).
+
+Because the corridor reaches ${\sim}12^{\circ}$ west of the $94.12^{\circ}\mathrm{E}$ central meridian, planar lengths and areas at every transect and polygon centroid are divided by exact WGS84 ellipsoidal scale factors computed from meridional ($h$), parallel ($k_{p}$), and areal ($\karea$) scales:
+\begin{equation}
+  \kscale = \sqrt{h \cdot k_{p}}, \qquad
+  L_{\mathrm{true}} = \frac{L_{\mathrm{planar}}}{\kscale}, \qquad
+  A_{\mathrm{true}} = \frac{A_{\mathrm{planar}}}{\karea},
+  \label{eq:scale_k}
+\end{equation}
+where $h = k_{p} = \kscale$ and $\karea = \kscale^{2}$ for a conformal Transverse Mercator projection. On R4, Eq.~\eqref{eq:scale_k} removes $+0.447\%$ unscaled areal inflation ($1{,}548.882$ versus $1{,}541.986$~km$^{2}$ WGS84 geodesic), leaving $+0.00013\%$ residual error ($1{,}541.988$~km$^{2}$ in both corridor Transverse Mercator and native UTM~45N). Note that companion Article~1 reports continental-scale polygon areas in a single centroid UTM zone per component, which can differ by roughly $0.5$--$4\%$ from these $\karea$-corrected geodesic values on corridors spanning multiple UTM zones.
+
+Across 39 period pairs (29 annual, six 5-year, three 10-year, and 1996--2025), we calculate Net Bank Movement ($\mathrm{NBM}$, total signed displacement between two dates), End-Point Rate ($\mathrm{EPR} = \mathrm{NBM}/\Delta t$), and ordinary Linear Regression Rate ($\mathrm{LRR}$). To express erosion consistently on both banks, the left-bank sign is inverted:
+\begin{equation}
+  \mathrm{NBM}_{\mathrm{L}} = -\bigl(d_{i,\mathrm{L}}(t_{2}) - d_{i,\mathrm{L}}(t_{1})\bigr), \qquad
+  \mathrm{NBM}_{\mathrm{R}} = d_{i,\mathrm{R}}(t_{2}) - d_{i,\mathrm{R}}(t_{1}), \qquad
+  \Delta W = -(\mathrm{NBM}_{\mathrm{L}} + \mathrm{NBM}_{\mathrm{R}}),
+  \label{eq:nbm_sign}
+\end{equation}
+so \emph{negative} $\mathrm{NBM}$ or $\mathrm{EPR}$ denotes outward bank retreat (erosion) on both left and right banks, and positive values denote inward advance (accretion). Following uniform baseline propagation critiqued as a conservative starting point by \citet{donovan2019uncertainty}, nominal half-pixel $1\sigma$ uncertainties ($u_{\mathrm{L}} = 15.0$~m for 30~m Landsat; $u_{\mathrm{S2}} = 10.0$~m for 20~m Sentinel-2) yield two-epoch nominal 95\% Levels of Detection (minimum shift distinguishable from central-core mapping scatter):
+\begin{equation}
+  \LoD = 1.96\,\sqrt{u_{1}^{2} + u_{2}^{2}},
+  \label{eq:lod}
+\end{equation}
+giving $41.58$~m (Landsat--Landsat), $35.33$~m (Landsat--Sentinel-2), and $27.72$~m (Sentinel-2--Sentinel-2). On the bedrock-confined R2 static datum ($n = 2{,}368$ clean transects), consecutive bank, centerline, and width differences yield outlier-resistant single-epoch precision $\sigma_{\mathrm{1ep}} = 1.4826\,\mathrm{MAD}(\Delta x)/\sqrt{2}$ (where MAD is the median absolute deviation), empirical exceedance above $\LoD$, 95th-percentile scatter, and 2016--2017 cross-sensor median bias. Because canyon shadows produce heavy tails, we also test regime classification against R2's empirical 95th percentile.
+
+\subsection{Stage-Sampling vs.\ Sensor-Resolution and Floodplain-Bleed Diagnostics}
+To separate Landsat (30~m) versus Sentinel-2 (20~m) differences from intra-seasonal water-stage sampling inside the four-month 1~November--28~February window, we ran two diagnostics over a 77.20~km R4 Jamuna sub-reach ($24.481^{\circ}$--$25.108^{\circ}\mathrm{N}$): (i)~fresh Landsat-8 (30~m) extractions for 2016, 2017, and 2022 recording exact scene-acquisition dates compared with archived composites; and (ii)~a winter Landsat-8 versus Sentinel-2 comparison constrained to \texttt{2023-01-15}--\texttt{2023-02-15} using sensor-isolated caches from the SpatioTemporal Asset Catalog (STAC), quantified by area difference, Intersection over Union (IoU, overlap divided by union area), and Dice similarity coefficient ($2|A \cap B| / (|A| + |B|)$).
+
+Three multi-era triplets (2009--2011 Landsat~5/7, 2016--2018 transition, and 2019--2021 Sentinel-2) measure inter-annual reversal via exact spatial overlap:
+\begin{equation}
+  R_{\mathrm{ov}} = \frac{\mathrm{Area}\!\bigl[A_{\mathrm{ero}}(y_{0}\!\to\!y_{1}) \cap A_{\mathrm{acc}}(y_{1}\!\to\!y_{2})\bigr]}{\mathrm{Area}\!\bigl[A_{\mathrm{ero}}(y_{0}\!\to\!y_{1})\bigr]} \times 100\%, \qquad
+  R_{\mathrm{net}} = \frac{A_{\mathrm{wet}}(y_{1}) - A_{\mathrm{wet}}(y_{2})}{A_{\mathrm{wet}}(y_{1}) - A_{\mathrm{wet}}(y_{0})} \times 100\%.
+  \label{eq:reversal}
+\end{equation}
+Extreme R4 anomalies in 1999 and 2009--2011 were audited in $0.25^{\circ}$ latitude bands for floodplain spillover ($>2$ and $>5$~km outside the multi-year belt) and scene-dropout voids, followed by 30-year wetted-area trend checks excluding 2010 and/or 1999.
+
+\subsection{Morphometrics, Fluvial Regimes, and Polygon Mass Balance}
+Centerlines are linearly resampled to uniform arc length, smoothed with a Gaussian kernel ($\sigma_{s} = 0.25\,W_{\mathrm{smooth}}$), and differentiated via centered finite differences to yield curvature $\kappa = (x'y'' - y'x'') / (x'^{2} + y'^{2})^{3/2}$, bend radius $R_{c} = 1/|\kappa|$, $R_{c}/\Wn$, upstream curvature lags \citep{howard1984meander}, sinuosity, neck distance, migration velocity, and volatility (29 metrics; full list in Supporting Information). Regimes are assigned after $\LoD$ screening using width- and time-normalized rates $|\Delta|/(\Wn\,\Delta t)$, with meandering diagnostics ($2.0 \le R_{c}/\Wn \le 3.0$; \citealt{hickin1984migration}, using $\Wn$ rather than field $\Wbf$) suppressed on braided or confined reaches.
+
+A parallel $\karea$-corrected polygon mass balance \citep{rowland2016scream,schwenk2017rivmap,greenberg2023mobility} tracks outer envelope area ($A_{\mathrm{env}}$), wetted water area ($A_{\mathrm{wet}}$), enclosed island area ($A_{\mathrm{isl}} = A_{\mathrm{env}} - A_{\mathrm{wet}}$), $\Weff = A_{\mathrm{wet}}/L_{\mathrm{reach}}$, and braiding intensity $B$ (mean active channel thread count across 25 orthogonal cross-sections). Critically, each cross-section ray uses a strictly \emph{local} width-scaled span ($\max(3\,\Wn, 10\text{ m})$) rather than a reach bounding-box diagonal, preventing rays from cutting repeatedly across Great Bend hairpin switchbacks (sensitivity tests at $2\Wn$ and $5\Wn$ change reach-mean $B$ by $\le 0.09$). Eroded floodplain ($A_{\mathrm{ero}}$) and accreted land ($A_{\mathrm{acc}}$) yield gross reworking $A_{\mathrm{gross}} = A_{\mathrm{ero}} + A_{\mathrm{acc}}$, mean lateral mobility $A_{\mathrm{gross}}/(2L_{\mathrm{reach}}\Delta t)$, and annual turnover $A_{\mathrm{gross}}/(2\bar{A}_{\mathrm{wet}}\Delta t)$. Sub-$\LoD$ slivers are removed by circular-disk morphological opening (radius $\LoD/2$, round join, filtered by disk area $\pi(\LoD/2)^{2}$, and intersected back with the original difference polygon).
+
+\subsection{Quality Screening, Anomaly Detection, and Effective Sample Size}
+Six quality rules run prior to geomorphic alerting: bankline crossing, insufficient epochs, oblique ray angle, meridian scale offset $|\kscale - 1| > 0.0015$, censored meander ratios, and systemic interval shifts. Remaining stations undergo heuristic checks, median-based jump screening ($>3\,\LoD$ and modified $|Z_{\mathrm{mod}}| = 0.6745\,|x - \mathrm{med}|/\mathrm{MAD} > 3.5$), and hypothesis-tested screening combining tie- and autocorrelation-adjusted Mann--Kendall trends \citep{hamed1998mk}, Pettitt single change-point tests (nonparametric rank test for an abrupt shift) \citep{pettitt1979changepoint}, and gap-broken 1D Getis--Ord $G_{i}^{*}$ clustering (local $z$-score flagging adjacent transects with elevated rates):
+\begin{equation}
+  G_{i}^{*} = \frac{\sum_{j} w_{ij} x_{j} - \bar{x}\sum_{j} w_{ij}}{s\,\sqrt{\bigl[n\sum_{j} w_{ij}^{2} - (\sum_{j} w_{ij})^{2}\bigr]/(n-1)}},
+  \label{eq:gi_star}
+\end{equation}
+using gap-broken binary band weights $w_{ij}$ (broken at gaps exceeding $3\times$ median spacing), 499 conditional permutations (minimum $p = 1/500 = 0.002$; \citealt{phipson2010permutation}), and Benjamini--Hochberg false discovery rate (FDR) control \citep{benjamini1995fdr}. Because 200~m transects are spatially autocorrelated, we estimate reach-specific $1/e$ decorrelation lengths and Bartlett effective independent sample sizes ($N_{\mathrm{eff}}$, autocorrelation-adjusted count of independent stations) from $\mathrm{EPR}_{\mathrm{L,R}}$ and treat FDR counts strictly as prioritized screening candidates.
+
+\subsection{Coupled Forecasting, Persistence Fallback, and Strict Out-of-Sample CQR}
+All forecasting models predict \emph{coupled} centerline displacement $\Delta C$ and log-width change $\Delta \ln \Wn$ over horizon $\Delta t$, preventing predicted banks from crossing:
+\begin{equation}
+  \hat{C}(t+\Delta t) = C(t) + \widehat{\Delta C}, \qquad
+  \widehat{\Wn}(t+\Delta t) = \max\!\bigl(W_{\min},\;\Wn(t)\exp(\widehat{\Delta \ln \Wn})\bigr), \qquad
+  \hat{d}_{\mathrm{L,R}} = \hat{C} \pm \tfrac{1}{2}\widehat{\Wn}.
+  \label{eq:coupled_forecast}
+\end{equation}
+Models share 32 causal, translation-invariant features (relative neighbor positions and widths, $\Wn$, prior velocities $V_{C}$ and $V_{W}$, $\Delta t$, $V_{C}\Delta t$, 21 morphometrics, and a prior-velocity indicator; complete feature list, hyperparameters, sample weights, and CV dates in Supporting Information). Stratified training pairs carry inverse horizon-overlap weights $w \propto 1/(\Delta t \cdot n_{\mathrm{steps}})$ (the neural network runs unweighted because its implementation omits sample-weight support). We benchmark ten models per reach: Zero-Change Persistence, 1-Step Velocity Extrapolation, Historical Migration Zone envelope (HMZ, extrapolating causal linear centerline trend with fixed width), Ridge Regression, Random Forest, Histogram Gradient Boosting (\texttt{HistGBR}), a 1D Joseph-form (numerically stable covariance update) Kinematic Kalman Filter (KF), Multi-Layer Perceptron (MLP), Conformalized Quantile Regression (CQR, tree-based quantile bands recalibrated on held-out error quantiles; \citealt{romano2019cqr}), and an EKF-Hybrid (KF plus \texttt{HistGBR} residuals).
+
+Forecast skill leads with Murphy's mean-squared-error skill score versus Zero-Change Persistence \citep{murphy1988skill,hyndman2006forecast}:
+\begin{equation}
+  \SSzero = 1 - \frac{\mathrm{MSE}_{\mathrm{model}}}{\mathrm{MSE}_{\mathrm{zero}}},
+  \label{eq:sszero}
+\end{equation}
+paired with 5,000-resample spatial block-bootstrap 95\% confidence intervals (block lengths 25, 50, and 100 transects) and a non-ML Sentinel-2 median-centerline null on every reach. Validation spans four axes \citep{roberts2017cv,meyer2018spatiotemporal}: latest 1-year holdout ($2024 \to 2025$), 5-fold Spatial-Block CV (width-scaled gaps of 6--154 transects), 8-fold Rolling Temporal CV (1998--2025), and 5-block Spatio-Temporal (ST) Block CV ($2024 \to 2025$). Automatic \emph{Zero-Change Persistence fallback} zeroes point shifts whenever holdout $\SSzero \le 0$ or ST-Block CV mean/median $\SSzero \le 0$. Because single-year optical shifts mix channel migration with stage jitter, we also run multi-horizon skill checks at $\Delta t = 5$~yr ($2020 \to 2025$) and $\Delta t = 10$~yr ($2015 \to 2025$) alongside existing multi-fold causal horizon CV ($h = 1, 3, 5, 10, 15$~yr).
+
+Bankline prediction intervals at nominal 68\% ($\alpha = 0.32$) and 95\% ($\alpha = 0.05$) levels use horizon-stratified CQR \citep{koenker1978quantile,romano2019cqr} with strict temporal non-overlap ($t_{1} \ge 2016.0$; zero overlapping calibration pairs) inside leave-one-spatial-block-out folds. Five quantile gradient-boosted trees ($\tau \in \{0.025, 0.16, 0.50, 0.84, 0.975\}$) are sorted row-wise to prevent crossing and widened by weighted finite-sample conformal scores $q_{\mathrm{adj},p}$. Bankline half-widths combine the centerline band and blocked out-of-fold width-residual SD ($\sigma_{W,\mathrm{resid}}$) in quadrature (assuming independent errors):
+\begin{equation}
+  h_{p} = \max\!\left(f_{p},\;\sqrt{\Bigl(\max\!\bigl(c_{p},\,\tfrac{1}{2}(\hat{q}_{\mathrm{hi}}-\hat{q}_{\mathrm{lo}}) + q_{\mathrm{adj},p}\bigr)\,s(\Delta t)\Bigr)^{2} + \Bigl(\tfrac{1}{2}\,z_{p}\,\sigma_{W,\mathrm{resid},\mathrm{bin}}\,s(\Delta t)\Bigr)^{2}}\right),
+  \label{eq:cqr_bank_pi}
+\end{equation}
+with $z_{68} = 1.0$, $z_{95} = 1.96$, $c_{68} = 1.0$~m, $c_{95} = 2.0$~m, $h_{95} \ge 1.25\,h_{68}$, reach-scaled floor $f_{p}$, and diffusive factor $s(\Delta t) = \sqrt{\Delta t / \Delta t_{\max}}$ only beyond $\Delta t_{\max} = 28$~yr (values in Supporting Information). Single-step pairs ($\Delta t \le 1.25$~yr) occupy an isolated bin, and isotonic (cumulative-maximum non-decreasing) enforcement prevents corridors from narrowing with horizon. Horizons through 2050 ($\Delta t \le 25$~yr) represent \emph{observed-span indicative} envelopes; speculative diffusive extrapolations beyond 2050 are omitted from primary tables. Out-of-sample coverage and proper Winkler interval scores ($S_{\alpha} = (u - l) + \tfrac{2}{\alpha}[(l - y)\mathbf{1}_{y<l} + (y - u)\mathbf{1}_{y>u}]$, in m; lower is sharper and better calibrated; \citealt{gneiting2007scoring}) are compared against a reach-pooled, zero-centered \emph{Empirical Quantile Null}, noting explicitly that this constant null ignores width heteroscedasticity. Finally, a 2010-excluded R4 CQR sensitivity run tests how strongly the 2010 floodplain bleed inflates Jamuna corridor width and coverage.
+
+% =============================================================================
+\section{Results}
+\label{sec:results}
+
+\subsection{Scale Factors, Static-Datum Precision, and Centerline Shadow Cancellation}
+Local linear scale factors $\kscale$ remain near unity on R2 ($0.99982$--$1.00000$) and most of R3 ($0.99980$--$1.00200$; $11.6\%$ flagged for meridian offset), rising on western R1 ($0.99980$--$1.01551$; $62.7\%$) and on all R4 transects ($1.00201$--$1.00244$; Table~\ref{tab:reaches}).
+
+On the bedrock R2 static datum ($n = 2{,}368$ clean transects; Table~\ref{tab:reaches}, Panel~B), pooled consecutive single-bank differences yield zero median bias ($0.00$~m) and central-core $\sigma_{\mathrm{1ep}}$ of $11.80$~m (Landsat) and $8.64$~m (Sentinel-2), with cross-sensor 2016--2017 bias $-0.49$~m ($\sigma_{\mathrm{1ep}} = 13.70$~m). Topographic shadow and steep canyon relief create pronounced heavy tails: single-bank exceedance above nominal $\LoD$ reaches $23.94\%$ (Landsat--Landsat, P95 $= 248.2$~m), $19.54\%$ (Landsat--Sentinel-2, P95 $= 98.8$~m), and $17.43\%$ (Sentinel-2--Sentinel-2, P95 $= 80.0$~m). Symmetric valley-wall shadows partly cancel on medial centerlines: exceedance above $\LoD$ drops nearly in half to $13.73\%$ (Landsat, $\sigma_{\mathrm{1ep}} = 8.52$~m), $10.01\%$ (transition, $8.92$~m), and $10.29\%$ (Sentinel-2, $6.76$~m), while differencing banks amplifies width scatter to $29.48$--$34.17\%$ ($\sigma_{\mathrm{1ep}} = 15.19$--$22.61$~m). Substituting R2's empirical P95 ($98.8$~m) for nominal $35.33$~m reduces active-transect fractions over 1996--2025 on rock-walled reaches (R1: $72.0\% \to 49.2\%$; R2: $51.6\% \to 17.7\%$) while leaving alluvial plains virtually unchanged (R3: $99.8\% \to 98.9\%$; R4: $100.0\% \to 100.0\%$).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Longitudinal Brahmaputra--Yarlung--Jamuna reaches (1996--2025, 200~m spacing) and R2 static-datum precision comparing single-bank, medial centerline ($C$), and width ($W$) scatter.}
+  \label{tab:reaches}
+  \scriptsize
+  \setlength{\tabcolsep}{1.8pt}
+  \begin{tabular}{lrrrrrrc}
+    \toprule
+    \multicolumn{8}{l}{\textbf{Panel A: Reach Geometry, Local Scale Factors, Decorrelation, and Dominant 1996--2025 Regimes}} \\
+    \midrule
+    Reach & Axis (km)$^{a}$ & Trans. & Intersects & $\kscale$ Range & $>0.15\%$ & $N_{\mathrm{eff}}$ (L/R)$^{b}$ & Dominant Regime \\
+    \midrule
+    R1 Yarlung     & 1,765.5 & 7,571 & 462,031 & 0.9998--1.0155 &  62.7\% & 220/105 & Quasi-Eq.\ (42.2\%) \\
+    R2 Gorge       &   613.3 & 2,385 & 149,125 & 0.9998--1.0000 &   0.0\% & 459/100 & Quasi-Eq.\ (71.1\%) \\
+    R3 Assam       &   686.3 & 3,199 & 198,918 & 0.9998--1.0020 &  11.6\% &  34/55  & Braid.\ Wid.\ (30.0\%) \\
+    R4 Jamuna      &   265.8 & 1,546 &  96,993 & 1.0020--1.0024 & 100.0\% &  18/50  & Braid.\ Wid.\ (45.0\%) \\
+    \midrule
+    \textbf{Total} & \textbf{3,331.0} & \textbf{14,701} & \textbf{907,067} & 0.9998--1.0155 & 45.3\% & --- & --- \\
+    \midrule
+    \multicolumn{8}{l}{\textbf{Panel B: R2 Static-Datum Precision ($n = 2{,}368$ clean transects) and Centerline Shadow Cancellation}} \\
+    \midrule
+    Sensor Pair & $n$ Pairs & Bias (m) & $\sigma_{\mathrm{1ep}}$$^{c}$ & $\LoD$$^{d}$ & Bank $>\LoD$ & $C$/$W$ $>\LoD$ & P95/RMSE (m) \\
+    \midrule
+    L--L (96--16)  & 92,976 &   0.00 & 11.80 & 41.58 & 23.94\% & 13.73/34.17\% & 248.2/226.2 \\
+    L--S2 (16--17) &  4,646 & $-0.49$ & 13.70 & 35.33 & 19.54\% & 10.01/33.23\% &  98.8/206.6 \\
+    S2--S2 (17--25)& 37,294 &   0.00 &  8.64 & 27.72 & 17.43\% & 10.29/29.48\% &  80.0/101.8 \\
+    \bottomrule
+  \end{tabular}
+  \begin{flushleft}\scriptsize
+  $^{a}$30-year mean clipped polygon-axis length (sum $3{,}331.0$~km; merged 2025 planar centerline $3{,}262.1$~km).
+  $^{b}$Bartlett effective sample size from $\mathrm{EPR}_{\mathrm{L,R}}$ autocorrelation ($1/e$ decorrelation: R1 $3.4$--$6.0$, R2 $0.8$--$2.4$, R3 $6.8$--$8.6$, R4 $3.8$--$8.0$~km).
+  $^{c}$Outlier-resistant scatter: $1.4826\,\mathrm{MAD}(\Delta d)/\sqrt{2}$ (m); centerline $\sigma_{\mathrm{1ep}} = 8.52 / 8.92 / 6.76$~m; width $\sigma_{\mathrm{1ep}} = 21.50 / 22.61 / 15.19$~m.
+  $^{d}$Nominal central-core floor $1.96\sqrt{u_{1}^{2}+u_{2}^{2}}$ ($u_{\mathrm{L}} = 15.0$~m, $u_{\mathrm{S2}} = 10.0$~m).
+  \end{flushleft}
+\end{table}
+
+\subsection{Stage Sampling vs.\ Sensor Resolution and the 2009--2011 Floodplain Bleed}
+\label{sec:results_stage}
+Between 2016 and 2017, basin-wide wetted area jumped $+41.05\%$ ($4{,}301.9 \to 6{,}068.0$~km$^{2}$), coinciding with the Landsat-8 to Sentinel-2 switch. Paired tests on the 77.20~km R4 Jamuna sub-reach separate stage sampling from sensor differences (Figure~\ref{fig:stage_proof}). Fresh Landsat-8 (30~m) for 2016 reproduces the archive ($323.89$ versus $324.18$~km$^{2}$; $\mathrm{IoU} = 0.978$) using January--February 2017 baseflow scenes (\texttt{2017-01-08} to \texttt{2017-02-25}). For 2017, however, Landsat-8 jumped to $508.93$~km$^{2}$ ($\mathrm{IoU} = 0.919$ versus archived Sentinel-2 $482.96$~km$^{2}$)---a same-sensor increase of $+57.13\%$ driven by late-November 2017 post-flood scenes (\texttt{2017-11-08}, \texttt{2017-11-24}) blended with a \texttt{2018-02-21} pass on one tile. Opposite-sign offsets relative to archived Sentinel-2 ($-5.10\%$ in 2017 versus $+29.87\%$ in 2022) rule out a uniform pixel-size bias.
+
+In the winter comparison (\texttt{2023-01-15}--\texttt{2023-02-15}), Landsat-8 (30~m, \texttt{2023-01-25}) extracts $309.74$~km$^{2}$ ($\Weff = 4{,}012.0$~m) versus Sentinel-2 (20~m, \texttt{2023-02-05}) at $325.08$~km$^{2}$ ($\Weff = 4{,}210.6$~m)---a $+15.34$~km$^{2}$ ($+4.95\%$, $\mathrm{IoU} = 0.9011$, $\mathrm{Dice} = 0.9480$) difference. Because the later Sentinel-2 scene is slightly larger (opposite to monotonic winter recession), this $+4.95\%$ figure bounds the combined resolution, bandpass, and 11-day stage difference. Thus the 2016--2017 stage swing ($+57.13\%$) exceeds the winter sensor difference by an order of magnitude ($11.5\times$). Across all three multi-era triplets (Table~\ref{tab:planform}, Panel~C), overlap reversals (Eq.~\eqref{eq:reversal}) erase $54.84\%$ (2009--2011; net $78.83\%$), $38.93\%$ (2016--2018; net $17.04\%$), and $46.39\%$ (2019--2021; net $52.30\%$) of single-year area changes, so 1-year optical erosion rates cannot be interpreted as steady geomorphic retreat.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\textwidth,alt={Paired Landsat-8 and Sentinel-2 comparison over the 77.2 km R4 Jamuna sub-reach showing maps for 2016, 2017, and 2022, wetted-area bars, and scene acquisition dates}]{../figures/article2/fig2_2_stage_vs_sensor_proof.pdf}
+  \caption{Paired Landsat-8 (30~m) versus Sentinel-2 (20~m) diagnostic on the 77.20~km R4 Jamuna sub-reach (EPSG:32645, WGS84; north up, arrow indicates southward flow). (a--e)~Wetted polygons and preserved islands across 2016, 2017, and 2022. (f)~Wetted area showing the $+57.1\%$ same-sensor Landsat-8 jump (2016--2017) alongside opposite-sign archive offsets ($-5.1\%$ in 2017; $+29.9\%$ in 2022); the winter \texttt{2023-01-15}--\texttt{2023-02-15} check ($+4.95\%$, $\mathrm{IoU} = 0.901$) is detailed in text. (g)~Landsat-8 acquisition dates, contrasting November 2017 post-flood sampling (partially blended with \texttt{2018-02-21}) against January--February baseflow.}
+  \label{fig:stage_proof}
+\end{figure}
+
+Latitude-band forensics resolve the extreme 2009--2011 R4 Landsat~5/7 swing (77.2~km sub-reach: $411.62 \to 1{,}226.30 \to 439.94$~km$^{2}$; full R4: $1{,}613.11 \to 2{,}769.34 \to 1{,}717.71$~km$^{2}$). Roughly $87\%$ of the full-reach jump ($+1{,}005.6$~km$^{2}$) sits inside $24.50$--$25.25^{\circ}\mathrm{N}$ (Sirajganj--Bogra--Gaibandha seasonal floodplain lakes, locally \emph{beels}), where $341.51$~km$^{2}$ spills $>5$~km outside the normal 2005--2015 channel belt (2007 shows a smaller $247.69$~km$^{2}$ spill). Conversely, 1999 suffers a scene dropout in $24.75$--$25.25^{\circ}\mathrm{N}$, falling to $6.20$ and $3.45$~km$^{2}$ (typical $140$--$290$~km$^{2}$). Excluding 2010 tightens the 30-year R4 wetted-area trend from $+12.76$~km$^{2}$/yr (OLS $p = 0.083$; Kendall $\tau = 0.260$, $p = 0.045$) to $+13.03$~km$^{2}$/yr ($p = 0.022$; $\tau = 0.281$, $p = 0.033$); excluding both 1999 and 2010 cuts SD from $348.9$ to $236.2$~km$^{2}$ with a residual $+9.54$~km$^{2}$/yr trend ($p = 0.062$). Candidate STAC archives on R4 span 103~days in 1996 (12 Landsat scenes, \texttt{1996-11-07} to \texttt{1997-02-18}) and 115~days in 2025 (103 Sentinel-2 scenes, \texttt{2025-11-04} to \texttt{2026-02-27}), so multi-decadal area totals represent un-normalized seasonal-composite shifts rather than discharge-controlled budgets.
+
+\subsection{Longitudinal Planform Budgets, Braiding Intensity, and Adjacent Approaches}
+Channel width, island storage, and lateral mobility rise more than tenfold from Tibet to Bangladesh (Table~\ref{tab:planform}; Figure~\ref{fig:planform_landmarks}). R1 and R2 stay narrow (mean $\Wn = 276.3$ and $260.8$~m; $\Weff = 261.2$ and $260.6$~m) with small net 1996--2025 change ($-22.5$ and $-3.3$~km$^{2}$) and low mobility ($4.44$ and $2.58$~m/yr). With local width-scaled rays ($3\,\Wn$), 30-year braiding intensity follows the exact physical gradient from single-threaded gorge to mega-braidplain: R2 $= 1.04 \pm 0.05$ (range $1.00$--$1.16$; exact zero island area in 21/30 years and $<0.05$~km$^{2}$ in 28/30), R1 $= 1.08 \pm 0.05$ ($1.00$--$1.16$), R3 $= 1.44 \pm 0.12$ ($1.16$--$1.64$), and R4 $= 2.20 \pm 0.32$ ($1.44$--$3.24$). Circular-disk filtering ($\LoD = 35.33$~m) trims R2 erosion/accretion slightly ($44.5/47.8 \to 40.6/42.6$~km$^{2}$) and alters R3 and R4 by $<0.06\%$. R2's apparent turnover ($0.0099\;\mathrm{yr}^{-1}$) reflects its small wetted-area denominator ($159.6$~km$^{2}$), canyon-shadow outliers, and the June 2000 Yigong landslide-dam outburst flood rather than sustained alluvial migration.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\textwidth,alt={Four-panel summary of 1996-2025 wetted area with stage reversals, outer versus effective width on R3 and R4, erosion and accretion budgets, and landmark median widths}]{../figures/article2/fig2_3_planform_budgets_and_landmarks.pdf}
+  \caption{Thirty-year (1996--2025) $\karea$-corrected planform evolution, reversal windows, and adjacent-reach landmark comparisons. (a)~Annual wetted area for R1--R4 marking stage-reversal triplets (2009--2011, 2016--2018, 2019--2021; overlap reversal \% annotated). (b)~Mean outer wetted width ($\Wn$, solid) versus island-excluded effective width ($\Weff$, dashed) on R3 and R4, shading enclosed island width. (c)~Raw 1996--2025 erosion and accretion budgets (circular-disk $\LoD = 35.33$~m filtered totals appear in Table~\ref{tab:planform}). (d)~Median wetted width ($\pm 1$~SD) and centerline SD ($\sigma_{\mathrm{CL}}$) at five adjacent/upstream landmark windows (offsets $3.4$--$8.9$~km; u/s = upstream, adj.\ = adjacent).}
+  \label{fig:planform_landmarks}
+\end{figure}
+
+In R3 Assam Valley and R4 Jamuna, both wetted water area and enclosed island area grow between 1996 and 2025. In R3, $A_{\mathrm{wet}}$ expands $+13.5\%$ ($2{,}622.1 \to 2{,}974.8$~km$^{2}$) while $A_{\mathrm{isl}}$ expands $+173.4\%$ ($323.8 \to 885.2$~km$^{2}$; $11.0\% \to 22.9\%$ of outer envelope), yielding $2{,}716.6$~km$^{2}$ of LoD-filtered gross reworking ($68.63$~m/yr mobility). In R4, $A_{\mathrm{wet}}$ expands $+24.7\%$ ($1{,}236.5 \to 1{,}542.0$~km$^{2}$, $+305.5$~km$^{2}$) while $A_{\mathrm{isl}}$ grows $+55.6\%$ ($535.0 \to 832.4$~km$^{2}$; $30.2\% \to 35.1\%$ of envelope), yielding $1{,}233.5$~km$^{2}$ of LoD-filtered gross reworking ($80.80$~m/yr mobility; mean $\Wn$ $6{,}647 \to 9{,}124$~m; $\Weff$ $4{,}640 \to 5{,}925$~m). Three caveats temper endpoint island percentages: R1 islands jump $13.4\times$ across the 2016--2017 sensor switch ($3.1 \to 42.0$~km$^{2}$, 4 to 21 islands) beside a 2018 wetted spike ($887.2$~km$^{2}$); R3 islands surge from $267.1$ to $885.2$~km$^{2}$ during 2021--2025 as wetted area falls ($3{,}495.5 \to 2{,}974.8$~km$^{2}$); and sharper 20~m Sentinel-2 imagery can enclose outer perimeter chutes missed by 30~m Landsat-5, inflating $A_{\mathrm{env}} - A_{\mathrm{wet}}$ alongside real bar growth. On R4, widening and asymmetric bar switching occupy $87.4\%$ of transects ($67.1\%$ on R3), with mean bank EPR $-35.39$~m/yr (left; $72.8\%$ eroding, P90 $136.0$~m/yr) and $-25.89$~m/yr (right; $67.6\%$ eroding, P90 $97.9$~m/yr).
+
+Landmark slices lie $3.4$--$8.9$~km from the named structures and therefore monitor \emph{adjacent or upstream approaches} rather than bridge-pier sections (Table~\ref{tab:planform}, Panel~B; official Eq.~\eqref{eq:nbm_sign} sign convention, negative = outward retreat). Near the Guwahati/Pandu bedrock narrows ($4.2$~km), the channel stays tightly pinned (median $\Wn = 1{,}165$~m, SD $84$~m, centerline SD $27$~m). Upstream of Bogibeel Bridge ($3.7$~km), leftward bank advance ($+81.8$~m/yr) and rightward bank retreat ($-66.4$~m/yr) shifted the main thread rightward while narrowing width by $445.5$~m. At Majuli Island ($n = 90$, $3.4$~km offset), the left bank retreated ($-87.9$~m/yr) while the right bank advanced ($+64.0$~m/yr), producing wide variability (centerline SD $1{,}210$~m; median-of-differences $\Delta W = +2{,}230.7$~m versus difference-of-medians $+396.7$~m). Farther upstream of Dibrugarh ($8.9$~km) and Jamuna Bridge ($7.3$~km), \emph{both} banks retreated outward ($-63.6$/$-16.3$ and $-99.2$/$-20.7$~m/yr), widening those unconfined approaches by $+2{,}318.9$~m and $+3{,}490.8$~m over 29~years.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Multi-decadal (1996--2025) $\karea$-corrected planform budgets (circular-disk $\LoD = 35.33$~m; local-ray braiding $B$), adjacent/upstream landmark approaches (Eq.~\eqref{eq:nbm_sign}: negative EPR = outward retreat), and overlap-reversal triplets (Eq.~\eqref{eq:reversal}).}
+  \label{tab:planform}
+  \scriptsize
+  \setlength{\tabcolsep}{1.8pt}
+  \begin{tabular}{lrrrrrrr}
+    \toprule
+    \multicolumn{8}{l}{\textbf{Panel A: 1996--2025 Polygon Mass Balance, Island Storage, and Local-Ray Braiding ($B = 3\,\Wn$)}} \\
+    \midrule
+    Reach & $A_{\mathrm{wet}}$ (km$^{2}$) & $A_{\mathrm{isl}}$ (km$^{2}$) & $\Wn/\Weff$ (m) & $A_{\mathrm{ero}}/A_{\mathrm{acc}}$$^{a}$ & Mob. & Turn. & $B$ (Range) \\
+    \midrule
+    R1 Yarlung &   513.6$\to$491.1 &  19.2$\to$57.0 &   276/261 &   203.2/219.7 &  4.44 & 0.0153 & 1.08 (1.00--1.16) \\
+    R2 Gorge   &   161.7$\to$158.4 &   0.0$\to$0.0  &   261/261 &    40.6/42.6  &  2.58 & 0.0099 & 1.04 (1.00--1.16) \\
+    R3 Assam   & 2,622.1$\to$2,974.8 & 323.8$\to$885.2 & 4,908/4,232 & 1,534.8/1,181.8 & 68.63 & 0.0167 & 1.44 (1.16--1.64) \\
+    R4 Jamuna  & 1,236.5$\to$1,542.0 & 535.0$\to$832.4 & 8,217/6,036 &   769.5/464.0 & 80.80 & 0.0153 & 2.20 (1.44--3.24) \\
+    \midrule
+    \multicolumn{8}{l}{\textbf{Panel B: Landmark Approaches ($\Delta W = -(\mathrm{NBM}_{\mathrm{L}}+\mathrm{NBM}_{\mathrm{R}})$, max err.\ $0.000$~m; Mob.\ m/yr, Turn.\ yr$^{-1}$)}} \\
+    \midrule
+    Window (Offset) & $N$ & $W_{96}$ (m) & $W_{25}$ (m) & $W_{\mathrm{med}}$ (m) & $W$ SD & CL SD & L/R EPR (m/yr) \\
+    \midrule
+    Guwahati (4.2~km)    &  5 & 1,213 & 1,077 & \textbf{1,165} & \textbf{84} & \textbf{27} & $+4.0$/$+2.8$ \\
+    Bogibeel (3.7~km u/s)&  5 & 2,268 & 1,823 & 4,817 & 1,075 &   567 & $+81.8$/$-66.4$ \\
+    Majuli (3.4~km)$^{b}$& 90 & 3,726 & 4,122 & 5,494 & 2,421 & 1,210 & $-87.9$/$+64.0$ \\
+    Dibrugarh (8.9~km)   &  5 & 8,093 &10,455 & 7,250 & 2,867 & 1,187 & $-63.6$/$-16.3$ \\
+    Jamuna Br.\ (7.3~km) &  5 & 4,490 & 8,091 & 6,529 & 1,188 &   521 & $-99.2$/$-20.7$ \\
+    \midrule
+    \multicolumn{8}{l}{\textbf{Panel C: Exact Spatial-Overlap Reversal Triplets (Basin-Wide and R4; Eq.~\eqref{eq:reversal})}} \\
+    \midrule
+    Triplet (Era) & Scope & \multicolumn{2}{c}{$A_{y0}\to A_{y1}\to A_{y2}$ (km$^{2}$)} & $A_{\mathrm{ero},01}/A_{\mathrm{acc},12}$ & Ov.\ (km$^{2}$) & $R_{\mathrm{ov}}$ & $R_{\mathrm{net}}$ \\
+    \midrule
+    2009$\to$10$\to$11 (L5/7)$^{c}$ & Basin & \multicolumn{2}{c}{4,854$\to$6,184$\to$5,136} & 2,373/1,889 & 1,301.1 & \textbf{54.84\%} & 78.83\% \\
+    2016$\to$17$\to$18 (L8$\to$S2)  & Basin & \multicolumn{2}{c}{4,302$\to$6,068$\to$5,767} & 2,176/1,221 &   847.0 & \textbf{38.93\%} & 17.04\% \\
+    2019$\to$20$\to$21 (S2)         & Basin & \multicolumn{2}{c}{5,483$\to$6,666$\to$6,048} & 1,614/1,319 &   748.8 & \textbf{46.39\%} & 52.30\% \\
+    2009$\to$10$\to$11 (L5/7)$^{c}$ & R4    & \multicolumn{2}{c}{1,613$\to$2,769$\to$1,718} & 1,376/1,226 &   956.1 & 69.48\% & 90.95\% \\
+    \bottomrule
+  \end{tabular}
+  \begin{flushleft}\scriptsize
+  $^{a}$LoD-filtered erosion/accretion summing to $2{,}716.6$~km$^{2}$ (R3) and $1{,}233.5$~km$^{2}$ (R4); raw unfiltered totals are R1 $211.7/234.6$, R2 $44.5/47.8$, R3 $1{,}535.3/1{,}182.7$ ($2{,}718.0$), R4 $769.8/464.3$~km$^{2}$ ($1{,}234.1$).
+  $^{b}$On Majuli ($n = 90$), median-of-differences $\Delta W = +2{,}230.7$~m differs from difference-of-medians ($+396.7$~m).
+  $^{c}$Includes localized 2010 floodplain bleed in R4 $24.50$--$25.25^{\circ}\mathrm{N}$ ($+1{,}005.6$~km$^{2}$).
+  \end{flushleft}
+\end{table}
+
+\subsection{Screening Hotspots, Entrenched Bends, and Autocorrelation}
+Quality screening flags 8,860 station-rule records (75.2\% benign meridian-offset notices, 1,163 censored meander ratios, 650 oblique rays, 257 low-epoch counts, 83 systemic interval shifts, and 45 bank-crossing notices, one at the 2017 R1 pinch point). Among FDR-adjusted candidates ($n = 12{,}065$ unique stations: R1 $= 4{,}531$, R2 $= 944$, R3 $= 4{,}424$, R4 $= 2{,}166$; Figure~\ref{fig:spatial_hotspots}), Upper Assam and outer Jamuna bends carry the highest density of retreating trends and $G_{i}^{*}$ clusters. The 45 heuristic ``neck-constriction'' alerts inside R2 (221 in R1; zero in R3/R4) represent entrenched bedrock canyon bends locked in rock walls, not alluvial cutoff candidates, while R2's 241 $G_{i}^{*}$ clusters and two Pettitt breaks reflect shadow and outburst-flood anomalies. Bartlett decorrelation reduces nominal transect counts from $14{,}701$ to effective independent sizes of $N_{\mathrm{eff}} = 18$--$50$ in R4 and $34$--$55$ in R3 (Table~\ref{tab:reaches}), confirming that FDR counts map coherent corridors rather than thousands of independent tests.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\textwidth,alt={Planform change maps at Guwahati narrows, Majuli Island, and Jamuna River plus along-corridor FDR-screened hotspot density from R1 to R4}]{../figures/article2/fig2_4_spatial_migration_and_hotspots.pdf}
+  \caption{Planform change maps and longitudinal screening-candidate density (1996--2025; north up, arrows show flow). (a--c)~Newly wetted, newly dry, and persistent water zones with 1996, 2010, and 2025 centerlines at Guwahati narrows (R3, $\sigma_{\mathrm{CL}} = 26.7$~m), Majuli Island (R3, $W$ SD $= 2{,}421$~m), and Bangladesh Jamuna (R4, net $+305.5$~km$^{2}$). (d)~FDR-screened candidate count per ${\sim}30$~km bin ($n = 12{,}065$: R1 $= 4{,}531$, R2 $= 944$, R3 $= 4{,}424$, R4 $= 2{,}166$); adjacent 200~m transects are autocorrelated ($N_{\mathrm{eff}} = 18$--$55$ in R3/R4).}
+  \label{fig:spatial_hotspots}
+\end{figure}
+
+\subsection{Predictability Limits of Unforced Annual Optical Forecasting}
+Evaluating ten coupled models via $\SSzero$ (Eq.~\eqref{eq:sszero}) exposes limits masked by raw-position $R^{2}$ ($0.9229$--$0.9908$ even for Zero-Change Persistence; Table~\ref{tab:benchmark}; Figure~\ref{fig:skill_benchmark}). Both kinematic extrapolators (1-step velocity and 1D Kalman Filter) fail heavily on every reach at the 1-year $2024 \to 2025$ holdout ($\SSzero = -0.66$ to $-13.14$).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Ten-model $\times$ four-reach coupled $2024 \to 2025$ holdout benchmark: centerline RMSE (m) and Murphy skill score ($\SSzero$), with 5,000-resample block-bootstrap 95\% CIs (25-transect blocks, BL25) and Sentinel-2 median-centerline nulls. Persistence fallback activates on both R2 and R4.}
+  \label{tab:benchmark}
+  \footnotesize
+  \setlength{\tabcolsep}{2.2pt}
+  \begin{tabular}{lrrrrrrrr}
+    \toprule
+    & \multicolumn{2}{c}{\textbf{R1 Yarlung}} & \multicolumn{2}{c}{\textbf{R2 Gorge} (Fallback)} & \multicolumn{2}{c}{\textbf{R3 Assam}} & \multicolumn{2}{c}{\textbf{R4 Jamuna} (Fallback)} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
+    Model Family / Null & RMSE & $\SSzero$ & RMSE & $\SSzero$ & RMSE & $\SSzero$ & RMSE & $\SSzero$ \\
+    \midrule
+    Zero-Change Persistence         & 172.96 &  0.0000 & 46.46 &  0.0000 & 655.57 &  0.0000 & \textbf{434.07} & \textbf{0.0000} \\
+    S2 Median-Centerline Null$^{a}$ & ---    & $+0.0303$ & --- & $+0.3847$ & --- & $-0.5916$ & --- & $-0.3434$ \\
+    Velocity Extrap.\ (1-Step)      & 222.69 & $-0.6577$ & 90.92 & $-2.8297$ & 1,153.60 & $-2.0965$ & 1,017.75 & $-4.4975$ \\
+    HMZ Historical Envelope         & 174.65 & $-0.0196$ & 47.00 & $-0.0234$ & 657.37 & $-0.0055$ & 434.80 & $-0.0034$ \\
+    Ridge Regression                & 169.65 &  0.0379 & 34.11 &  0.4610 & 604.84 &  0.1488 & 513.33 & $-0.3985$ \\
+    Random Forest                   & 170.00 &  0.0339 & 27.64 &  0.6461 & 609.87 &  0.1346 & 576.94 & $-0.7666$ \\
+    Gradient Boosting (HistGBR)     & \textbf{167.12} & \textbf{+0.0664} & 29.59 & 0.5944 & 646.10 & 0.0287 & 524.77 & $-0.4616$ \\
+    Kinematic Kalman Filter (KF)    & 224.10 & $-0.6788$ & 89.29 & $-2.6936$ & 1,435.04 & $-3.7917$ & 1,632.02 & $-13.1362$ \\
+    Multi-Layer Perceptron (MLP)    & 171.01 &  0.0224 & 27.04 &  0.6613 & 648.14 &  0.0225 & 668.97 & $-1.3752$ \\
+    Conformal Quantile (CQR)        & 169.77 &  0.0365 & \textbf{24.76} & \textbf{+0.7160} & \textbf{604.81} & \textbf{+0.1489} & 482.44 & $-0.2353$ \\
+    EKF-Hybrid (KF + HistGBR)       & 176.53 & $-0.0417$ & 52.90 & $-0.2964$ & 897.86 & $-0.8758$ & 847.32 & $-2.8104$ \\
+    \midrule
+    CQR BL25 95\% CI$^{b}$ & \multicolumn{2}{c}{$[-0.036, +0.123]$} & \multicolumn{2}{c}{$[+0.065, +0.883]$} & \multicolumn{2}{c}{$[+0.026, +0.236]$} & \multicolumn{2}{c}{$[-1.498, +0.189]$} \\
+    Lag-1 $\Delta C$ (All / S2) & \multicolumn{2}{c}{$-0.466$ / $-0.474$} & \multicolumn{2}{c}{$-0.493$ / $-0.504$} & \multicolumn{2}{c}{$-0.389$ / $-0.397$} & \multicolumn{2}{c}{$-0.433$ / $-0.366$} \\
+    ST-Block CV Mean / Med & \multicolumn{2}{c}{$+0.003$ / $+0.025$} & \multicolumn{2}{c}{$-0.460$ / $-0.019$} & \multicolumn{2}{c}{$+0.046$ / $+0.053$} & \multicolumn{2}{c}{$-4.623$ / $-1.311$} \\
+    \bottomrule
+  \end{tabular}
+  \begin{flushleft}\scriptsize
+  $^{a}$Non-ML 2017--2024 Sentinel-2 median-centerline null on clean transects ($n=7{,}543/2{,}368/3{,}199/1{,}546$).
+  $^{b}$Spatial block-bootstrap 95\% CI (BL25); 50- and 100-transect block CIs span zero on R1, R3 (BL100: $-0.020$), and R4.
+  \end{flushleft}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\textwidth,alt={Heatmap of Murphy skill scores across ten models and four reaches plus CQR cross-validation dot-whisker comparison across Spatial-Block, Rolling Temporal, and Spatio-Temporal Block CV}]{../figures/article2/fig2_5_forecast_skill_benchmark.pdf}
+  \caption{Regime-dependent skill of unforced annual optical forecasting (Murphy $\SSzero$). (a)~Ten-model $\times$ four-reach $2024 \to 2025$ holdout skill matrix (color scale clipped at $-2.0$; full KF on R4 $= -13.1$). (b)~Median ($\pm$IQR) CQR skill across Spatial-Block, Rolling Temporal, and Spatio-Temporal (ST) Block CV. Both R2 (shadow-noise mean reversion; negative ST-Block CV) and R4 (negative holdout and ST-Block CV) trigger zero-shift persistence fallback.}
+  \label{fig:skill_benchmark}
+\end{figure}
+
+Three diagnostics define the 1-year predictability ceiling. First, first-differenced centerline shifts $\Delta C$ exhibit strongly negative lag-1 autocorrelation across every reach ($-0.389$ to $-0.493$; $-0.504$ in R2 Sentinel-2), matching the $-0.50$ signature of stationary observation and stage noise. In R2, the non-ML Sentinel-2 median null alone scores $\SSzero = +0.3847$ while ST-Block CV turns negative (mean $-0.4596$, median $-0.0191$), showing that apparent ML skill ($+0.7160$) reflects shadow-noise rebound rather than geomorphic prediction and triggering zero-shift fallback. Second, R1 and R3 offer weak, knife-edge gains: CQR merely ties linear Ridge on R3 ($+0.1489$ versus $+0.1488$; BL100 crosses zero at $-0.020$) and sits inside zero-spanning CIs on R1 ($+0.0365$, BL25 $[-0.036, +0.123]$; ST-Block CV mean $+0.0032$). Third, every non-baseline model loses to persistence on R4 at 1~year (CQR $-0.2353$, Ridge $-0.3985$, Random Forest $-0.7666$, \texttt{HistGBR} $-0.4616$, MLP $-1.3752$, KF $-13.1362$; ST-Block CV mean $-4.6228$, 5/5 blocks negative).
+
+Multi-horizon checks ($\Delta t = 5$~yr, $2020 \to 2025$; $\Delta t = 10$~yr, $2015 \to 2025$; full table in Supporting Information) resolve whether longer spans escape 1-year stage jitter. Naive kinematic extrapolators collapse even more severely at 5--10~years (1-step velocity $\SSzero = -20.3$ to $-120.2$; 10-year linear trend $-0.56$ to $-5.69$). Multi-fold causal horizon CV yields modest positive pooled skill ($h = 5$~yr: R1 $+0.260$, R2 $+0.089$, R3 $+0.127$, R4 $+0.093$; $h = 10$~yr: $+0.064$, $+0.333$, $+0.243$, $+0.015$). Single-origin Jamuna ML skill, however, swings strongly with origin-year stage: lightweight Ridge/\texttt{HistGBR} score $+0.502/+0.604$ on $2020 \to 2025$ (reverting from high 2020 stage) yet fall to $-3.198/-0.469$ on $2015 \to 2025$. Unforced optical predictability thus remains bounded by stage variability and multi-year bar switching rather than strictly 1-year noise.
+
+\subsection{Strict Non-Overlapping CQR Coverage and 2010-Scrubbed Sensitivity}
+Under strict temporal non-overlap ($t_{1} \ge 2016.0$, zero overlapping calibration pairs) and blocked width-residual SD ($\sigma_{W,\mathrm{resid}}$), centerline CQR hits nominal 68\% and 95\% historical-archive coverage across all four reaches (Table~\ref{tab:cqr_horizons}; Figure~\ref{fig:cqr_corridors}): weighted coverage is $67.77$--$68.09\%$ (unweighted $67.31$--$67.88\%$) and $94.25$--$94.87\%$ (unweighted $94.29$--$94.80\%$). Relative to the reach-pooled constant \emph{Empirical Quantile Null}, 95\% proper Winkler scores decrease by $40.9\%$ (R1), $46.0\%$ (R2), $12.4\%$ (R3), and $24.1\%$ (R4), though much of that gain reflects spatial heteroscedasticity across narrow rock versus wide braided sections. Outer bankline ($d_{\mathrm{L}}$, $d_{\mathrm{R}}$) 95\% coverage stays near nominal on R1/R3/R4 ($93.5$--$95.8\%$) and conservative on R2 ($98.8$--$99.0\%$), whereas 68\% bankline coverage runs wide ($80.9$--$93.9\%$) because Eq.~\eqref{eq:cqr_bank_pi} substitutes residual SD for a smaller 68th-percentile MAD.
+
+R4's 95\% half-width already reaches $3.44$~km at 1~year (2026) and expands by only $37$~m from 2035 to 2050 ($3.97 \to 4.01$~km), reflecting high historical width-residual variance ($\sigma_{W,\mathrm{resid}} = 2{,}662.3$~m) and the isotonic floor clamp. To test whether the 2010 floodplain bleed drives that wide corridor, we re-ran strict chronological R4 CQR ($t_{2} \le 2012$ train, 2013--2018 calibrate, 2019--2025 test, without the production floor clamp) excluding 2010 and both 1999/2010 (full table in Supporting Information). Removing 2010 shifts out-of-sample 95\% coverage by only $-0.75$ percentage points ($0.9547 \to 0.9472$) and shrinks 2050 RMS half-width by $-6.5\%$ ($2{,}415.1 \to 2{,}258.9$~m); removing both 1999 and 2010 yields $0.9562$ coverage and $3{,}153.6$~m. Thus the wide Jamuna envelope arises primarily from persistent multi-year braidplain mobility and stage variance rather than solely the 2010 bleed. Empirical displacement correlation also flags moderate unilateral-erosion asymmetry omitted by symmetric Eq.~\eqref{eq:cqr_bank_pi}: raw $r_{CW} = -0.353$ in R4 (asymmetry ratio $1.162$) and $+0.310$ in R2 ($1.144$), versus near-symmetric R1 ($+0.062$) and R3 ($+0.001$).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Strict non-overlapping out-of-sample PI coverage ($t_{\mathrm{cut}} = 2016.0$), Winkler interval scores (m) versus the reach-pooled \emph{Empirical Quantile Null}, unilateral $\mathrm{Corr}(\Delta C, \Delta W)$, and monotonic observed-span half-widths ($h_{68}/h_{95}$, m) through 2050.}
+  \label{tab:cqr_horizons}
+  \scriptsize
+  \setlength{\tabcolsep}{1.7pt}
+  \begin{tabular}{lrrrrrrrr}
+    \toprule
+    \multicolumn{9}{l}{\textbf{Panel A: Centerline Strict-OOS Coverage, Proper Winkler Scores ($S_{68/95}$, m), and $\mathrm{Corr}(\Delta C, \Delta W)$}} \\
+    \midrule
+    Reach ($n_{\mathrm{cal}}$) & Wtd.\ Cov & Unwtd.\ Cov & CQR $S_{68/95}$ & Null $S_{68/95}$ & $\Delta S_{95}$ & $\sigma_{W}$ (m) & $r_{CW}$ & Asym. \\
+    \midrule
+    R1 (127,726) & 68.0/94.9\% & 67.9/94.6\% & 318.8/955.5 & 398.2/1,616.2 & \textbf{$-$40.9\%} & 368.1 & $+0.062$ & 1.031 \\
+    R2 (39,318)  & 67.8/94.9\% & 67.7/94.8\% & 77.7/209.5  & 94.2/388.3    & \textbf{$-$46.0\%} & 116.8 & $+0.310$ & 1.144 \\
+    R3 (53,925)  & 68.1/94.4\% & 67.7/94.3\% & 2,671.6/5,506.0 & 2,993.3/6,284.2 & \textbf{$-$12.4\%} & 2,247.5 & $+0.001$ & 1.001 \\
+    R4 (25,965)  & 67.9/94.3\% & 67.3/94.3\% & 2,907.3/6,933.4 & 3,267.6/9,137.5 & \textbf{$-$24.1\%} & 2,662.3 & $-0.353$ & 1.162 \\
+    \midrule
+    \multicolumn{9}{l}{\textbf{Panel B: Monotonic Observed-Span Bankline Half-Widths ($h_{68}$ / $h_{95}$ [$\mathrm{RMS}_{h68}$], m) Through 2050}} \\
+    \midrule
+    Horizon Year & \multicolumn{2}{c}{R1 Yarlung} & \multicolumn{2}{c}{R2 Gorge (Shift = 0)} & \multicolumn{2}{c}{R3 Assam} & \multicolumn{2}{c}{R4 Jamuna (Shift = 0)} \\
+    \midrule
+    2026 ($\Delta t=1$~yr)  & 197 / 466 & (202) & 67 / 145 & (75) & 1,236 / 2,903 & (1,239) & 1,471 / 3,437 & (1,473) \\
+    2030 ($\Delta t=5$~yr)  & 198 / 474 & (205) & 67 / 147 & (76) & 1,387 / 3,237 & (1,391) & 1,552 / 3,592 & (1,557) \\
+    2035 ($\Delta t=10$~yr) & 242 / 595 & (247) & 81 / 172 & (88) & 1,644 / 3,603 & (1,647) & 1,783 / 3,974 & (1,788) \\
+    2040 ($\Delta t=15$~yr) & 242 / 597 & (247) & 81 / 173 & (88) & 1,654 / 3,615 & (1,657) & 1,795 / 3,991 & (1,800) \\
+    2050 ($\Delta t=25$~yr) & 243 / 599 & (248) & 81 / 174 & (88) & 1,664 / 3,628 & (1,667) & 1,809 / 4,011 & (1,814) \\
+    \bottomrule
+  \end{tabular}
+  \begin{flushleft}\scriptsize
+  Bankline ($d_{\mathrm{L}}/d_{\mathrm{R}}$) strict-OOS 95\% CQR coverage: R1 $95.5/95.4\%$, R2 $98.8/99.0\%$, R3 $94.3/93.5\%$, R4 $95.8/93.9\%$; 68\% bankline coverage runs $80.9$--$93.9\%$ due to SD substitution in Eq.~\eqref{eq:cqr_bank_pi}. $\mathrm{RMS}_{h68}$ is distinct from holdout centerline RMSE (Table~\ref{tab:benchmark}). Speculative diffusive extrapolations beyond 2050 are omitted from primary tables.
+  \end{flushleft}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\textwidth,alt={Monotonic 95 percent CQR half-width curves, strict-OOS Winkler interval scores versus empirical quantile null, and indicative 2026 and 2050 envelopes on Majuli and Jamuna}]{../figures/article2/fig2_6_cqr_calibration_and_corridors.pdf}
+  \caption{Strict out-of-sample CQR calibration and indicative bank-range envelopes (screening envelopes, not statutory setbacks or flood lines). (a)~Monotonic 95\% half-widths ($h_{95}$); vertical dashed line separates observed-span indicative horizons ($\le 2050$) from exploratory diffusive extrapolation ($>2050$, omitted from Table~\ref{tab:cqr_horizons}). (b)~Strict-OOS 95\% Winkler score (m; lower is better) comparing CQR against the reach-pooled Empirical Quantile Null ($-12\%$ to $-46\%$). (c)~R3 Majuli reach 2026 and 2050 95\% envelopes ($2.90$ and $3.63$~km; $+206$~m 2050 mean shift from a model whose BL100 CI crosses zero). (d)~Full R4 Jamuna zero-shift envelopes ($3.44$ and $4.01$~km around 2025 banks).}
+  \label{fig:cqr_corridors}
+\end{figure}
+
+% =============================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Ranking Error Sources in Multi-Decadal Optical Archives}
+Concerns that switching from 30~m Landsat to 20~m Sentinel-2 creates spurious river-area jumps are widespread \citep{pekel2016gsw,donovan2019uncertainty,langhorst2023erosion}. Along the Brahmaputra, three diagnostics rank error sources directly: intra-seasonal stage sampling inside wide compositing windows ($+57.13\%$ pure Landsat-8 increase, $38.9$--$54.8\%$ overlap reversals) and localized floodplain bleed or dropout (2010: $+1{,}005.6$~km$^{2}$; 1999 void in $24.75$--$25.25^{\circ}\mathrm{N}$) exceed the winter sensor difference ($+4.95\%$, $\mathrm{IoU} = 0.901$) and R2 cross-sensor bias ($-0.49$~m) by roughly an order of magnitude. Tightening monsoon-basin windows to core winter baseflow, requiring multiple scenes before early stopping, recording true median acquisition dates, and inspecting latitude-band spikes should precede multi-decadal trend attribution.
+
+\subsection{Comparison With Published Brahmaputra--Jamuna Studies}
+Table~\ref{tab:lit_comp} compares our annual record with foundational syntheses. Mean Jamuna mobility ($80.8$~m/yr), P90 retreat ($98$--$136$~m/yr), local-ray braiding intensity ($B = 2.20$), and widening align with classic observations \citep{coleman1969brahmaputra,bristow1987brahmaputra,baki2012jamuna,sarker2014brahmaputra} and alternate around the four-phase dynamic behavior identified by \citet{takagi2007brahmaputra}. In Assam, widening and $+173.4\%$ island expansion match post-1950 sediment-wave relaxation \citep{goswami1985brahmaputra,sarma2005brahmaputra,sarker2014brahmaputra} and fault-bounded Majuli instability \citep{lahiri2014majuli}. Rapid R4 shifts represent \emph{intra-belt anabranch switching, chute cutoffs, and nodal bar-head} (upstream bar-tip) \emph{avulsions} (rapid channel-belt relocations), distinct from century-scale full-belt relocations like the eighteenth-century Old Brahmaputra--to--Jamuna shift \citep{bristow1987brahmaputra,best2007brahmaputra,best2022jamuna}. Upstream of Bogibeel, Dibrugarh, and Jamuna Bridge, unarmored approaches exhibit multi-scale retreat waves \citep{mount2013wavelet} exceeding $520$~m centerline SD.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Comparison of 1996--2025 Brahmaputra--Jamuna metrics against foundational published studies.}
+  \label{tab:lit_comp}
+  \scriptsize
+  \setlength{\tabcolsep}{3.0pt}
+  \begin{tabular}{>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}p{2.0cm}>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}p{4.0cm}>{\raggedright\arraybackslash}p{3.4cm}}
+    \toprule
+    Study & Reach / Span & Primary Method & Published Finding & This Study (1996--2025) \\
+    \midrule
+    \citet{coleman1969brahmaputra} & Jamuna (1944--1963) & Maps, surveys, airphotos & Rapid braided bank retreat and sand-bar migration & R4 P90 $|\mathrm{EPR}| = 98$--$136$~m/yr; mobility $80.8$~m/yr \\
+    \citet{goswami1985brahmaputra} & Assam (1971--1979; 1916 ctx.) & Cross-sections, sediment budget & Post-1950 bed aggradation and Himalayan sediment storage & R3 $A_{\mathrm{wet}} +13.5\%$, $A_{\mathrm{isl}} +173.4\%$ \\
+    \citet{bristow1987brahmaputra} & Jamuna (historic--1980s) & Historical maps and surveys & Channel-belt migration, bar deposition, and anabranch switching & R4 $B = 2.20$; mean $\Wn = 8.22$~km \\
+    \citet{sarma2005brahmaputra} & Assam (1916--1996) & Topomaps and Landsat & Alluvial widening; bedrock-pinned Guwahati narrows & Guwahati median $\Wn = 1{,}165$~m, CL SD $= 27$~m \\
+    \citet{takagi2007brahmaputra} & Jamuna (1967--2002) & GIS and Landsat snapshots & Four alternating complex and quasi-/dynamic-equilibrium phases & R4 $\Wn$ $6.65 \to 9.12$~km; $\Weff$ $4.64 \to 5.93$~km \\
+    \citet{baki2012jamuna} & Jamuna (1973--2003) & Multi-temporal Landsat & Rapid bank migration and high mid-channel island turnover & R4 L/R EPR $-35.4$/$-25.9$~m/yr; turnover $0.0153\;\mathrm{yr}^{-1}$ \\
+    \citet{sarker2014brahmaputra} & Jamuna (1973--2011) & Multi-epoch Landsat & Post-1950 sediment-pulse widening then attenuation & R4 $A_{\mathrm{wet}}$ $+13.03$~km$^{2}$/yr (excl.\ 2010); $A_{\mathrm{isl}} +55.6\%$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Management Implications and Predictability Scope}
+These results bound \emph{unforced, geometry-only annual optical forecasting}, not process-based hydromorphodynamic models incorporating discharge hydrographs, suspended-sediment fluxes, stratigraphy, and engineering inventories. Three practical implications follow for river management and hydraulic engineering:
+\begin{enumerate}\setlength{\itemsep}{1.5pt}
+  \item \emph{Zero-shift fallback marks directional uncertainty, not stability.} In R2 and R4, a $0.0$~m point shift means past geometry alone cannot predict erosion direction; corridor screening benefits from pairing the full outer envelope ($4.01$~km half-width on R4 by 2050, comparable to the ${\sim}4.56$~km active-belt half-width) with local surveys.
+  \item \emph{Use $\Weff$ for hydraulics and $\Wn$ for belt planning.} Outer wetted width exceeds effective flow width by $>1.3$~km on R3 and $>3.2$~km on R4 in 2025; inserting $\Wn$ into conveyance or discharge equations introduces systematic bias.
+  \item \emph{Pair multi-year mass balances with approach-reach monitoring.} Single-year optical rates mix stage jitter with erosion, while bridge-only checks miss upstream retreat waves and char-attachment shifts entering unarmored approaches. Screening envelopes exclude geotechnical failure, embankment breaches, flood inundation, and unmodeled bank protection.
+\end{enumerate}
+
+\subsection{Limitations and Computational Footprint}
+Five limitations bound these findings: (1)~historical composites lack discharge normalization and carry 103--115~day candidate date spreads on R4; (2)~20--30~m pixels blur narrow headwaters ($<80$--$100$~m) and retain one local 2017 R1 pinch point; (3)~no field cross-section or manual-digitization campaign validates absolute bank positions across 3,262~km (R2 constrains precision, not bankfull bias); (4)~along-stream autocorrelation ($N_{\mathrm{eff}} = 18$--$55$ in R3/R4) precludes treating FDR counts as independent discoveries, and symmetric Eq.~\eqref{eq:cqr_bank_pi} omits unilateral-erosion asymmetry ($r_{CW} = -0.353$ in R4); and (5)~unmodeled floods (1998, 2000 Yigong, 2004, 2007, 2017, 2019, 2020, 2022), seismic pulses, and engineering works remain outside unforced optical forecasting. All CPU-only analyses executed on a Dell G15~5515 workstation (AMD Ryzen~5 5600H, 24~GB RAM, Python 3.13.13, \texttt{river\_analysis} 0.1.0, GDAL 3.12.2, scikit-learn 1.9.1); upstream 30-year extraction took $39.58$~h ($1{,}318$~MB GeoPackage archive), and per-reach analytics used $0.96$--$1.43$~GB peak resident memory (RAM) across $60.4$--$97.9$~min per reach (full specifications in Supporting Information).
+
+% =============================================================================
+\section{Conclusions}
+\label{sec:conclusions}
+
+Across 30 annual dry-season optical composites (1996--2025; 3,262~km; 14,701 transects; 907,067 intersections) of the Brahmaputra--Yarlung--Jamuna River:
+\begin{enumerate}\setlength{\itemsep}{1.5pt}
+  \item \textbf{Stage sampling and floodplain bleed exceed sensor-resolution differences.} On a 77.2~km R4 sub-reach, intra-seasonal stage sampling caused a $+57.13\%$ same-sensor Landsat-8 increase (2016--2017)---an order of magnitude larger than a winter Landsat-8 versus Sentinel-2 check ($+4.95\%$, $\mathrm{IoU} = 0.901$). Overlap reversals erase $38.9$--$54.8\%$ of single-year gains, and a localized 2010 floodplain bleed ($+1{,}005.6$~km$^{2}$) plus 1999 dropout explain extreme R4 swings.
+  \item \textbf{Corrected morphometrics capture the full confinement gradient.} On the bedrock R2 datum ($\sigma_{\mathrm{1ep}} = 11.80$~m L / $8.64$~m S2), symmetric valley-wall shadow errors partly cancel on medial centerlines ($10.0$--$13.7\%$ exceeding $\LoD$ versus $17.4$--$23.9\%$ on single banks). Local width-scaled braiding intensity increases monotonically from R2 ($1.04$) and R1 ($1.08$) through R3 ($1.44$) to R4 ($2.20$), while R3 and R4 expand in both wetted and island area ($2{,}716.6$ and $1{,}233.5$~km$^{2}$ LoD-filtered gross reworking).
+  \item \textbf{Unforced optical forecasting hits clear archive limits.} Apparent R2 skill ($+0.7160$) reflects shadow-noise rebound, and every non-baseline model loses to persistence on R4 at 1~year ($\SSzero = -0.2353$), triggering zero-shift fallback on both reaches. At 5--10~years, naive kinematic extrapolators fail severely ($\SSzero = -0.56$ to $-120.2$) and Jamuna ML skill swings with origin-year stage.
+  \item \textbf{Strict non-overlapping CQR bounds historical optical-archive excursions.} Centerline coverage hits $67.8$--$68.1\%$ and $94.3$--$94.9\%$ across all reaches, and excluding 2010 alters R4 out-of-sample 95\% coverage by only $-0.75$ percentage points and 2050 RMS half-width by $-6.5\%$---confirming wide Jamuna envelopes reflect persistent braidplain mobility rather than solely the 2010 anomaly.
+\end{enumerate}
+
+% =============================================================================
+\section*{Notation}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\textwidth}{@{}l X l X@{}}
+  $A_{\mathrm{env}}, A_{\mathrm{wet}}, A_{\mathrm{isl}}$ & Envelope, wetted, island area (km$^{2}$) & $\mathrm{NBM}, \mathrm{EPR}$ & Net movement (m), end-point rate (m/yr) \\
+  $A_{\mathrm{ero}}, A_{\mathrm{acc}}$ & Eroded and accreted area (km$^{2}$) & $N_{\mathrm{eff}}$ & Bartlett effective sample size \\
+  $B$ & Local-ray braiding intensity (threads) & $R_{\mathrm{ov}}, R_{\mathrm{net}}$ & Overlap and net reversal (\%) \\
+  $C_{i}, \Wn, \Weff, \Wbf$ & Centerline, wetted, eff., bankfull width (m) & $S_{\alpha}$ & Proper Winkler interval score (m) \\
+  $G_{i}^{*}$ & Gap-broken 1D Getis--Ord $z$-score & $\SSzero$ & Murphy skill vs.\ zero-change \\
+  $\kscale, \karea$ & Linear and areal ellipsoidal scale factors & $\sigma_{\mathrm{1ep}}$ & Single-epoch MAD scatter (m) \\
+  $\LoD$ & Nominal 95\% Level of Detection (m) & $\sigma_{W,\mathrm{resid}}$ & Out-of-fold width-residual SD (m) \\
+\end{tabularx}
+\normalsize
+
+\section*{Open Research}
+\noindent
+\textbf{Software Availability.} All analyses use the zero-ArcPy open-source library \textsc{RiverAnalysisTool} (development baseline \texttt{0.1.0}; planned archival release \texttt{v1.0.0}, GNU AGPL-3.0, free) at \url{https://github.com/korporalK/RiverAnalysisTool} (Zenodo Software DOI: \texttt{[ZENODO\_\allowbreak DOI\_\allowbreak PENDING]}). Four-reach execution is reproduced by \texttt{scripts/\allowbreak pipelines/\allowbreak run\_\allowbreak brahmaputra\_\allowbreak 4reach\_\allowbreak analytics.py}. Extraction methodology appears in Ganie \& Khan (companion manuscript).
+
+\noindent
+\textbf{Data Availability.} Derived 1996--2025 Brahmaputra--Yarlung--Jamuna GeoPackages, analytics tables, Winkler/coverage diagnostics, anomaly catalogs, and Supporting Information (32 features, model hyperparameters, CV fold dates, multi-horizon and 2010-scrubbed tables, and hardware profile) will be archived on Zenodo under CC~BY-SA~4.0 (\texttt{[ZENODO\_\allowbreak DOI\_\allowbreak PENDING]}) prior to publication. Raw ESA/Copernicus Sentinel-2 L2A and USGS/NASA Landsat Collection~2 Level-2 scenes are publicly accessible via AWS Earth Search and Microsoft Planetary Computer STAC catalogs.
+
+\section*{Author Contributions}
+\textbf{Aadil Hamid Ganie:} Conceptualization, Methodology, Software, Validation, Formal analysis, Visualization, Writing -- original draft. \textbf{Raihan Ahmad Khan:} Investigation, Validation, Writing -- review \& editing.
+
+\section*{Conflict of Interest}
+The authors declare no competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\section*{Acknowledgments}
+Sentinel-2 L2A imagery was provided by ESA/Copernicus via AWS Earth Search STAC; Landsat Collection~2 Level-2 imagery by USGS/NASA via Microsoft Planetary Computer STAC; elevation data by the Copernicus GLO-30 DEM archive.
+
+% =============================================================================
+\bibliography{../shared/references}
+
+\end{document}

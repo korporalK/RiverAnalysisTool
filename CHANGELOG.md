@@ -6,15 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+> **Pre-release notice:** The repository remains at **`0.1.0` Alpha** (see [`docs/VERSIONING.md`](docs/VERSIONING.md)). **`v1.0.0`** is reserved for the final publication release; no version bump or GitHub release has been published yet.
+
 ### Added
-- **Documentation Consolidation (`docs/`):** Removed obsolete Creator Guide PDF/ATBX docs, duplicate guides, personal-path logs, and superseded pre-refactor plans; organized ADRs into `docs/adr/` and manuscript/audit archives into `docs/research/`.
-- **Agent Operations & Plain-Language Policy:** Added concise agent runbook (`docs/agents/operations.md`), streamlined `AGENTS.md` / `CLAUDE.md` routers, and enforced plain-language documentation rules in `CODING_STANDARDS.md`.
-- **Co-Author Attribution:** Attributed **Aadil Hamid Ganie** alongside **Raihan Ahmad Khan** across `CITATION.cff`, `pyproject.toml`, `NOTICE`, `LICENSE-DATA`, `README.md`, toolbox metadata, and docs site.
-- **Directory Organization:** Moved ArcGIS Pro toolbox files into `toolbox/` and organized `scripts/` into `arcpy_engines/`, `pipelines/`, and `dev/` while keeping `src/river_analysis/` zero-ArcPy.
+- **Tool 2.5 — Planform Budget & Braiding (`src/river_analysis/planform.py`, `planform-budget` CLI, `PlanformBudgetAnalyzer` in `.pyt`) (#27):** Added polygon-first wetted/island area budgets, island-excluded effective width, braiding intensity, erosion/accretion/reworking, lateral mobility, annual turnover, and `lod_m` morphological-opening sliver filtering.
+- **Anomaly, QA & Hotspot Detection (`src/river_analysis/anomalies.py`, `anomalies` CLI) (#27):** Added QA screening flags (`QA_CROSS_BANK`, `QA_LOW_N`, `QA_OBLIQUE`, `QA_SCALE_K`, `QA_CENSORED`, `QA_SYSTEMIC_SHIFT`), Hamed–Rao Mann–Kendall/Sen trends, gap-broken Getis-Ord `Gi*` (BH-FDR), Pettitt breaks, spatial MAD jumps, and forecast PI exceedances.
+- **4-Reach Brahmaputra Analytics Runner & Publication Plot Style:** Added tracked zero-ArcPy `scripts/pipelines/run_brahmaputra_4reach_analytics.py` matching the 30-year 4-reach (`R1–R4`) configuration with parent `Reach_ID` tracking, sensor-pair `Uncy_m` extraction, and duplicate-`POI_ID` guards, plus unified `scripts/paper/fig_style.py` plotting theme for both manuscripts.
+- **Closed-Loop AIMD & Two-Stage Pipelined Orchestrator (`_resources.py`, `_orchestrator.py`) (#24):** Added adaptive memory/provider AIMD throttling and two-stage pipelined STAC + vector corridor processing.
+- **Full 9-Step Intermediate Layer Emission (#25):** Emits all 9-Step intermediate extraction layers with deduplication and multi-year support.
+- **Global `exclude_months`, Dynamic Epoch Dates & Wetted Terminology (#26):** Added `--exclude-months` seasonal filtering (monsoon/ice/bimodal rain windows), dynamic median scene acquisition `Date` stamps, and aligned bank-to-bank wetted width terminology (`Normal_Wetted_Width_m`).
+- **Unified `data/` Layout, Drive Pack Installer & 30-Year STAC Runner (#20, #22):** Consolidated raw imagery/DEM caches under `data/`, added `scripts/install_data_pack.py`, scaled the resumable 1996–2025 Landsat/Sentinel-2 STAC pipeline, and improved polygon splicing and Tool 2.1 transects.
+- **Documentation Consolidation (`docs/`) (#19):** Removed obsolete Creator Guide PDF/ATBX docs, duplicate guides, personal-path logs, and superseded pre-refactor plans; organized ADRs into `docs/adr/` and historical manuscript/audit archives into `docs/research/`.
+- **Agent Operations & Plain-Language Policy (#18):** Added concise agent runbook (`docs/agents/operations.md`), streamlined `AGENTS.md` / `CLAUDE.md` routers, and enforced plain-language documentation rules in `CODING_STANDARDS.md`.
+- **Co-Author Attribution (#18):** Attributed **Aadil Hamid Ganie** alongside **Raihan Ahmad Khan** across `CITATION.cff`, `pyproject.toml`, `NOTICE`, `LICENSE-DATA`, `README.md`, toolbox metadata, and docs site.
+- **Directory Organization (#17):** Moved ArcGIS Pro toolbox files into `toolbox/` and organized `scripts/` into `arcpy_engines/`, `pipelines/`, and `dev/` while keeping `src/river_analysis/` zero-ArcPy (`24` modules, `11` Click CLI commands, `8` ArcGIS Pro `.pyt` tools).
 - **Tooling & Contributor Docs:** Added `CONTEXT.md`, `CODING_STANDARDS.md`, `docs/agents/` GitHub issue-tracking guides, and updated `CLAUDE.md`/`AGENTS.md`.
 - **Alpha Versioning Policy (`docs/VERSIONING.md`):** Synced all manifests, metadata, and generated docs dynamically to `0.1.0` Alpha.
 - **Docs Icons, Favicon, Readability & Diagrams:** Fixed all 28 SVG icons in `docs_site/content/icons.json`, added `favicon.svg`, improved WCAG 2.1 AA accessibility, pinned code-block copy buttons, refined typography and wrapping, removed jargon across docs and tooltips, and redesigned all workflow diagrams.
 - **Categorized & Parallel Test Suite:** Added pytest markers, `scripts/run_tests.py` (`--group`, `--affected`, `--workers`), and parallel full-suite PR checks in CI.
+
+### Changed & Fixed
+- **Forecasting Hardening & Skill Benchmarks (#27 + Audit Fixes):** Expanded Tool 3.1 to 8 base + 2 extended models (including `Zero-Change Persistence`, `CMZ Historical Envelope (HMZ)`, `Conformal Quantile (CQR)`, and `EKF-Hybrid`) with `Skill_Score_vs_ZeroChange` and `forecast_diagnostics.json`. Added isotonic (non-decreasing) CQR intervals across ascending forecast horizons, isolated single-step (`dt <= 1.25 yr`) `horizon_bins` and per-bin `sigma_w_cal` to fix the `2050` dip and `2026` vs. holdout RMSE pooling gap, enabled automatic `Zero-Change Persistence` fallback (`apply_persistence_fallback=True`) when holdout `Skill_Score_vs_ZeroChange <= 0`, and added `Horizon_Tier` gating (`<=2050` primary vs. `>2050` exploratory).
+- **Sensor-Pair `LoD_m` & Cross-Reach ID Isolation (Audit Fixes):** Added `compute_sensor_pair_lod_m(u1, u2, lod_multiplier)` (`41.58 m` L–L, `35.33 m` L–S2, `27.72 m` S2–S2 at `1.96×`), parent `reach_label` tracking in `analyze_planform_budget`, and `reach_prefix` in `anomalies.py` to prevent cross-reach `POI_ID`/`Reach_ID` collisions.
+- **Version Single Source of Truth (Audit Fix):** Updated `river_analysis.__version__` and `_logging._probe_module()` to read `pyproject.toml` `[project].version` directly so `river-analysis doctor` reports `0.1.0` accurately even with stale site-packages metadata.
+- **Post-Splice Tentacle Excision & Wetted Terminology Cleanup (Audit Fixes):** Wired `excise_utm_tentacles` + crossing repair into `splice_corridor_chunks()`, and replaced remaining `"V1 Bankfull"` display labels in `experiments/global_v1_full_rivers/scripts/` with `"Wetted Envelope LB-RB"`.
 
 ---
 

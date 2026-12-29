@@ -148,7 +148,7 @@ def test_lod_filter_slivers_exact_prefilter_equivalence() -> None:
 
     for geom in (tiny_disk, thin_sliver, valid_block, l_shape, combo):
         got = _lod_filter_slivers(geom, lod_m, validated=True)
-        opened = geom.buffer(-half, join_style=2).buffer(half, join_style=2)
+        opened = geom.buffer(-half, join_style=1).buffer(half, join_style=1)
         expected = None if opened.is_empty else _extract_polygonal(opened.intersection(geom))
         if expected is None:
             assert got is None
@@ -197,6 +197,24 @@ def test_compute_braiding_intensity_returns_nan_with_warning_on_empty_or_failed(
         bi_err = _compute_braiding_intensity(valid_poly, valid_axis, approx_width_m=50.0)
     assert math.isnan(bi_err)
     assert any("intersection failed" in rec.message for rec in caplog.records)
+
+
+def test_compute_braiding_intensity_hairpin_switchback_uses_local_span() -> None:
+    """
+    A single-thread hairpin switchback (narrow channel bending sharply back parallel
+    to itself) must report BI == 1.0 instead of inflating by casting reach-bbox-diagonal
+    rays across the opposite limb.
+    """
+    from shapely.geometry import LineString as ShpLine
+    from river_analysis.planform import _compute_braiding_intensity
+
+    # U-shaped single-thread centerline: 20 km long legs separated by 4 km, width = 200 m.
+    # Old bbox-diagonal * 0.5 span (~10.2 km) sliced straight across the opposite leg!
+    axis = ShpLine([(0.0, 0.0), (0.0, 20000.0), (4000.0, 20000.0), (4000.0, 0.0)])
+    wetted = axis.buffer(100.0, cap_style=2, join_style=2)  # 200 m wide single thread
+    bi = _compute_braiding_intensity(wetted, axis, approx_width_m=200.0, n_samples=25)
+    assert bi == pytest.approx(1.0, abs=1e-6)
+
 
 
 def test_planform_year_only_period_combinations_and_errors(tmp_path: Path) -> None:

@@ -42,7 +42,29 @@ from river_analysis.reporting import (
     generate_summary_statistics,
 )
 
-__version__ = "0.1.0"
+def _resolve_version() -> str:
+    """Resolve package version from pyproject.toml (source checkout) or distribution metadata."""
+    import pathlib
+    import re
+
+    pyproject = pathlib.Path(__file__).resolve().parents[2] / "pyproject.toml"
+    if pyproject.is_file():
+        try:
+            text = pyproject.read_text(encoding="utf-8")
+            m = re.search(r'(?ms)^\[project\]\s.*?^version\s*=\s*"([^"]+)"', text)
+            if m:
+                return m.group(1)
+        except Exception:
+            pass
+    try:
+        from importlib import metadata as importlib_metadata
+
+        return importlib_metadata.version("river-analysis")
+    except Exception:
+        return "0.1.0"
+
+
+__version__ = _resolve_version()
 
 __all__ = [
     "__version__",

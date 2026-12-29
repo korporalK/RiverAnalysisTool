@@ -169,8 +169,11 @@ def test_changelog_roadmap_and_benchmarks_content(built_site: Tuple[Path, Dict])
 
     index_html = (out_dir / "index.html").read_text(encoding="utf-8")
     assert f"v{ver}" in index_html
+    import river_analysis
+
+    assert river_analysis.__version__ == ver
     init_text = (REPO_ROOT / "src" / "river_analysis" / "__init__.py").read_text(encoding="utf-8")
-    assert f'__version__ = "{ver}"' in init_text
+    assert f'__version__ = "{ver}"' in init_text or "__version__ = _resolve_version()" in init_text
     cff_text = (REPO_ROOT / "CITATION.cff").read_text(encoding="utf-8")
     assert f'version: "{ver}"' in cff_text
 

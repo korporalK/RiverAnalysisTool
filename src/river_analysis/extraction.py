@@ -2168,6 +2168,7 @@ def run_9step_corridor_pure_python(
             seams=seams,
             min_clearance_m=min_clr,
             corridor_half_width_m=max_hw_global,
+            src_crs=work_crs,
         )
         lb_final = spliced["left_bank"]
         rb_final = spliced["right_bank"]
@@ -2433,25 +2434,51 @@ def _estimate_bank_uncertainty_m(
     return round(max(5.0, 0.5 * res_m), 1)
 
 
+def _sensor_cache_slug(sensor_type: Optional[str]) -> str:
+    """Return a filesystem-safe cache slug so paired sensor runs never collide."""
+    raw = str(sensor_type or "").strip().lower()
+    if not raw:
+        return ""
+    if "auto" in raw:
+        return "auto"
+    if "landsat" in raw and "sentinel" not in raw:
+        return "landsat"
+    if "sentinel" in raw and "landsat" not in raw:
+        return "sentinel2"
+    import re
+
+    slug = re.sub(r"[^a-z0-9]+", "_", raw).strip("_")
+    return slug[:24]
+
+
 def _resolve_year_tiles_dir(
     target_out: str,
     river_id: str,
     yr: int,
     tiles_dir: Optional[str],
+    sensor_type: Optional[str] = None,
 ) -> Tuple[str, bool]:
-    """Return ``(yr_tiles_dir, is_auto_temp_dir)`` for a single year."""
+    """Return ``(yr_tiles_dir, is_auto_temp_dir)`` for a single year.
+
+    When ``tiles_dir`` is omitted and ``sensor_type`` is supplied, the auto
+    cache folder is scoped by sensor slug (e.g., ``{river_id}_{yr}_landsat_tiles``)
+    so paired Landsat vs Sentinel-2 runs in the same output directory never reuse
+    stale polygons from a different sensor.
+    """
     if tiles_dir:
         yr_sub = os.path.join(tiles_dir, str(yr))
         if os.path.isdir(yr_sub):
             return yr_sub, False
         return tiles_dir, False
     out_parent = os.path.dirname(target_out)
+    slug = _sensor_cache_slug(sensor_type)
+    folder = f"{river_id}_{yr}_{slug}_tiles" if slug else f"{river_id}_{yr}_tiles"
     is_repo_root = os.path.isfile(os.path.join(out_parent, "pyproject.toml")) and os.path.isdir(
         os.path.join(out_parent, "src", "river_analysis")
     )
     if is_repo_root:
-        return os.path.join(out_parent, "data", "tiles", f"{river_id}_{yr}_tiles"), True
-    return os.path.join(out_parent, f"{river_id}_{yr}_tiles"), True
+        return os.path.join(out_parent, "data", "tiles", folder), True
+    return os.path.join(out_parent, folder), True
 
 
 def _fetch_year_imagery_tiles(
@@ -3239,7 +3266,9 @@ def extract_banklines(
             pipe_tasks: List[PipelineTask] = []
             for yr in years:
                 prov = "s2" if (yr in s2_years and mode != "local_tiles") else ("local" if mode == "local_tiles" else "pc")
-                yr_tiles_arg, is_auto_tiles = _resolve_year_tiles_dir(target_out, cfg.river.id, yr, tiles_dir)
+                yr_tiles_arg, is_auto_tiles = _resolve_year_tiles_dir(
+                    target_out, cfg.river.id, yr, tiles_dir, sensor_type=sensor_type
+                )
                 sub_gpkg = os.path.join(tmp_years_dir, f"{cfg.river.id}_{yr}.gpkg")
                 base_payload = {
                     "year": int(yr),
@@ -3388,7 +3417,9 @@ def extract_banklines(
     inter_acc_seq: Dict[str, Tuple[List[Any], List[Dict[str, Any]]]] = {}
     defer_seq_inter = bool(write_intermediate_layers) and (len(years) > 1)
     for yr in years:
-        yr_tiles_dir, _ = _resolve_year_tiles_dir(target_out, cfg.river.id, yr, tiles_dir)
+        yr_tiles_dir, _ = _resolve_year_tiles_dir(
+            target_out, cfg.river.id, yr, tiles_dir, sensor_type=sensor_type
+        )
         os.makedirs(yr_tiles_dir, exist_ok=True)
         w_start, w_end = compute_season_window(yr, cfg.year_defaults.season_start_mm_dd, cfg.year_defaults.season_end_mm_dd)
         logger.info("[%d] Season window %s..%s | tile cache dir: %s", yr, w_start, w_end, yr_tiles_dir)

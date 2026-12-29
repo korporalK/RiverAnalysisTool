@@ -1,0 +1,90 @@
+% =============================================================================
+% Supporting Information for Article 2 (0 AGU Publication Units)
+% Multi-Decadal Planform Morphodynamics and Limits of Unforced Optical
+% Forecasting Along the Brahmaputra-Yarlung-Jamuna River (1996-2025)
+% =============================================================================
+\documentclass[10pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=0.85in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{hyperref}
+\newcommand{\SSzero}{SS_{\mathrm{zero}}}
+
+\title{\textbf{Supporting Information for ``Multi-Decadal Planform Morphodynamics and Limits of Unforced Optical Forecasting Along the Brahmaputra--Yarlung--Jamuna River (1996--2025)''}}
+\author{Aadil Hamid Ganie \and Raihan Ahmad Khan}
+\date{\small Auxiliary Reproducibility Specifications and Sensitivity Tables}
+
+\begin{document}
+\maketitle
+
+\section*{Text S1. Complete Forecasting Feature Set (32 Causal Features)}
+All forecasting models predict coupled centerline displacement $\Delta C$ and log-width change $\Delta \ln W_n$ using 32 translation-invariant, strictly causal features (zero absolute spatial coordinates):
+\begin{itemize}\setlength{\itemsep}{1pt}\sloppy
+  \item \textbf{Core kinematic and neighbor features (10):} \texttt{C\_rel\_up1}, \texttt{C\_rel\_dn1} (relative upstream/downstream centerline offsets), \texttt{W\_curr} ($W_n$), \texttt{Vel\_C}, \texttt{Vel\_W} (prior centerline and width velocities), \texttt{Horizon\_dt} ($\Delta t$), \texttt{Vel\_C\_x\_dt} ($V_C \cdot \Delta t$), \texttt{C\_curv} (centerline curvature), \texttt{W\_up1\_rel}, and \texttt{W\_dn1\_rel}.
+  \item \textbf{Morphometric features (21):} \texttt{Curv\_Center\_1\_m}, \texttt{Radius\_Rc\_m}, \texttt{Hickin\_Rc\_W}, \texttt{Curv\_LB\_1\_m}, \texttt{Curv\_RB\_1\_m}, \texttt{Curv\_Lag\_Up1}--\texttt{Curv\_Lag\_Up5}, \texttt{Curv\_Grad}, \texttt{Sinuosity\_Local}, \texttt{Deflect\_Angle\_deg}, \texttt{Bend\_Rel\_Pos}, \texttt{Norm\_Width}, \texttt{Asymmetry\_Ratio}, \texttt{Neck\_Dist\_m}, \texttt{Neck\_Width\_Ratio}, \texttt{Disp\_Volatility}, \texttt{Historical\_LRR\_R2}, and \texttt{Spatial\_Var\_Disp}.
+  \item \textbf{Availability indicator (1):} \texttt{Has\_Prior\_Vel} (binary flag for valid prior-step velocity).
+\end{itemize}
+
+\section*{Text S2. Model Hyperparameters, Sample Weights, and CQR Floors}
+Training pairs (horizon-stratified) carry inverse horizon-overlap weights $w = 1/(\Delta t \cdot n_{\mathrm{steps}})$, normalized to unit mean; \texttt{MLPRegressor} runs unweighted because scikit-learn's MLP implementation omits \texttt{sample\_weight}.
+\begin{itemize}\setlength{\itemsep}{1pt}\sloppy
+  \item \textbf{Ridge Regression:} spatial-block 4-fold CV over $\alpha \in \{1.0, 10.0, 100.0, 500.0\}$ (fallback $\alpha = 10.0$).
+  \item \textbf{Random Forest:} \texttt{n\_\allowbreak estimators=80}, \texttt{max\_\allowbreak depth=8}, \texttt{min\_\allowbreak samples\_\allowbreak leaf=max(2, min(10, n\_tr//20))}, \texttt{random\_\allowbreak state=42}.
+  \item \textbf{Gradient Boosting (\texttt{HistGBR}):} \texttt{learning\_\allowbreak rate=0.06}, \texttt{max\_\allowbreak iter=200}, \texttt{max\_\allowbreak leaf\_\allowbreak nodes=15}, \texttt{min\_\allowbreak samples\_\allowbreak leaf=min(30, max(2, n\_tr//8))}, \texttt{l2\_\allowbreak regularization=10.0}, \texttt{early\_\allowbreak stopping=False}, \texttt{random\_\allowbreak state=42}.
+  \item \textbf{Multi-Layer Perceptron (MLP):} \texttt{TransformedTargetRegressor} + \texttt{StandardScaler}; for $n_{\mathrm{tr}} \ge 150$, layers $(64, 32)$, $\alpha = 1.0$, Adam ($\eta_0 = 10^{-3}$, \texttt{max\_iter=600}, \texttt{tol=1e-3}); for $n_{\mathrm{tr}} < 150$, $(16,)$ or $(32,16)$, $\alpha = 2.0$, L-BFGS (\texttt{max\_iter=1500}, \texttt{tol=1e-2}).
+  \item \textbf{CQR Quantile Trees:} 5 \texttt{HistGradientBoostingRegressor} models (\texttt{loss='quantile'}, $\tau \in \{0.025, 0.16, 0.50, 0.84, 0.975\}$), \texttt{learning\_\allowbreak rate=0.06}, \texttt{max\_\allowbreak iter=180}, \texttt{max\_\allowbreak leaf\_\allowbreak nodes=15}, \texttt{min\_\allowbreak samples\_\allowbreak leaf=min(25, max(2, n\_tr//10))}, \texttt{l2\_\allowbreak regularization=5.0}; width-mean tree uses \texttt{loss='absolute\_\allowbreak error'}, \texttt{max\_\allowbreak iter=120}.
+  \item \textbf{CQR Floors and Binning:} $c_{68} = 1.0$~m, $c_{95} = 2.0$~m, $h_{95} \ge 1.25\,h_{68}$, reach-scaled floor $f_{68} = \max(1.0, \rho W_{\mathrm{med}})$, $f_{95} = \max(2.0, 1.96\,\rho W_{\mathrm{med}})$, single-step bin $\Delta t \le 1.25$~yr, remaining pairs split into up to 3 quantile bins (minimum 8 pairs/bin), isotonic cumulative maximum applied across bins ordered by median $\Delta t$, diffusive scaling $s(\Delta t) = \sqrt{\Delta t/\Delta t_{\max}}$ for $\Delta t > 28$~yr, strict temporal non-overlap $t_1 \ge t_{\mathrm{cut}} = 2016.0$.
+  \item \textbf{Empirical Quantile Null:} reach-pooled, zero-centered empirical quantiles of historical calibration errors matched by horizon bin (no spatial width covariates).
+  \item \textbf{Anomaly Screening Parameters:} gap-broken 1D Getis--Ord $G_i^*$ uses binary band weights broken at station gaps exceeding $3\times$ median spacing, 499 conditional permutations (seed 42, minimum $p = 1/500 = 0.002$), modified $|Z_{\mathrm{mod}}| = 0.6745\,|x-\mathrm{med}|/\mathrm{MAD} > 3.5$, jump threshold $>3\,\mathrm{LoD}_{95}$, Hamed--Rao Mann--Kendall for $n \ge 10$, and Pettitt test for $n \ge 10$.
+\end{itemize}
+
+\section*{Table S1. Multi-Horizon Forecast Skill Diagnostics ($\SSzero$)}
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabular}{llrrrrrr}
+\toprule
+Reach & Horizon ($\Delta t$) & $n_{\mathrm{test}}$ & ZC RMSE (m) & Vel.\ 1-Step & Lin.\ 10-yr & Ridge (RMSE) & HistGBR (RMSE) \\
+\midrule
+R1 & 2024$\to$2025 (1 yr)  & 7,523 &   167.4 &  $-0.696$ & $-0.093$ & $+0.149$ (154.4) & $+0.121$ (156.9) \\
+R1 & 2020$\to$2025 (5 yr)  & 7,444 &   165.1 & $-31.284$ & $-0.969$ & $+0.009$ (164.4) & $-0.054$ (169.5) \\
+R1 & 2015$\to$2025 (10 yr) & 7,441 &   229.7 & $-28.812$ & $-0.963$ & $+0.107$ (217.0) & $+0.073$ (221.2) \\
+R2 & 2024$\to$2025 (1 yr)  & 2,291 &    45.3 &  $-3.003$ & $-0.281$ & $+0.555$ (30.2)  & $+0.586$ (29.2)  \\
+R2 & 2020$\to$2025 (5 yr)  & 2,291 &    50.9 & $-22.099$ & $-1.075$ & $-0.306$ (58.2)  & $-0.513$ (62.6)  \\
+R2 & 2015$\to$2025 (10 yr) & 2,301 &   108.2 & $-120.185$& $-2.837$ & $+0.353$ (87.0)  & $+0.057$ (105.0) \\
+R3 & 2024$\to$2025 (1 yr)  & 3,184 &   654.7 &  $-2.095$ & $-0.186$ & $+0.074$ (630.2) & $+0.105$ (619.5) \\
+R3 & 2020$\to$2025 (5 yr)  & 3,151 & 1,376.4 & $-20.273$ & $-0.747$ & $+0.225$ (1,211.8)& $+0.102$ (1,304.4)\\
+R3 & 2015$\to$2025 (10 yr) & 3,151 & 1,527.3 & $-51.689$ & $-1.823$ & $-0.025$ (1,546.0)& $+0.041$ (1,495.7)\\
+R4 & 2024$\to$2025 (1 yr)  & 1,527 &   431.8 &  $-4.511$ & $-0.194$ & $+0.137$ (401.2) & $-0.135$ (460.0) \\
+R4 & 2020$\to$2025 (5 yr)  & 1,524 & 1,441.9 & $-28.937$ & $-0.558$ & $+0.502$ (1,017.6)& $+0.604$ (907.5) \\
+R4 & 2015$\to$2025 (10 yr) & 1,524 & 1,147.8 & $-73.410$ & $-5.690$ & $-3.198$ (2,351.6)& $-0.469$ (1,391.3)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{Table S2. 2010- and 1999-Excluded R4 Jamuna CQR Sensitivity}
+Strict chronological split: Train $t_2 \le 2012$, Calibrate 2013--2018, Test 2019--2025 (un-monotonized quantile trees without production diffusive floor clamp).
+\begin{table}[h]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{lrrrrrrr}
+\toprule
+Scenario & $n_{\mathrm{tr}}/n_{\mathrm{cal}}/n_{\mathrm{te}}$ & $\hat{q}_{68}/\hat{q}_{95}$ (m) & Cov$_{68}$ & Cov$_{95}$ & HW$_{95}$ (m) & Wink$_{95}$ (m) & 2050 Mean/RMS (m) \\
+\midrule
+All years (incl.\ 2010) & 91,418 / 57,900 / 80,773 & 129.7 / 281.6 & 0.7309 & 0.9547 & 2,820.0 & 7,256.0 & 2,274.5 / 2,415.1 \\
+Excl.\ 2010             & 80,754 / 54,852 / 77,725 & 111.6 / 387.9 & 0.7223 & 0.9472 & 2,673.2 & 7,376.4 & 2,162.0 / 2,258.9 \\
+Excl.\ 1999 \& 2010     & 70,073 / 53,324 / 74,668 &  92.5 / 465.6 & 0.7339 & 0.9562 & 2,853.6 & 7,483.7 & 3,010.2 / 3,153.6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{Table S3. Compute Environment}
+CPU-only execution (zero ArcPy, zero GPU): Dell G15~5515, AMD Ryzen~5 5600H (6 cores / 12 threads), 24~GB DDR4-3200, 512~GB NVMe SSD, Windows~11, Python 3.13.13, \texttt{river\_analysis} 0.1.0, GDAL 3.12.2, scikit-learn 1.9.1. Upstream 30-year extraction: 39.58~h, 1,318~MB GeoPackage archive. Four-reach analytics peak RAM (RSS): 0.96--1.43~GB; wall time: 60.4--97.9~min per reach (R4/R2/R3). Full machine profile archived in \texttt{experiments/hardware\_profile.json}.
+
+\end{document}

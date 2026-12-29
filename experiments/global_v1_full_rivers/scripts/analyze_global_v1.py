@@ -118,7 +118,7 @@ def _load_sword_reaches(csv_path: Path) -> Tuple[np.ndarray, List[Dict[str, Any]
 
 
 def _summarize_covered(records: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Summarize orthogonal width accuracy on covered stations (separating Step2 open-water & V1 bankfull)."""
+    """Summarize orthogonal width accuracy on covered stations (separating Step2 open-water & wetted LB-RB envelope)."""
     cov = [r for r in records if r["in_envelope"] and r["bankfull_w_m"] is not None]
     if not cov:
         return {
@@ -441,7 +441,7 @@ def main() -> int:
             f"[EVAL] {rid:12s} | cov={s['longitudinal_cov_pct']:5.1f}% (wet={s['in_wetted_channel_pct']:5.1f}% hw_trunc={s['headwater_trunc_km']}km gap={s['interior_gap_km']}km) | "
             f"SWORD(cov lake0 n={ro['n_covered']}): sw={ro['sword_w_p50_m']}m | "
             f"step2={ro['step2_w_p50_m']}m ({ro['step2_rel_err_pct']}%) | "
-            f"bankfull={ro['bankfull_w_p50_m']}m ({ro['bankfull_rel_err_pct']}%) clOff={ro['cl_offset_p50_m']}m",
+            f"wetted_env={ro['bankfull_w_p50_m']}m ({ro['bankfull_rel_err_pct']}%) clOff={ro['cl_offset_p50_m']}m",
             flush=True,
         )
 
@@ -475,6 +475,9 @@ def main() -> int:
                     "river0_step2_w_p50_m": ro["step2_w_p50_m"],
                     "river0_step2_bias_m": ro["step2_bias_m"],
                     "river0_step2_rel_err_pct": ro["step2_rel_err_pct"],
+                    "river0_wetted_w_p50_m": ro["bankfull_w_p50_m"],
+                    "river0_wetted_bias_m": ro["bankfull_bias_m"],
+                    "river0_wetted_rel_err_pct": ro["bankfull_rel_err_pct"],
                     "river0_bankfull_w_p50_m": ro["bankfull_w_p50_m"],
                     "river0_bankfull_bias_m": ro["bankfull_bias_m"],
                     "river0_bankfull_rel_err_pct": ro["bankfull_rel_err_pct"],

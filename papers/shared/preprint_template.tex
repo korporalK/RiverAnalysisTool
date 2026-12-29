@@ -1,0 +1,151 @@
+% =============================================================================
+% RiverAnalysisTool — Shared arXiv-Ready Preprint Template
+% Compiler: pdfLaTeX + BibTeX (arXiv-safe; avoid biblatex/biber mismatch risk)
+% Portability: Single-column article + natbib (author-year) converts cleanly to
+%   - Elsevier elsarticle (EMS, RSE, C&G, Geomorphology)
+%   - AGU agujournal2019 (JGR: Earth Surface, Water Resources Research)
+% =============================================================================
+\documentclass[11pt,letterpaper]{article}
+
+% --- Encoding & Typography ---
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.0in]{geometry}
+\usepackage{setspace}
+\setstretch{1.12}
+
+% --- Mathematics & Units ---
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{bm}
+
+% --- Figures, Tables & Floats ---
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{tabularx}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+
+% --- Citations (Author-Year, arXiv/Elsevier/AGU compatible) ---
+\usepackage[authoryear,round,sort&compress]{natbib}
+\bibliographystyle{plainnat}
+
+% --- Colors & Hyperlinks (colorblind-safe Okabe-Ito accents) ---
+\usepackage{xcolor}
+\definecolor{okBlue}{HTML}{0072B2}
+\definecolor{okTeal}{HTML}{009E73}
+\definecolor{okSlate}{HTML}{334155}
+\usepackage[colorlinks=true,linkcolor=okBlue,citecolor=okBlue,urlcolor=okTeal]{hyperref}
+
+% --- Clean Section Styling ---
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries\color{okSlate}}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{okSlate}}{\thesubsection}{0.5em}{}
+\titleformat{\subsubsection}{\normalsize\itshape\color{okSlate}}{\thesubsubsection}{0.5em}{}
+
+% --- Author / Affiliation Block ---
+\usepackage{authblk}
+\renewcommand\Authfont{\normalsize\bfseries}
+\renewcommand\Affilfont{\small\itshape\color{okSlate}}
+
+% --- Optional Line Numbers (toggle for peer review copies) ---
+\usepackage{lineno}
+% \linenumbers
+
+% --- Shared Domain Notation Macros (consistent across Articles 1 & 2) ---
+\newcommand{\Wn}{W_{n}}              % Perpendicular outer bank-to-bank wetted width [m]
+\newcommand{\Weff}{W_{\mathrm{eff}}} % Island-excluded effective water width [m]
+\newcommand{\Wbf}{W_{\mathrm{bf}}}   % Hydraulic bankfull width (reference distinction) [m]
+\newcommand{\LoD}{\mathrm{LoD}}      % Level of Detection [m]
+\newcommand{\SSzero}{SS_{\mathrm{zero}}} % Skill Score vs Zero-Change Persistence
+\newcommand{\kscale}{k}              % Local linear projection scale factor
+\newcommand{\karea}{k_{A}}           % Local areal projection scale factor
+
+% --- Document Metadata (Replace per article) ---
+\title{\textbf{Title of the Manuscript: Concise, Physical, and Free of Promotional Jargon}}
+
+\author[1]{Aadil Hamid Ganie\thanks{Email: \href{mailto:aadilhamid3079@gmail.com}{\texttt{aadilhamid3079@gmail.com}} \,|\, ORCID: \texttt{[ORCID\_PENDING]} (corresponding author)}}
+\author[1]{Raihan Ahmad Khan\thanks{Email: \href{mailto:raihanahmadkhan@gmail.com}{\texttt{raihanahmadkhan@gmail.com}} \,|\, ORCID: \texttt{[ORCID\_PENDING]}}}
+\affil[1]{\textup{\texttt{[AFFILIATION\_PENDING]}}, Department, Institution, City, Country}
+
+\date{\small Preprint --- Prepared for arXiv (\texttt{physics.geo-ph}) \quad|\quad \textsc{RiverAnalysisTool} v1.0.0 (planned archival release)}
+
+% =============================================================================
+\begin{document}
+\maketitle
+
+% --- Abstract ---
+\begin{abstract}
+\noindent
+Write a single self-contained paragraph (200--250 words for EMS/AGU compliance) stating the physical problem, methodological approach, validation scope (with honest primary unfiltered and screened metrics side-by-side), key quantitative findings, and core physical limitations. Avoid undefined code identifiers, promotional adjectives, and unverified citations.
+\end{abstract}
+
+\vspace{4pt}
+\noindent\textbf{Keywords:} keyword one; keyword two; keyword three; keyword four; keyword five.
+
+\vspace{4pt}
+\noindent\textbf{arXiv Categories:} Primary \texttt{physics.geo-ph}; Cross-list \texttt{cs.CV}, \texttt{eess.IV} (Article~1) or \texttt{stat.AP}, \texttt{cs.LG} (Article~2).
+
+% --- Optional Highlights / Key Points (remove comment for EMS/AGU) ---
+% \section*{Key Points}
+% \begin{itemize}
+%   \item First concise quantitative finding (<= 140 chars for AGU; <= 85 chars for EMS Highlights).
+%   \item Second concise quantitative finding.
+%   \item Third concise quantitative finding and explicit physical boundary.
+% \end{itemize}
+
+\section{Introduction}
+Establish the Earth-science problem using crisp, verified citations, e.g., global water mapping \citep{pekel2016gsw,allen2018grwl,altenau2021sword}, automated shoreline and river toolboxes \citep{monegaglia2018pyris,vos2019coastsat,yang2020rivwidthcloud,schwenk2017rivmap}, and multi-decadal erosion and forecasting frameworks \citep{rowland2016scream,langhorst2023erosion,long2012ekf,romano2019cqr}. Clearly distinguish seasonal-median bank-to-bank wetted width ($\Wn$) from island-excluded effective flow width \citep[$\Weff$;][]{yamazaki2014gwdlr}, active bare-bar channel width \citep{boothroyd2021gee}, and hydraulic bankfull width \citep[$\Wbf$;][]{leopold1964fluvial,williams1978bankfull}.
+
+\section{Data and Methods}
+Describe every step physically with clean equations and SI units rather than pointing readers to source code. Example equations:
+\begin{equation}
+  \LoD = \sqrt{u_{1}^{2} + u_{2}^{2}}, \qquad
+  \SSzero = 1 - \frac{\mathrm{MSE}_{\mathrm{model}}}{\mathrm{MSE}_{\mathrm{zero}}}.
+\end{equation}
+For field width validation on the Mississippi River, cite USGS streamgaging and ADCP protocols \citep{turnipseed2010usgs,mueller2013adcp} and Nash--Sutcliffe efficiency \citep{nash1970river}; for multiple-testing control and proper interval scoring, cite \citet{benjamini1995fdr} and \citet{gneiting2007scoring}.
+
+\section{Results}
+Present quantitative tables (using \texttt{booktabs}) and colorblind-safe vector PDF figures generated by \texttt{scripts/paper/fig\_style.py}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Example \texttt{booktabs} summary table illustrating clean journal typography.}
+  \label{tab:example}
+  \begin{tabular}{llrr}
+    \toprule
+    Symbol & Physical Quantity & Units & Reference \\
+    \midrule
+    $\Wn$    & Perpendicular outer bank-to-bank wetted width & m & This study \\
+    $\Weff$  & Island-excluded effective water width         & m & \citet{yamazaki2014gwdlr} \\
+    $\Wbf$   & Hydraulic bankfull width                      & m & \citet{williams1978bankfull} \\
+    $\LoD$   & Two-epoch positional level of detection       & m & \citet{donovan2019uncertainty} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Discussion}
+Interpret physical meaning, benchmark honestly against prior literature \citep[e.g.,][]{sarma2005brahmaputra,takagi2007brahmaputra,sarker2014brahmaputra,best2022jamuna}, and explicitly address sensor, stage, resolution, and predictability limitations.
+
+\section{Conclusions}
+Summarize core quantitative findings mapped directly back to manuscript objectives.
+
+\section*{Software and Data Availability}
+The open-source \textsc{RiverAnalysisTool} codebase (Python library, command-line interface, and ArcGIS Pro Python Toolbox) is hosted at \url{https://github.com/korporalK/RiverAnalysisTool} (current development baseline \texttt{0.1.0}; planned archival release \texttt{v1.0.0}) under the GNU AGPL-3.0 license; datasets, documentation, and figures are licensed under CC BY-SA 4.0. Archival release snapshots and Zenodo DOIs (\texttt{[ZENODO\_DOI\_PENDING]}) will be inserted prior to arXiv submission.
+
+\section*{CRediT Authorship Contribution Statement}
+\textbf{Aadil Hamid Ganie:} Conceptualization, Methodology, Software, Validation, Formal analysis, Visualization, Writing -- original draft. \textbf{Raihan Ahmad Khan:} Validation, Investigation, Writing -- review \& editing.
+
+\section*{Declaration of Competing Interest}
+The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\section*{Acknowledgments}
+Sentinel-2 L2A imagery is provided by ESA/Copernicus via AWS Earth Search; Landsat imagery is provided by USGS/NASA via Microsoft Planetary Computer; DEM elevation data are provided by the Copernicus GLO-30 archive.
+
+% --- Bibliography (Compile locally via pdflatex -> bibtex -> pdflatex x2; ship .bbl to arXiv) ---
+\bibliography{references}
+
+\end{document}
