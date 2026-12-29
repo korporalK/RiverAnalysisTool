@@ -169,11 +169,17 @@ def test_changelog_roadmap_and_benchmarks_content(built_site: Tuple[Path, Dict])
 
     index_html = (out_dir / "index.html").read_text(encoding="utf-8")
     assert f"v{ver}" in index_html
-    import river_analysis
-
-    assert river_analysis.__version__ == ver
-    init_text = (REPO_ROOT / "src" / "river_analysis" / "__init__.py").read_text(encoding="utf-8")
+    init_path = REPO_ROOT / "src" / "river_analysis" / "__init__.py"
+    init_text = init_path.read_text(encoding="utf-8")
     assert f'__version__ = "{ver}"' in init_text or "__version__ = _resolve_version()" in init_text
+    if "__version__ = _resolve_version()" in init_text:
+        import ast
+
+        tree = ast.parse(init_text)
+        fn_node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_resolve_version")
+        ns: Dict[str, object] = {"__file__": str(init_path)}
+        exec(compile(ast.Module(body=[fn_node], type_ignores=[]), str(init_path), "exec"), ns)
+        assert ns["_resolve_version"]() == ver  # type: ignore[operator]
     cff_text = (REPO_ROOT / "CITATION.cff").read_text(encoding="utf-8")
     assert f'version: "{ver}"' in cff_text
 
