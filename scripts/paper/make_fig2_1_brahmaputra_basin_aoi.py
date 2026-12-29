@@ -202,7 +202,7 @@ def build_figure(
             fs.add_flow_arrow(ax_z, (0.86, 0.72), (0.86, 0.50), label="Flow", fontsize=5.1)
         else:
             ax_z.text(
-                0.03, 0.96, "1996→2025: 1,236.5→1,542.0 km²\n(see Fig. 2 stage caveat)",
+                0.03, 0.96, "1996→2025: 1,236.5→1,542.0 km²\n(see Fig. 3 stage caveat)",
                 transform=ax_z.transAxes, ha="left", va="top", fontsize=5.8,
                 bbox=dict(boxstyle="round,pad=0.16", facecolor="white", edgecolor=fs.REACH_COLORS["R4_Bangladesh_Jamuna"], lw=0.6, alpha=0.95),
                 zorder=15,

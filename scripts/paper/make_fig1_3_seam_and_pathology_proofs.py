@@ -237,12 +237,12 @@ def build_figure(
     for bar, (_, row) in zip(b1, df_c.iterrows()):
         v = float(row["longitudinal_cov_pct"])
         txt = f"{v:.1f}%"
-        ax_d.text(v + 1.0, bar.get_y() + bar.get_height() / 2, txt, va="center", fontsize=4.9, zorder=6,
-                  bbox=dict(boxstyle="square,pad=0.04", facecolor="white", edgecolor="none", alpha=0.88))
+        ax_d.text(v + 1.0, bar.get_y() + bar.get_height() / 2, txt, va="center", fontsize=4.9, zorder=7,
+                  bbox=dict(boxstyle="square,pad=0.05", facecolor="white", edgecolor="none", alpha=0.96))
     for bar, (_, row) in zip(b2, df_c[has_v2].iterrows()):
         v = float(row["v2_cov_pct"])
-        ax_d.text(v + 1.0, bar.get_y() + bar.get_height() / 2, f"{v:.1f}%", va="center", fontsize=4.9, fontweight="bold", color=fs.COLORS["right_bank"], zorder=6,
-                  bbox=dict(boxstyle="square,pad=0.04", facecolor="white", edgecolor="none", alpha=0.88))
+        ax_d.text(v + 1.0, bar.get_y() + bar.get_height() / 2, f"{v:.1f}%", va="center", fontsize=4.9, fontweight="bold", color=fs.COLORS["right_bank"], zorder=7,
+                  bbox=dict(boxstyle="square,pad=0.05", facecolor="white", edgecolor="none", alpha=0.96))
     ax_d.set_xlim(0, 115)
     ax_d.set_ylim(-0.65, len(df_c) + 0.15)
     ax_d.set_yticks(y)

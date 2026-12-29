@@ -134,11 +134,11 @@ def build_figure(v3_dir: Path, landmarks_csv: Path, out_stem: Path) -> None:
     # --- Panel (d): 5 Physical Landmarks (3.9–10.0 km adj. reaches) ---
     ax_d = fig.add_subplot(gs[1, 1])
     lm_labels = {
-        "Guwahati_Pandu_Narrows": "Guwahati narrows\n(R3, 4.4 km d/s)",
-        "Bogibeel_Bridge": "Bogibeel Bridge\n(R3, 3.9 km u/s)",
+        "Guwahati_Pandu_Narrows": "Guwahati narrows\n(R3, 4.2 km d/s)",
+        "Bogibeel_Bridge": "Bogibeel Bridge\n(R3, 3.7 km u/s)",
         "Majuli_Island_Reach": "Majuli Island\n(R3, 3.4 km adj.)",
-        "Jamuna_Bangabandhu_Bridge": "Jamuna Bridge\n(R4, 7.0 km u/s)",
-        "Dibrugarh_Bank_Protection": "Dibrugarh\n(R3, 10.0 km u/s)",
+        "Jamuna_Bangabandhu_Bridge": "Jamuna Bridge\n(R4, 7.3 km u/s)",
+        "Dibrugarh_Bank_Protection": "Dibrugarh\n(R3, 8.9 km u/s)",
     }
     lm_s = lm.sort_values("Width_30yr_Median_m", ascending=True).reset_index(drop=True)
     yd = np.arange(len(lm_s))
@@ -158,7 +158,7 @@ def build_figure(v3_dir: Path, landmarks_csv: Path, out_stem: Path) -> None:
     ax_d.set_xlabel("30-yr median wetted width ± 1 SD (m)", fontsize=7.2)
     ax_d.grid(axis="x", linestyle=":", alpha=0.5)
     ax_d.set_axisbelow(True)
-    ax_d.set_title("(d) Physical Landmarks (3.9–10.0 km Adj. Reach)", fontsize=7.4, pad=4)
+    ax_d.set_title("(d) Physical Landmarks (3.4–8.9 km Adj. Reach)", fontsize=7.4, pad=4)
 
     fig.suptitle(
         "Brahmaputra 30-Year Planform Evolution, Stage Reversals & Landmark Controls (1996–2025)",

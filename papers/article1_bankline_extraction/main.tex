@@ -222,7 +222,14 @@ Section~\ref{sec:methods} documents Stages~1--3, Steps~1--10, coordinate handlin
 \section{Algorithm Design and Software Architecture}
 \label{sec:methods}
 
-Starting from an upstream-to-downstream \emph{guide polyline}, a target year and dry-season window, and optional terrain or exclusion masks, the engine produces four primary vector layers: an island-preserving wetted channel polygon, a downstream-oriented left bankline, a paired right bankline, and a medial centerline. Processing runs in two phases: spectral conditioning and water classification on snapped local Universal Transverse Mercator (UTM) tile grids (Stages~1--3), followed by polygon-first corridor topology reconstruction (Steps~1--10). Symbols and specialist acronyms are collected in Appendix Table~\ref{tab:glossary}.
+Starting from an upstream-to-downstream \emph{guide polyline}, a target year and dry-season window, and optional terrain or exclusion masks, the engine produces four primary vector layers: an island-preserving wetted channel polygon, a downstream-oriented left bankline, a paired right bankline, and a medial centerline. Processing runs in two phases: spectral conditioning and water classification on snapped local Universal Transverse Mercator (UTM) tile grids (Stages~1--3), followed by polygon-first corridor topology reconstruction (Steps~1--10). Figure~\ref{fig:methodology_workflow} traces the complete end-to-end decision architecture: an early-stop loop halts scene downloads once corridor coverage reaches $\ge 99\%$ across at least two dates, a void gate triggers bandpass-harmonized Landsat infill only when missing pixels remain, and a multi-chunk gate routes corridors longer than 1{,}000~km through valley-following splicing and post-splice spur excision before exporting the 18-layer GeoPackage. Symbols and specialist acronyms are collected in Appendix Table~\ref{tab:glossary}.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\textwidth,alt={Four-swimlane methodology and decision-flow diagram of the RiverAnalysisTool extraction engine showing inputs and 50 km UTM tiling, Stages 2 to 3 early-stop compositing and Landsat infill decision diamonds with water-seeded Otsu and AWEI shadow guard, Steps 1 to 10 polygon-first topology reconstruction, and multi-chunk valley-following splice decision leading to 18-layer GeoPackage outputs and benchmarking.}]{../figures/article1/fig1_methodology_workflow.pdf}
+  \caption{End-to-end extraction architecture and binary decision gates in \textsc{RiverAnalysisTool}. Swimlanes separate (1)~inputs, STAC/DEM sources, and Stage~1 local UTM tiling; (2)~Stages~2--3 seasonal compositing, early-stop coverage check, conditional HLS Landsat infill, and clamped Otsu plus $\mathrm{AWEI}_{\mathrm{sh}}^*$ water masking; (3)~polygon-first vector topology reconstruction (compact labels \texttt{8.\ Loop Prune}, \texttt{9.\ Spur Trim}, and \texttt{10.\ Edge Snap} correspond to execution Steps~8--10 in Table~\ref{tab:10step_physics}); and (4)~multi-chunk valley-following splicing, sensor uncertainty assignment, 18-layer GeoPackage export, and external benchmarking. Solid green arrows indicate \texttt{Yes} branches; dashed vermilion arrows indicate \texttt{No} bypass or loop branches.}
+  \label{fig:methodology_workflow}
+\end{figure}
 
 \subsection{Spectral Conditioning and Water Classification (Stages 1--3)}
 \label{sec:spectral}
@@ -414,6 +421,30 @@ We compare two completed end-to-end configurations---a \emph{wide-window 20~m} b
   \par\vspace{2pt}{\raggedright\scriptsize $^*$Unrounded SWORD v17c sum is 34{,}201.31~km; displayed rounded rows sum to 34{,}201.2~km. Cloud-cover caps: 50\% (Po, Loire, Danube, Murray, Mississippi), 60\% (Ganga, Brahmaputra, Nile), 65\% (Yangtze, Amazon). $^{\dagger}$Excludes Nov--Dec from raw Nov~1--Feb~20 window. $^{\ddagger}$Excludes Nov from raw Nov~1--Feb~28 (Yangtze) or Nov~1--Feb~20 (Nile).\par}
 \end{table}
 
+\subsection{Data Sources}
+\label{sec:data_sources}
+
+Table~\ref{tab:data_sources} summarizes all five primary optical, topographic, hydrographic, and field-measurement datasets ingested or referenced in this study. Every source is openly accessible without proprietary APIs or commercial licenses.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Primary open-access optical, topographic, hydrographic, and field validation data sources used in this study.}
+  \label{tab:data_sources}
+  \setlength{\tabcolsep}{3.0pt}
+  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.19\textwidth} >{\raggedright\arraybackslash}p{0.13\textwidth} >{\raggedright\arraybackslash}p{0.13\textwidth} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{0.16\textwidth}@{}}
+    \toprule
+    Dataset & Spatial Res. & Period Used & Access Endpoint & License / Terms \\
+    \midrule
+    Sentinel-2 L2A (MSI) & 10 / 20~m & 2022--2023 dry seasons & AWS Earth Search STAC (Element 84) & Copernicus open (free) \\
+    Landsat~8/9 C2 L2 (OLI) & 30~m & 2022--2023 (void infill) & Microsoft Planetary Computer STAC & USGS public domain \\
+    Copernicus GLO-30 DEM & $\sim$30~m ($\sim$90~m work) & Static DSM & AWS Open Data / ESA--Airbus tiles & Copernicus open (free) \\
+    SWORD v17c & Reach nodes (500~m sample) & Static mean-$Q$ baseline & Zenodo / SWOT database release & CC BY 4.0 \\
+    USGS OGC Water Data API & Point / transect & 2020--2024 (primary 2022) & OGC API--Features \texttt{channel-measurements} & U.S.\ public domain \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
 \subsection{SWORD Intercomparison, Cross-Track Parity, and USGS Mississippi Validation}
 \label{sec:validation_proto}
 
@@ -423,7 +454,8 @@ For independent field validation, we retrieved channel-width observations from t
 
 Widths were extracted orthogonally in local UTM (\texttt{EPSG:32615}/\texttt{32616}) for both $\Wn$ and island-excluded $\Weff$, scored by bias, MAE, Med~AE, RMSE, Med~APE, $r$, $R^2$, and 1:1 Nash--Sutcliffe efficiency \citep[NSE, where 1 indicates exact agreement and 0 matches the observed mean;][]{nash1970river}. Paired comparisons against SWORD v17c use 10{,}000-resample bootstrap 95\% confidence intervals on RMSE differences plus Wilcoxon signed-rank tests. We lead with unfiltered $T_0$ ($N = 19$) and report \emph{a priori} screening tiers side-by-side: $T_1$ excluding impounded Lake Pepin (Red Wing, \texttt{lakeflag = 1}), $T_2$ additionally excluding Alton Pool behind Lock~\&~Dam~26 ($T_2 = T_1$ in summer 2022 because Alton had zero visits; $N = 21$ across 2020--2024), $T_3$ gauge-pin distance $\le 500$~m, $T_4$ ADCP cross-section offset $|\text{offset}| \le 1$~km, $T_5$ observed width $\ge 150$~m, and strict $T_6$ ($T_2 \cap T_3 \cap T_4 \cap T_5$).
 
-All extractions ran CPU-only on a single consumer laptop (AMD Ryzen~5~5600H, 24~GB DDR4-3200, 512~GB NVMe SSD; Appendix Table~\ref{tab:hardware}). Baseflow-refined rivers run sequentially smallest-to-largest using pipelined tile downloading and chunk vectorization with adaptive rate limiting; measured peak RAM resident set size (RSS, not residual sum of squares) spans 3.80~GB (Danube) to 16.48~GB (Amazon), with Ganga (13.51~GB) and Brahmaputra (13.10~GB) next highest.
+\paragraph{Computational Setup (Appendix Table~\ref{tab:hardware}).}
+All extractions ran CPU-only on a single consumer laptop (AMD Ryzen~5~5600H, 24~GB DDR4-3200, 512~GB NVMe SSD). Baseflow-refined rivers run sequentially smallest-to-largest using pipelined tile downloading and chunk vectorization with adaptive rate limiting; measured peak RAM resident set size (RSS, not residual sum of squares) spans 3.80~GB (Danube) to 16.48~GB (Amazon), with Ganga (13.51~GB) and Brahmaputra (13.10~GB) next highest.
 
 % =============================================================================
 \clearpage
@@ -599,12 +631,15 @@ Table~\ref{tab:tool_comparison} positions \textsc{RiverAnalysisTool} relative to
   \par\vspace{2pt}{\raggedright\scriptsize $^*$Upstream repository carries no standalone root \texttt{LICENSE} file; downstream redistributions attribute the code to MIT terms.\par}
 \end{table}
 
-\subsection{2022 Hydrologic Stage Drivers and Operational Limits}
+\subsection{2022 Hydrologic Stage Drivers}
 \label{sec:disc_stage}
 
 Date-stamped dry-season composites encode the 2022 hydrologic year directly rather than a normalized discharge datum \citep{boothroyd2021gee,langhorst2023erosion}. Summer drought across Europe lowered flows on Po and Loire; autumn low water shaped the 2022-09-27 Mississippi composite; winter baseflow drove narrowing along the upper Ganga (0--1{,}000~km) and exposed 1{,}019.2~km$^2$ of Brahmaputra \emph{chars}; Sudd wetland vegetation governed residual Nile truncation (870.5~km wide-window; 170.0~km baseflow-refined); and vast \emph{v\'arzea} (seasonally flooded Amazonian forest) island complexes produced 7{,}231 interior holes (8{,}732.3~km$^2$) in the wide-window Amazon run and 42 persistent mega-islands (4{,}911.2~km$^2$; median 7{,}297.8~ha) after post-closing filtering. Logging per-tile acquisition-date IQR (17--65~d across all ten baseflow-refined runs; Amazon 2022-08-23, IQR 39~d) enables downstream users to flag stage-heterogeneous epochs before attributing wetted-area change to erosion or deposition.
 
-Four operational boundaries lie outside the current optical pipeline: (i)~\textbf{pixel resolution floor} below 80--100~m at 20~m (Brainerd $+165\%$--$226\%$, wide-window Murray and Loire truncation); (ii)~\textbf{cloud, turbidity, canopy, and blackwater obscuration} across equatorial forests, riparian gallery trees (Murray), and wetland reeds (Sudd); (iii)~\textbf{untested global end-members}, including ice-affected Arctic rivers, proglacial gravel-bed streams, and fully ephemeral dry channels; and (iv)~\textbf{single-river field validation with zero manual global bankline digitization}. Stratified multi-biome manual digitization, alongside optional Sentinel-1 SAR or learned segmentation backends, remains the highest-priority extension.
+\subsection{Limitations and Future Work}
+\label{sec:disc_limits}
+
+Four operational boundaries lie outside the current optical pipeline: (i)~\textbf{pixel resolution floor} below 80--100~m at 20~m (Brainerd $+165\%$--$226\%$, wide-window Murray and Loire truncation); (ii)~\textbf{cloud, turbidity, canopy, and blackwater obscuration} across equatorial forests, riparian gallery trees (Murray), and wetland reeds (Sudd); (iii)~\textbf{untested global end-members}, including ice-affected Arctic rivers, proglacial gravel-bed streams, and fully ephemeral dry channels; and (iv)~\textbf{single-river field validation with zero manual global bankline digitization}. Future work should prioritize stratified multi-biome manual digitization, bare-earth DEM substitution (e.g., FABDEM) to suppress tall-canopy barriers in forested floodplains, local $\kscale$-scaled spur thresholds along continental corridors, and optional Sentinel-1 SAR or learned segmentation backends for persistent cloud and canopy cover.
 
 \subsection{Intended Use and Practical Guardrails}
 \label{sec:disc_guardrails}
@@ -627,7 +662,8 @@ We presented and evaluated the pure-Python extraction engine of \textsc{RiverAna
 % =============================================================================
 \section*{Software and Data Availability}
 
-\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.25\textwidth}>{\raggedright\arraybackslash}X@{}}
+{\small\noindent
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.24\textwidth}>{\raggedright\arraybackslash}X@{}}
   \textbf{Software name} & \textsc{RiverAnalysisTool} (Python library, CLI, and optional ArcGIS Pro Python Toolbox) \\
   \textbf{Developers / Contact} & Aadil Hamid Ganie (\href{mailto:aadilhamid3079@gmail.com}{\texttt{aadilhamid3079@gmail.com}}) and Raihan Ahmad Khan \\
   \textbf{Year / Version} & 2026 (live baseline \texttt{0.1.0}; planned archival release \texttt{v1.0.0}) \\
@@ -635,18 +671,22 @@ We presented and evaluated the pure-Python extraction engine of \textsc{RiverAna
   \textbf{Hardware / OS} & CPU-only workstation ($\ge$24~GB RAM recommended for 20~m mega-corridors; measured peak RSS 16.48~GB on Amazon); Windows, Linux, or macOS (ArcGIS Pro optional for GUI adapter) \\
   \textbf{Software stack} & Python $\ge 3.9$ (tested 3.13.13), GDAL 3.12.2, Shapely 2.2.0, PyProj 3.8.0 \\
   \textbf{Repository / Docs} & \url{https://github.com/korporalK/RiverAnalysisTool} (install instructions, sample reach, automated CI test suite, and YAML river configs) \\
-  \textbf{Archival DOI} & \texttt{[ZENODO\_DOI\_PENDING]} (frozen \texttt{v1.0.0} code, per-river YAML configs, STAC item-ID manifests, benchmark CSVs, and USGS validation scripts) \\
-\end{tabularx}
+  \textbf{Primary data} & Open-access satellite, DEM, hydrographic, and USGS inputs listed in Table~\ref{tab:data_sources}; no proprietary data are required \\
+  \textbf{Derived archive / DOI} & \texttt{[ZENODO\_DOI\_PENDING]} (CC BY-SA 4.0: frozen \texttt{v1.0.0} code, per-river YAML configs, STAC item-ID manifests, benchmark CSVs, and USGS validation scripts)
+\end{tabularx}\par}
 
-\vspace{6pt}
+\vspace{2pt}
 \noindent Example CLI invocation reproducing one configured corridor extraction:
 \begin{quote}
-\small\ttfamily
+\footnotesize\ttfamily
 river-analysis extract --guide <guide.geojson> --config <river.yaml> \\
   --start-year 2022 --source-mode nogee\_stac --resolution-m 20.0 \\
   --use-dem-barrier --min-scenes-early-stop 2 \\
   --raster-storage-mode stream\_cleanup --out <out.gpkg>
 \end{quote}
+
+\section*{Funding}
+This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors.
 
 \section*{CRediT Authorship Contribution Statement}
 \textbf{Aadil Hamid Ganie:} Conceptualization, Methodology, Software, Validation, Formal analysis, Data curation, Visualization, Writing -- original draft. \textbf{Raihan Ahmad Khan:} Validation, Investigation, Writing -- review \& editing.

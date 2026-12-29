@@ -7,7 +7,7 @@
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern}
-\usepackage[margin=0.85in]{geometry}
+\usepackage[margin=0.70in]{geometry}
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs}
 \usepackage{array}
@@ -22,9 +22,11 @@
 \begin{document}
 \maketitle
 
+\noindent\textbf{Contents of this file:} Text~S1--S2 and Tables~S1--S4.
+
 \section*{Text S1. Complete Forecasting Feature Set (32 Causal Features)}
 All forecasting models predict coupled centerline displacement $\Delta C$ and log-width change $\Delta \ln W_n$ using 32 translation-invariant, strictly causal features (zero absolute spatial coordinates):
-\begin{itemize}\setlength{\itemsep}{1pt}\sloppy
+\begin{itemize}\setlength{\itemsep}{1pt}\raggedright
   \item \textbf{Core kinematic and neighbor features (10):} \texttt{C\_rel\_up1}, \texttt{C\_rel\_dn1} (relative upstream/downstream centerline offsets), \texttt{W\_curr} ($W_n$), \texttt{Vel\_C}, \texttt{Vel\_W} (prior centerline and width velocities), \texttt{Horizon\_dt} ($\Delta t$), \texttt{Vel\_C\_x\_dt} ($V_C \cdot \Delta t$), \texttt{C\_curv} (centerline curvature), \texttt{W\_up1\_rel}, and \texttt{W\_dn1\_rel}.
   \item \textbf{Morphometric features (21):} \texttt{Curv\_Center\_1\_m}, \texttt{Radius\_Rc\_m}, \texttt{Hickin\_Rc\_W}, \texttt{Curv\_LB\_1\_m}, \texttt{Curv\_RB\_1\_m}, \texttt{Curv\_Lag\_Up1}--\texttt{Curv\_Lag\_Up5}, \texttt{Curv\_Grad}, \texttt{Sinuosity\_Local}, \texttt{Deflect\_Angle\_deg}, \texttt{Bend\_Rel\_Pos}, \texttt{Norm\_Width}, \texttt{Asymmetry\_Ratio}, \texttt{Neck\_Dist\_m}, \texttt{Neck\_Width\_Ratio}, \texttt{Disp\_Volatility}, \texttt{Historical\_LRR\_R2}, and \texttt{Spatial\_Var\_Disp}.
   \item \textbf{Availability indicator (1):} \texttt{Has\_Prior\_Vel} (binary flag for valid prior-step velocity).
@@ -32,7 +34,7 @@ All forecasting models predict coupled centerline displacement $\Delta C$ and lo
 
 \section*{Text S2. Model Hyperparameters, Sample Weights, and CQR Floors}
 Training pairs (horizon-stratified) carry inverse horizon-overlap weights $w = 1/(\Delta t \cdot n_{\mathrm{steps}})$, normalized to unit mean; \texttt{MLPRegressor} runs unweighted because scikit-learn's MLP implementation omits \texttt{sample\_weight}.
-\begin{itemize}\setlength{\itemsep}{1pt}\sloppy
+\begin{itemize}\setlength{\itemsep}{1pt}\raggedright
   \item \textbf{Ridge Regression:} spatial-block 4-fold CV over $\alpha \in \{1.0, 10.0, 100.0, 500.0\}$ (fallback $\alpha = 10.0$).
   \item \textbf{Random Forest:} \texttt{n\_\allowbreak estimators=80}, \texttt{max\_\allowbreak depth=8}, \texttt{min\_\allowbreak samples\_\allowbreak leaf=max(2, min(10, n\_tr//20))}, \texttt{random\_\allowbreak state=42}.
   \item \textbf{Gradient Boosting (\texttt{HistGBR}):} \texttt{learning\_\allowbreak rate=0.06}, \texttt{max\_\allowbreak iter=200}, \texttt{max\_\allowbreak leaf\_\allowbreak nodes=15}, \texttt{min\_\allowbreak samples\_\allowbreak leaf=min(30, max(2, n\_tr//8))}, \texttt{l2\_\allowbreak regularization=10.0}, \texttt{early\_\allowbreak stopping=False}, \texttt{random\_\allowbreak state=42}.
@@ -44,7 +46,7 @@ Training pairs (horizon-stratified) carry inverse horizon-overlap weights $w = 1
 \end{itemize}
 
 \section*{Table S1. Multi-Horizon Forecast Skill Diagnostics ($\SSzero$)}
-\begin{table}[h]
+\begin{table}[htbp]
 \centering
 \scriptsize
 \begin{tabular}{llrrrrrr}
@@ -69,7 +71,7 @@ R4 & 2015$\to$2025 (10 yr) & 1,524 & 1,147.8 & $-73.410$ & $-5.690$ & $-3.198$ (
 
 \section*{Table S2. 2010- and 1999-Excluded R4 Jamuna CQR Sensitivity}
 Strict chronological split: Train $t_2 \le 2012$, Calibrate 2013--2018, Test 2019--2025 (un-monotonized quantile trees without production diffusive floor clamp).
-\begin{table}[h]
+\begin{table}[htbp]
 \centering
 \scriptsize
 \setlength{\tabcolsep}{2.4pt}
@@ -85,6 +87,27 @@ Excl.\ 1999 \& 2010     & 70,073 / 53,324 / 74,668 &  92.5 / 465.6 & 0.7339 & 0.
 \end{table}
 
 \section*{Table S3. Compute Environment}
-CPU-only execution (zero ArcPy, zero GPU): Dell G15~5515, AMD Ryzen~5 5600H (6 cores / 12 threads), 24~GB DDR4-3200, 512~GB NVMe SSD, Windows~11, Python 3.13.13, \texttt{river\_analysis} 0.1.0, GDAL 3.12.2, scikit-learn 1.9.1. Upstream 30-year extraction: 39.58~h, 1,318~MB GeoPackage archive. Four-reach analytics peak RAM (RSS): 0.96--1.43~GB; wall time: 60.4--97.9~min per reach (R4/R2/R3). Full machine profile archived in \texttt{experiments/hardware\_profile.json}.
+CPU-only execution (zero ArcPy, zero GPU): Dell G15~5515, AMD Ryzen~5 5600H (6 cores / 12 threads), 24~GB DDR4-3200, 512~GB NVMe SSD, Windows~11, Python 3.13.13, \texttt{river\_analysis} 0.1.0, GDAL 3.12.2, scikit-learn 1.9.1. Upstream 30-year extraction: 39.58~h, 1,318~MB GeoPackage archive. Four-reach analytics peak RAM (RSS): 0.96--1.43~GB; wall time: 60.4--97.9~min per reach (R4/R2/R3). Full machine profile archived in \texttt{experiments/\allowbreak hardware\_\allowbreak profile.json}.
+
+\section*{Table S4. Primary Optical and Elevation Data Sources}
+\begin{table}[htbp]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.0pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{3.2cm}ll>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{2.9cm}}
+\toprule
+Dataset & Years & Res. & STAC / Source Endpoint & License / Terms \\
+\midrule
+Landsat 5 TM / 7 ETM+ C2 L2 & 1996--2012 & 30~m & Microsoft Planetary Computer STAC & Public domain (USGS/NASA) \\
+Landsat 8 OLI C2 L2 & 2013--2025$^{a}$ & 30~m & Microsoft Planetary Computer STAC & Public domain (USGS/NASA) \\
+Sentinel-2 L2A (MSI) & 2017--2025 & 20~m$^{b}$ & AWS Earth Search STAC (Element~84) & Open (ESA/Copernicus) \\
+Copernicus GLO-30 DEM & Static ref. & 30~m & AWS Open Data / Copernicus Archive & Free/open (EU Copernicus) \\
+\bottomrule
+\end{tabular}
+\begin{flushleft}\scriptsize
+$^{a}$Primary 2013--2016; void infill and diagnostic comparisons 2017--2025.
+$^{b}$Processed on a 20~m working grid (native VNIR 10~m, SWIR 20~m). Landsat 7 SLC-off scenes (post-May 2003) are deprioritized behind Landsat 5.
+\end{flushleft}
+\end{table}
 
 \end{document}
