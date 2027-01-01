@@ -3043,6 +3043,7 @@ def prune_dimensionless_confluence_loops(
     chunk_size_m: float = 50000.0,
     overlap_m: float = 15000.0,
     step_val: int = 1,
+    active_water_polys: Optional[Any] = None,
     step1_water: Optional[Any] = None,
     config: Optional[Any] = None,
     scale_ground: float = 1.0,
@@ -3074,15 +3075,17 @@ def prune_dimensionless_confluence_loops(
 
     water_tree = None
     water_geoms = []
-    if step1_water is not None:
-        if isinstance(step1_water, STRtree):
-            water_tree = step1_water
-        elif isinstance(step1_water, (list, tuple)):
-            water_geoms = [p for p in step1_water if hasattr(p, 'area') and p.area > 0]
+    if active_water_polys is None and step1_water is not None:
+        active_water_polys = step1_water
+    if active_water_polys is not None:
+        if isinstance(active_water_polys, STRtree):
+            water_tree = active_water_polys
+        elif isinstance(active_water_polys, (list, tuple)):
+            water_geoms = [p for p in active_water_polys if hasattr(p, 'area') and p.area > 0]
             if water_geoms:
                 water_tree = STRtree(water_geoms)
-        elif hasattr(step1_water, 'geoms'):
-            water_geoms = list(step1_water.geoms)
+        elif hasattr(active_water_polys, 'geoms'):
+            water_geoms = list(active_water_polys.geoms)
             if water_geoms:
                 water_tree = STRtree(water_geoms)
 
@@ -3427,15 +3430,16 @@ def enforce_streamline_momentum_bankline(
     chunk_size_m: float = 50000.0,
     overlap_m: float = 5000.0,
     step_val: int = 2,
+    active_water_polys: Optional[Any] = None,
     step1_water: Optional[Any] = None,
     min_water_density: float = 0.25,
 ) -> Tuple[LineString, List[Dict[str, Any]]]:
     """
     Enforces forward streamline momentum along river flow vector (t_bank · v_flow > 0).
     Slices inward U-turn tongues, sandbar wrap-around hooks, missing water pixel gap detours,
-    and backward fold-backs while protecting wet sinuous gooseneck bends (when ``step1_water``
-    or guide centerline intersection guards apply). Guarantees opposite bankline clearance
-    (>= 15m) and zero self-intersections.
+    and backward fold-backs while protecting wet sinuous gooseneck bends (when
+    ``active_water_polys`` or guide centerline intersection guards apply). Guarantees
+    opposite bankline clearance (>= 15m) and zero self-intersections.
     """
     if bankline is None or bankline.is_empty:
         return bankline, []
@@ -3450,16 +3454,18 @@ def enforce_streamline_momentum_bankline(
 
     water_tree = None
     water_geoms: List[Polygon] = []
-    if step1_water is not None:
-        if isinstance(step1_water, STRtree):
-            water_tree = step1_water
-            water_geoms = list(step1_water.geometries)
-        elif isinstance(step1_water, (list, tuple)):
-            water_geoms = [p for p in step1_water if hasattr(p, "area") and p.area > 0]
+    if active_water_polys is None and step1_water is not None:
+        active_water_polys = step1_water
+    if active_water_polys is not None:
+        if isinstance(active_water_polys, STRtree):
+            water_tree = active_water_polys
+            water_geoms = list(active_water_polys.geometries)
+        elif isinstance(active_water_polys, (list, tuple)):
+            water_geoms = [p for p in active_water_polys if hasattr(p, "area") and p.area > 0]
             if water_geoms:
                 water_tree = STRtree(water_geoms)
-        elif isinstance(step1_water, (Polygon, MultiPolygon)):
-            water_geoms = [step1_water] if isinstance(step1_water, Polygon) else [g for g in step1_water.geoms if g.area > 0]
+        elif isinstance(active_water_polys, (Polygon, MultiPolygon)):
+            water_geoms = [active_water_polys] if isinstance(active_water_polys, Polygon) else [g for g in active_water_polys.geoms if g.area > 0]
             if water_geoms:
                 water_tree = STRtree(water_geoms)
 
@@ -3668,16 +3674,18 @@ def enforce_streamline_momentum_bankline(
 
 def prune_dry_tentacle_spikes(
     bankline: Union[LineString, MultiLineString],
-    step1_water: Union[STRtree, List[Polygon], Polygon, MultiPolygon],
+    active_water_polys: Union[STRtree, List[Polygon], Polygon, MultiPolygon, None] = None,
     opposite_bank: Optional[LineString] = None,
     max_neck_m: float = 250.0,
     max_angle_deg: float = 35.0,
-    water_buffer_m: float = 25.0
+    water_buffer_m: float = 25.0,
+    *,
+    step1_water: Union[STRtree, List[Polygon], Polygon, MultiPolygon, None] = None,
 ) -> Tuple[LineString, List[Dict[str, Any]]]:
     """
     Scans the bankline vector for high-acute-angle vertex spikes (theta < max_angle_deg)
     and narrow self-retracing excursions / U-turns extending outside the valid water mask.
-    Snips dry tentacle excursions across the neck, snaps vertices back to true water boundary,
+    Snips dry branch-spur excursions across the neck, snaps vertices back to true water boundary,
     and preserves opposite bankline clearance (>= 150m).
     """
     if bankline is None or bankline.is_empty:
@@ -3687,13 +3695,16 @@ def prune_dry_tentacle_spikes(
         coords = [c for g in bankline.geoms for c in g.coords]
         bankline = LineString(coords)
 
-    # Build STRtree if step1_water is list or polygon
-    if isinstance(step1_water, STRtree):
-        water_tree = step1_water
-    elif isinstance(step1_water, list):
-        water_tree = STRtree(step1_water)
-    elif isinstance(step1_water, (Polygon, MultiPolygon)):
-        water_tree = STRtree([step1_water] if isinstance(step1_water, Polygon) else list(step1_water.geoms))
+    if active_water_polys is None and step1_water is not None:
+        active_water_polys = step1_water
+
+    # Build STRtree if active_water_polys is list or polygon
+    if isinstance(active_water_polys, STRtree):
+        water_tree = active_water_polys
+    elif isinstance(active_water_polys, list):
+        water_tree = STRtree(active_water_polys)
+    elif isinstance(active_water_polys, (Polygon, MultiPolygon)):
+        water_tree = STRtree([active_water_polys] if isinstance(active_water_polys, Polygon) else list(active_water_polys.geoms))
     else:
         return bankline, []
 
@@ -3798,6 +3809,7 @@ def snap_bankline_to_outer_wet_boundary(
     tolerance_m: float = 20.0,
     max_search_dist_m: float = 800.0,
     densify_step_m: float = 10.0,
+    active_water_polys: Union[STRtree, List[Polygon], Polygon, MultiPolygon, None] = None,
     step1_water: Union[STRtree, List[Polygon], Polygon, MultiPolygon, None] = None,
     min_opposite_clearance_m: float = 30.0,
     max_longitudinal_drift_m: Optional[float] = None,
@@ -3813,8 +3825,8 @@ def snap_bankline_to_outer_wet_boundary(
     4. Enforces opposite bank clearance (>= ``min_opposite_clearance_m``) and prevents
        acute zig-zag spikes.
     """
-    if water_ref is None and step1_water is not None:
-        water_ref = step1_water
+    if water_ref is None:
+        water_ref = active_water_polys if active_water_polys is not None else step1_water
 
     outcome_counts = {
         "total": 0,
@@ -4117,6 +4129,7 @@ def prune_macro_paleochannel_loops(
     bankline: LineString,
     guide_line: LineString,
     opposite_bank: Optional[LineString] = None,
+    active_water_polys: Optional[Any] = None,
     step1_water: Optional[Any] = None,
     max_departure_m: Optional[Union[float, Callable, str]] = 4000.0,
     min_water_density: Optional[float] = 0.15,
@@ -4174,18 +4187,20 @@ def prune_macro_paleochannel_loops(
             opp_coords.extend(list(g.coords))
         opposite_bank = LineString(opp_coords)
 
-    # 1. Step 1 Water Spatial Index Setup
+    # 1. Active Water Spatial Index Setup
     water_tree = None
     water_geoms = []
-    if step1_water is not None:
-        if isinstance(step1_water, STRtree):
-            water_tree = step1_water
-        elif isinstance(step1_water, (list, tuple)):
-            water_geoms = [p for p in step1_water if hasattr(p, 'area') and p.area > 0]
+    if active_water_polys is None and step1_water is not None:
+        active_water_polys = step1_water
+    if active_water_polys is not None:
+        if isinstance(active_water_polys, STRtree):
+            water_tree = active_water_polys
+        elif isinstance(active_water_polys, (list, tuple)):
+            water_geoms = [p for p in active_water_polys if hasattr(p, 'area') and p.area > 0]
             if water_geoms:
                 water_tree = STRtree(water_geoms)
-        elif hasattr(step1_water, 'geoms'):
-            water_geoms = list(step1_water.geoms)
+        elif hasattr(active_water_polys, 'geoms'):
+            water_geoms = list(active_water_polys.geoms)
             if water_geoms:
                 water_tree = STRtree(water_geoms)
 
@@ -5071,7 +5086,7 @@ def route_outside_neg_controls(
     return line
 
 
-def count_utm_tentacles(
+def count_branch_spurs(
     line: LineString,
     guide: LineString,
     src_crs: Union[str, Any] = "EPSG:3857",
@@ -5080,7 +5095,7 @@ def count_utm_tentacles(
     min_len_ratio: float = 2.8,
 ) -> Tuple[int, List[Dict[str, Any]]]:
     """
-    Detect residual tentacle spurs (narrow mouth <= ``max_mouth_m`` and long hairpin
+    Detect residual branch spurs (narrow mouth <= ``max_mouth_m`` and long hairpin
     path >= ``min_len_ratio * mouth``) in true local UTM metric space.
     """
     if line is None or line.is_empty or len(line.coords) < 6:
@@ -5088,9 +5103,30 @@ def count_utm_tentacles(
     try:
         from river_analysis.crs import DynamicUTMTransformer
         tf = DynamicUTMTransformer(from_crs=src_crs)
-        _, line_utm = tf.to_utm(line)
-        _, guide_utm = tf.to_utm(guide)
-    except Exception:
+        ref_pt = guide.centroid if (guide is not None and not guide.is_empty) else line.centroid
+        rx, ry = float(ref_pt.x), float(ref_pt.y)
+        if tf._to_wgs84 is not None:
+            ref_lon, ref_lat = tf._to_wgs84(rx, ry)
+        else:
+            ref_lon, ref_lat = rx, ry
+        _, target_epsg = tf.get_zone_and_epsg(float(ref_lon), float(ref_lat))
+        src_epsg = tf.from_crs.to_epsg()
+        if src_epsg is not None and int(src_epsg) == int(target_epsg):
+            line_utm = line
+            guide_utm = guide
+        else:
+            line_utm = tf.project_geometry_to_local_utm(line, float(ref_lon), float(ref_lat))
+            guide_utm = (
+                tf.project_geometry_to_local_utm(guide, float(ref_lon), float(ref_lat))
+                if (guide is not None and not guide.is_empty)
+                else guide
+            )
+    except Exception as exc:
+        logger.warning(
+            "count_branch_spurs: local UTM projection from %s failed (%s); falling back to input coordinates",
+            src_crs,
+            exc,
+        )
         line_utm = line
         guide_utm = guide
 
@@ -5134,7 +5170,7 @@ def count_utm_tentacles(
     return len(hits), hits
 
 
-def excise_utm_tentacles(
+def excise_branch_spurs(
     line: LineString,
     guide: LineString,
     opposite_bank: Optional[LineString] = None,
@@ -5143,8 +5179,8 @@ def excise_utm_tentacles(
     min_path_m: float = 80.0,
     min_len_ratio: float = 2.8,
 ) -> Tuple[LineString, int]:
-    """Snip residual tentacle spurs detected by ``count_utm_tentacles`` while guarding opposite clearance."""
-    cnt, hits = count_utm_tentacles(
+    """Snip residual branch spurs detected by ``count_branch_spurs`` while guarding opposite clearance."""
+    cnt, hits = count_branch_spurs(
         line,
         guide,
         src_crs=src_crs,
@@ -5178,6 +5214,11 @@ def excise_utm_tentacles(
     if not res.is_simple:
         res = untangle_bankline_self_intersections(res)
     return res, len(remove_ranges)
+
+
+# Backward-compatible aliases (prefer `count_branch_spurs` / `excise_branch_spurs`)
+count_utm_tentacles = count_branch_spurs
+excise_utm_tentacles = excise_branch_spurs
 
 
 def plan_station_chunks(
@@ -5875,7 +5916,7 @@ def splice_corridor_chunks(
     non-crossing source-to-mouth river geometry set.
 
     When ``src_crs`` is provided and ``excise_tentacles`` is True, re-runs
-    ``excise_utm_tentacles`` post-splice so narrow hairpin spurs introduced at
+    ``excise_branch_spurs`` post-splice so narrow hairpin spurs introduced at
     chunk seams are snipped before final orientation.
     """
     if not chunks:
@@ -5909,8 +5950,8 @@ def splice_corridor_chunks(
         min_clearance_m=float(min_clearance_m),
     )
     if excise_tentacles and src_crs is not None:
-        lb_full, n_exc_l = excise_utm_tentacles(lb_full, guide_line, opposite_bank=rb_full, src_crs=src_crs)
-        rb_full, n_exc_r = excise_utm_tentacles(rb_full, guide_line, opposite_bank=lb_full, src_crs=src_crs)
+        lb_full, n_exc_l = excise_branch_spurs(lb_full, guide_line, opposite_bank=rb_full, src_crs=src_crs)
+        rb_full, n_exc_r = excise_branch_spurs(rb_full, guide_line, opposite_bank=lb_full, src_crs=src_crs)
         if n_exc_l or n_exc_r:
             lb_full, rb_full = _repair_crossings_with_local_guide(
                 lb_full,

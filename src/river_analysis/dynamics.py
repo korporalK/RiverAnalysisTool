@@ -3,10 +3,11 @@
 river_analysis.dynamics
 =======================
 
-Tool 4: Pure-Python (ZERO ArcPy) Fluvial Regime & Channel Dynamics Classifier
-with dimensionless width- and time-normalized physics and physical Level of
-Detection (`LoD = hypot(uncy_1, uncy_2)`), in 100% parity with
-`scripts/ChannelDynamicsCalculator.py`.
+Tool 2A.4 (Track 2A Transects): Pure-Python (ZERO ArcPy) Fluvial Regime & Channel Dynamics Classifier
+with dimensionless width- and time-normalized physics and pairwise positional
+uncertainty (`sigma_pair = hypot(uncy_1, uncy_2)`, scaled by `lod_multiplier`
+for `LoD_95 = 1.96 * sigma_pair`), in 100% parity with
+`scripts/arcpy_engines/ChannelDynamicsCalculator.py`.
 """
 
 from __future__ import annotations

@@ -3,8 +3,9 @@
 river_analysis.change
 =====================
 
-Tools 2.1 & 2.2: Pure-Python (ZERO ArcPy) River Bank Change Analysis (`analyze_bank_change`)
-and Custom Period Change Calculator (`calculate_custom_period_change`).
+Tools 2A.1 & 2A.2 (Track 2A Transects): Pure-Python (ZERO ArcPy) River Bank Change
+Analysis (`analyze_bank_change`) and Custom Period Change Calculator
+(`calculate_custom_period_change`).
 """
 
 from __future__ import annotations

@@ -47,9 +47,9 @@
     ]
   },
   "RiverBankChangeAnalysis": {
-    "number": "2.1",
+    "number": "2A.1",
     "slug": "2-1-river-bank-change-analysis",
-    "part": "Part 2 — Historical Change & Morphometric Analysis",
+    "part": "Part 2 — Track 2A: Transects",
     "short_title": "River Bank Change Analysis",
     "cli_command": "river-analysis change",
     "pyt_cli_command": "python scripts/run_toolbox_cli.py bank-change",
@@ -91,9 +91,9 @@
     ]
   },
   "CustomPeriodChangeCalculator": {
-    "number": "2.2",
+    "number": "2A.2",
     "slug": "2-2-custom-period-change-calculator",
-    "part": "Part 2 — Historical Change & Morphometric Analysis",
+    "part": "Part 2 — Track 2A: Transects",
     "short_title": "Custom Period Change",
     "cli_command": "river-analysis custom-period",
     "pyt_cli_command": "python scripts/run_toolbox_cli.py custom-period",
@@ -134,9 +134,9 @@
     ]
   },
   "BanklineMorphometricsCalculator": {
-    "number": "2.3",
+    "number": "2A.3",
     "slug": "2-3-bankline-morphometrics-calculator",
-    "part": "Part 2 — Historical Change & Morphometric Analysis",
+    "part": "Part 2 — Track 2A: Transects",
     "short_title": "Bankline Morphometrics",
     "cli_command": "river-analysis morphometrics",
     "pyt_cli_command": "python scripts/run_toolbox_cli.py morphometrics",
@@ -177,9 +177,9 @@
     ]
   },
   "ChannelDynamicsCalculator": {
-    "number": "2.4",
+    "number": "2A.4",
     "slug": "2-4-channel-dynamics-calculator",
-    "part": "Part 2 — Historical Change & Morphometric Analysis",
+    "part": "Part 2 — Track 2A: Transects",
     "short_title": "Fluvial Regime & Dynamics",
     "cli_command": "river-analysis dynamics",
     "pyt_cli_command": "python scripts/run_toolbox_cli.py dynamics",
@@ -220,9 +220,9 @@
     ]
   },
   "PlanformBudgetAnalyzer": {
-    "number": "2.5",
+    "number": "2B.1",
     "slug": "2-5-planform-budget-analyzer",
-    "part": "Part 2 — Historical Change & Morphometric Analysis",
+    "part": "Part 2 — Track 2B: Polygons",
     "short_title": "Planform Budget & Braiding",
     "cli_command": "river-analysis planform-budget",
     "pyt_cli_command": "python scripts/run_toolbox_cli.py planform-budget",
@@ -306,10 +306,51 @@
       }
     ]
   },
-  "RiverSummaryStatistics": {
+  "AnomalyPOIDetector": {
     "number": "3.2",
+    "slug": "3-2-anomaly-poi-detector",
+    "part": "Part 3 — Channel Migration Forecasting, QA & Reporting",
+    "short_title": "Anomaly & QA Screening",
+    "cli_command": "river-analysis anomalies",
+    "pyt_cli_command": "python scripts/run_toolbox_cli.py anomalies",
+    "python_api": "river_analysis.detect_anomalies_and_pois(...) / RiverPipeline.detect_anomalies(...)",
+    "usage": [
+      "Screens multi-epoch transects, intersection points, planform budgets, and forecast diagnostics for QA flags and statistically controlled geomorphic hotspots.",
+      "Distinguishes combined pairwise positional uncertainty (`sigma_pair = hypot(u1, u2)`) from the 95% Level of Detection (`LoD_95 = 1.96 * sigma_pair`) across systemic-shift, trend, and abrupt-jump screening.",
+      "Exports optional GeoPackage layers, WGS84 GeoJSON points, and CSV summaries for review in ArcGIS Pro, QGIS, or Python."
+    ],
+    "environments": {
+      "honored": [
+        {"name": "workspace", "note": "Resolves relative output dataset paths."},
+        {"name": "overwriteOutput", "note": "Controls overwriting of existing GeoPackage or GeoJSON outputs."}
+      ],
+      "ignored": [
+        {"name": "extent", "note": "Screens all transects present in the input layer."},
+        {"name": "mask", "note": "Pure vector and tabular statistical screening."},
+        {"name": "cellSize", "note": "Not applicable."},
+        {"name": "snapRaster", "note": "Not applicable."}
+      ]
+    },
+    "syntax_cli": "river-analysis anomalies \\\n  --transects <out.gpkg/Transects> \\\n  --intersects <out.gpkg/Intersects> \\\n  --planform-budget <outputs/planform_budget.csv> \\\n  --out-gpkg <outputs/hotspots_and_anomalies.gpkg> \\\n  --out-geojson <outputs/hotspots_and_anomalies.geojson> \\\n  --out-csv-dir <outputs/tables>",
+    "syntax_python": "from river_analysis import detect_anomalies_and_pois\n\nres = detect_anomalies_and_pois(\n    transects='outputs/run.gpkg/Transects',\n    intersects='outputs/run.gpkg/Intersects',\n    out_gpkg='outputs/hotspots_and_anomalies.gpkg',\n    out_csv_dir='outputs/tables',\n    lod_multiplier=1.96,\n)",
+    "syntax_arcpy": "arcpy.ImportToolbox('toolbox/RiverAnalysisTools.pyt')\narcpy.RiverAnalysisTools.AnomalyPOIDetector(\n    in_transects, in_intersects, in_planform_budget, in_forecast_diagnostics, out_gpkg, out_geojson, out_csv_dir, ...\n)",
+    "code_samples": [
+      {
+        "title": "CLI — Screen Transects & Planform Budgets for Anomalies",
+        "lang": "bash",
+        "code": "river-analysis anomalies \\\n  --transects outputs/river.gpkg/Transects \\\n  --intersects outputs/river.gpkg/Intersects \\\n  --lod-multiplier 1.96 \\\n  --out-gpkg outputs/hotspots_and_anomalies.gpkg \\\n  --out-csv-dir outputs/tables"
+      },
+      {
+        "title": "Python API — detect_anomalies_and_pois",
+        "lang": "python",
+        "code": "from river_analysis import detect_anomalies_and_pois\n\nres = detect_anomalies_and_pois(\n    transects='outputs/river.gpkg/Transects',\n    intersects='outputs/river.gpkg/Intersects',\n    lod_multiplier=1.96,\n    out_csv_dir='outputs/tables',\n)\nprint(res.qa_summary_df)"
+      }
+    ]
+  },
+  "RiverSummaryStatistics": {
+    "number": "3.3",
     "slug": "3-2-river-summary-statistics",
-    "part": "Part 3 — Channel Migration Forecasting & Reporting",
+    "part": "Part 3 — Channel Migration Forecasting, QA & Reporting",
     "short_title": "Summary & Visual Insights",
     "cli_command": "river-analysis summarize",
     "pyt_cli_command": "python scripts/run_toolbox_cli.py summarize",

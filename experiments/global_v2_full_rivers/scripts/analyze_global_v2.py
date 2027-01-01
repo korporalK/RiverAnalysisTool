@@ -40,15 +40,8 @@ if str(SRC_DIR) not in sys.path:
 from river_analysis._polygon_engine import count_utm_tentacles
 from river_analysis.io import read_vector
 
-DEFAULT_USGS_CSV = Path(
-    r"C:\Users\aadil\AppData\Local\Programs\MultiGravity\profiles\Alpha\home\.gemini\antigravity"
-    r"\brain\01cea1c4-6710-4298-a8d8-d16c2dd640a2\scratch\usgs_validation"
-    r"\mississippi_usgs_vs_extracted_qc_final.csv"
-)
-DEFAULT_SUMMARY_MD = Path(
-    r"C:\Users\aadil\AppData\Local\Programs\MultiGravity\profiles\Alpha\home\.gemini\antigravity"
-    r"\brain\01cea1c4-6710-4298-a8d8-d16c2dd640a2\scratch\global_v2_interim_analysis.md"
-)
+DEFAULT_USGS_CSV: Optional[Path] = None
+DEFAULT_SUMMARY_MD: Optional[Path] = None
 DEFAULT_TEX_OUT = REPO_ROOT / "papers" / "article1_bankline_extraction" / "metrics_global_v2.tex"
 
 
@@ -666,9 +659,19 @@ def _write_summary_md(path: Path, prog: Dict[str, Any], comp_rows: List[Dict[str
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--usgs-csv", default=str(DEFAULT_USGS_CSV))
-    ap.add_argument("--summary-md", default=str(DEFAULT_SUMMARY_MD))
-    ap.add_argument("--tex-out", default=str(DEFAULT_TEX_OUT))
+    ap.add_argument(
+        "--usgs-csv",
+        type=Path,
+        default=DEFAULT_USGS_CSV,
+        help="Optional path to mississippi_usgs_vs_extracted_qc_final.csv for USGS ADCP re-scoring.",
+    )
+    ap.add_argument(
+        "--summary-md",
+        type=Path,
+        default=DEFAULT_SUMMARY_MD,
+        help="Optional path to write an interim markdown comparative summary.",
+    )
+    ap.add_argument("--tex-out", type=Path, default=DEFAULT_TEX_OUT)
     args = ap.parse_args()
 
     ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
@@ -798,11 +801,25 @@ def main() -> int:
     _write_csv(ANALYSIS_DIR / "global_v1_vs_v2_comparison.csv", comp_rows)
 
     print("[EVAL] Re-scoring Mississippi v2 vs USGS ADCP...", flush=True)
-    usgs = _evaluate_usgs_mississippi(V2_OUT / "mississippi" / "2022" / "mississippi_2022_v2.gpkg", Path(args.usgs_csv))
+    if args.usgs_csv is None:
+        print("[SKIP] --usgs-csv not provided; skipping USGS ADCP re-scoring.", flush=True)
+        usgs = {"available": False}
+    else:
+        usgs_path = Path(args.usgs_csv)
+        if not usgs_path.exists():
+            raise FileNotFoundError(
+                f"USGS validation CSV not found: {usgs_path}. "
+                "Pass --usgs-csv <path> pointing to mississippi_usgs_vs_extracted_qc_final.csv."
+            )
+        usgs = _evaluate_usgs_mississippi(
+            V2_OUT / "mississippi" / "2022" / "mississippi_2022_v2.gpkg",
+            usgs_path,
+        )
     (ANALYSIS_DIR / "global_v2_usgs_mississippi.json").write_text(json.dumps(usgs, indent=2), encoding="utf-8")
 
     _write_tex_macros(Path(args.tex_out), prog, comp_rows, usgs)
-    _write_summary_md(Path(args.summary_md), prog, comp_rows, usgs)
+    if args.summary_md is not None:
+        _write_summary_md(Path(args.summary_md), prog, comp_rows, usgs)
 
     print(f"[DONE] Analyzed {len(v2_rows)}/{len(comp_rows)} completed rivers.", flush=True)
     return 0

@@ -3,7 +3,7 @@
 river_analysis.morphometrics
 ============================
 
-Tool 3: Pure-Python (ZERO ArcPy) Bankline Morphometrics & Kinematics Calculator
+Tool 2A.3 (Track 2A Transects): Pure-Python (ZERO ArcPy) Bankline Morphometrics & Kinematics Calculator
 computing all 29 canonical morphodynamic/kinematic parameters across 7 physical
 families plus true orthogonal bank-to-bank wetted width (`Normal_Wetted_Width_m`).
 

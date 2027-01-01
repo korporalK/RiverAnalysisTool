@@ -102,18 +102,19 @@ def test_toolbox_categories_and_backward_compatible_class_names(monkeypatch: pyt
     tb = pyt.Toolbox()
 
     assert tb.alias == "RiverAnalysisTools"
-    assert len(tb.tools) == 8
+    assert len(tb.tools) == 9
     assert not os.path.exists(os.path.join(TOOLBOX_DIR, "RiverAnalysisTools.RiverStaticDatumBuilder.pyt.xml"))
 
     expected = [
         ("RiverBodyExtractor", "1.1 Automated River Bankline, Polygon & Centerline Extractor", "Part 1 - River Bankline & Polygon Extraction"),
-        ("RiverBankChangeAnalysis", "2.1 River Bank Change Analysis", "Part 2 - Historical Change & Morphometric Analysis"),
-        ("CustomPeriodChangeCalculator", "2.2 Custom Period Change Calculator", "Part 2 - Historical Change & Morphometric Analysis"),
-        ("BanklineMorphometricsCalculator", "2.3 Bankline Morphometrics & Kinematics", "Part 2 - Historical Change & Morphometric Analysis"),
-        ("ChannelDynamicsCalculator", "2.4 Fluvial Regime & Channel Dynamics", "Part 2 - Historical Change & Morphometric Analysis"),
-        ("PlanformBudgetAnalyzer", "2.5 Planform Budget & Braiding Analyzer", "Part 2 - Historical Change & Morphometric Analysis"),
-        ("RiverMigrationForecaster", "3.1 River Channel Migration Forecaster", "Part 3 - Channel Migration Forecasting & Reporting"),
-        ("RiverSummaryStatistics", "3.2 Summary Statistics & Visual Insights", "Part 3 - Channel Migration Forecasting & Reporting"),
+        ("RiverBankChangeAnalysis", "2A.1 River Bank Change Analysis", "Part 2 - Track 2A: Transects"),
+        ("CustomPeriodChangeCalculator", "2A.2 Custom Period Change Calculator", "Part 2 - Track 2A: Transects"),
+        ("BanklineMorphometricsCalculator", "2A.3 Bankline Morphometrics & Kinematics", "Part 2 - Track 2A: Transects"),
+        ("ChannelDynamicsCalculator", "2A.4 Fluvial Regime & Channel Dynamics", "Part 2 - Track 2A: Transects"),
+        ("PlanformBudgetAnalyzer", "2B.1 Planform Budget & Braiding Analyzer", "Part 2 - Track 2B: Polygons"),
+        ("RiverMigrationForecaster", "3.1 River Channel Migration Forecaster", "Part 3 - Channel Migration Forecasting, QA & Reporting"),
+        ("AnomalyPOIDetector", "3.2 Anomaly, Hotspot & QA Screening", "Part 3 - Channel Migration Forecasting, QA & Reporting"),
+        ("RiverSummaryStatistics", "3.3 Summary Statistics & Visual Insights", "Part 3 - Channel Migration Forecasting, QA & Reporting"),
     ]
     actual = [(cls.__name__, cls().label, cls().category) for cls in tb.tools]
     assert actual == expected
@@ -1018,6 +1019,19 @@ def test_core_parameters_expanded_by_default_across_all_7_tools(monkeypatch: pyt
             "out_hazard_corridor",
             "out_metrics_table",
             "out_figures_dir",
+        },
+        "AnomalyPOIDetector": {
+            "in_transects",
+            "in_intersects",
+            "in_planform_budget",
+            "in_forecast_diagnostics",
+            "out_gpkg",
+            "out_geojson",
+            "out_csv_dir",
+            "lod_multiplier",
+            "fdr_q",
+            "n_permutations",
+            "seed",
         },
         "RiverSummaryStatistics": {
             "in_transects",

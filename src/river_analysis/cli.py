@@ -40,9 +40,10 @@ class GroupedCommandGroup(click.Group):
     """Click group rendering commands cleanly grouped across Parts 1-3."""
 
     _COMMAND_GROUPS = (
-        ("Part 1 (Extraction)", ("extract",)),
-        ("Part 2 (Change & Morphometrics)", ("change", "custom-period", "morphometrics", "dynamics", "planform-budget")),
-        ("Part 3 (Forecasting & Reporting)", ("forecast", "summarize", "anomalies")),
+        ("Part 1 - Extraction", ("extract",)),
+        ("Part 2 - Track 2A: Transects", ("change", "custom-period", "morphometrics", "dynamics")),
+        ("Part 2 - Track 2B: Polygons", ("planform-budget",)),
+        ("Part 3 - Forecasting, QA & Reporting", ("forecast", "anomalies", "summarize")),
         ("Diagnostics", ("doctor", "check-credentials")),
     )
 
@@ -261,6 +262,12 @@ def main(log_level: str = "INFO", log_file: Optional[str] = None) -> None:
     default=None,
     help="Optional directory to cache static DEM valley-wall barrier polygons across multi-year runs.",
 )
+@click.option(
+    "--save-stage-rasters",
+    is_flag=True,
+    default=False,
+    help="Opt-in debug export writing Stage 1-3 diagnostic GeoTIFFs (raw_rgb, scl_qa, n_obs, hls_infill_mask, mndwi, awei_sh, otsu_global, otsu_clamped) per tile.",
+)
 @click.option("--credentials-file", default=None, help="Optional path to api_credentials.json (only needed for CDSE/USGS M2M or optional Planetary Computer key).")
 def cmd_extract(
     guide: Optional[str],
@@ -300,6 +307,7 @@ def cmd_extract(
     tile_workers: str,
     workers: str,
     dem_barrier_cache: Optional[str],
+    save_stage_rasters: bool,
     credentials_file: Optional[str],
 ) -> None:
     creds = CredentialsConfig.resolve(credentials_file=credentials_file)
@@ -360,6 +368,7 @@ def cmd_extract(
             max_tile_workers=tile_workers_val,
             max_workers=band_workers_val,
             barrier_cache_dir=dem_barrier_cache,
+            save_stage_rasters=save_stage_rasters,
             credentials=creds,
         )
     except ValueError as exc:
@@ -419,7 +428,7 @@ def _discover_forecast_diagnostics(
     return None
 
 
-@main.command("change", help="Tool 2.1: Build a river baseline, cast orthogonal transects, and compute bankline migration rates (NBM, EPR, LRR, WLR).")
+@main.command("change", help="Tool 2A.1 (Track 2A): Build a river baseline, cast orthogonal transects, and compute bankline migration rates (NBM, EPR, LRR, WLR).")
 @click.option("--left-bank", required=True, help="Multi-year Left Bank polyline layer (.gpkg/layer, .gdb/layer, or .shp).")
 @click.option("--right-bank", required=True, help="Multi-year Right Bank polyline layer (.gpkg/layer, .gdb/layer, or .shp).")
 @click.option("--date-field", default="Date", show_default=True, help="Attribute field storing survey date (DD/MM/YYYY) or 4-digit year.")
@@ -470,10 +479,10 @@ def cmd_change(
     }, indent=2))
 
 
-@main.command("custom-period", help="Tool 2.2: Compute Net Bank Movement (NBM) and End Point Rate (EPR) across custom or pairwise time periods.")
-@click.option("--transects", required=True, help="Input transects layer from Tool 2.1.")
-@click.option("--intersects", required=True, help="Input bank-transect intersection points layer from Tool 2.1.")
-@click.option("--baseline", required=True, help="Input river baseline layer from Tool 2.1.")
+@main.command("custom-period", help="Tool 2A.2 (Track 2A): Compute Net Bank Movement (NBM) and End Point Rate (EPR) across custom or pairwise time periods.")
+@click.option("--transects", required=True, help="Input transects layer from Tool 2A.1.")
+@click.option("--intersects", required=True, help="Input bank-transect intersection points layer from Tool 2A.1.")
+@click.option("--baseline", required=True, help="Input river baseline layer from Tool 2A.1.")
 @click.option("--date-field", default="Date", show_default=True, help="Date or year attribute field in the intersects layer.")
 @click.option(
     "--period-mode",
@@ -522,9 +531,9 @@ def cmd_custom_period(
     click.echo(json.dumps({k: v for k, v in res.items() if not k.endswith("_vl")}, indent=2))
 
 
-@main.command("morphometrics", help="Tool 2.3: Compute reach-scale morphodynamic and kinematic parameters per transect.")
-@click.option("--transects", required=True, help="Input transects layer from Tool 2.1 or 2.2.")
-@click.option("--intersects", required=True, help="Input intersection points layer from Tool 2.1.")
+@main.command("morphometrics", help="Tool 2A.3 (Track 2A): Compute reach-scale morphodynamic and kinematic parameters per transect.")
+@click.option("--transects", required=True, help="Input transects layer from Tool 2A.1 or 2A.2.")
+@click.option("--intersects", required=True, help="Input intersection points layer from Tool 2A.1.")
 @click.option("--baseline", default=None, help="Optional input river baseline layer.")
 @click.option("--date-field", default="Date", show_default=True, help="Date or year attribute field in the intersects layer.")
 @click.option("--out-transects", default=None, help="Optional output layer path (defaults to updating the input transects layer in place).")
@@ -558,8 +567,8 @@ def cmd_morphometrics(
     }, indent=2))
 
 
-@main.command("dynamics", help="Tool 2.4: Classify fluvial change regimes, erosion hazard zones, and channel adjustment mechanisms.")
-@click.option("--transects", required=True, help="Input transects layer enriched with NBM fields from Tools 2.1-2.3.")
+@main.command("dynamics", help="Tool 2A.4 (Track 2A): Classify fluvial change regimes, erosion hazard zones, and channel adjustment mechanisms.")
+@click.option("--transects", required=True, help="Input transects layer enriched with NBM fields from Tools 2A.1-2A.3.")
 @click.option("--period-mode", default="All Available NBM Periods (from layer)", show_default=True, help="Period selection mode for regime classification.")
 @click.option("--period", "periods", multiple=True, help="Explicit start:end period pair (repeatable, e.g. --period 2013:2022).")
 @click.option("--intersects", default=None, help="Optional intersection points layer for physical LoD uncertainty lookup.")
@@ -585,7 +594,7 @@ def cmd_dynamics(
     click.echo(json.dumps({k: v for k, v in res.items() if not k.endswith("_vl")}, indent=2))
 
 
-@main.command("planform-budget", help="Tool 2.5: Compute polygon-first planform budgets, effective width, braiding intensity, erosion/accretion area, and turnover rates.")
+@main.command("planform-budget", help="Tool 2B.1 (Track 2B): Compute polygon-first planform budgets, effective width, braiding intensity, erosion/accretion area, and turnover rates.")
 @click.option("--polygons", required=True, help="Multi-epoch river channel polygon layer (.gpkg/layer, .gdb/layer, or .shp).")
 @click.option("--date-field", default="Date", show_default=True, help="Date or year attribute field on river polygons.")
 @click.option("--period-mode", default="Consecutive", show_default=True, help="Period pairing mode ('Consecutive', 'To Recent', 'All Pairwise', or 'Custom').")
@@ -638,7 +647,7 @@ _MODEL_CHOICES_TEXT = ", ".join(repr(m) for m in (BASE_MODEL_NAMES + EXTENDED_MO
 
 @main.command("forecast", help="Tool 3.1: Benchmark baseline, ML, and Kalman models and forecast future banklines, polygons, and indicative 95% PI corridors.")
 @click.option("--transects", required=True, help="Input enriched transects layer from Part 2.")
-@click.option("--intersects", required=True, help="Input multi-year intersection points layer from Tool 2.1.")
+@click.option("--intersects", required=True, help="Input multi-year intersection points layer from Tool 2A.1.")
 @click.option("--baseline", default=None, help="Optional input river baseline layer.")
 @click.option("--date-field", default="Date", show_default=True, help="Date or year attribute field in the intersects layer.")
 @click.option("--horizons", default="2026;2030;2035;2040;2050", show_default=True, help="Semicolon-separated target forecast years (e.g. '2026;2030;2040').")
@@ -757,7 +766,7 @@ def cmd_forecast(
     }, indent=2))
 
 
-@main.command("summarize", help="Tool 3.2: Generate 5 summary statistics tables and 8 publication-ready 300-DPI insight figures.")
+@main.command("summarize", help="Tool 3.3: Generate summary statistics tables and publication-ready 300-DPI insight figures.")
 @click.option("--transects", required=True, help="Input enriched transects layer from Part 2.")
 @click.option("--out-tables-db", default=None, help="Optional .gpkg or .gdb container to store summary tables.")
 @click.option("--out-csv-dir", default=None, help="Optional output directory for CSV summary tables.")
@@ -800,11 +809,11 @@ def cmd_summarize(
 
 @main.command(
     "anomalies",
-    help="Detect QA anomalies, FDR-controlled trend/Gi* hotspots, MAD jumps, Pettitt breaks, and forecast PI exceedances.",
+    help="Tool 3.2: Detect QA anomalies, FDR-controlled trend/Gi* hotspots, MAD jumps, Pettitt breaks, and forecast PI exceedances.",
 )
 @click.option("--transects", required=True, help="Input enriched transects layer from Part 2.")
 @click.option("--intersects", default=None, help="Optional multi-epoch intersection points layer (enables MK/Sen, systemic shift & jump detectors).")
-@click.option("--planform-budget", default=None, help="Optional Tool 2.5 planform budget CSV path (enables Pettitt reach-scale break tests).")
+@click.option("--planform-budget", default=None, help="Optional Tool 2B.1 planform budget CSV path (enables Pettitt reach-scale break tests).")
 @click.option("--forecast-diagnostics", default=None, help="Optional forecast_diagnostics.json path (enables MODEL_FORECAST_OUTSIDE_PI diagnostics).")
 @click.option("--out-gpkg", default=None, help="Optional output GeoPackage path for Hotspots_And_Anomalies layers & tables.")
 @click.option("--out-geojson", default=None, help="Optional output EPSG:4326 GeoJSON path for Hotspots_And_Anomalies points.")

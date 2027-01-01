@@ -2672,7 +2672,7 @@ def test_multiyear_extract_banklines_preserves_intermediate_layers_seq_and_paral
         lambda max_workers, max_tasks_per_child=None: ThreadPoolExecutor(max_workers=max(1, int(max_workers))),
     )
 
-    expected_layers = [l for l in ext.INTERMEDIATE_STEP_LAYERS if l != "Step4b_Topographic_Barrier"]
+    expected_layers = [l for l in ext.INTERMEDIATE_STEP_LAYERS if l != "step04_terrain_barrier"]
     for label, par_yrs in (("seq", 1), ("par", 2)):
         out_p = tmp_path / f"multi_{label}.gpkg"
         res = ext.extract_banklines(
