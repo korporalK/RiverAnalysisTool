@@ -227,8 +227,9 @@ def _compute_braiding_intensity(
         logger.warning("Braiding intensity unavailable (NaN): empty wetted geometry or degenerate axis line.")
         return float("nan")
     total_len = float(axis_line.length)
-    minx, miny, maxx, maxy = wetted_geom.bounds
-    span = max(approx_width_m * 3.0, math.hypot(maxx - minx, maxy - miny) * 0.5, 10.0)
+    # Local width-scaled cross-section half-span (6 * approx_width_m total).
+    # Avoid using the reach bbox diagonal, which casts rays across hairpin switchbacks.
+    span = max(float(approx_width_m) * 3.0, 10.0)
     eps = min(max(1.0, total_len * 0.01), 25.0)
     if not prepared:
         shapely.prepare(wetted_geom)
@@ -299,7 +300,7 @@ def _lod_filter_slivers(
 ) -> Optional[BaseGeometry]:
     """
     Removes sub-LoD boundary slivers thinner than `lod_m` via morphological opening
-    (`buffer(-lod_m / 2, join_style=2).buffer(+lod_m / 2, join_style=2)`) clipped back
+    (`buffer(-lod_m / 2, join_style=1).buffer(+lod_m / 2, join_style=1)`) clipped back
     to the original difference polygon so valid change zones never expand.
 
     Applies the exact isoperimetric pre-filter: any polygon part with area strictly
@@ -321,7 +322,7 @@ def _lod_filter_slivers(
     if not kept:
         return None
     pg_pre = kept[0] if len(kept) == 1 else MultiPolygon(kept)
-    opened = pg_pre.buffer(-half, join_style=2).buffer(half, join_style=2)
+    opened = pg_pre.buffer(-half, join_style=1).buffer(half, join_style=1)
     if opened.is_empty:
         return None
     return _extract_polygonal(opened.intersection(pg_pre))
@@ -345,6 +346,33 @@ def _resolve_epoch_centerline(
     return cl
 
 
+def compute_sensor_pair_lod_m(
+    uncy_1_m: float,
+    uncy_2_m: float,
+    lod_multiplier: float = 1.0,
+) -> float:
+    """
+    Computes sensor-pair Level of Detection (LoD) in meters from 1-sigma positional
+    uncertainties of two epochs: ``lod_multiplier * sqrt(u1^2 + u2^2)``.
+    """
+    return float(max(0.0, float(lod_multiplier)) * math.hypot(float(uncy_1_m), float(uncy_2_m)))
+
+
+def _lookup_epoch_uncy(
+    epoch_uncy_m: Optional[Dict[Any, float]],
+    d: datetime.date,
+    fallback_u: float,
+) -> float:
+    if not epoch_uncy_m:
+        return float(fallback_u)
+    for key in (d, d.isoformat(), d.year, str(d.year)):
+        if key in epoch_uncy_m:
+            val = float(epoch_uncy_m[key])
+            if math.isfinite(val) and val >= 0.0:
+                return val
+    return float(fallback_u)
+
+
 def analyze_planform_budget(
     river_polygons: str,
     date_field: str = "Date",
@@ -357,6 +385,9 @@ def analyze_planform_budget(
     out_csv_path: Optional[str] = None,
     lod_m: float = 15.0,
     *,
+    reach_label: Optional[str] = None,
+    epoch_uncy_m: Optional[Dict[Any, float]] = None,
+    lod_multiplier: float = 1.0,
     polygons_layer: Optional[str] = None,
     reach_layer: Optional[str] = None,
     centerlines_layer: Optional[str] = None,
@@ -439,7 +470,8 @@ def analyze_planform_budget(
             rid = str(rec.get(id_col)) if (id_col and rec.get(id_col) is not None) else f"Reach_{idx + 1}"
             reaches.append((rid, pg))
     if not reaches:
-        reaches = [("Full_Reach", None)]
+        default_rid = str(reach_label).strip() if (reach_label and str(reach_label).strip()) else "Full_Reach"
+        reaches = [(default_rid, None)]
 
     # Build period pairs
     raw_pairs: List[Tuple[datetime.date, datetime.date]] = []
@@ -580,8 +612,16 @@ def analyze_planform_budget(
             mobility_m_yr = ((gross_km2 * 1e6) / (2.0 * mean_len_m * dt_years)) if mean_len_m > 1e-3 else float("nan")
             turnover_per_yr = (gross_km2 / (2.0 * mean_wetted_km2 * dt_years)) if mean_wetted_km2 > 1e-12 else float("nan")
 
-            lod_ero_g = _lod_filter_slivers(erosion_g, lod_m, validated=True)
-            lod_acc_g = _lod_filter_slivers(accretion_g, lod_m, validated=True)
+            # Sensor-pair LoD when per-epoch uncertainties are supplied; otherwise scalar lod_m * lod_multiplier
+            if epoch_uncy_m:
+                u1 = _lookup_epoch_uncy(epoch_uncy_m, d1, lod_m / max(1e-9, math.sqrt(2.0)))
+                u2 = _lookup_epoch_uncy(epoch_uncy_m, d2, lod_m / max(1e-9, math.sqrt(2.0)))
+                pair_lod_m = compute_sensor_pair_lod_m(u1, u2, lod_multiplier=lod_multiplier)
+            else:
+                pair_lod_m = float(lod_m) * max(0.0, float(lod_multiplier))
+
+            lod_ero_g = _lod_filter_slivers(erosion_g, pair_lod_m, validated=True)
+            lod_acc_g = _lod_filter_slivers(accretion_g, pair_lod_m, validated=True)
             lod_ero_km2 = _scaled_area_km2(lod_ero_g, crs, validated=True)
             lod_acc_km2 = _scaled_area_km2(lod_acc_g, crs, validated=True)
 
@@ -600,7 +640,7 @@ def analyze_planform_budget(
                 "Net_Area_Change_km2": float(net_km2),
                 "Mean_Lateral_Mobility_m_yr": float(mobility_m_yr),
                 "Channel_Turnover_Rate_per_yr": float(turnover_per_yr),
-                "LoD_m": float(lod_m),
+                "LoD_m": round(float(pair_lod_m), 4),
                 "LoD_Filtered_Erosion_km2": float(lod_ero_km2),
                 "LoD_Filtered_Accretion_km2": float(lod_acc_km2),
             }

@@ -109,6 +109,7 @@ KF_MODEL = "Kinematic Kalman Filter (KF)"
 MLP_MODEL = "Multi-Layer Perceptron (MLP)"
 CQR_MODEL = "Conformal Quantile (CQR)"
 EKF_HYBRID_MODEL = "EKF-Hybrid (KF + HistGBR)"
+EMPIRICAL_QUANTILE_MODEL = "Empirical_Quantile_Null"
 
 BASE_MODEL_NAMES: Tuple[str, ...] = (
     ZERO_CHANGE_MODEL,
@@ -308,6 +309,119 @@ def _weighted_conformal_quantile(
     return float(s_sorted[idx])
 
 
+def _winkler_score(
+    y_true: np.ndarray,
+    lower: np.ndarray,
+    upper: np.ndarray,
+    alpha: float,
+) -> np.ndarray:
+    """Proper interval score (Winkler, 1972) for a (1 - alpha) PI [lower, upper]. Lower is better."""
+    width = np.maximum(0.0, upper - lower)
+    below = np.maximum(0.0, lower - y_true)
+    above = np.maximum(0.0, y_true - upper)
+    return width + (2.0 / float(alpha)) * (below + above)
+
+
+def _weighted_mean(values: np.ndarray, weights: Optional[np.ndarray]) -> float:
+    """Returns weighted mean when valid positive weights exist, else unweighted mean."""
+    v = np.asarray(values, dtype=np.float64)
+    fin = np.isfinite(v)
+    if not np.any(fin):
+        return float("nan")
+    if weights is None:
+        return float(np.mean(v[fin]))
+    w = np.asarray(weights, dtype=np.float64)
+    ok = fin & np.isfinite(w) & (w > 0.0)
+    if not np.any(ok):
+        return float(np.mean(v[fin]))
+    w_sum = float(np.sum(w[ok]))
+    if w_sum <= 1e-12:
+        return float(np.mean(v[fin]))
+    return float(np.sum(w[ok] * v[ok]) / w_sum)
+
+
+def _compute_cov_asymmetry_stats(dc: np.ndarray, dw: np.ndarray) -> Dict[str, float]:
+    """Quantifies empirical Cov(dC, dW), Corr(dC, dW), and unilateral-erosion variance factor."""
+    c_arr = np.asarray(dc, dtype=np.float64)
+    w_arr = np.asarray(dw, dtype=np.float64)
+    ok = np.isfinite(c_arr) & np.isfinite(w_arr)
+    if int(ok.sum()) < 3:
+        return {
+            "cov_dc_dw": float("nan"),
+            "corr_dc_dw": float("nan"),
+            "var_dc": float("nan"),
+            "var_dw": float("nan"),
+            "asymmetry_ratio": float("nan"),
+        }
+    c_ok = c_arr[ok]
+    w_ok = w_arr[ok]
+    var_c = float(np.var(c_ok, ddof=1))
+    var_w = float(np.var(w_ok, ddof=1))
+    cov_cw = float(np.cov(c_ok, w_ok, ddof=1)[0, 1])
+    denom = math.sqrt(max(0.0, var_c * var_w))
+    corr_cw = (cov_cw / denom) if denom > 1e-12 else 0.0
+    quad_sym = var_c + 0.25 * var_w
+    quad_asym = quad_sym + abs(cov_cw)
+    asym_ratio = math.sqrt(quad_asym / quad_sym) if quad_sym > 1e-12 else 1.0
+    return {
+        "cov_dc_dw": round(cov_cw, 4),
+        "corr_dc_dw": round(corr_cw, 4),
+        "var_dc": round(var_c, 4),
+        "var_dw": round(var_w, 4),
+        "asymmetry_ratio": round(asym_ratio, 4),
+    }
+
+
+def _summarize_pi_metrics(
+    target_name: str,
+    method_name: str,
+    horizon_bin: str,
+    y_true: np.ndarray,
+    lo68: np.ndarray,
+    hi68: np.ndarray,
+    lo95: np.ndarray,
+    hi95: np.ndarray,
+    weights: Optional[np.ndarray],
+) -> Dict[str, Any]:
+    """Summarizes weighted/unweighted coverage, Winkler scores, and mean half-widths."""
+    n = int(len(y_true))
+    if n == 0:
+        return {
+            "Method": method_name,
+            "Target": target_name,
+            "Horizon_Bin": horizon_bin,
+            "N": 0,
+            "Cov68_Weighted": float("nan"),
+            "Cov95_Weighted": float("nan"),
+            "Cov68_Unweighted": float("nan"),
+            "Cov95_Unweighted": float("nan"),
+            "Winkler_68": float("nan"),
+            "Winkler_95": float("nan"),
+            "Mean_HW68_m": float("nan"),
+            "Mean_HW95_m": float("nan"),
+        }
+    in68 = ((y_true >= lo68) & (y_true <= hi68)).astype(np.float64)
+    in95 = ((y_true >= lo95) & (y_true <= hi95)).astype(np.float64)
+    ws68 = _winkler_score(y_true, lo68, hi68, alpha=0.32)
+    ws95 = _winkler_score(y_true, lo95, hi95, alpha=0.05)
+    hw68 = 0.5 * (hi68 - lo68)
+    hw95 = 0.5 * (hi95 - lo95)
+    return {
+        "Method": method_name,
+        "Target": target_name,
+        "Horizon_Bin": horizon_bin,
+        "N": n,
+        "Cov68_Weighted": round(_weighted_mean(in68, weights), 4),
+        "Cov95_Weighted": round(_weighted_mean(in95, weights), 4),
+        "Cov68_Unweighted": round(float(np.mean(in68)), 4),
+        "Cov95_Unweighted": round(float(np.mean(in95)), 4),
+        "Winkler_68": round(_weighted_mean(ws68, weights), 2),
+        "Winkler_95": round(_weighted_mean(ws95, weights), 2),
+        "Mean_HW68_m": round(float(np.mean(hw68)), 2),
+        "Mean_HW95_m": round(float(np.mean(hw95)), 2),
+    }
+
+
 def _json_sanitize(obj: Any) -> Any:
     """Recursively converts NaN/Inf and NumPy scalars into valid JSON primitives."""
     if obj is None or isinstance(obj, (bool, str)):
@@ -362,6 +476,7 @@ class ForecastResult:
     holdout_tids: List[int] = field(default_factory=list, repr=False)
     feature_importance_df: pd.DataFrame = field(default_factory=pd.DataFrame, repr=False)
     spatial_ablation_df: pd.DataFrame = field(default_factory=pd.DataFrame, repr=False)
+    pi_coverage_df: pd.DataFrame = field(default_factory=pd.DataFrame, repr=False)
 
     @property
     def horizon_years(self) -> List[int]:
@@ -422,12 +537,29 @@ class KinematicKalmanFilter:
         vels = np.diff(values)[valid_dt] / dts[valid_dt]
         if len(vels) < 2:
             return 3.0
-        dt_pair = 0.5 * (dts[valid_dt][1:] + dts[valid_dt][:-1])
+        dt_v = dts[valid_dt]
+        dt_pair = 0.5 * (dt_v[1:] + dt_v[:-1])
         dv = np.diff(vels)
-        # Subtract expected measurement-noise contribution to velocity-difference variance
-        r_v = r_seq[:-1][valid_dt] + r_seq[1:][valid_dt]
-        v_var_obs = r_v / np.maximum(dts[valid_dt] ** 2, 1e-4)
-        dv_var_noise = np.mean(v_var_obs[1:] + v_var_obs[:-1])
+        # Exact expected measurement-noise variance of dv = v_{k+1} - v_k.
+        # For adjacent intervals sharing middle observation z_{i+1}:
+        #   Var(dv) = r_i / dt0^2 + r_{i+1} * (1/dt0 + 1/dt1)^2 + r_{i+2} / dt1^2
+        # which reduces to 6r/dt^2 for constant r and uniform dt (not 4r/dt^2).
+        idx_v = np.flatnonzero(valid_dt)
+        i0 = idx_v[:-1]
+        i1 = idx_v[1:]
+        dt0 = np.maximum(dt_v[:-1], 1e-2)
+        dt1 = np.maximum(dt_v[1:], 1e-2)
+        adj = i1 == (i0 + 1)
+        var_adj = (
+            r_seq[i0] / (dt0 ** 2)
+            + r_seq[i0 + 1] * ((1.0 / dt0 + 1.0 / dt1) ** 2)
+            + r_seq[i1 + 1] / (dt1 ** 2)
+        )
+        var_nonadj = (
+            (r_seq[i0] + r_seq[i0 + 1]) / (dt0 ** 2)
+            + (r_seq[i1] + r_seq[i1 + 1]) / (dt1 ** 2)
+        )
+        dv_var_noise = float(np.mean(np.where(adj, var_adj, var_nonadj)))
         q_est_arr = (dv ** 2 - dv_var_noise) / np.maximum(dt_pair, 0.25)
         med_q = float(np.median(q_est_arr)) if len(q_est_arr) > 0 else 3.0
         if not math.isfinite(med_q) or med_q <= 0.0:
@@ -1748,16 +1880,22 @@ def _fit_cqr_calibrator(
     sample_weights: Optional[np.ndarray] = None,
     n_blocks: int = 4,
     spatial_buffer_transects: int = 5,
+    *,
+    compute_width_residuals: bool = False,
 ) -> Dict[str, Any]:
     """
     Fits non-exchangeable, horizon-aware Conformalized Quantile Regression (CQR)
-    strictly on **out-of-time & spatially buffered** residuals (Romano et al., 2019;
-    Barber et al., 2023; Xu & Xie, 2021/2023).
+    strictly on **non-overlapping out-of-time & spatially buffered** residuals
+    (Romano et al., 2019; Barber et al., 2023; Xu & Xie, 2021/2023).
 
-    - Uses weighted conformal quantiles when `sample_weights` are supplied.
-    - Rearranges quantile curves so they never cross.
-    - Tracks width error scale `sigma_w_cal` to compute bankline PIs
-      `sqrt(sigma_C^2 + 0.25 * sigma_W^2)`.
+    - Enforces `t1_all >= t_cut_cal` and `t2_all > t_cut_cal` when splitting
+      temporally so zero calibration pairs span the train/cal cut.
+    - When `compute_width_residuals=True`, fits blocked OOF width models so
+      `sigma_w_cal` reflects true width residuals `W - W_hat` (not raw `dW`).
+    - Evaluates matched-weighted AND unweighted strictly out-of-sample (leave-one-
+      spatial-block-out) coverage & Winkler scores for centerline (`dC`) and
+      banklines (`d_L`, `d_R`), benchmarked against `Empirical_Quantile_Null`.
+    - Logs empirical `Cov(dC, dW)` and unilateral-erosion asymmetry factor.
     - Never fabricates 0.68 / 0.95 coverage when `n < 8` or `n_cal < 8` (emits NaN + warning).
     """
     from sklearn.ensemble import HistGradientBoostingRegressor
@@ -1772,14 +1910,31 @@ def _fit_cqr_calibrator(
         return {
             "fitted": False,
             "dt_cal_max": dt_max_all,
+            "strict_cal_dt_max": float("nan"),
             "q68_adj": scale_fb,
             "q95_adj": 1.96 * scale_fb,
             "horizon_bins": [],
             "sigma_w_cal": 0.0,
+            "sigma_w_source": "skipped_small_n",
             "coverage_68": float("nan"),
             "coverage_95": float("nan"),
+            "coverage_68_weighted": float("nan"),
+            "coverage_95_weighted": float("nan"),
+            "coverage_68_unweighted": float("nan"),
+            "coverage_95_unweighted": float("nan"),
+            "coverage_68_insample": float("nan"),
+            "coverage_95_insample": float("nan"),
+            "winkler_68": float("nan"),
+            "winkler_95": float("nan"),
             "n_cal": 0,
+            "n_overlap_pairs": 0,
             "weighted": False,
+            "temporal_blocked": False,
+            "temporal_strict_nonoverlap": False,
+            "empirical_quantile_baseline": {},
+            "pi_coverage_rows": [],
+            "cov_asymmetry_raw": {},
+            "cov_asymmetry_resid": {},
         }
 
     n_t = len(sorted_tids)
@@ -1789,7 +1944,7 @@ def _fit_cqr_calibrator(
     block_edges = np.linspace(0, n_t, eff_blocks + 1, dtype=int)
     buf = max(0, int(spatial_buffer_transects)) if n_t >= 25 else max(0, min(int(spatial_buffer_transects), n_t // 8))
 
-    # Temporal split: hold out latest epoch window when >= 4 unique t2 exist
+    # Strict temporal split: hold out latest epoch window with t1 >= t_cut_cal when >= 4 unique t2 exist
     uniq_t2 = np.sort(np.unique(t2_all))
     use_temporal_cal = len(uniq_t2) >= 4
     t_cut_cal = float(uniq_t2[max(1, int(math.floor(0.7 * len(uniq_t2))) - 1)]) if use_temporal_cal else float("inf")
@@ -1810,8 +1965,29 @@ def _fit_cqr_calibrator(
             random_state=42,
         )
 
+    def _make_w_mean_model(n_tr: int) -> HistGradientBoostingRegressor:
+        min_leaf = min(25, max(2, n_tr // 10))
+        return HistGradientBoostingRegressor(
+            loss="absolute_error",
+            learning_rate=0.06,
+            max_iter=120,
+            max_leaf_nodes=15,
+            min_samples_leaf=min_leaf,
+            l2_regularization=5.0,
+            early_stopping=False,
+            random_state=42,
+        )
+
+    y_w_arr_in = (
+        np.asarray(y_w_err_all, dtype=np.float64)
+        if (y_w_err_all is not None and len(y_w_err_all) == n)
+        else None
+    )
+    do_w_resid = bool(compute_width_residuals and y_w_arr_in is not None)
     oof_preds: Dict[float, np.ndarray] = {tau: np.full(n, np.nan, dtype=np.float64) for tau in taus}
-    block_slices: List[Tuple[np.ndarray, np.ndarray, np.ndarray, Optional[np.ndarray], np.ndarray]] = []
+    oof_w_hat = np.full(n, np.nan, dtype=np.float64)
+    oof_block_id = np.full(n, -1, dtype=np.int32)
+    block_slices: List[Tuple[int, np.ndarray, np.ndarray, np.ndarray, Optional[np.ndarray], Optional[np.ndarray], np.ndarray]] = []
     for b in range(eff_blocks):
         i0, i1 = int(block_edges[b]), int(block_edges[b + 1])
         if i1 <= i0:
@@ -1819,9 +1995,9 @@ def _fit_cqr_calibrator(
         in_block = (pos_arr >= i0) & (pos_arr < i1)
         in_buf = (pos_arr >= max(0, i0 - buf)) & (pos_arr < min(n_t, i1 + buf))
         if use_temporal_cal:
-            cal_mask = in_block & (t2_all > t_cut_cal)
+            # STRICT non-overlapping temporal cut: ZERO calibration pairs span across t_cut_cal
+            cal_mask = in_block & (t1_all >= t_cut_cal) & (t2_all > t_cut_cal)
             tr_mask = (~in_buf) & (t2_all <= t_cut_cal)
-            # If buffer + temporal split left too few train rows, drop only buffer inside strict temporal past
             if tr_mask.sum() < 4:
                 tr_mask = (~in_block) & (t2_all <= t_cut_cal)
         else:
@@ -1831,31 +2007,43 @@ def _fit_cqr_calibrator(
                 tr_mask = ~in_block
         if tr_mask.sum() < 4 or cal_mask.sum() < 1:
             continue
-        # Slice once per block outside the 5-quantile loop (eliminates 4/5 of CQR slice copies)
         X_tr_b = X_all[tr_mask]
         y_tr_b = y_c_all[tr_mask]
+        yw_tr_b = y_w_arr_in[tr_mask] if do_w_resid and y_w_arr_in is not None else None
         sw_tr_b = sample_weights[tr_mask] if sample_weights is not None else None
         X_ca_b = X_all[cal_mask]
-        block_slices.append((cal_mask, X_tr_b, y_tr_b, sw_tr_b, X_ca_b))
+        block_slices.append((b, cal_mask, X_tr_b, y_tr_b, yw_tr_b, sw_tr_b, X_ca_b))
 
+    temporal_strict_nonoverlap = bool(use_temporal_cal)
     if block_slices:
         cqr_jobs = [(bi, tau) for bi in range(len(block_slices)) for tau in taus]
         plan_blk = compute_analytics_worker_plan(n_tasks=1, n_rows=n, mode="ml_cv")
 
         def _fit_block_tau(job: Tuple[int, float]) -> Tuple[int, float, np.ndarray]:
             bi, tau = job
-            _, X_tr_b, y_tr_b, sw_tr_b, X_ca_b = block_slices[bi]
+            _, _, X_tr_b, y_tr_b, _, sw_tr_b, X_ca_b = block_slices[bi]
             qm = _make_q_model(tau, len(X_tr_b))
             _fit_with_optional_weight(qm, X_tr_b, y_tr_b, sw_tr_b)
             return bi, tau, qm.predict(X_ca_b)
 
         with scoped_thread_limits(plan_blk.inner_threads):
-            # Avoid HistGBR OpenMP/libiomp ThreadPoolExecutor deadlock on Windows/Conda;
-            # run serial under capped OMP threads when outer_workers == 1 or using OpenMP on win32.
+            # Serial under capped OMP threads avoids Windows/Conda dual-OpenMP deadlock.
             blk_results = [_fit_block_tau(j) for j in cqr_jobs]
+            if do_w_resid:
+                for bi in range(len(block_slices)):
+                    _, cal_m, X_tr_b, _, yw_tr_b, sw_tr_b, X_ca_b = block_slices[bi]
+                    if yw_tr_b is not None:
+                        ok_w = np.isfinite(yw_tr_b)
+                        if int(ok_w.sum()) >= 4:
+                            wm = _make_w_mean_model(int(ok_w.sum()))
+                            sw_w = sw_tr_b[ok_w] if sw_tr_b is not None else None
+                            _fit_with_optional_weight(wm, X_tr_b[ok_w], yw_tr_b[ok_w], sw_w)
+                            oof_w_hat[cal_m] = wm.predict(X_ca_b)
 
         for bi, tau, preds in blk_results:
-            oof_preds[tau][block_slices[bi][0]] = preds
+            cal_m = block_slices[bi][1]
+            oof_preds[tau][cal_m] = preds
+            oof_block_id[cal_m] = block_slices[bi][0]
 
     valid_cal = np.isfinite(oof_preds[0.025]) & np.isfinite(oof_preds[0.975])
     if valid_cal.sum() < 8:
@@ -1865,10 +2053,16 @@ def _fit_cqr_calibrator(
         if split_k < n:
             tr_idx = order_t[:split_k]
             ca_idx = order_t[split_k:]
-            # Avoid overlapping t1 >= max(t2_train) leakage when possible
             t2_tr_max = float(np.max(t2_all[tr_idx]))
             ca_strict = ca_idx[t1_all[ca_idx] >= t2_tr_max]
-            use_ca = ca_strict if len(ca_strict) >= 4 else ca_idx
+            if len(ca_strict) >= 4:
+                use_ca = ca_strict
+                t_cut_cal = t2_tr_max
+                temporal_strict_nonoverlap = True
+            else:
+                use_ca = ca_idx
+                t_cut_cal = t2_tr_max
+                temporal_strict_nonoverlap = False
             X_tr_fb = X_all[tr_idx]
             y_tr_fb = y_c_all[tr_idx]
             sw_tr_fb = sample_weights[tr_idx] if sample_weights is not None else None
@@ -1882,23 +2076,99 @@ def _fit_cqr_calibrator(
 
             with scoped_thread_limits(plan_fb.inner_threads):
                 fb_results = [_fit_fb_tau(tau) for tau in taus]
+                if do_w_resid and y_w_arr_in is not None:
+                    yw_tr_fb = y_w_arr_in[tr_idx]
+                    ok_w = np.isfinite(yw_tr_fb)
+                    if int(ok_w.sum()) >= 4:
+                        wm = _make_w_mean_model(int(ok_w.sum()))
+                        sw_w = sw_tr_fb[ok_w] if sw_tr_fb is not None else None
+                        _fit_with_optional_weight(wm, X_tr_fb[ok_w], yw_tr_fb[ok_w], sw_w)
+                        oof_w_hat[use_ca] = wm.predict(X_ca_fb)
             for tau, preds in fb_results:
                 oof_preds[tau][use_ca] = preds
+                oof_block_id[use_ca] = np.arange(len(use_ca), dtype=np.int32) % 2
             valid_cal = np.isfinite(oof_preds[0.025]) & np.isfinite(oof_preds[0.975])
 
     n_cal = int(valid_cal.sum())
+    n_overlap_pairs = (
+        int(np.sum(t1_all[valid_cal] < t_cut_cal))
+        if (use_temporal_cal and math.isfinite(t_cut_cal) and n_cal > 0)
+        else 0
+    )
+    strict_cal_dt_max = float(np.max(dt_all[valid_cal])) if n_cal > 0 else float("nan")
+
+    # Compute residual width uncertainty (W - W_hat) when available
     sigma_w_cal = 0.0
-    if y_w_err_all is not None and len(y_w_err_all) == n:
-        w_valid = y_w_err_all[valid_cal] if n_cal > 0 else y_w_err_all
-        w_valid = w_valid[np.isfinite(w_valid)]
+    sigma_w_source = "none"
+    w_cal_arr: Optional[np.ndarray] = None
+    w_hat_cal: Optional[np.ndarray] = None
+    w_raw_cal: Optional[np.ndarray] = None
+    if y_w_arr_in is not None:
+        if n_cal > 0:
+            w_raw_cal = y_w_arr_in[valid_cal]
+            if do_w_resid and np.any(np.isfinite(oof_w_hat[valid_cal])):
+                w_hat_cal = np.where(np.isfinite(oof_w_hat[valid_cal]), oof_w_hat[valid_cal], 0.0)
+                w_cal_arr = w_raw_cal - w_hat_cal
+                sigma_w_source = "oof_width_residual"
+            else:
+                w_hat_cal = np.zeros_like(w_raw_cal)
+                w_cal_arr = w_raw_cal
+                sigma_w_source = "provided_y_w_err"
+            w_valid = w_cal_arr[np.isfinite(w_cal_arr)]
+        else:
+            w_valid = y_w_arr_in[np.isfinite(y_w_arr_in)]
+            sigma_w_source = "provided_y_w_err"
         if len(w_valid) > 1:
             sigma_w_cal = float(np.std(w_valid))
 
+    def _build_dt_bins(dt_vec: np.ndarray) -> List[Tuple[str, float, float, np.ndarray]]:
+        m_len = len(dt_vec)
+        uniq_d = np.sort(np.unique(dt_vec))
+        bins: List[Tuple[str, float, float, np.ndarray]] = []
+        if len(uniq_d) < 2 or m_len < 24:
+            return bins
+        short_mask = dt_vec <= 1.25
+        rest_mask = ~short_mask
+        if int(short_mask.sum()) >= 8 and int(rest_mask.sum()) >= 8:
+            lo_s, hi_s = float(np.min(dt_vec[short_mask])), float(np.max(dt_vec[short_mask]))
+            bins.append((f"dt={lo_s:.0f}yr" if abs(hi_s - lo_s) < 0.25 else f"dt={lo_s:.1f}-{hi_s:.1f}yr", lo_s, hi_s, short_mask))
+            rest_dt = dt_vec[rest_mask]
+            n_rest_bins = min(3, max(1, int(rest_mask.sum()) // 16))
+            if len(np.unique(rest_dt)) >= 2 and n_rest_bins >= 2:
+                r_edges = np.quantile(rest_dt, np.linspace(0.0, 1.0, n_rest_bins + 1))
+                for bi in range(n_rest_bins):
+                    lo, hi = float(r_edges[bi]), float(r_edges[bi + 1])
+                    bm = rest_mask & (dt_vec >= lo) & (dt_vec <= hi if bi == n_rest_bins - 1 else dt_vec < hi)
+                    if int(bm.sum()) >= 8:
+                        bins.append((f"dt={lo:.0f}-{hi:.0f}yr", lo, hi, bm))
+            else:
+                lo_r, hi_r = float(np.min(rest_dt)), float(np.max(rest_dt))
+                bins.append((f"dt={lo_r:.0f}-{hi_r:.0f}yr", lo_r, hi_r, rest_mask))
+        else:
+            n_bins = min(3, max(2, m_len // 16))
+            edges = np.quantile(dt_vec, np.linspace(0.0, 1.0, n_bins + 1))
+            for bi in range(n_bins):
+                lo, hi = float(edges[bi]), float(edges[bi + 1])
+                bm = (dt_vec >= lo) & (dt_vec <= hi if bi == n_bins - 1 else dt_vec < hi)
+                if int(bm.sum()) >= 8:
+                    bins.append((f"dt={lo:.0f}-{hi:.0f}yr", lo, hi, bm))
+        return bins
+
     horizon_bins: List[Dict[str, float]] = []
+    pi_coverage_rows: List[Dict[str, Any]] = []
+    emp_baseline_summary: Dict[str, Any] = {}
+    cov_asym_raw: Dict[str, float] = {}
+    cov_asym_resid: Dict[str, float] = {}
+    cov_68_in = cov_95_in = float("nan")
+    cov_68_w = cov_95_w = cov_68_u = cov_95_u = float("nan")
+    winkler_68_c = winkler_95_c = float("nan")
+    bank_metrics: Dict[str, float] = {}
+
     if n_cal >= 8:
         yc_cal = y_c_all[valid_cal]
         dt_cal = dt_all[valid_cal]
         sw_cal = sample_weights[valid_cal] if sample_weights is not None else None
+        blk_cal = oof_block_id[valid_cal]
         q_mat = np.sort(
             np.column_stack([oof_preds[tau][valid_cal] for tau in taus]),
             axis=1,
@@ -1907,29 +2177,262 @@ def _fit_cqr_calibrator(
         e68 = np.maximum(q_mat[:, 1] - yc_cal, yc_cal - q_mat[:, 3])
         q95_adj = _weighted_conformal_quantile(e95, alpha=0.05, weights=sw_cal)
         q68_adj = _weighted_conformal_quantile(e68, alpha=0.32, weights=sw_cal)
-        in_95 = (yc_cal >= (q_mat[:, 0] - q95_adj)) & (yc_cal <= (q_mat[:, 4] + q95_adj))
-        in_68 = (yc_cal >= (q_mat[:, 1] - q68_adj)) & (yc_cal <= (q_mat[:, 3] + q68_adj))
-        cov_95 = round(float(np.mean(in_95)), 4)
-        cov_68 = round(float(np.mean(in_68)), 4)
+        in_95_in = (yc_cal >= (q_mat[:, 0] - q95_adj)) & (yc_cal <= (q_mat[:, 4] + q95_adj))
+        in_68_in = (yc_cal >= (q_mat[:, 1] - q68_adj)) & (yc_cal <= (q_mat[:, 3] + q68_adj))
+        cov_95_in = round(float(np.mean(in_95_in)), 4)
+        cov_68_in = round(float(np.mean(in_68_in)), 4)
 
-        # Horizon-stratified residual adjustments (only when each bin has >= 8 samples)
-        uniq_dt = np.sort(np.unique(dt_cal))
-        if len(uniq_dt) >= 2 and n_cal >= 24:
-            n_bins = min(3, max(2, n_cal // 16))
-            edges = np.quantile(dt_cal, np.linspace(0.0, 1.0, n_bins + 1))
-            for bi in range(n_bins):
-                lo, hi = float(edges[bi]), float(edges[bi + 1])
-                bm = (dt_cal >= lo) & (dt_cal <= hi if bi == n_bins - 1 else dt_cal < hi)
-                if int(bm.sum()) >= 8:
-                    sw_b = sw_cal[bm] if sw_cal is not None else None
-                    horizon_bins.append({
-                        "dt_lo": lo,
-                        "dt_hi": hi,
-                        "dt_ref": max(1.0, float(np.median(dt_cal[bm]))),
-                        "q68_adj": _weighted_conformal_quantile(e68[bm], alpha=0.32, weights=sw_b),
-                        "q95_adj": _weighted_conformal_quantile(e95[bm], alpha=0.05, weights=sw_b),
-                        "n": int(bm.sum()),
+        # Quantify unilateral-erosion Cov(dC, dW) asymmetry on BOTH raw and residual pairs
+        if w_raw_cal is not None and w_cal_arr is not None:
+            cov_asym_raw = _compute_cov_asymmetry_stats(yc_cal, w_raw_cal)
+            cov_asym_resid = _compute_cov_asymmetry_stats(yc_cal - q_mat[:, 2], w_cal_arr)
+            logger.info(
+                "CQR unilateral asymmetry (%s, n_cal=%d, overlap=%d): "
+                "raw Cov(dC,dW)=%.1f Corr=%.3f asym_ratio=%.3f | "
+                "resid Cov(eC,eW)=%.1f Corr=%.3f asym_ratio=%.3f sigma_w_resid=%.1f m",
+                sigma_w_source,
+                n_cal,
+                n_overlap_pairs,
+                cov_asym_raw.get("cov_dc_dw", float("nan")),
+                cov_asym_raw.get("corr_dc_dw", float("nan")),
+                cov_asym_raw.get("asymmetry_ratio", float("nan")),
+                cov_asym_resid.get("cov_dc_dw", float("nan")),
+                cov_asym_resid.get("corr_dc_dw", float("nan")),
+                cov_asym_resid.get("asymmetry_ratio", float("nan")),
+                sigma_w_cal,
+            )
+
+        # Build horizon-stratified bins for production CQR adjustments (monotone isotonic)
+        raw_bin_specs = _build_dt_bins(dt_cal)
+        for _, lo, hi, bm in raw_bin_specs:
+            sw_b = sw_cal[bm] if sw_cal is not None else None
+            q68_raw = _weighted_conformal_quantile(e68[bm], alpha=0.32, weights=sw_b)
+            q95_raw = _weighted_conformal_quantile(e95[bm], alpha=0.05, weights=sw_b)
+            if w_cal_arr is not None:
+                wb = w_cal_arr[bm]
+                wb = wb[np.isfinite(wb)]
+                sw_bin_raw = float(np.std(wb)) if len(wb) > 1 else sigma_w_cal
+            else:
+                sw_bin_raw = sigma_w_cal
+            horizon_bins.append({
+                "dt_lo": lo,
+                "dt_hi": hi,
+                "dt_ref": max(1.0, float(np.median(dt_cal[bm]))),
+                "q68_adj_raw": float(q68_raw),
+                "q95_adj_raw": float(q95_raw),
+                "sigma_w_cal_raw": float(sw_bin_raw),
+                "q68_adj": float(q68_raw),
+                "q95_adj": float(q95_raw),
+                "sigma_w_cal": float(sw_bin_raw),
+                "n": int(bm.sum()),
+            })
+        horizon_bins.sort(key=lambda b: (b["dt_ref"], b["dt_lo"]))
+        run_q68 = -float("inf")
+        run_q95 = -float("inf")
+        run_sw = -float("inf")
+        for b in horizon_bins:
+            if math.isfinite(b["q68_adj"]):
+                run_q68 = max(run_q68, b["q68_adj"])
+                b["q68_adj"] = run_q68
+            if math.isfinite(b["q95_adj"]):
+                run_q95 = max(run_q95, b["q95_adj"])
+                b["q95_adj"] = run_q95
+            if math.isfinite(b["sigma_w_cal"]):
+                run_sw = max(run_sw, b["sigma_w_cal"])
+                b["sigma_w_cal"] = run_sw
+
+        # Strictly out-of-sample leave-one-spatial-block-out evaluation inside valid_cal
+        # for BOTH CQR (Eq. 6 half-widths) and Empirical_Quantile_Null (non-ML zero-centered).
+        uniq_blks = sorted(np.unique(blk_cal).tolist())
+        if len(uniq_blks) < 2:
+            blk_eval = np.arange(n_cal, dtype=np.int32) % 2
+            uniq_blks = [0, 1]
+        else:
+            blk_eval = blk_cal
+
+        cqr_c_lo68 = np.full(n_cal, np.nan)
+        cqr_c_hi68 = np.full(n_cal, np.nan)
+        cqr_c_lo95 = np.full(n_cal, np.nan)
+        cqr_c_hi95 = np.full(n_cal, np.nan)
+        emp_c_hw68 = np.full(n_cal, np.nan)
+        emp_c_hw95 = np.full(n_cal, np.nan)
+
+        has_bank = (w_raw_cal is not None) and (w_hat_cal is not None) and (w_cal_arr is not None)
+        if has_bank:
+            dl_true = yc_cal + 0.5 * w_raw_cal
+            dr_true = yc_cal - 0.5 * w_raw_cal
+            dl_ctr = q_mat[:, 2] + 0.5 * w_hat_cal
+            dr_ctr = q_mat[:, 2] - 0.5 * w_hat_cal
+            cqr_b_hw68 = np.full(n_cal, np.nan)
+            cqr_b_hw95 = np.full(n_cal, np.nan)
+            emp_dl_hw68 = np.full(n_cal, np.nan)
+            emp_dl_hw95 = np.full(n_cal, np.nan)
+            emp_dr_hw68 = np.full(n_cal, np.nan)
+            emp_dr_hw95 = np.full(n_cal, np.nan)
+        else:
+            dl_true = dr_true = dl_ctr = dr_ctr = None
+            cqr_b_hw68 = cqr_b_hw95 = emp_dl_hw68 = emp_dl_hw95 = emp_dr_hw68 = emp_dr_hw95 = None
+
+        for ub in uniq_blks:
+            te_m = blk_eval == ub
+            tr_m = ~te_m
+            if int(tr_m.sum()) < 4 or int(te_m.sum()) < 1:
+                continue
+            sw_tr_c = sw_cal[tr_m] if sw_cal is not None else None
+            # Global fallback conformal & empirical quantiles from held-in blocks
+            q68_g = _weighted_conformal_quantile(e68[tr_m], alpha=0.32, weights=sw_tr_c)
+            q95_g = _weighted_conformal_quantile(e95[tr_m], alpha=0.05, weights=sw_tr_c)
+            emp_c68_g = _weighted_conformal_quantile(np.abs(yc_cal[tr_m]), alpha=0.32, weights=sw_tr_c)
+            emp_c95_g = _weighted_conformal_quantile(np.abs(yc_cal[tr_m]), alpha=0.05, weights=sw_tr_c)
+            sw_res_g = float(np.nanstd(w_cal_arr[tr_m])) if (has_bank and w_cal_arr is not None and int(np.isfinite(w_cal_arr[tr_m]).sum()) > 1) else sigma_w_cal
+            if has_bank and dl_true is not None and dr_true is not None:
+                emp_dl68_g = _weighted_conformal_quantile(np.abs(dl_true[tr_m]), alpha=0.32, weights=sw_tr_c)
+                emp_dl95_g = _weighted_conformal_quantile(np.abs(dl_true[tr_m]), alpha=0.05, weights=sw_tr_c)
+                emp_dr68_g = _weighted_conformal_quantile(np.abs(dr_true[tr_m]), alpha=0.32, weights=sw_tr_c)
+                emp_dr95_g = _weighted_conformal_quantile(np.abs(dr_true[tr_m]), alpha=0.05, weights=sw_tr_c)
+            else:
+                emp_dl68_g = emp_dl95_g = emp_dr68_g = emp_dr95_g = float("nan")
+
+            # Vectorized per-(block, horizon_bin) conformal & empirical quantiles (O(K log N), never per-row!)
+            bin_specs_eval: List[Tuple[np.ndarray, np.ndarray]] = []
+            if raw_bin_specs:
+                matched_any = np.zeros(n_cal, dtype=bool)
+                for _, _, _, bm_all in raw_bin_specs:
+                    te_bm = te_m & bm_all
+                    if np.any(te_bm):
+                        tr_bm = tr_m & bm_all
+                        bin_specs_eval.append((te_bm, tr_bm if int(tr_bm.sum()) >= 8 else tr_m))
+                        matched_any |= te_bm
+                leftover = te_m & (~matched_any)
+                if np.any(leftover):
+                    bin_specs_eval.append((leftover, tr_m))
+            else:
+                bin_specs_eval.append((te_m, tr_m))
+
+            for te_bm, use_m in bin_specs_eval:
+                sw_u = sw_cal[use_m] if sw_cal is not None else None
+                if use_m is tr_m:
+                    q68_i, q95_i = q68_g, q95_g
+                    emp_c68_i, emp_c95_i = emp_c68_g, emp_c95_g
+                    sw_res_i = sw_res_g
+                    e_dl68, e_dl95, e_dr68, e_dr95 = emp_dl68_g, emp_dl95_g, emp_dr68_g, emp_dr95_g
+                else:
+                    q68_i = _weighted_conformal_quantile(e68[use_m], alpha=0.32, weights=sw_u)
+                    q95_i = _weighted_conformal_quantile(e95[use_m], alpha=0.05, weights=sw_u)
+                    emp_c68_i = _weighted_conformal_quantile(np.abs(yc_cal[use_m]), alpha=0.32, weights=sw_u)
+                    emp_c95_i = _weighted_conformal_quantile(np.abs(yc_cal[use_m]), alpha=0.05, weights=sw_u)
+                    sw_res_i = (
+                        float(np.nanstd(w_cal_arr[use_m]))
+                        if (has_bank and w_cal_arr is not None and int(np.isfinite(w_cal_arr[use_m]).sum()) > 1)
+                        else sw_res_g
+                    )
+                    if has_bank and dl_true is not None and dr_true is not None:
+                        e_dl68 = _weighted_conformal_quantile(np.abs(dl_true[use_m]), alpha=0.32, weights=sw_u)
+                        e_dl95 = _weighted_conformal_quantile(np.abs(dl_true[use_m]), alpha=0.05, weights=sw_u)
+                        e_dr68 = _weighted_conformal_quantile(np.abs(dr_true[use_m]), alpha=0.32, weights=sw_u)
+                        e_dr95 = _weighted_conformal_quantile(np.abs(dr_true[use_m]), alpha=0.05, weights=sw_u)
+                    else:
+                        e_dl68 = e_dl95 = e_dr68 = e_dr95 = float("nan")
+
+                cqr_c_lo68[te_bm] = q_mat[te_bm, 1] - q68_i
+                cqr_c_hi68[te_bm] = q_mat[te_bm, 3] + q68_i
+                cqr_c_lo95[te_bm] = q_mat[te_bm, 0] - q95_i
+                cqr_c_hi95[te_bm] = q_mat[te_bm, 4] + q95_i
+                emp_c_hw68[te_bm] = emp_c68_i
+                emp_c_hw95[te_bm] = emp_c95_i
+                if has_bank and cqr_b_hw68 is not None and cqr_b_hw95 is not None:
+                    raw_c68_v = np.maximum(1.0, 0.5 * (q_mat[te_bm, 3] - q_mat[te_bm, 1]) + q68_i)
+                    raw_c95_v = np.maximum(2.0, 0.5 * (q_mat[te_bm, 4] - q_mat[te_bm, 0]) + q95_i)
+                    bh68_v = np.hypot(raw_c68_v, 0.5 * sw_res_i)
+                    bh95_v = np.maximum(bh68_v * 1.25, np.hypot(raw_c95_v, 0.5 * 1.96 * sw_res_i))
+                    cqr_b_hw68[te_bm] = bh68_v
+                    cqr_b_hw95[te_bm] = bh95_v
+                    emp_dl_hw68[te_bm] = e_dl68
+                    emp_dl_hw95[te_bm] = e_dl95
+                    emp_dr_hw68[te_bm] = e_dr68
+                    emp_dr_hw95[te_bm] = e_dr95
+
+        # Compute pooled & dt-stratified OOS summary rows
+        eval_slices: List[Tuple[str, np.ndarray]] = [("All_StrictOOS", np.isfinite(cqr_c_lo68))]
+        for label_b, _, _, bm_b in raw_bin_specs:
+            eval_slices.append((label_b, bm_b & np.isfinite(cqr_c_lo68)))
+
+        for h_label, sm in eval_slices:
+            if int(sm.sum()) < 4:
+                continue
+            sw_s = sw_cal[sm] if sw_cal is not None else None
+            r_cqr_c = _summarize_pi_metrics(
+                "Centerline_dC", CQR_MODEL, h_label,
+                yc_cal[sm], cqr_c_lo68[sm], cqr_c_hi68[sm], cqr_c_lo95[sm], cqr_c_hi95[sm], sw_s,
+            )
+            r_emp_c = _summarize_pi_metrics(
+                "Centerline_dC", EMPIRICAL_QUANTILE_MODEL, h_label,
+                yc_cal[sm], -emp_c_hw68[sm], emp_c_hw68[sm], -emp_c_hw95[sm], emp_c_hw95[sm], sw_s,
+            )
+            pi_coverage_rows.extend([r_cqr_c, r_emp_c])
+            if h_label == "All_StrictOOS":
+                cov_68_w = r_cqr_c["Cov68_Weighted"]
+                cov_95_w = r_cqr_c["Cov95_Weighted"]
+                cov_68_u = r_cqr_c["Cov68_Unweighted"]
+                cov_95_u = r_cqr_c["Cov95_Unweighted"]
+                winkler_68_c = r_cqr_c["Winkler_68"]
+                winkler_95_c = r_cqr_c["Winkler_95"]
+                emp_baseline_summary = {
+                    "centerline_cov68_weighted": r_emp_c["Cov68_Weighted"],
+                    "centerline_cov95_weighted": r_emp_c["Cov95_Weighted"],
+                    "centerline_cov68_unweighted": r_emp_c["Cov68_Unweighted"],
+                    "centerline_cov95_unweighted": r_emp_c["Cov95_Unweighted"],
+                    "centerline_winkler_68": r_emp_c["Winkler_68"],
+                    "centerline_winkler_95": r_emp_c["Winkler_95"],
+                }
+            if has_bank and dl_true is not None and dr_true is not None and dl_ctr is not None and dr_ctr is not None:
+                r_cqr_l = _summarize_pi_metrics(
+                    "Left_Bank_dL", CQR_MODEL, h_label,
+                    dl_true[sm], dl_ctr[sm] - cqr_b_hw68[sm], dl_ctr[sm] + cqr_b_hw68[sm],
+                    dl_ctr[sm] - cqr_b_hw95[sm], dl_ctr[sm] + cqr_b_hw95[sm], sw_s,
+                )
+                r_emp_l = _summarize_pi_metrics(
+                    "Left_Bank_dL", EMPIRICAL_QUANTILE_MODEL, h_label,
+                    dl_true[sm], -emp_dl_hw68[sm], emp_dl_hw68[sm], -emp_dl_hw95[sm], emp_dl_hw95[sm], sw_s,
+                )
+                r_cqr_r = _summarize_pi_metrics(
+                    "Right_Bank_dR", CQR_MODEL, h_label,
+                    dr_true[sm], dr_ctr[sm] - cqr_b_hw68[sm], dr_ctr[sm] + cqr_b_hw68[sm],
+                    dr_ctr[sm] - cqr_b_hw95[sm], dr_ctr[sm] + cqr_b_hw95[sm], sw_s,
+                )
+                r_emp_r = _summarize_pi_metrics(
+                    "Right_Bank_dR", EMPIRICAL_QUANTILE_MODEL, h_label,
+                    dr_true[sm], -emp_dr_hw68[sm], emp_dr_hw68[sm], -emp_dr_hw95[sm], emp_dr_hw95[sm], sw_s,
+                )
+                pi_coverage_rows.extend([r_cqr_l, r_emp_l, r_cqr_r, r_emp_r])
+                if h_label == "All_StrictOOS":
+                    bank_metrics = {
+                        "bank_l_coverage_68_weighted": r_cqr_l["Cov68_Weighted"],
+                        "bank_l_coverage_95_weighted": r_cqr_l["Cov95_Weighted"],
+                        "bank_l_coverage_68_unweighted": r_cqr_l["Cov68_Unweighted"],
+                        "bank_l_coverage_95_unweighted": r_cqr_l["Cov95_Unweighted"],
+                        "bank_l_winkler_68": r_cqr_l["Winkler_68"],
+                        "bank_l_winkler_95": r_cqr_l["Winkler_95"],
+                        "bank_r_coverage_68_weighted": r_cqr_r["Cov68_Weighted"],
+                        "bank_r_coverage_95_weighted": r_cqr_r["Cov95_Weighted"],
+                        "bank_r_coverage_68_unweighted": r_cqr_r["Cov68_Unweighted"],
+                        "bank_r_coverage_95_unweighted": r_cqr_r["Cov95_Unweighted"],
+                        "bank_r_winkler_68": r_cqr_r["Winkler_68"],
+                        "bank_r_winkler_95": r_cqr_r["Winkler_95"],
+                    }
+                    emp_baseline_summary.update({
+                        "bank_l_cov68_weighted": r_emp_l["Cov68_Weighted"],
+                        "bank_l_cov95_weighted": r_emp_l["Cov95_Weighted"],
+                        "bank_l_winkler_68": r_emp_l["Winkler_68"],
+                        "bank_l_winkler_95": r_emp_l["Winkler_95"],
+                        "bank_r_cov68_weighted": r_emp_r["Cov68_Weighted"],
+                        "bank_r_cov95_weighted": r_emp_r["Cov95_Weighted"],
+                        "bank_r_winkler_68": r_emp_r["Winkler_68"],
+                        "bank_r_winkler_95": r_emp_r["Winkler_95"],
                     })
+
+        cov_68 = cov_68_w if (sample_weights is not None and math.isfinite(cov_68_w)) else cov_68_u
+        cov_95 = cov_95_w if (sample_weights is not None and math.isfinite(cov_95_w)) else cov_95_u
     else:
         logger.warning(
             "Insufficient blocked OOF calibration residuals (n_cal=%d < 8). "
@@ -1940,7 +2443,7 @@ def _fit_cqr_calibrator(
         q68_adj, q95_adj = raw_std, 1.96 * raw_std
         cov_95, cov_68 = float("nan"), float("nan")
 
-    # Fit final production quantile models on 100% of available samples (capped OpenMP threads; safe against libiomp/vcomp deadlock)
+    # Fit final production quantile models on 100% of available samples
     plan_final = compute_analytics_worker_plan(n_tasks=1, n_rows=n, mode="ml_cv")
 
     def _fit_final_tau(tau: float) -> Tuple[float, HistGradientBoostingRegressor]:
@@ -1959,13 +2462,31 @@ def _fit_cqr_calibrator(
         "q95_adj": float(q95_adj) if math.isfinite(q95_adj) else 0.0,
         "horizon_bins": horizon_bins,
         "sigma_w_cal": float(sigma_w_cal),
+        "sigma_w_source": sigma_w_source,
         "coverage_68": cov_68,
         "coverage_95": cov_95,
+        "coverage_68_weighted": cov_68_w,
+        "coverage_95_weighted": cov_95_w,
+        "coverage_68_unweighted": cov_68_u,
+        "coverage_95_unweighted": cov_95_u,
+        "coverage_68_insample": cov_68_in,
+        "coverage_95_insample": cov_95_in,
+        "winkler_68": winkler_68_c,
+        "winkler_95": winkler_95_c,
+        "bank_metrics": bank_metrics,
+        "empirical_quantile_baseline": emp_baseline_summary,
+        "pi_coverage_rows": pi_coverage_rows,
+        "cov_asymmetry_raw": cov_asym_raw,
+        "cov_asymmetry_resid": cov_asym_resid,
         "dt_cal_max": dt_max_all,
+        "strict_cal_dt_max": strict_cal_dt_max,
+        "t_cut_cal": float(t_cut_cal) if math.isfinite(t_cut_cal) else float("nan"),
         "n_cal": n_cal,
+        "n_overlap_pairs": int(n_overlap_pairs),
         "weighted": sample_weights is not None,
         "spatial_buffer_transects": int(buf),
         "temporal_blocked": bool(use_temporal_cal),
+        "temporal_strict_nonoverlap": bool(temporal_strict_nonoverlap),
     }
 
 
@@ -2000,6 +2521,8 @@ def _predict_cqr_halfwidths(
         if math.isfinite(matched["q68_adj"]) and math.isfinite(matched["q95_adj"]):
             q68_adj = float(matched["q68_adj"])
             q95_adj = float(matched["q95_adj"])
+        if "sigma_w_cal" in matched and math.isfinite(matched["sigma_w_cal"]):
+            sigma_w = max(0.0, float(matched["sigma_w_cal"]))
 
     if not cqr_state.get("fitted", False):
         scale = math.sqrt(max(0.25, float(dt_fut) / dt_cal_max))
@@ -2558,9 +3081,159 @@ def run_spatiotemporal_cv(
             summary[f"{out_key}_std"] = round(float(sub["Centerline_RMSE_m"].std(ddof=0)), 2)
             summary[f"{out_key}_zero_change"] = round(float(sub["ZeroChange_RMSE_m"].mean()), 2)
             summary[f"{out_key}_skill"] = round(float(sub["Skill_Score_vs_ZeroChange"].mean()), 4)
+            summary[f"{out_key}_skill_median"] = round(float(sub["Skill_Score_vs_ZeroChange"].median()), 4)
             summary[f"{out_key}_bank_err"] = round(float(sub["Bankline_Mean_Error_m"].mean()), 2)
             summary[f"{out_key}_iou"] = round(float(sub["Polygon_IoU"].mean()), 4)
     return df_cv, summary
+
+
+def _evaluate_long_horizon_pi_benchmarks(
+    X_all: np.ndarray,
+    y_c_all: np.ndarray,
+    y_w_all: np.ndarray,
+    tids_all: np.ndarray,
+    dt_all: np.ndarray,
+    t1_all: np.ndarray,
+    t2_all: np.ndarray,
+    sorted_tids: Sequence[int],
+    sample_weights: Optional[np.ndarray],
+    spatial_buffer_transects: int,
+    horizon_targets: Sequence[int] = MULTISTEP_HORIZON_TARGETS,
+) -> List[Dict[str, Any]]:
+    """
+    Strictly out-of-sample rolling-origin PI coverage & Winkler evaluation for
+    multi-step horizons (1, 3, 5, 10, 15 yr where available), comparing CQR
+    against `Empirical_Quantile_Null` on centerline (`dC`) and banklines (`d_L`, `d_R`).
+    """
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    uniq_yrs = np.sort(np.unique(np.concatenate([t1_all, t2_all])))
+    if len(uniq_yrs) < 12:
+        return []
+    max_yr = float(uniq_yrs[-1])
+    # Choose latest origin allowing the longest available horizon (e.g. 2009 -> 2024 for h=15)
+    t_origin = None
+    for h_pref in (15, 10, 5):
+        cand_origins = uniq_yrs[(uniq_yrs <= max_yr - h_pref) & (uniq_yrs >= uniq_yrs[0] + 6.0)]
+        if len(cand_origins) > 0:
+            t_origin = float(cand_origins[-1])
+            break
+    if t_origin is None:
+        return []
+
+    tr_mask = t2_all <= t_origin
+    if int(tr_mask.sum()) < 24:
+        return []
+    sw_tr = sample_weights[tr_mask] if sample_weights is not None else None
+    cqr_hist = _fit_cqr_calibrator(
+        X_all=X_all[tr_mask],
+        y_c_all=y_c_all[tr_mask],
+        y_w_err_all=y_w_all[tr_mask],
+        tids_all=tids_all[tr_mask],
+        dt_all=dt_all[tr_mask],
+        t1_all=t1_all[tr_mask],
+        t2_all=t2_all[tr_mask],
+        sorted_tids=sorted_tids,
+        sample_weights=sw_tr,
+        spatial_buffer_transects=spatial_buffer_transects,
+        compute_width_residuals=True,
+    )
+    if not cqr_hist.get("fitted", False):
+        return []
+
+    # Fit simple non-ML Empirical_Quantile_Null strictly on historical training slice (t2 <= t_origin)
+    yc_tr = y_c_all[tr_mask]
+    yw_tr = y_w_all[tr_mask]
+    dt_tr = dt_all[tr_mask]
+    dl_tr = yc_tr + 0.5 * yw_tr
+    dr_tr = yc_tr - 0.5 * yw_tr
+    dt_ref_emp = max(1.0, float(np.median(dt_tr)))
+    # Fit quick robust median width model on t2 <= t_origin so bankline CQR centers match production behavior
+    w_hat_model = HistGradientBoostingRegressor(
+        loss="absolute_error",
+        learning_rate=0.06,
+        max_iter=120,
+        max_leaf_nodes=15,
+        min_samples_leaf=min(25, max(2, int(tr_mask.sum()) // 10)),
+        l2_regularization=5.0,
+        early_stopping=False,
+        random_state=42,
+    )
+    plan_lh = compute_analytics_worker_plan(n_tasks=1, n_rows=int(tr_mask.sum()), mode="ml_cv")
+    with scoped_thread_limits(plan_lh.inner_threads):
+        _fit_with_optional_weight(w_hat_model, X_all[tr_mask], yw_tr, sw_tr)
+
+    rows: List[Dict[str, Any]] = []
+    for h_target in horizon_targets:
+        tol = max(0.6, 0.25 * float(h_target))
+        te_m = (np.abs(t1_all - t_origin) <= 0.5) & (np.abs(dt_all - float(h_target)) <= tol)
+        if int(te_m.sum()) < 4:
+            continue
+        X_te = X_all[te_m]
+        yc_te = y_c_all[te_m]
+        yw_te = y_w_all[te_m]
+        dl_te = yc_te + 0.5 * yw_te
+        dr_te = yc_te - 0.5 * yw_te
+        dt_h = float(np.median(dt_all[te_m]))
+
+        q50_te, h68_te, h95_te = _predict_cqr_halfwidths(cqr_hist, X_te, dt_h, floor_68=0.0, floor_95=0.0)
+        # Re-evaluate centerline quantile interval cleanly for Centerline_dC
+        dt_cap = min(dt_h, float(cqr_hist.get("dt_cal_max", dt_h)))
+        h_scale = math.sqrt(dt_h / max(1.0, float(cqr_hist.get("dt_cal_max", dt_h)))) if dt_h > float(cqr_hist.get("dt_cal_max", dt_h)) else 1.0
+        X_ev = X_te.copy()
+        if dt_h > dt_cap:
+            X_ev[:, IDX_DT] = dt_cap
+            X_ev[:, IDX_VEL_C_X_DT] = X_ev[:, IDX_VEL_C] * dt_cap
+        taus = (0.025, 0.16, 0.50, 0.84, 0.975)
+        qm_te = np.sort(np.column_stack([cqr_hist["q_models"][tau].predict(X_ev) for tau in taus]), axis=1)
+        q68_a = float(cqr_hist.get("q68_adj", 0.0))
+        q95_a = float(cqr_hist.get("q95_adj", 0.0))
+        for hb in cqr_hist.get("horizon_bins") or []:
+            if hb["dt_lo"] <= dt_h <= hb["dt_hi"]:
+                q68_a, q95_a = float(hb["q68_adj"]), float(hb["q95_adj"])
+                break
+        else:
+            hbs = cqr_hist.get("horizon_bins") or []
+            if hbs:
+                pick = hbs[0] if dt_h < hbs[0]["dt_lo"] else hbs[-1]
+                q68_a, q95_a = float(pick["q68_adj"]), float(pick["q95_adj"])
+        c_lo68 = qm_te[:, 2] - np.maximum(1.0, 0.5 * (qm_te[:, 3] - qm_te[:, 1]) + q68_a) * h_scale
+        c_hi68 = qm_te[:, 2] + np.maximum(1.0, 0.5 * (qm_te[:, 3] - qm_te[:, 1]) + q68_a) * h_scale
+        c_lo95 = qm_te[:, 2] - np.maximum(2.0, 0.5 * (qm_te[:, 4] - qm_te[:, 0]) + q95_a) * h_scale
+        c_hi95 = qm_te[:, 2] + np.maximum(2.0, 0.5 * (qm_te[:, 4] - qm_te[:, 0]) + q95_a) * h_scale
+
+        with scoped_thread_limits(plan_lh.inner_threads):
+            w_hat_te = w_hat_model.predict(X_te)
+        dl_ctr = q50_te + 0.5 * w_hat_te
+        dr_ctr = q50_te - 0.5 * w_hat_te
+
+        # Match historical horizon bin for Empirical_Quantile_Null; diffusive sqrt(dt) scale beyond max observed
+        hm_tr = np.abs(dt_tr - dt_h) <= tol
+        if int(hm_tr.sum()) >= 8:
+            use_emp = hm_tr
+            emp_scale = 1.0
+        else:
+            use_emp = np.ones(len(dt_tr), dtype=bool)
+            emp_scale = math.sqrt(max(0.25, dt_h / dt_ref_emp))
+        sw_emp = sw_tr[use_emp] if sw_tr is not None else None
+        ec68 = _weighted_conformal_quantile(np.abs(yc_tr[use_emp]), alpha=0.32, weights=sw_emp) * emp_scale
+        ec95 = _weighted_conformal_quantile(np.abs(yc_tr[use_emp]), alpha=0.05, weights=sw_emp) * emp_scale
+        el68 = _weighted_conformal_quantile(np.abs(dl_tr[use_emp]), alpha=0.32, weights=sw_emp) * emp_scale
+        el95 = _weighted_conformal_quantile(np.abs(dl_tr[use_emp]), alpha=0.05, weights=sw_emp) * emp_scale
+        er68 = _weighted_conformal_quantile(np.abs(dr_tr[use_emp]), alpha=0.32, weights=sw_emp) * emp_scale
+        er95 = _weighted_conformal_quantile(np.abs(dr_tr[use_emp]), alpha=0.05, weights=sw_emp) * emp_scale
+
+        h_lbl = f"OOS_h{int(h_target)}yr@{int(round(t_origin))}->{int(round(t_origin + dt_h))}"
+        ones_n = np.ones(len(yc_te), dtype=np.float64)
+        rows.extend([
+            _summarize_pi_metrics("Centerline_dC", CQR_MODEL, h_lbl, yc_te, c_lo68, c_hi68, c_lo95, c_hi95, None),
+            _summarize_pi_metrics("Centerline_dC", EMPIRICAL_QUANTILE_MODEL, h_lbl, yc_te, -ec68 * ones_n, ec68 * ones_n, -ec95 * ones_n, ec95 * ones_n, None),
+            _summarize_pi_metrics("Left_Bank_dL", CQR_MODEL, h_lbl, dl_te, dl_ctr - h68_te, dl_ctr + h68_te, dl_ctr - h95_te, dl_ctr + h95_te, None),
+            _summarize_pi_metrics("Left_Bank_dL", EMPIRICAL_QUANTILE_MODEL, h_lbl, dl_te, -el68 * ones_n, el68 * ones_n, -el95 * ones_n, el95 * ones_n, None),
+            _summarize_pi_metrics("Right_Bank_dR", CQR_MODEL, h_lbl, dr_te, dr_ctr - h68_te, dr_ctr + h68_te, dr_ctr - h95_te, dr_ctr + h95_te, None),
+            _summarize_pi_metrics("Right_Bank_dR", EMPIRICAL_QUANTILE_MODEL, h_lbl, dr_te, -er68 * ones_n, er68 * ones_n, -er95 * ones_n, er95 * ones_n, None),
+        ])
+    return rows
 
 
 def train_and_benchmark(
@@ -2988,20 +3661,39 @@ def train_and_benchmark(
         else:
             raise ValueError(f"Unrecognized or non-fittable production model: {chosen_model_name!r}")
 
-    # Align width-error array to df_samples for bankline variance propagation (full-length array matching valid_cal)
+    # Align raw width-change array to df_samples; CQR fits blocked OOF width residuals (W - W_hat)
     y_w_raw_full = df_samples["y_w"].to_numpy(dtype=np.float32, copy=False)
+    t1_full = df_samples["t1"].to_numpy(dtype=np.float64, copy=False)
+    t2_full = df_samples["t2"].to_numpy(dtype=np.float64, copy=False)
+    dt_full = df_samples["dt"].to_numpy(dtype=np.float64, copy=False)
+    buf_eff = val_summary.get("spatial_buffer_transects", spatial_buffer_transects)
     cqr_state = _fit_cqr_calibrator(
         X_all=X_full,
         y_c_all=y_c_full,
         y_w_err_all=y_w_raw_full,
         tids_all=grp_full,
-        dt_all=df_samples["dt"].to_numpy(dtype=np.float64, copy=False),
-        t1_all=df_samples["t1"].to_numpy(dtype=np.float64, copy=False),
-        t2_all=df_samples["t2"].to_numpy(dtype=np.float64, copy=False),
+        dt_all=dt_full,
+        t1_all=t1_full,
+        t2_all=t2_full,
         sorted_tids=morph_data_res["sorted_tids"],
         sample_weights=sw_full,
-        spatial_buffer_transects=val_summary.get("spatial_buffer_transects", spatial_buffer_transects),
+        spatial_buffer_transects=buf_eff,
+        compute_width_residuals=True,
     )
+    lh_pi_rows = _evaluate_long_horizon_pi_benchmarks(
+        X_all=X_full,
+        y_c_all=y_c_full,
+        y_w_all=y_w_raw_full,
+        tids_all=grp_full,
+        dt_all=dt_full,
+        t1_all=t1_full,
+        t2_all=t2_full,
+        sorted_tids=morph_data_res["sorted_tids"],
+        sample_weights=sw_full,
+        spatial_buffer_transects=buf_eff,
+    )
+    all_pi_rows = list(cqr_state.get("pi_coverage_rows") or []) + lh_pi_rows
+    pi_coverage_df = pd.DataFrame(all_pi_rows) if all_pi_rows else pd.DataFrame()
 
     best_row = df_benchmark.loc[df_benchmark["Model"] == chosen_model_name]
     if best_row.empty:
@@ -3012,6 +3704,23 @@ def train_and_benchmark(
     val_summary["temporal_holdout_skill_score"] = float(best_row["Skill_Score_vs_ZeroChange"].iloc[0])
     val_summary["cqr_empirical_coverage_95"] = cqr_state["coverage_95"]
     val_summary["cqr_empirical_coverage_68"] = cqr_state["coverage_68"]
+    val_summary["cqr_coverage_68_weighted"] = cqr_state.get("coverage_68_weighted", float("nan"))
+    val_summary["cqr_coverage_95_weighted"] = cqr_state.get("coverage_95_weighted", float("nan"))
+    val_summary["cqr_coverage_68_unweighted"] = cqr_state.get("coverage_68_unweighted", float("nan"))
+    val_summary["cqr_coverage_95_unweighted"] = cqr_state.get("coverage_95_unweighted", float("nan"))
+    val_summary["cqr_coverage_68_insample"] = cqr_state.get("coverage_68_insample", float("nan"))
+    val_summary["cqr_coverage_95_insample"] = cqr_state.get("coverage_95_insample", float("nan"))
+    val_summary["cqr_winkler_68"] = cqr_state.get("winkler_68", float("nan"))
+    val_summary["cqr_winkler_95"] = cqr_state.get("winkler_95", float("nan"))
+    val_summary["cqr_bank_metrics"] = cqr_state.get("bank_metrics", {})
+    val_summary["empirical_quantile_baseline"] = cqr_state.get("empirical_quantile_baseline", {})
+    val_summary["cqr_cov_asymmetry_raw"] = cqr_state.get("cov_asymmetry_raw", {})
+    val_summary["cqr_cov_asymmetry_resid"] = cqr_state.get("cov_asymmetry_resid", {})
+    val_summary["cqr_sigma_w_source"] = cqr_state.get("sigma_w_source", "none")
+    val_summary["cqr_strict_cal_dt_max"] = cqr_state.get("strict_cal_dt_max", float("nan"))
+    val_summary["cqr_t_cut_cal"] = cqr_state.get("t_cut_cal", float("nan"))
+    val_summary["cqr_n_overlap_pairs"] = int(cqr_state.get("n_overlap_pairs", 0))
+    val_summary["cqr_temporal_strict_nonoverlap"] = bool(cqr_state.get("temporal_strict_nonoverlap", False))
     val_summary["cqr_n_cal"] = int(cqr_state.get("n_cal", 0))
     val_summary["cqr_weighted"] = bool(cqr_state.get("weighted", False))
     val_summary["cqr_temporal_blocked"] = bool(cqr_state.get("temporal_blocked", False))
@@ -3039,6 +3748,7 @@ def train_and_benchmark(
         "cqr_state": cqr_state,
         "spatial_cv_df": spatial_cv_df,
         "horizon_cv_df": horizon_cv_df,
+        "pi_coverage_df": pi_coverage_df,
         "validation_summary": val_summary,
         "holdout_y_true": [float(v) for v in y_c_test_resid],
         "holdout_y_pred": [float(v) for v in (holdout_c_pred_chosen if holdout_c_pred_chosen is not None else np.zeros_like(y_c_test_resid))],
@@ -3152,6 +3862,9 @@ def forecast_migration(
     include_extended_models: bool = False,
     max_training_pairs_per_transect: Optional[int] = 120,
     max_temporal_folds: Optional[int] = 8,
+    apply_persistence_fallback: bool = True,
+    primary_max_horizon_year: int = 2050,
+    enforce_monotone_envelope: bool = True,
     transects_layer: Optional[str] = None,
     intersects_layer: Optional[str] = None,
     baseline_layer: Optional[str] = None,
@@ -3375,8 +4088,40 @@ def forecast_migration(
     base_rmse = float(fit_res["best_rmse_c"])
     dt_ref = max(1.0, float(recent_yr - prev_yr)) if len(years) > 1 else 4.0
     cqr_state = fit_res["cqr_state"]
+    dt_cal_max_meta = max(1.0, float(cqr_state.get("dt_cal_max", dt_ref)))
+    val_summary_pre = fit_res.get("validation_summary", {})
+    holdout_skill_val = val_summary_pre.get("temporal_holdout_skill_score")
+    holdout_skill_f = float(holdout_skill_val) if (holdout_skill_val is not None and math.isfinite(float(holdout_skill_val))) else float("nan")
+    st_skill_mean_val = val_summary_pre.get("spatiotemporal_block_cv_rmse_c_skill")
+    st_skill_med_val = val_summary_pre.get("spatiotemporal_block_cv_rmse_c_skill_median")
+    st_skill_mean_f = float(st_skill_mean_val) if (st_skill_mean_val is not None and math.isfinite(float(st_skill_mean_val))) else float("nan")
+    st_skill_med_f = float(st_skill_med_val) if (st_skill_med_val is not None and math.isfinite(float(st_skill_med_val))) else float("nan")
+    persistence_fallback_applied = False
+    persistence_fallback_reason: Optional[str] = None
+    effective_forecast_model = canonical_model
+    fallback_triggers: List[str] = []
+    if math.isfinite(holdout_skill_f) and holdout_skill_f <= 0.0:
+        fallback_triggers.append(f"holdout Skill_Score_vs_ZeroChange={holdout_skill_f:.4f} <= 0")
+    if math.isfinite(st_skill_mean_f) and st_skill_mean_f <= 0.0:
+        fallback_triggers.append(f"ST-Block CV mean skill={st_skill_mean_f:.4f} <= 0")
+    if math.isfinite(st_skill_med_f) and st_skill_med_f <= 0.0:
+        fallback_triggers.append(f"ST-Block CV median skill={st_skill_med_f:.4f} <= 0")
+    if apply_persistence_fallback and canonical_model not in BASELINE_MODEL_SET and fallback_triggers:
+        persistence_fallback_applied = True
+        effective_forecast_model = ZERO_CHANGE_MODEL
+        persistence_fallback_reason = (
+            f"Requested model {canonical_model!r} triggered Zero-Change Persistence fallback ("
+            + "; ".join(fallback_triggers)
+            + "); reverting point predictions to Zero-Change Persistence while retaining calibrated uncertainty corridors."
+        )
+        logger.warning(persistence_fallback_reason)
+
     c_curr_safe = np.nan_to_num(c_curr_arr, nan=0.0, posinf=0.0, neginf=0.0)
     w_curr_safe = np.maximum(w_floor_use, np.nan_to_num(w_curr_arr, nan=w_floor, posinf=w_floor, neginf=w_floor))
+    prev_h68_arr: Optional[np.ndarray] = None
+    prev_h95_arr: Optional[np.ndarray] = None
+    primary_horizons: List[int] = []
+    exploratory_horizons: List[int] = []
 
     for fut_yr in horizons:
         dt_fut = float(fut_yr - recent_yr)
@@ -3399,7 +4144,7 @@ def forecast_migration(
                 kf_w_arr[i] = max(wf_i, wp)
                 kf_std_arr[i] = c_std
 
-        if canonical_model == ZERO_CHANGE_MODEL:
+        if persistence_fallback_applied or canonical_model == ZERO_CHANGE_MODEL:
             c_future, w_future = c_curr_safe.copy(), w_curr_safe.copy()
         elif canonical_model == VEL_EXTRAP_MODEL:
             c_future = c_curr_safe + v_curr_arr * dt_fut
@@ -3443,22 +4188,34 @@ def forecast_migration(
         diffusive_rmse = max(1.0, base_rmse if math.isfinite(base_rmse) else 10.0) * math.sqrt(max(0.25, dt_fut / dt_ref))
         if u_method == "cqr":
             _, h68_arr, h95_arr = _predict_cqr_halfwidths(cqr_state, X_arr, dt_fut, floor_68_use, floor_95_use)
-            rmse_h = float(np.sqrt(np.mean(h68_arr ** 2)))
-            buf_68 = float(np.mean(h68_arr))
-            buf_dist = float(np.mean(h95_arr))
         elif u_method == "ekf_hybrid":
             kf_scale = max(0.5, base_rmse / max(1.0, float(np.mean(kf_std_arr)))) if (math.isfinite(base_rmse) and base_rmse > 0) else 1.0
             h68_arr = np.maximum(floor_68_use, kf_std_arr * min(2.0, kf_scale))
             h95_arr = np.maximum(floor_95_use, 1.96 * h68_arr)
-            rmse_h = float(np.sqrt(np.mean(h68_arr ** 2)))
-            buf_68 = float(np.mean(h68_arr))
-            buf_dist = float(np.mean(h95_arr))
         else:
             rmse_h = diffusive_rmse
             h68_arr = np.broadcast_to(np.maximum(floor_68_use, 1.0 * rmse_h), (n_transects,)).astype(np.float64, copy=True)
             h95_arr = np.broadcast_to(np.maximum(floor_95_use, 1.96 * rmse_h), (n_transects,)).astype(np.float64, copy=True)
-            buf_68 = float(np.mean(h68_arr))
-            buf_dist = float(np.mean(h95_arr))
+
+        # Enforce cumulative non-decreasing uncertainty envelope across ordered ascending horizons
+        if enforce_monotone_envelope:
+            if prev_h68_arr is not None:
+                h68_arr = np.maximum(prev_h68_arr, h68_arr)
+            if prev_h95_arr is not None:
+                h95_arr = np.maximum(prev_h95_arr, np.maximum(h68_arr * 1.25, h95_arr))
+            prev_h68_arr = h68_arr.copy()
+            prev_h95_arr = h95_arr.copy()
+
+        rmse_h = float(np.sqrt(np.mean(h68_arr ** 2)))
+        buf_68 = float(np.mean(h68_arr))
+        buf_dist = float(np.mean(h95_arr))
+
+        if int(fut_yr) <= int(primary_max_horizon_year):
+            horizon_tier = "Observed_Span_Indicative" if dt_fut <= dt_cal_max_meta else "Primary_Extrapolated"
+            primary_horizons.append(int(fut_yr))
+        else:
+            horizon_tier = "Exploratory_Speculative"
+            exploratory_horizons.append(int(fut_yr))
 
         poly_geom = _extract_valid_polygon(Polygon(pts_lb + pts_rb[::-1])) if len(pts_lb) >= 2 else Polygon()
         corr_geom = _assemble_anisotropic_corridor(t_data, sorted_tids, c_future, w_future, h95_arr, poly_geom)
@@ -3477,6 +4234,7 @@ def forecast_migration(
             "buf_dist": buf_dist,
             "h68_arr": h68_arr,
             "h95_arr": h95_arr,
+            "horizon_tier": horizon_tier,
         }
         horizon_rows.append({
             "Year": int(fut_yr),
@@ -3486,11 +4244,15 @@ def forecast_migration(
             "Mean_Shift_m": round(float(np.mean(shift)), 2),
             "Max_Shift_m": round(float(np.max(shift)), 2),
             "Chan_Area_sqkm": round(float(poly_geom.area) / 1e6, 2),
+            "RMS_h68_m": round(rmse_h, 1),
             "RMSE_m": round(rmse_h, 1),
             "Buf_68_m": round(buf_68, 1),
             "Buf_95_m": round(buf_dist, 1),
             "Corr_Area_sqkm": round(float(corr_geom.area) / 1e6, 2),
             "Uncertainty_Method": u_method.upper(),
+            "Horizon_Tier": horizon_tier,
+            "Persistence_Fallback_Applied": bool(persistence_fallback_applied),
+            "Holdout_Skill_Score": round(holdout_skill_f, 4) if math.isfinite(holdout_skill_f) else float("nan"),
         })
 
     horizon_summary_df = pd.DataFrame(horizon_rows)
@@ -3593,10 +4355,34 @@ def forecast_migration(
     val_summary = fit_res.get("validation_summary", {})
     model_metadata: Dict[str, Any] = {
         "chosen_model_name": model_family,
-        "effective_model_name": canonical_model,
+        "requested_model_name": canonical_model,
+        "effective_model_name": effective_forecast_model,
+        "persistence_fallback_applied": bool(persistence_fallback_applied),
+        "persistence_fallback_reason": persistence_fallback_reason,
         "recent_year": float(recent_yr),
         "horizons": horizons,
+        "primary_max_horizon_year": int(primary_max_horizon_year),
+        "primary_horizons": primary_horizons,
+        "exploratory_horizons": exploratory_horizons,
+        "monotone_envelope_enforced": bool(enforce_monotone_envelope),
         "uncertainty_method": u_method,
+        "cqr_sigma_w_pooled_m": round(float(cqr_state.get("sigma_w_cal", 0.0)), 2),
+        "cqr_sigma_w_source": cqr_state.get("sigma_w_source", "none"),
+        "cqr_horizon_bins": cqr_state.get("horizon_bins", []),
+        "cqr_eq6_formula": (
+            "h_p = max(floor_p, sqrt((max(c_floor, 0.5*(q_hi - q_lo) + q_adj_p) * horizon_scale)^2 "
+            "+ (0.5 * z_p * sigma_w_resid_bin * horizon_scale)^2)), h95 >= 1.25 * h68"
+        ),
+        "cov_asymmetry_raw": cqr_state.get("cov_asymmetry_raw", {}),
+        "cov_asymmetry_resid": cqr_state.get("cov_asymmetry_resid", {}),
+        "empirical_quantile_baseline": cqr_state.get("empirical_quantile_baseline", {}),
+        "holdout_vs_cqr_note": (
+            "horizon_summary_df.RMS_h68_m (and backward-compatible alias RMSE_m) is the RMS "
+            "of bankline 68% PI half-widths (sqrt(mean(h68^2)), combining quantile half-width "
+            "0.5*(q84-q16), conformal residual adjustment q68_adj, and horizon-binned "
+            "0.5*sigma_w_resid across strictly non-overlapping blocked OOF years), NOT the "
+            "single-year latest holdout centerline RMSE."
+        ),
         "sample_weight_mode": sample_weight_mode,
         "strict_causal_features": bool(strict_causal_features),
         "use_log_width": bool(use_log_width),
@@ -3620,13 +4406,15 @@ def forecast_migration(
         out_figures_dir, out_metrics_table, out_forecast_banklines, out_hazard_corridor
     )
     diag_written: Optional[str] = None
+    pi_coverage_df = fit_res.get("pi_coverage_df", pd.DataFrame())
     if diag_path_target:
         diag_payload = {
-            "schema_version": "1.0",
+            "schema_version": "1.1",
             "benchmark_df": df_benchmark,
             "horizon_summary_df": horizon_summary_df,
             "cv_df": spatial_cv_df,
             "horizon_cv_df": horizon_cv_df,
+            "pi_coverage_df": pi_coverage_df,
             "train_scores": list(fit_res.get("train_scores") or []),
             "val_scores": list(fit_res.get("val_scores") or []),
             "feature_importances": fit_res.get("feature_importance_df", pd.DataFrame()),
@@ -3670,6 +4458,7 @@ def forecast_migration(
         holdout_y_pred=list(fit_res.get("holdout_y_pred") or []),
         holdout_tids=list(fit_res.get("holdout_tids") or []),
         feature_importance_df=fit_res.get("feature_importance_df", pd.DataFrame()),
+        pi_coverage_df=pi_coverage_df,
     )
 
     if out_figures_dir:

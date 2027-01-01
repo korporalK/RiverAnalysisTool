@@ -1,0 +1,277 @@
+\begin{thebibliography}{31}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Allen and Pavelsky(2018)]{allen2018grwl}
+George~H. Allen and Tamlin~M. Pavelsky.
+\newblock Global extent of rivers and streams.
+\newblock \emph{Science}, 361\penalty0 (6402):\penalty0 585--588, 2018.
+\newblock \doi{10.1126/science.aat0636}.
+
+\bibitem[Altenau et~al.(2021)Altenau, Pavelsky, Durand, Yang, Frasson, and
+  Bendezu]{altenau2021sword}
+Elizabeth~H. Altenau, Tamlin~M. Pavelsky, Michael~T. Durand, Xiao Yang, Renato
+  Prata de~Moraes Frasson, and Liam Bendezu.
+\newblock The {Surface Water and Ocean Topography} ({SWOT}) mission river
+  database ({SWORD}): A global river network for satellite data products.
+\newblock \emph{Water Resources Research}, 57\penalty0 (7):\penalty0
+  e2021WR030054, 2021.
+\newblock \doi{10.1029/2021wr030054}.
+
+\bibitem[Boothroyd et~al.(2021)Boothroyd, Williams, Hoey, Barrett, and
+  Prasojo]{boothroyd2021gee}
+Richard~J. Boothroyd, Richard~D. Williams, Trevor~B. Hoey, Brian Barrett, and
+  Octria~A. Prasojo.
+\newblock Applications of {Google Earth Engine} in fluvial geomorphology for
+  detecting river channel change.
+\newblock \emph{WIREs Water}, 8\penalty0 (1):\penalty0 e21496, 2021.
+\newblock \doi{10.1002/wat2.1496}.
+
+\bibitem[Claverie et~al.(2018)Claverie, Ju, Masek, Dungan, Vermote, Roger,
+  Skakun, and Justice]{claverie2018hls}
+Martin Claverie, Junchang Ju, Jeffrey~G. Masek, Jennifer~L. Dungan, Eric~F.
+  Vermote, Jean-Claude Roger, Sergii~V. Skakun, and Christopher Justice.
+\newblock The {Harmonized Landsat and Sentinel-2} surface reflectance data set.
+\newblock \emph{Remote Sensing of Environment}, 219:\penalty0 145--161, 2018.
+\newblock \doi{10.1016/j.rse.2018.09.002}.
+
+\bibitem[Donovan et~al.(2019)Donovan, Belmont, Notebaert, Coombs, Larson, and
+  Souffront]{donovan2019uncertainty}
+Mitchell Donovan, Patrick Belmont, Bastiaan Notebaert, Tyrel Coombs, Phillip
+  Larson, and Michael Souffront.
+\newblock Accounting for uncertainty in remotely-sensed measurements of river
+  planform change.
+\newblock \emph{Earth-Science Reviews}, 193:\penalty0 220--236, 2019.
+\newblock \doi{10.1016/j.earscirev.2019.04.009}.
+
+\bibitem[Drusch et~al.(2012)Drusch, Del~Bello, Carlier, Colin, Fernandez,
+  Gascon, Hoersch, Isola, Laberinti, Martimort, Meygret, Spoto, Sy, Marchese,
+  and Bargellini]{drusch2012sentinel2}
+M.~Drusch, U.~Del~Bello, S.~Carlier, O.~Colin, V.~Fernandez, F.~Gascon,
+  B.~Hoersch, C.~Isola, P.~Laberinti, P.~Martimort, A.~Meygret, F.~Spoto,
+  O.~Sy, F.~Marchese, and P.~Bargellini.
+\newblock {{Sentinel}-2}: {ESA}'s optical high-resolution mission for {GMES}
+  operational services.
+\newblock \emph{Remote Sensing of Environment}, 120:\penalty0 25--36, 2012.
+\newblock \doi{10.1016/j.rse.2011.11.026}.
+
+\bibitem[Feyisa et~al.(2014)Feyisa, Meilby, Fensholt, and
+  Proud]{feyisa2014awei}
+Gudina~L. Feyisa, Henrik Meilby, Rasmus Fensholt, and Simon~R. Proud.
+\newblock {Automated Water Extraction Index}: A new technique for surface water
+  mapping using {Landsat} imagery.
+\newblock \emph{Remote Sensing of Environment}, 140:\penalty0 23--35, 2014.
+\newblock \doi{10.1016/j.rse.2013.08.029}.
+
+\bibitem[Hawker et~al.(2022)Hawker, Uhe, Paulo, Sosa, Savage, Sampson, and
+  Neal]{hawker2022fabdem}
+Laurence Hawker, Peter Uhe, Luntadila Paulo, Jeison Sosa, James Savage,
+  Christopher Sampson, and Jeffrey Neal.
+\newblock A 30 m global map of elevation with forests and buildings removed.
+\newblock \emph{Environmental Research Letters}, 17\penalty0 (2):\penalty0
+  024016, 2022.
+\newblock \doi{10.1088/1748-9326/ac4d4f}.
+
+\bibitem[Langhorst and Pavelsky(2023)]{langhorst2023erosion}
+Theodore Langhorst and Tamlin Pavelsky.
+\newblock Global observations of riverbank erosion and accretion from {Landsat}
+  imagery.
+\newblock \emph{Journal of Geophysical Research: Earth Surface}, 128\penalty0
+  (2):\penalty0 e2022JF006774, 2023.
+\newblock \doi{10.1029/2022jf006774}.
+
+\bibitem[Leopold et~al.(1964)Leopold, Wolman, and Miller]{leopold1964fluvial}
+Luna~B. Leopold, M.~Gordon Wolman, and John~P. Miller.
+\newblock \emph{Fluvial Processes in Geomorphology}.
+\newblock W. H. Freeman, San Francisco, CA, 1964.
+\newblock Dover reprint ISBN 0-486-68588-8.
+
+\bibitem[McFeeters(1996)]{mcfeeters1996ndwi}
+S.~K. McFeeters.
+\newblock The use of the {Normalized Difference Water Index (NDWI)} in the
+  delineation of open water features.
+\newblock \emph{International Journal of Remote Sensing}, 17\penalty0
+  (7):\penalty0 1425--1432, 1996.
+\newblock \doi{10.1080/01431169608948714}.
+
+\bibitem[Monegaglia et~al.(2018)Monegaglia, Zolezzi, G{\"u}neralp, Henshaw, and
+  Tubino]{monegaglia2018pyris}
+Federico Monegaglia, Guido Zolezzi, Inci G{\"u}neralp, Alexander~J. Henshaw,
+  and Marco Tubino.
+\newblock Automated extraction of meandering river morphodynamics from
+  multitemporal remotely sensed data.
+\newblock \emph{Environmental Modelling \& Software}, 105:\penalty0 171--186,
+  2018.
+\newblock \doi{10.1016/j.envsoft.2018.03.028}.
+
+\bibitem[Mueller et~al.(2013)Mueller, Wagner, Rehmel, Oberg, and
+  Rainville]{mueller2013adcp}
+David~S. Mueller, Chad~R. Wagner, Michael~S. Rehmel, Kevin~A. Oberg, and
+  Francois Rainville.
+\newblock Measuring discharge with acoustic {Doppler} current profilers from a
+  moving boat.
+\newblock Techniques and Methods 3-A22, U.S. Geological Survey, 2013.
+
+\bibitem[Nash and Sutcliffe(1970)]{nash1970river}
+J.E. Nash and J.V. Sutcliffe.
+\newblock River flow forecasting through conceptual models {Part I} --- {A}
+  discussion of principles.
+\newblock \emph{Journal of Hydrology}, 10\penalty0 (3):\penalty0 282--290,
+  1970.
+\newblock \doi{10.1016/0022-1694(70)90255-6}.
+
+\bibitem[Nobre et~al.(2011)Nobre, Cuartas, Hodnett, and
+  Renn{\'o}]{nobre2011hand}
+A.~D. Nobre, L.~A. Cuartas, M.~Hodnett, and C.~D. Renn{\'o}.
+\newblock {Height Above the Nearest Drainage} --- a hydrologically relevant new
+  terrain model.
+\newblock \emph{Journal of Hydrology}, 404\penalty0 (1--2):\penalty0 13--29,
+  2011.
+\newblock \doi{10.1016/j.jhydrol.2011.03.051}.
+
+\bibitem[Otsu(1979)]{otsu1979threshold}
+Nobuyuki Otsu.
+\newblock A threshold selection method from gray-level histograms.
+\newblock \emph{IEEE Transactions on Systems, Man, and Cybernetics}, 9\penalty0
+  (1):\penalty0 62--66, 1979.
+\newblock \doi{10.1109/tsmc.1979.4310076}.
+
+\bibitem[Pavelsky and Smith(2008)]{pavelsky2008rivwidth}
+Tamlin~M. Pavelsky and Laurence~C. Smith.
+\newblock {RivWidth}: A software tool for the calculation of river widths from
+  remotely sensed imagery.
+\newblock \emph{IEEE Geoscience and Remote Sensing Letters}, 5\penalty0
+  (1):\penalty0 70--73, 2008.
+\newblock \doi{10.1109/lgrs.2007.908305}.
+
+\bibitem[Pekel et~al.(2016)Pekel, Cottam, Gorelick, and Belward]{pekel2016gsw}
+Jean-Fran{\c{c}}ois Pekel, Andrew Cottam, Noel Gorelick, and Alan~S. Belward.
+\newblock High-resolution mapping of global surface water and its long-term
+  changes.
+\newblock \emph{Nature}, 540\penalty0 (7633):\penalty0 418--422, 2016.
+\newblock \doi{10.1038/nature20584}.
+
+\bibitem[Renn{\'o} et~al.(2008)Renn{\'o}, Nobre, Cuartas, Soares, Hodnett,
+  Tomasella, and Waterloo]{renno2008hand}
+Camilo~Daleles Renn{\'o}, Antonio~Donato Nobre, Luz~Adriana Cuartas,
+  Jo{\~a}o~Vianei Soares, Martin~G. Hodnett, Javier Tomasella, and Maarten~J.
+  Waterloo.
+\newblock {HAND}, a new terrain descriptor using {SRTM-DEM}: Mapping
+  terra-firme rainforest environments in {Amazonia}.
+\newblock \emph{Remote Sensing of Environment}, 112\penalty0 (9):\penalty0
+  3469--3481, 2008.
+\newblock \doi{10.1016/j.rse.2008.03.018}.
+
+\bibitem[Rowland et~al.(2016)Rowland, Shelef, Pope, Muss, Gangodagamage,
+  Brumby, and Wilson]{rowland2016scream}
+Joel~C. Rowland, Eitan Shelef, Paul~A. Pope, Jordan Muss, Chandana
+  Gangodagamage, Steven~P. Brumby, and Cathy~J. Wilson.
+\newblock A morphology independent methodology for quantifying planview river
+  change and characteristics from remotely sensed imagery.
+\newblock \emph{Remote Sensing of Environment}, 184:\penalty0 212--228, 2016.
+\newblock \doi{10.1016/j.rse.2016.07.005}.
+
+\bibitem[Schwenk and Hariharan(2021)]{schwenk2021rivgraph}
+Jon Schwenk and Jayaram Hariharan.
+\newblock {RivGraph}: Automatic extraction and analysis of river and delta
+  channel network topology.
+\newblock \emph{Journal of Open Source Software}, 6\penalty0 (59):\penalty0
+  2952, 2021.
+\newblock \doi{10.21105/joss.02952}.
+
+\bibitem[Schwenk et~al.(2017)Schwenk, Khandelwal, Fratkin, Kumar, and
+  Foufoula-Georgiou]{schwenk2017rivmap}
+Jon Schwenk, Ankush Khandelwal, Mulu Fratkin, Vipin Kumar, and Efi
+  Foufoula-Georgiou.
+\newblock High spatiotemporal resolution of river planform dynamics from
+  {Landsat}: The {RivMAP} toolbox and results from the {Ucayali River}.
+\newblock \emph{Earth and Space Science}, 4\penalty0 (2):\penalty0 46--75,
+  2017.
+\newblock \doi{10.1002/2016ea000196}.
+
+\bibitem[Schwenk et~al.(2020)Schwenk, Piliouras, and
+  Rowland]{schwenk2020rivgraph}
+Jon Schwenk, Anastasia Piliouras, and Joel~C. Rowland.
+\newblock Determining flow directions in river channel networks using planform
+  morphology and topology.
+\newblock \emph{Earth Surface Dynamics}, 8\penalty0 (1):\penalty0 87--102,
+  2020.
+\newblock \doi{10.5194/esurf-8-87-2020}.
+
+\bibitem[Turnipseed and Sauer(2010)]{turnipseed2010usgs}
+D.~Phil Turnipseed and Vernon~B. Sauer.
+\newblock Discharge measurements at gaging stations.
+\newblock Techniques and Methods 3-A8, U.S. Geological Survey, 2010.
+
+\bibitem[Vos et~al.(2019)Vos, Splinter, Harley, Simmons, and
+  Turner]{vos2019coastsat}
+Kilian Vos, Kristen~D. Splinter, Mitchell~D. Harley, Joshua~A. Simmons, and
+  Ian~L. Turner.
+\newblock {CoastSat}: A {Google Earth Engine}-enabled {Python} toolkit to
+  extract shorelines from publicly available satellite imagery.
+\newblock \emph{Environmental Modelling \& Software}, 122:\penalty0 104528,
+  2019.
+\newblock \doi{10.1016/j.envsoft.2019.104528}.
+
+\bibitem[Williams(1978)]{williams1978bankfull}
+Garnett~P. Williams.
+\newblock Bank-full discharge of rivers.
+\newblock \emph{Water Resources Research}, 14\penalty0 (6):\penalty0
+  1141--1154, 1978.
+\newblock \doi{10.1029/wr014i006p01141}.
+
+\bibitem[Wulder et~al.(2022)Wulder, Roy, Radeloff, Loveland, Anderson, Johnson,
+  Healey, Zhu, Scambos, Pahlevan, Hansen, Gorelick, Crawford, Masek,
+  Hermosilla, White, Belward, Schaaf, Woodcock, Huntington, Lymburner, Hostert,
+  Gao, Lyapustin, Pekel, Strobl, and Cook]{wulder2022landsat}
+Michael~A. Wulder, David~P. Roy, Volker~C. Radeloff, Thomas~R. Loveland,
+  Martha~C. Anderson, David~M. Johnson, Sean Healey, Zhe Zhu, Theodore~A.
+  Scambos, Nima Pahlevan, Matthew Hansen, Noel Gorelick, Christopher~J.
+  Crawford, Jeffrey~G. Masek, Txomin Hermosilla, Joanne~C. White, Alan~S.
+  Belward, Crystal Schaaf, Curtis~E. Woodcock, Justin~L. Huntington, Leo
+  Lymburner, Patrick Hostert, Feng Gao, Alexei Lyapustin, Jean-Francois Pekel,
+  Peter Strobl, and Bruce~D. Cook.
+\newblock Fifty years of {Landsat} science and impacts.
+\newblock \emph{Remote Sensing of Environment}, 280:\penalty0 113195, 2022.
+\newblock \doi{10.1016/j.rse.2022.113195}.
+
+\bibitem[Xu(2006)]{xu2006mndwi}
+Hanqiu Xu.
+\newblock Modification of normalised difference water index ({NDWI}) to enhance
+  open water features in remotely sensed imagery.
+\newblock \emph{International Journal of Remote Sensing}, 27\penalty0
+  (14):\penalty0 3025--3033, 2006.
+\newblock \doi{10.1080/01431160600589179}.
+
+\bibitem[Yamazaki et~al.(2014)Yamazaki, O'Loughlin, Trigg, Miller, Pavelsky,
+  and Bates]{yamazaki2014gwdlr}
+Dai Yamazaki, Fiachra O'Loughlin, Mark~A. Trigg, Zachary~F. Miller, Tamlin~M.
+  Pavelsky, and Paul~D. Bates.
+\newblock Development of the {Global Width Database for Large Rivers}.
+\newblock \emph{Water Resources Research}, 50\penalty0 (4):\penalty0
+  3467--3480, 2014.
+\newblock \doi{10.1002/2013wr014664}.
+
+\bibitem[Yamazaki et~al.(2019)Yamazaki, Ikeshima, Sosa, Bates, Allen, and
+  Pavelsky]{yamazaki2019merithydro}
+Dai Yamazaki, Daiki Ikeshima, Jeison Sosa, Paul~D. Bates, George~H. Allen, and
+  Tamlin~M. Pavelsky.
+\newblock {MERIT Hydro}: A high-resolution global hydrography map based on
+  latest topography dataset.
+\newblock \emph{Water Resources Research}, 55\penalty0 (6):\penalty0
+  5053--5073, 2019.
+\newblock \doi{10.1029/2019wr024873}.
+
+\bibitem[Yang et~al.(2020)Yang, Pavelsky, Allen, and
+  Donchyts]{yang2020rivwidthcloud}
+Xiao Yang, Tamlin~M. Pavelsky, George~H. Allen, and Gennadii Donchyts.
+\newblock {{RivWidth}Cloud}: An automated {Google Earth Engine} algorithm for
+  river width extraction from remotely sensed imagery.
+\newblock \emph{IEEE Geoscience and Remote Sensing Letters}, 17\penalty0
+  (2):\penalty0 217--221, 2020.
+\newblock \doi{10.1109/lgrs.2019.2920225}.
+
+\end{thebibliography}

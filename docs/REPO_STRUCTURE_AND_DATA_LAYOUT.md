@@ -20,33 +20,40 @@ RiverAnalysisTool/
 ├── .gitignore                              # Exclusions for local .gdb/.tif/.aprx/.lyrx, caches & secrets
 │
 ├── toolbox/                                # ArcGIS Pro Python Toolbox bundle (add from Catalog -> Add Toolbox)
-│   ├── RiverAnalysisTools.pyt              # Master ArcGIS Pro Python Toolbox (3 Parts / 7 Tools: 1.1, 2.1-2.4, 3.1-3.2)
+│   ├── RiverAnalysisTools.pyt              # Master ArcGIS Pro Python Toolbox (3 Parts / 8 Tools: 1.1, 2.1-2.5, 3.1-3.2)
 │   ├── RiverAnalysisTools.pyt.xml          # Master toolbox help XML
-│   └── RiverAnalysisTools.<Tool>.pyt.xml   # 7 synchronized per-tool XMLs
+│   └── RiverAnalysisTools.<Tool>.pyt.xml   # 8 synchronized per-tool XMLs
 │
 ├── src/
-│   └── river_analysis/                     # Zero-ArcPy open-source Python library (18 modules)
-│       ├── __init__.py                     # Top-level API re-exports
-│       ├── __main__.py / cli.py            # Click CLI (`river-analysis`, Part 1 extract -> Part 3 summarize)
+│   └── river_analysis/                     # Zero-ArcPy open-source Python library (24 modules)
+│       ├── __init__.py                     # Top-level API re-exports & dynamic version from pyproject.toml
+│       ├── __main__.py / cli.py            # Click CLI (`river-analysis`, 11 commands: extract -> anomalies, doctor)
 │       ├── config.py                       # Declarative YAML schema & validator (`RiverConfig`)
 │       ├── credentials.py                  # Sentinel-2/Landsat credential resolver & secret redaction
-│       ├── crs.py                          # Dynamic UTM zone transformer & DEM flow-direction check
-│       ├── io.py                           # Open-source GDAL/OGR + Shapely I/O (.gpkg, .gdb, .shp, .geojson)
+│       ├── crs.py                          # Dynamic UTM / `corridor_tmerc` transformer & local `Scale_Correction_k`
+│       ├── io.py                           # Open-source GDAL/OGR + Shapely I/O (.gpkg, .gdb, .shp, .geojson, etc.)
+│       ├── _logging.py                     # Structured logging & `river-analysis doctor` pre-flight diagnostics
+│       ├── _resources.py                   # Adaptive memory budget & closed-loop AIMD provider controller
+│       ├── _orchestrator.py                # Two-stage pipelined STAC + vector corridor orchestrator
 │       ├── _tiling.py                      # Pure geometric guide-polyline corridor tiling
-│       ├── _stac_ingest.py                 # Sentinel-2 STAC, Landsat void-infill & Stage 3 Otsu hysteresis
+│       ├── _stac_ingest.py                 # Sentinel-2 STAC, Landsat void-infill, `exclude_months` & Otsu consensus
 │       ├── _terrain.py                     # Optional Copernicus GLO-30 DEM fetch, valley confinement & HAND relief
+│       ├── _auto_calibrate.py              # Geomorphic regime auto-calibration
 │       ├── _polygon_engine.py              # Pure-Python 9-step polygon-first vector topology engine
 │       ├── extraction.py                   # Tool 1.1: Polygons, Left/Right banks & centerlines (nogee_stac/m2m/local)
 │       ├── change.py                       # Tools 2.1 & 2.2: PAEK smoothing, non-crossing transects, migration rates & custom periods
-│       ├── morphometrics.py                # Tool 2.3: 29 morphodynamic & kinematic fields
-│       ├── dynamics.py                     # Tool 2.4: Fluvial regime, stability hazard & mechanism classifier
-│       ├── forecasting.py                  # Tool 3.1: 6-model hindcast, coupled C+/-W/2 horizons & `strict_causal_features`
-│       ├── reporting.py                    # Tool 3.2: Dynamic 5 summary tables & 8 300-DPI PNG plots
+│       ├── morphometrics.py                # Tool 2.3: Scale-invariant morphodynamics (`Normal_Wetted_Width_m`, `Rc/W`)
+│       ├── dynamics.py                     # Tool 2.4: Physical-LoD fluvial regime & stability hazard classifier
+│       ├── planform.py                     # Tool 2.5: Polygon-first planform budgets, effective width, braiding & sensor-pair `LoD_m`
+│       ├── anomalies.py                    # QA flags, Mann-Kendall/Sen trends, Getis-Ord `Gi*` (BH-FDR) & POI detection
+│       ├── forecasting.py                  # Tool 3.1: 8 base + 2 extended models, monotonic CQR, Zero-Change fallback & Horizon_Tier
+│       ├── reporting.py                    # Tool 3.2: 5 summary tables, 8 300-DPI PNG plots & `forecast_diagnostics.json`
 │       └── pipeline.py                     # End-to-end `RiverPipeline` facade
 │
-├── scripts/                                # User helpers at root + organized runtime/pipeline/dev subpackages
+├── scripts/                                # User helpers at root + organized runtime/pipeline/paper/dev subpackages
 │   ├── setup_env.bat / setup_environment.py # One-click ArcGIS Pro environment setup helpers
-│   ├── run_toolbox_cli.py                  # Dual-mode CLI exposing all 7 ArcGIS Pro tools (1.1..3.2)
+│   ├── install_data_pack.py                # Auto-install & relink downloaded Google Drive Results Packs
+│   ├── run_toolbox_cli.py                  # Dual-mode CLI exposing all 8 ArcGIS Pro tools (1.1..3.2)
 │   ├── api_credentials.json.example        # Tracked template (copy outside git; never commit secrets)
 │   ├── arcpy_engines/                      # ArcGIS Pro tool fallback engines, ArcPy shim & CRS/corridor utilities
 │   │   ├── utils_config.py / utils_crs.py / utils_corridor.py / utils_arcpy_shim.py
@@ -54,13 +61,16 @@ RiverAnalysisTool/
 │   │   ├── BanklineMorphometrics.py / ChannelDynamicsCalculator.py / RiverMigrationForecaster.py
 │   │   ├── RiverSummaryStatistics.py / ModelInsightPlotter.py / TopographicConstraint.py
 │   │   └── DEMManager.py / satellite_downloader.py
-│   ├── pipelines/                          # Standalone multi-reach & 9-step extraction/splicing runners
+│   ├── pipelines/                          # Standalone multi-reach & 9-step extraction/splicing/analytics runners
+│   │   ├── run_brahmaputra_4reach_analytics.py # Zero-ArcPy 4-reach (R1-R4) 1996-2025 Tools 2.1-3.2 + anomalies runner
 │   │   ├── run_nogee_corridor.py / run_corridor_tile_extraction.py / extract_corridor_full_9step.py
 │   │   ├── join_full_corridor_banklines.py / export_intermediate_layers.py
 │   │   ├── validate_global_banklines_qa.py / validate_banklines.py
 │   │   └── nogee_pipeline/                 # Modular Stage 1-4 scripts (`stage01`..`stage04`, `run_nogee_pipeline.py`)
+│   ├── paper/                              # Reproducible publication figure scripts
+│   │   └── fig_style.py                    # Unified color palette, typography & symbology across both articles
 │   └── dev/                                # Contributor build, docs, metadata sync, packaging & test scripts
-│       ├── update_toolbox_metadata.py      # Synchronizes all 8 `.pyt.xml` help files in `toolbox/`
+│       ├── update_toolbox_metadata.py      # Synchronizes all 9 `.pyt.xml` help files in `toolbox/`
 │       ├── build_docs_site.py / package_release.py / run_tests.py
 │       └── maintenance/                    # `organize_local_assets.ps1`, chart & benchmark generators
 │
@@ -87,12 +97,20 @@ RiverAnalysisTool/
 │
 ├── tests/                                  # Unified automated test root (`pytest`)
 │   ├── test_pylib_zero_arcpy.py            # AST zero-ArcPy, credentials & GPKG/GDB end-to-end tests
-│   ├── test_toolbox_metadata_and_validation.py # 7-tool XML parity, GPStringHidden & CLI validation
+│   ├── test_toolbox_metadata_and_validation.py # 8-tool XML parity, GPStringHidden & CLI validation
+│   ├── test_docs_site_build.py             # Docs site build, links, a11y, icons & jargon guard tests
+│   ├── test_audit_remediation_fixes.py     # Regression tests for CQR monotonicity, LoD_m, reach_prefix & version SSoT
+│   ├── test_planform_budgets.py / test_anomalies_and_reporting.py # Tool 2.5 & anomaly/POI tests
 │   ├── test_pylib_vs_toolbox_parity.py     # Head-to-head pure `river_analysis` (.gpkg) vs `.pyt` (.gdb) parity
 │   ├── test_international_rivers_9step.py  # Yangtze (`688540c` + Gezhouba weld) & Ucayali 9-step QA
 │   ├── test_brahmaputra_static_datum.py / test_dual_track_9step.py / test_phase6_phase7_extractions.py
 │   ├── test_nogee_pipeline.py / test_utils_config.py / test_utils_crs.py / test_benchmark_parity.py
 │   └── toolbox_legacy/                     # Legacy ArcGIS toolbox unit & sensitivity test suites
+│
+├── papers/                                 # Active research manuscript workspaces (arXiv links TBD)
+│   ├── shared/                             # Shared BibTeX references & arXiv preprint LaTeX template
+│   ├── article1_bankline_extraction/       # Article 1 manuscript workspace
+│   └── article2_brahmaputra_migration/     # Article 2 manuscript workspace
 │
 ├── docs_site/                              # Esri Calcite static web documentation theme, CSS, JS, SVG icons & tool_meta.json
 │
@@ -100,7 +118,7 @@ RiverAnalysisTool/
 │   ├── .agents/skills/river-analysis/      # Canonical AI coding agent skill + 4 focused reference guides
 │   └── .github/workflows/                  # `docs.yml` (Pages), `ci.yml` (PR/push validation), `release.yml` (GitHub Releases + optional PyPI)
 │
-├── docs/                                   # Documentation hubs, ADRs, benchmarks, figures & research archive
+├── docs/                                   # Documentation hubs, ADRs, benchmarks, figures & historical archive
 │   ├── README.md                           # Documentation hub & live website pointer
 │   ├── REPO_STRUCTURE_AND_DATA_LAYOUT.md   # This layout specification
 │   ├── VERSIONING.md                       # SemVer & 0.x.y Alpha release lifecycle
@@ -108,7 +126,7 @@ RiverAnalysisTool/
 │   ├── adr/                                # Architecture Decision Records (`README.md` + `ADR-XXXX-<slug>.md`)
 │   ├── benchmarks/                         # Machine-readable CSV/JSON benchmarks read by docs site & tests
 │   ├── figures/                            # Architecture diagrams & validation plots bundled into docs site
-│   └── research/                           # Manuscript blueprints (`PAPER_1*`, `PAPER_2*`), `TECHNICAL_REFERENCE.md`, `EXPERIMENT_LEDGER.md`, `RIVER_BENCHMARK_COMPENDIUM.md`, `audit/`
+│   └── research/                           # Historical archive: early manuscript blueprints, experiment ledger & peer-review audits
 │
 └── experiments/                            # Archived experimental/legacy code & global benchmark harnesses
     ├── conftest.py                         # `collect_ignore = ["diagnostics"]`

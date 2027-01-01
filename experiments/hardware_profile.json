@@ -1,0 +1,163 @@
+{
+  "schema_version": "1.0",
+  "captured_utc": "2026-12-28T00:08:00Z",
+  "role": "Canonical workstation hardware and software environment profile shared by Article 1 (Global v2 10-river extraction) and Article 2 (Brahmaputra 1996-2025 analytics).",
+  "system": {
+    "manufacturer": "Dell Inc.",
+    "model": "Dell G15 5515",
+    "form_factor": "Laptop workstation",
+    "architecture": "x86_64 (AMD64)"
+  },
+  "cpu": {
+    "model": "AMD Ryzen 5 5600H with Radeon Graphics",
+    "physical_cores": 6,
+    "logical_threads": 12,
+    "base_clock_mhz": 3301,
+    "l2_cache_kb": 3072,
+    "l3_cache_kb": 16384,
+    "virtualization_enabled": true
+  },
+  "memory": {
+    "total_physical_bytes": 25073807360,
+    "total_physical_gb_decimal": 25.07,
+    "total_physical_nominal_gb": 24,
+    "os_visible_kib": 24486140,
+    "os_visible_gib": 23.35,
+    "type": "DDR4",
+    "speed_mts": 3200,
+    "configured_speed_mts": 3200,
+    "channel_layout": "Asymmetric dual-channel (8 GB + 16 GB SO-DIMM)",
+    "modules": [
+      {
+        "slot": "P0 CHANNEL A",
+        "part_number": "M471A1G44AB0-CWE",
+        "capacity_gb": 8,
+        "speed_mts": 3200,
+        "smbios_memory_type": 26
+      },
+      {
+        "slot": "P0 CHANNEL B",
+        "part_number": "M471A2G43AB2-CWE",
+        "capacity_gb": 16,
+        "speed_mts": 3200,
+        "smbios_memory_type": 26
+      }
+    ]
+  },
+  "gpus": [
+    {
+      "role": "Integrated",
+      "model": "AMD Radeon(TM) Graphics",
+      "vram_bytes": 536870912,
+      "vram_mb": 512,
+      "driver_version": "31.0.21925.2001",
+      "used_by_pipeline": false
+    },
+    {
+      "role": "Discrete",
+      "model": "NVIDIA GeForce RTX 3050 Laptop GPU",
+      "vram_bytes_reported": 4293918720,
+      "vram_gb_approx": 4.0,
+      "windows_adapter_state": "Microsoft Basic Display Adapter (driver 10.0.26100.6; NVML/CUDA driver not loaded)",
+      "used_by_pipeline": false
+    }
+  ],
+  "storage": {
+    "model": "KBG40ZNS512G NVMe KIOXIA 512GB",
+    "media_type": "SSD",
+    "bus_type": "NVMe",
+    "total_bytes": 512110190592,
+    "total_gib": 476.94,
+    "health_status": "Healthy",
+    "drive_c_free_gib_at_capture": 154.64,
+    "drive_c_free_gib_at_brahmaputra_v3_end": 275.12
+  },
+  "os": {
+    "caption": "Microsoft Windows 11 Home Insider Preview Single Language",
+    "version": "10.0.26320",
+    "build_number": "26320",
+    "architecture": "64-bit"
+  },
+  "software_environment": {
+    "venv_python_executable": ".venv/Scripts/python.exe",
+    "python_version": "3.13.13",
+    "python_distribution": "Anaconda, Inc. (MSC v.1938 64 bit AMD64)",
+    "river_analysis_version_live": "0.1.0",
+    "river_analysis_dist_metadata_note": "pyproject.toml SSoT is 0.1.0 (pre-release); stale dist-info reports 1.0.0",
+    "packages": {
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.0.0",
+      "shapely": "2.2.0",
+      "pyproj": "3.8.0",
+      "GDAL": "3.12.2",
+      "scikit-learn": "1.9.1",
+      "PyYAML": "6.0.2",
+      "psutil": "7.2.2",
+      "matplotlib": "3.10.8",
+      "pillow": "13.0.0",
+      "click": "8.2.1",
+      "requests": "2.34.2",
+      "urllib3": "2.8.0",
+      "openpyxl": "3.1.5"
+    },
+    "gdal_vsicurl_tuning": {
+      "GDAL_CACHEMAX_mb": 1024,
+      "CPL_VSIL_CURL_CHUNK_SIZE": 262144,
+      "GDAL_HTTP_MULTIPLEX": "NO",
+      "GDAL_HTTP_MERGE_CONSECUTIVE_RANGES": "YES",
+      "GDAL_HTTP_TIMEOUT_s": 180,
+      "GDAL_HTTP_CONNECTTIMEOUT_s": 15,
+      "GDAL_HTTP_LOW_SPEED_LIMIT_bps": 1024,
+      "GDAL_HTTP_LOW_SPEED_TIME_s": 30,
+      "VSI_CACHE": "TRUE",
+      "VSI_CACHE_SIZE_bytes": 67108864
+    }
+  },
+  "river_analysis_auto_worker_plans": {
+    "probe_available_ram_gib": 12.8,
+    "plan_20m_4chunks": {
+      "parallel_years": 1,
+      "chunk_workers": 3,
+      "tile_workers": 6,
+      "band_workers": 4,
+      "inner_threads": 4,
+      "cpu_budget": 8,
+      "ram_cap_workers": 3
+    },
+    "plan_10m_1chunk": {
+      "parallel_years": 1,
+      "chunk_workers": 1,
+      "tile_workers": 6,
+      "band_workers": 8,
+      "inner_threads": 4,
+      "cpu_budget": 8,
+      "ram_cap_workers": 3
+    }
+  },
+  "global_v2_tuned_execution_profile": {
+    "execution_mode": "Sequential river queue (smallest-to-largest) with intra-river pipelined orchestrator + AIMD STAC throttling",
+    "why_sequential_rivers": "Single public IP shares Earth Search / Planetary Computer STAC rate limits; intra-river pipelining overlaps STAC tile downloads with chunk vectorization without multiplying HTTP 429 risk or exceeding 23.35 GiB RAM.",
+    "gdal_cachemax_mb": 1024,
+    "river_20m_profile": {
+      "max_tile_workers": 6,
+      "max_workers": 4,
+      "max_chunk_workers": 2,
+      "estimated_peak_rss_gb": 7.1,
+      "note": "Leaves 1 chunk-worker RAM headroom while Brahmaputra v2 analytics runs in parallel."
+    },
+    "river_10m_profile": {
+      "max_tile_workers": 4,
+      "max_workers": 6,
+      "max_chunk_workers": 1,
+      "estimated_peak_rss_gb": 5.5,
+      "note": "4x pixel count at 10 m (~3.5 GB/worker); chunk_workers=1 prevents OOM spikes on narrow 10 m corridors (po, loire, murray)."
+    }
+  },
+  "prior_reported_runtimes": {
+    "global_v1_2022_sequential_total_s": 200048.6,
+    "global_v1_2022_sequential_total_h": 55.57,
+    "brahmaputra_1996_2025_v3_total_gpkg_mb": 1317.66,
+    "brahmaputra_1996_2025_v3_years_completed": 30
+  }
+}

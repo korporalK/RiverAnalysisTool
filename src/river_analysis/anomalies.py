@@ -465,18 +465,33 @@ def _resolve_stations_m(df: pd.DataFrame) -> np.ndarray:
     return np.arange(n, dtype=np.float64) * 100.0
 
 
-def _resolve_reach_ids(df: pd.DataFrame, stations_m: np.ndarray) -> Tuple[np.ndarray, bool]:
-    """Uses ``Reach_ID`` when populated; otherwise auto-blocks by 10 km (MAUP-caveated)."""
+def _resolve_reach_ids(
+    df: pd.DataFrame,
+    stations_m: np.ndarray,
+    reach_prefix: Optional[str] = None,
+) -> Tuple[np.ndarray, bool]:
+    """Uses ``Reach_ID`` when populated; otherwise auto-blocks by 10 km (MAUP-caveated).
+
+    When ``reach_prefix`` is supplied, auto-blocked IDs are prefixed
+    (e.g. ``R4_B001``) to prevent ``R001..R033`` collisions across concatenated reaches.
+    """
     n = len(df)
+    pfx = str(reach_prefix).strip() if reach_prefix else ""
     if "Reach_ID" in df.columns:
         raw = df["Reach_ID"].fillna("").astype(str).str.strip().to_numpy(dtype=object)
         if np.any(raw != ""):
+            if pfx:
+                prefixed = np.array(
+                    [r if (not r or r.startswith(f"{pfx}_") or r == pfx) else f"{pfx}_{r}" for r in raw],
+                    dtype=object,
+                )
+                return prefixed, False
             return raw, False
     out = np.empty(n, dtype=object)
     for i in range(n):
         s_km = stations_m[i] / 1000.0 if math.isfinite(stations_m[i]) else 0.0
         blk = max(0, int(math.floor(s_km / _AUTO_REACH_BLOCK_KM))) + 1
-        out[i] = f"R{blk:03d}"
+        out[i] = f"{pfx}_B{blk:03d}" if pfx else f"R{blk:03d}"
     return out, True
 
 
@@ -746,6 +761,7 @@ def detect_anomalies_and_pois(
     seed: int = 42,
     gi_bandwidth_m: Optional[float] = None,
     transects_vl: Optional[VectorLayer] = None,
+    reach_prefix: Optional[str] = None,
 ) -> AnomalyPOIResult:
     """
     Runs the zero-fabrication QA gate and multi-detector POI & Anomaly suite.
@@ -808,7 +824,8 @@ def detect_anomalies_and_pois(
     tid_to_row = {int(t): i for i, t in enumerate(tids)}
     stations_m = _resolve_stations_m(df)
     stations_km = stations_m / 1000.0
-    reach_ids, reach_auto_blocked = _resolve_reach_ids(df, stations_m)
+    clean_prefix = str(reach_prefix).strip() if (reach_prefix and str(reach_prefix).strip()) else None
+    reach_ids, reach_auto_blocked = _resolve_reach_ids(df, stations_m, reach_prefix=clean_prefix)
     x_nat, y_nat, lat, lon = _compute_transect_pin_coords(vl, df)
     w_local = _resolve_local_width(df)
     w_mean_global = float(np.nanmean(w_local[np.isfinite(w_local) & (w_local > 0)])) if np.any(np.isfinite(w_local) & (w_local > 0)) else float("nan")
@@ -986,7 +1003,7 @@ def detect_anomalies_and_pois(
                             poi_category="QA_SYSTEMIC_SHIFT",
                             evidence_level="ROBUST_SCREEN",
                             station_km=float(np.nanmedian(stations_km)) if np.any(np.isfinite(stations_km)) else float("nan"),
-                            reach_id="ALL",
+                            reach_id=clean_prefix or "ALL",
                             bank_side="Left" if side_v == "L" else "Right",
                             metric_name="Median_Interval_Shift",
                             metric_value=round(med_shift, 3),
@@ -1554,7 +1571,8 @@ def detect_anomalies_and_pois(
             na_position="last",
             kind="mergesort",
         ).drop(columns=["_cls_ord", "_neg_eff"]).reset_index(drop=True)
-        pois_df["POI_ID"] = [f"POI_{i + 1:05d}" for i in range(len(pois_df))]
+        id_prefix = f"{clean_prefix}_POI_" if clean_prefix else "POI_"
+        pois_df["POI_ID"] = [f"{id_prefix}{i + 1:05d}" for i in range(len(pois_df))]
     else:
         pois_df = _empty_pois_df()
 

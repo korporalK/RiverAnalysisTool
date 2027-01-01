@@ -35,9 +35,9 @@ def _plot_scorecard(summary_csv: Path, out_png: Path) -> None:
     names = [r["river_id"].title() for r in rows]
     sw = [float(r["river0_sword_w_p50_m"] or 0.0) for r in rows]
     s2 = [float(r["river0_step2_w_p50_m"] or 0.0) for r in rows]
-    bf = [float(r["river0_bankfull_w_p50_m"] or 0.0) for r in rows]
+    bf = [float(r.get("river0_wetted_w_p50_m") or r.get("river0_bankfull_w_p50_m") or 0.0) for r in rows]
     s2_err = [float(r["river0_step2_rel_err_pct"] or 0.0) for r in rows]
-    bf_err = [float(r["river0_bankfull_rel_err_pct"] or 0.0) for r in rows]
+    bf_err = [float(r.get("river0_wetted_rel_err_pct") or r.get("river0_bankfull_rel_err_pct") or 0.0) for r in rows]
     cov = [float(r["longitudinal_cov_pct"] or 0.0) for r in rows]
 
     x = np.arange(len(names))
@@ -47,7 +47,7 @@ def _plot_scorecard(summary_csv: Path, out_png: Path) -> None:
 
     ax1.bar(x - w, sw, width=w, color="#2b2d42", label="SWORD v17c (P50)")
     ax1.bar(x, s2, width=w, color="#0096c7", label="Step 2 Open-Water (P50)")
-    ax1.bar(x + w, bf, width=w, color="#f77f00", label="V1 Bankfull LB-RB (P50)")
+    ax1.bar(x + w, bf, width=w, color="#f77f00", label="Wetted Envelope LB-RB (P50)")
     ax1.set_xticks(x)
     ax1.set_xticklabels(names, rotation=25, ha="right")
     ax1.set_ylabel("Median Channel Width (m)")
@@ -57,7 +57,7 @@ def _plot_scorecard(summary_csv: Path, out_png: Path) -> None:
 
     ax2_cov = ax2.twinx()
     b1 = ax2.bar(x - 0.18, s2_err, width=0.34, color="#0096c7", label="Step 2 Open-Water Rel Err (%)")
-    b2 = ax2.bar(x + 0.18, bf_err, width=0.34, color="#f77f00", label="V1 Bankfull Rel Err (%)")
+    b2 = ax2.bar(x + 0.18, bf_err, width=0.34, color="#f77f00", label="Wetted Envelope Rel Err (%)")
     l1 = ax2_cov.plot(x, cov, color="#2a9d8f", marker="o", lw=2.2, label="Longitudinal Coverage (%)")
     ax2.set_xticks(x)
     ax2.set_xticklabels(names, rotation=25, ha="right")

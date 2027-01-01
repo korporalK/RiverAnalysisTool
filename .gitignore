@@ -102,6 +102,7 @@ river_inputs-*/
 *.aprx.bak
 *.pyt.bak
 *.pitemx
+*.itemindex
 GpMessages/
 ImportLog/
 Index/
@@ -177,6 +178,17 @@ docs/legacy/latex/*.fls
 docs/legacy/latex/*.synctex.gz
 docs/legacy/latex/*.blg
 docs/legacy/latex/*.bbl
+papers/**/*.aux
+papers/**/*.log
+papers/**/*.toc
+papers/**/*.out
+papers/**/*.fdb_latexmk
+papers/**/*.fls
+papers/**/*.synctex.gz
+papers/**/*.blg
+!papers/dist/
+papers/dist/*
+!papers/dist/PACKAGING_MANIFEST.md
 ~$*.docx
 ~$*.xlsx
 ~$*.pptx
@@ -209,7 +221,13 @@ data_nogee/
 outputs/**/*.gdb/
 outputs/**/*.gdb
 outputs/global_v1/
+outputs/global_v2/
 outputs/brahmaputra_1996_2026/
+outputs/brahmaputra_1996_2026_v3/
+outputs/brahmaputra_1996_2025_analysis_v1/
+outputs/brahmaputra_1996_2025_analysis_v2/
+outputs/brahmaputra_1996_2025_analysis_v3/
+outputs/README_DATA_PACK.md
 outputs/arcgis_pro/
 
 # Built documentation site, Drive data pack archives, and ad-hoc river tile caches

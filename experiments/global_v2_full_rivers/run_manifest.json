@@ -1,0 +1,584 @@
+{
+  "experiment_id": "global_v2_full_rivers",
+  "target_year": 2022,
+  "created_utc": "2026-12-27T18:38:58Z",
+  "hardware_profile_json": "experiments/hardware_profile.json",
+  "config_decisions_log": "experiments/global_v2_full_rivers/CONFIG_DECISIONS_LOG.md",
+  "runner_script": "experiments/global_v2_full_rivers/scripts/run_global_v2.py",
+  "output_root": "outputs/global_v2",
+  "v1_preserved_root": "outputs/global_v1",
+  "source_dataset": {
+    "name": "SWOT River Database (SWORD) v17c",
+    "doi": "10.5281/zenodo.23870877",
+    "url": "https://zenodo.org/records/23870877",
+    "file": "SWORD_v17c_shp.zip",
+    "citation": "Altenau, E. H., Pavelsky, T. M., Durand, M. T., Yang, X., Frasson, R. P. d. M., & Bendezu, L. (2021). The Surface Water and Ocean Topography (SWOT) Mission River Database (SWORD): A global river network for satellite data products. Water Resources Research, 57, e2021WR030054. Dataset v17c (Zenodo DOI: 10.5281/zenodo.23870877)."
+  },
+  "total_rivers": 10,
+  "total_geodesic_km": 34201.31,
+  "total_estimated_50km_tiles": 764,
+  "execution_order": [
+    "po",
+    "loire",
+    "danube",
+    "murray",
+    "mississippi",
+    "ganga",
+    "brahmaputra",
+    "yangtze",
+    "nile",
+    "amazon"
+  ],
+  "rivers": {
+    "po": {
+      "river_id": "po",
+      "name": "Po River",
+      "continent": "Europe",
+      "geod_km": 588.32,
+      "sword_p50_width_m": 213.0,
+      "sword_p95_width_m": 408.3,
+      "tiles_50km": 13,
+      "execution_rank": 1,
+      "config_yaml": "experiments/global_v2_full_rivers/configs/po.yaml",
+      "v1_config_yaml": "experiments/global_v1_full_rivers/configs/po.yaml",
+      "raw_season_window": [
+        "07-01",
+        "10-15"
+      ],
+      "exclude_months": [],
+      "effective_date_segments_2022": [
+        [
+          "2022-07-01",
+          "2022-10-15"
+        ]
+      ],
+      "max_cloud_cover_pct": 50.0,
+      "min_channel_clearance_m": 20.0,
+      "extraction_params": {
+        "source_mode": "nogee_stac",
+        "year": 2022,
+        "target_resolution_m": 10.0,
+        "min_area_ha": 0.8,
+        "use_dem_barrier": true,
+        "relief_mode": "hand",
+        "barrier_relief_m": 30.0,
+        "tile_length_km": 50.0,
+        "overlap_km": 5.0,
+        "corridor_chunk_km": 1000.0,
+        "max_dates": 5,
+        "early_stop_coverage_pct": 99.0,
+        "min_scenes_early_stop": 2,
+        "raster_storage_mode": "stream_cleanup",
+        "write_intermediate_layers": true,
+        "metric_crs_mode": "dynamic_utm",
+        "max_tile_workers": 4,
+        "max_workers": 6,
+        "max_chunk_workers": 1,
+        "gdal_cachemax_mb": 1024
+      },
+      "rationale": "Temperate Alpine-fed alluvial/wandering river (588 km, P50 width 213 m). Preserve clean summer/early-autumn low-flow window (07-01..10-15). Upgrade 20 m -> 10 m S2 and lower min_area_ha 1.5 -> 0.8 ha (80 px @ 10 m) to sharply resolve narrow upper Po and Turin-Piacenza braided transitions.",
+      "expected_outputs": {
+        "gpkg": "outputs/global_v2/po/2022/po_2022_v2.gpkg",
+        "meta_json": "outputs/global_v2/po/2022/po_2022_meta.json",
+        "tiles_dir": "outputs/global_v2/po/2022/tiles",
+        "intermediate_policy": "Retain all 9-Step intermediate GPKG layers plus per-tile *_nogee_stats.json, *_nogee_config.csv, *_nogee_polys.geojson, and chunks/chunk_*.json checkpoints (only transient raw GeoTIFFs removed)."
+      }
+    },
+    "loire": {
+      "river_id": "loire",
+      "name": "Loire River",
+      "continent": "Europe",
+      "geod_km": 835.14,
+      "sword_p50_width_m": 226.0,
+      "sword_p95_width_m": 415.2,
+      "tiles_50km": 19,
+      "execution_rank": 2,
+      "config_yaml": "experiments/global_v2_full_rivers/configs/loire.yaml",
+      "v1_config_yaml": "experiments/global_v1_full_rivers/configs/loire.yaml",
+      "raw_season_window": [
+        "07-01",
+        "10-15"
+      ],
+      "exclude_months": [],
+      "effective_date_segments_2022": [
+        [
+          "2022-07-01",
+          "2022-10-15"
+        ]
+      ],
+      "max_cloud_cover_pct": 50.0,
+      "min_channel_clearance_m": 20.0,
+      "extraction_params": {
+        "source_mode": "nogee_stac",
+        "year": 2022,
+        "target_resolution_m": 10.0,
+        "min_area_ha": 0.8,
+        "use_dem_barrier": true,
+        "relief_mode": "hand",
+        "barrier_relief_m": 25.0,
+        "tile_length_km": 50.0,
+        "overlap_km": 5.0,
+        "corridor_chunk_km": 1000.0,
+        "max_dates": 5,
+        "early_stop_coverage_pct": 99.0,
+        "min_scenes_early_stop": 2,
+        "raster_storage_mode": "stream_cleanup",
+        "write_intermediate_layers": true,
+        "metric_crs_mode": "dynamic_utm",
+        "max_tile_workers": 4,
+        "max_workers": 6,
+        "max_chunk_workers": 1,
+        "gdal_cachemax_mb": 1024
+      },
+      "rationale": "Sandy wandering temperate river (835 km, P50 226 m). Global v1 suffered 181.5 km headwater truncation and Wet P90 = 618 m at 20 m. Upgrade to 10 m S2, lower min_area_ha 1.5 -> 0.8 ha (80 px), and tighten HAND barrier relief 30 -> 25 m for the incised Massif Central upper valley while keeping summer 07-01..10-15.",
+      "expected_outputs": {
+        "gpkg": "outputs/global_v2/loire/2022/loire_2022_v2.gpkg",
+        "meta_json": "outputs/global_v2/loire/2022/loire_2022_meta.json",
+        "tiles_dir": "outputs/global_v2/loire/2022/tiles",
+        "intermediate_policy": "Retain all 9-Step intermediate GPKG layers plus per-tile *_nogee_stats.json, *_nogee_config.csv, *_nogee_polys.geojson, and chunks/chunk_*.json checkpoints (only transient raw GeoTIFFs removed)."
+      }
+    },
+    "danube": {
+      "river_id": "danube",
+      "name": "Danube River",
+      "continent": "Europe",
+      "geod_km": 2604.08,
+      "sword_p50_width_m": 520.0,
+      "sword_p95_width_m": 1115.6,
+      "tiles_50km": 58,
+      "execution_rank": 3,
+      "config_yaml": "experiments/global_v2_full_rivers/configs/danube.yaml",
+      "v1_config_yaml": "experiments/global_v1_full_rivers/configs/danube.yaml",
+      "raw_season_window": [
+        "07-01",
+        "10-15"
+      ],
+      "exclude_months": [],
+      "effective_date_segments_2022": [
+        [
+          "2022-07-01",
+          "2022-10-15"
+        ]
+      ],
+      "max_cloud_cover_pct": 50.0,
+      "min_channel_clearance_m": 20.0,
+      "extraction_params": {
+        "source_mode": "nogee_stac",
+        "year": 2022,
+        "target_resolution_m": 20.0,
+        "min_area_ha": 1.5,
+        "use_dem_barrier": true,
+        "relief_mode": "hand",
+        "barrier_relief_m": 30.0,
+        "tile_length_km": 50.0,
+        "overlap_km": 5.0,
+        "corridor_chunk_km": 1000.0,
+        "max_dates": 5,
+        "early_stop_coverage_pct": 99.0,
+        "min_scenes_early_stop": 2,
+        "raster_storage_mode": "stream_cleanup",
+        "write_intermediate_layers": true,
+        "metric_crs_mode": "dynamic_utm",
+        "max_tile_workers": 6,
+        "max_workers": 4,
+        "max_chunk_workers": 2,
+        "gdal_cachemax_mb": 1024
+      },
+      "rationale": "Best-performing river in global_v1 (2,604 km, P50 520 m, 95.83% cov, 17.0% rel err). Retain proven 20 m S2 (26 px median width), 07-01..10-15 summer low-flow window, 1.5 ha filter, and 30 m HAND relief (cleanly frames Iron Gates and Wachau gorges); enforce min_scenes_early_stop=2 and full 9-Step intermediate outputs on HEAD.",
+      "expected_outputs": {
+        "gpkg": "outputs/global_v2/danube/2022/danube_2022_v2.gpkg",
+        "meta_json": "outputs/global_v2/danube/2022/danube_2022_meta.json",
+        "tiles_dir": "outputs/global_v2/danube/2022/tiles",
+        "intermediate_policy": "Retain all 9-Step intermediate GPKG layers plus per-tile *_nogee_stats.json, *_nogee_config.csv, *_nogee_polys.geojson, and chunks/chunk_*.json checkpoints (only transient raw GeoTIFFs removed)."
+      }
+    },
+    "murray": {
+      "river_id": "murray",
+      "name": "Murray River",
+      "continent": "Oceania",
+      "geod_km": 2217.08,
+      "sword_p50_width_m": 125.0,
+      "sword_p95_width_m": 192.6,
+      "tiles_50km": 50,
+      "execution_rank": 4,
+      "config_yaml": "experiments/global_v2_full_rivers/configs/murray.yaml",
+      "v1_config_yaml": "experiments/global_v1_full_rivers/configs/murray.yaml",
+      "raw_season_window": [
+        "06-01",
+        "09-30"
+      ],
+      "exclude_months": [],
+      "effective_date_segments_2022": [
+        [
+          "2022-06-01",
+          "2022-09-30"
+        ]
+      ],
+      "max_cloud_cover_pct": 50.0,
+      "min_channel_clearance_m": 10.0,
+      "extraction_params": {
+        "source_mode": "nogee_stac",
+        "year": 2022,
+        "target_resolution_m": 10.0,
+        "min_area_ha": 0.6,
+        "use_dem_barrier": true,
+        "relief_mode": "hand",
+        "barrier_relief_m": 20.0,
+        "tile_length_km": 50.0,
+        "overlap_km": 5.0,
+        "corridor_chunk_km": 1000.0,
+        "max_dates": 5,
+        "early_stop_coverage_pct": 99.0,
+        "min_scenes_early_stop": 2,
+        "raster_storage_mode": "stream_cleanup",
+        "write_intermediate_layers": true,
+        "metric_crs_mode": "dynamic_utm",
+        "max_tile_workers": 4,
+        "max_workers": 6,
+        "max_chunk_workers": 1,
+        "gdal_cachemax_mb": 1024
+      },
+      "rationale": "Narrowest semi-arid river in set (2,217 km, P50 125 m; global_v1 1,018 km hw_trunc and Wet P90 = 1,230 m at 20 m). Upgrade to 10 m S2, lower min_area_ha 1.5 -> 0.6 ha (60 px @ 10 m), keep min_channel_clearance_m=10.0, tighten HAND relief 30 -> 20 m for modest Riverland limestone bluffs, and trim season end 10-15 -> 09-30 to avoid the Oct 2022 La Nina Murray-Darling spring flood peak.",
+      "expected_outputs": {
+        "gpkg": "outputs/global_v2/murray/2022/murray_2022_v2.gpkg",
+        "meta_json": "outputs/global_v2/murray/2022/murray_2022_meta.json",
+        "tiles_dir": "outputs/global_v2/murray/2022/tiles",
+        "intermediate_policy": "Retain all 9-Step intermediate GPKG layers plus per-tile *_nogee_stats.json, *_nogee_config.csv, *_nogee_polys.geojson, and chunks/chunk_*.json checkpoints (only transient raw GeoTIFFs removed)."
+      }
+    },
+    "mississippi": {
+      "river_id": "mississippi",
+      "name": "Mississippi River",
+      "continent": "North America",
+      "geod_km": 3276.57,
+      "sword_p50_width_m": 780.0,
+      "sword_p95_width_m": 1416.3,
+      "tiles_50km": 73,
+      "execution_rank": 5,
+      "config_yaml": "experiments/global_v2_full_rivers/configs/mississippi.yaml",
+      "v1_config_yaml": "experiments/global_v1_full_rivers/configs/mississippi.yaml",
+      "raw_season_window": [
+        "07-01",
+        "10-15"
+      ],
+      "exclude_months": [],
+      "effective_date_segments_2022": [
+        [
+          "2022-07-01",
+          "2022-10-15"
+        ]
+      ],
+      "max_cloud_cover_pct": 50.0,
+      "min_channel_clearance_m": 20.0,
+      "extraction_params": {
+        "source_mode": "nogee_stac",
+        "year": 2022,
+        "target_resolution_m": 20.0,
+        "min_area_ha": 1.5,
+        "use_dem_barrier": true,
+        "relief_mode": "hand",
+        "barrier_relief_m": 30.0,
+        "tile_length_km": 50.0,
+        "overlap_km": 5.0,
+        "corridor_chunk_km": 1000.0,
+        "max_dates": 5,
+        "early_stop_coverage_pct": 99.0,
+        "min_scenes_early_stop": 2,
+        "raster_storage_mode": "stream_cleanup",
+        "write_intermediate_layers": true,
+        "metric_crs_mode": "dynamic_utm",
+        "max_tile_workers": 6,
+        "max_workers": 4,
+        "max_chunk_workers": 2,
+        "gdal_cachemax_mb": 1024
+      },
+      "rationale": "Engineered lock-and-dam + meandering alluvial CONUS benchmark (3,277 km, P50 780 m). Strictly preserve 07-01..10-15 and 20 m S2 to match the independent 2022 USGS OGC API ADCP validation cohort (usgs_validation_report.md) apples-to-apples, with min_scenes_early_stop=2 and full 9-Step intermediate layers.",
+      "expected_outputs": {
+        "gpkg": "outputs/global_v2/mississippi/2022/mississippi_2022_v2.gpkg",
+        "meta_json": "outputs/global_v2/mississippi/2022/mississippi_2022_meta.json",
+        "tiles_dir": "outputs/global_v2/mississippi/2022/tiles",
+        "intermediate_policy": "Retain all 9-Step intermediate GPKG layers plus per-tile *_nogee_stats.json, *_nogee_config.csv, *_nogee_polys.geojson, and chunks/chunk_*.json checkpoints (only transient raw GeoTIFFs removed)."
+      }
+    },
+    "ganga": {
+      "river_id": "ganga",
+      "name": "Ganga River",
+      "continent": "Asia",
+      "geod_km": 2529.04,
+      "sword_p50_width_m": 764.5,
+      "sword_p95_width_m": 3096.8,
+      "tiles_50km": 57,
+      "execution_rank": 6,
+      "config_yaml": "experiments/global_v2_full_rivers/configs/ganga.yaml",
+      "v1_config_yaml": "experiments/global_v1_full_rivers/configs/ganga.yaml",
+      "raw_season_window": [
+        "11-01",
+        "02-20"
+      ],
+      "exclude_months": [
+        11,
+        12
+      ],
+      "effective_date_segments_2022": [
+        [
+          "2023-01-01",
+          "2023-02-20"
+        ]
+      ],
+      "max_cloud_cover_pct": 60.0,
+      "min_channel_clearance_m": 20.0,
+      "extraction_params": {
+        "source_mode": "nogee_stac",
+        "year": 2022,
+        "target_resolution_m": 20.0,
+        "min_area_ha": 1.5,
+        "use_dem_barrier": true,
+        "relief_mode": "hand",
+        "barrier_relief_m": 30.0,
+        "tile_length_km": 50.0,
+        "overlap_km": 5.0,
+        "corridor_chunk_km": 1000.0,
+        "max_dates": 5,
+        "early_stop_coverage_pct": 99.0,
+        "min_scenes_early_stop": 2,
+        "raster_storage_mode": "stream_cleanup",
+        "write_intermediate_layers": true,
+        "metric_crs_mode": "dynamic_utm",
+        "max_tile_workers": 6,
+        "max_workers": 4,
+        "max_chunk_workers": 2,
+        "gdal_cachemax_mb": 1024
+      },
+      "rationale": "Himalayan-to-delta monsoon river (2,529 km, P50 765 m, P95 3,097 m). Use PR #26 exclude_months=[11, 12] on 11-01..02-20 -> effective 2023-01-01..2023-02-20 post-monsoon baseflow window, eliminating Nov recession-stage early_stop bias discovered in N2 while preserving 20 m S2, 30 m HAND (Haridwar/Siwalik walls), and 60% cloud allowance for Gangetic winter fog.",
+      "expected_outputs": {
+        "gpkg": "outputs/global_v2/ganga/2022/ganga_2022_v2.gpkg",
+        "meta_json": "outputs/global_v2/ganga/2022/ganga_2022_meta.json",
+        "tiles_dir": "outputs/global_v2/ganga/2022/tiles",
+        "intermediate_policy": "Retain all 9-Step intermediate GPKG layers plus per-tile *_nogee_stats.json, *_nogee_config.csv, *_nogee_polys.geojson, and chunks/chunk_*.json checkpoints (only transient raw GeoTIFFs removed)."
+      }
+    },
+    "brahmaputra": {
+      "river_id": "brahmaputra",
+      "name": "Brahmaputra–Yarlung Tsangpo–Jamuna River",
+      "continent": "Asia",
+      "geod_km": 3092.8,
+      "sword_p50_width_m": 254.0,
+      "sword_p95_width_m": 7750.4,
+      "tiles_50km": 69,
+      "execution_rank": 7,
+      "config_yaml": "experiments/global_v2_full_rivers/configs/brahmaputra.yaml",
+      "v1_config_yaml": "experiments/global_v1_full_rivers/configs/brahmaputra.yaml",
+      "raw_season_window": [
+        "11-01",
+        "02-20"
+      ],
+      "exclude_months": [
+        11,
+        12
+      ],
+      "effective_date_segments_2022": [
+        [
+          "2023-01-01",
+          "2023-02-20"
+        ]
+      ],
+      "max_cloud_cover_pct": 60.0,
+      "min_channel_clearance_m": 20.0,
+      "extraction_params": {
+        "source_mode": "nogee_stac",
+        "year": 2022,
+        "target_resolution_m": 20.0,
+        "min_area_ha": 1.5,
+        "use_dem_barrier": true,
+        "relief_mode": "hand",
+        "barrier_relief_m": 35.0,
+        "tile_length_km": 50.0,
+        "overlap_km": 5.0,
+        "corridor_chunk_km": 1000.0,
+        "max_dates": 5,
+        "early_stop_coverage_pct": 99.0,
+        "min_scenes_early_stop": 2,
+        "raster_storage_mode": "stream_cleanup",
+        "write_intermediate_layers": true,
+        "metric_crs_mode": "dynamic_utm",
+        "max_tile_workers": 6,
+        "max_workers": 4,
+        "max_chunk_workers": 2,
+        "gdal_cachemax_mb": 1024
+      },
+      "rationale": "Trans-Himalayan plateau-gorge-mega-braidplain river (3,093 km, P50 254 m / P95 7,750 m). Global v1 had 19.3/19.5 km chord seam jumps (fixed on HEAD). Use exclude_months=[11, 12] on 11-01..02-20 -> effective 2023-01-01..2023-02-20 baseflow window to eliminate the +57.13% Nov post-flood stage jump proven in N2; raise HAND relief 30 -> 35 m for steep Tsangpo-Siang gorge shadow margins; retain Segment_5b_guwahati_narrows and Segment_4_gorge.",
+      "expected_outputs": {
+        "gpkg": "outputs/global_v2/brahmaputra/2022/brahmaputra_2022_v2.gpkg",
+        "meta_json": "outputs/global_v2/brahmaputra/2022/brahmaputra_2022_meta.json",
+        "tiles_dir": "outputs/global_v2/brahmaputra/2022/tiles",
+        "intermediate_policy": "Retain all 9-Step intermediate GPKG layers plus per-tile *_nogee_stats.json, *_nogee_config.csv, *_nogee_polys.geojson, and chunks/chunk_*.json checkpoints (only transient raw GeoTIFFs removed)."
+      }
+    },
+    "yangtze": {
+      "river_id": "yangtze",
+      "name": "Yangtze River",
+      "continent": "Asia",
+      "geod_km": 6102.63,
+      "sword_p50_width_m": 291.0,
+      "sword_p95_width_m": 2533.0,
+      "tiles_50km": 136,
+      "execution_rank": 8,
+      "config_yaml": "experiments/global_v2_full_rivers/configs/yangtze.yaml",
+      "v1_config_yaml": "experiments/global_v1_full_rivers/configs/yangtze.yaml",
+      "raw_season_window": [
+        "11-01",
+        "02-28"
+      ],
+      "exclude_months": [
+        11
+      ],
+      "effective_date_segments_2022": [
+        [
+          "2022-12-01",
+          "2023-02-28"
+        ]
+      ],
+      "max_cloud_cover_pct": 65.0,
+      "min_channel_clearance_m": 20.0,
+      "extraction_params": {
+        "source_mode": "nogee_stac",
+        "year": 2022,
+        "target_resolution_m": 20.0,
+        "min_area_ha": 1.5,
+        "use_dem_barrier": true,
+        "relief_mode": "hand",
+        "barrier_relief_m": 35.0,
+        "tile_length_km": 50.0,
+        "overlap_km": 5.0,
+        "corridor_chunk_km": 1000.0,
+        "max_dates": 5,
+        "early_stop_coverage_pct": 99.0,
+        "min_scenes_early_stop": 2,
+        "raster_storage_mode": "stream_cleanup",
+        "write_intermediate_layers": true,
+        "metric_crs_mode": "dynamic_utm",
+        "max_tile_workers": 6,
+        "max_workers": 4,
+        "max_chunk_workers": 2,
+        "gdal_cachemax_mb": 1024
+      },
+      "rationale": "Tibetan plateau, Jinsha canyons, Three Gorges, and wide alluvial plain (6,103 km). Exclude Nov post-flood recession (exclude_months=[11] -> effective 2022-12-01..2023-02-28) while keeping Dec for persistent Sichuan Basin / Middle Yangtze winter stratus clouds; raise max_cloud_cover_pct 60 -> 65% and HAND relief 30 -> 35 m for deep Jinsha/Three Gorges walls.",
+      "expected_outputs": {
+        "gpkg": "outputs/global_v2/yangtze/2022/yangtze_2022_v2.gpkg",
+        "meta_json": "outputs/global_v2/yangtze/2022/yangtze_2022_meta.json",
+        "tiles_dir": "outputs/global_v2/yangtze/2022/tiles",
+        "intermediate_policy": "Retain all 9-Step intermediate GPKG layers plus per-tile *_nogee_stats.json, *_nogee_config.csv, *_nogee_polys.geojson, and chunks/chunk_*.json checkpoints (only transient raw GeoTIFFs removed)."
+      }
+    },
+    "nile": {
+      "river_id": "nile",
+      "name": "Nile River",
+      "continent": "Africa",
+      "geod_km": 6894.71,
+      "sword_p50_width_m": 376.5,
+      "sword_p95_width_m": 858.5,
+      "tiles_50km": 154,
+      "execution_rank": 9,
+      "config_yaml": "experiments/global_v2_full_rivers/configs/nile.yaml",
+      "v1_config_yaml": "experiments/global_v1_full_rivers/configs/nile.yaml",
+      "raw_season_window": [
+        "11-01",
+        "02-20"
+      ],
+      "exclude_months": [
+        11
+      ],
+      "effective_date_segments_2022": [
+        [
+          "2022-12-01",
+          "2023-02-20"
+        ]
+      ],
+      "max_cloud_cover_pct": 60.0,
+      "min_channel_clearance_m": 20.0,
+      "extraction_params": {
+        "source_mode": "nogee_stac",
+        "year": 2022,
+        "target_resolution_m": 20.0,
+        "min_area_ha": 1.2,
+        "use_dem_barrier": true,
+        "relief_mode": "hand",
+        "barrier_relief_m": 30.0,
+        "tile_length_km": 50.0,
+        "overlap_km": 5.0,
+        "corridor_chunk_km": 1000.0,
+        "max_dates": 5,
+        "early_stop_coverage_pct": 99.0,
+        "min_scenes_early_stop": 2,
+        "raster_storage_mode": "stream_cleanup",
+        "write_intermediate_layers": true,
+        "metric_crs_mode": "dynamic_utm",
+        "max_tile_workers": 6,
+        "max_workers": 4,
+        "max_chunk_workers": 2,
+        "gdal_cachemax_mb": 1024
+      },
+      "rationale": "Longest river in set (6,895 km, 154 tiles; equatorial Kagera -> Sudd -> desert Nile). Exclude Nov post-Blue-Nile recession (exclude_months=[11] -> effective 2022-12-01..2023-02-20) while keeping Dec-Feb for equatorial headwater cloud clearance; gently lower min_area_ha 1.5 -> 1.2 ha to retain narrow Kagera/Victoria Nile threads without inflating Sudd wetland noise.",
+      "expected_outputs": {
+        "gpkg": "outputs/global_v2/nile/2022/nile_2022_v2.gpkg",
+        "meta_json": "outputs/global_v2/nile/2022/nile_2022_meta.json",
+        "tiles_dir": "outputs/global_v2/nile/2022/tiles",
+        "intermediate_policy": "Retain all 9-Step intermediate GPKG layers plus per-tile *_nogee_stats.json, *_nogee_config.csv, *_nogee_polys.geojson, and chunks/chunk_*.json checkpoints (only transient raw GeoTIFFs removed)."
+      }
+    },
+    "amazon": {
+      "river_id": "amazon",
+      "name": "Amazon River",
+      "continent": "South America",
+      "geod_km": 6060.94,
+      "sword_p50_width_m": 1783.0,
+      "sword_p95_width_m": 6344.2,
+      "tiles_50km": 135,
+      "execution_rank": 10,
+      "config_yaml": "experiments/global_v2_full_rivers/configs/amazon.yaml",
+      "v1_config_yaml": "experiments/global_v1_full_rivers/configs/amazon.yaml",
+      "raw_season_window": [
+        "07-01",
+        "10-31"
+      ],
+      "exclude_months": [],
+      "effective_date_segments_2022": [
+        [
+          "2022-07-01",
+          "2022-10-31"
+        ]
+      ],
+      "max_cloud_cover_pct": 65.0,
+      "min_channel_clearance_m": 20.0,
+      "extraction_params": {
+        "source_mode": "nogee_stac",
+        "year": 2022,
+        "target_resolution_m": 20.0,
+        "min_area_ha": 1.5,
+        "use_dem_barrier": true,
+        "relief_mode": "hand",
+        "barrier_relief_m": 30.0,
+        "tile_length_km": 50.0,
+        "overlap_km": 5.0,
+        "corridor_chunk_km": 1000.0,
+        "max_dates": 5,
+        "early_stop_coverage_pct": 99.0,
+        "min_scenes_early_stop": 2,
+        "raster_storage_mode": "stream_cleanup",
+        "write_intermediate_layers": true,
+        "metric_crs_mode": "dynamic_utm",
+        "max_tile_workers": 6,
+        "max_workers": 4,
+        "max_chunk_workers": 2,
+        "gdal_cachemax_mb": 1024
+      },
+      "rationale": "Andean headwaters + massive anastomosing lowland floodplain (6,061 km, P50 1,783 m, 7,231 islands in v1). Preserve 07-01..10-31 equatorial/southern dry falling-to-low-water season (NOT Asian winter monsoon), 65% cloud allowance, 20 m S2 (89 px median width), and 30 m HAND relief; enforce min_scenes_early_stop=2 and valley-following HEAD splicing.",
+      "expected_outputs": {
+        "gpkg": "outputs/global_v2/amazon/2022/amazon_2022_v2.gpkg",
+        "meta_json": "outputs/global_v2/amazon/2022/amazon_2022_meta.json",
+        "tiles_dir": "outputs/global_v2/amazon/2022/tiles",
+        "intermediate_policy": "Retain all 9-Step intermediate GPKG layers plus per-tile *_nogee_stats.json, *_nogee_config.csv, *_nogee_polys.geojson, and chunks/chunk_*.json checkpoints (only transient raw GeoTIFFs removed)."
+      }
+    }
+  }
+}

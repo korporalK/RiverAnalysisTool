@@ -1,0 +1,418 @@
+\begin{thebibliography}{50}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Allen and Pavelsky(2018)]{allen2018grwl}
+George~H. Allen and Tamlin~M. Pavelsky.
+\newblock Global extent of rivers and streams.
+\newblock \emph{Science}, 361\penalty0 (6402):\penalty0 585--588, 2018.
+\newblock \doi{10.1126/science.aat0636}.
+
+\bibitem[Altenau et~al.(2021)Altenau, Pavelsky, Durand, Yang, Frasson, and
+  Bendezu]{altenau2021sword}
+Elizabeth~H. Altenau, Tamlin~M. Pavelsky, Michael~T. Durand, Xiao Yang, Renato
+  Prata de~Moraes Frasson, and Liam Bendezu.
+\newblock The {Surface Water and Ocean Topography} ({SWOT}) mission river
+  database ({SWORD}): A global river network for satellite data products.
+\newblock \emph{Water Resources Research}, 57\penalty0 (7):\penalty0
+  e2021WR030054, 2021.
+\newblock \doi{10.1029/2021wr030054}.
+
+\bibitem[Ashworth et~al.(2000)Ashworth, Best, Roden, Bristow, and
+  Klaassen]{ashworth2000jamuna}
+Philip~J. Ashworth, James~L. Best, Julie~E. Roden, Charles~S. Bristow, and
+  Gerrit~J. Klaassen.
+\newblock Morphological evolution and dynamics of a large, sand braid-bar,
+  {{Jamuna River}, Bangladesh}.
+\newblock \emph{Sedimentology}, 47\penalty0 (3):\penalty0 533--555, 2000.
+\newblock \doi{10.1046/j.1365-3091.2000.00305.x}.
+
+\bibitem[Baki and Gan(2012)]{baki2012jamuna}
+Abul Basar~M. Baki and Thian~Yew Gan.
+\newblock Riverbank migration and island dynamics of the braided {Jamuna River}
+  of the {Ganges--{Brahmaputra}} basin using multi-temporal {Landsat} images.
+\newblock \emph{Quaternary International}, 263:\penalty0 148--161, 2012.
+\newblock \doi{10.1016/j.quaint.2012.03.016}.
+
+\bibitem[Benjamini and Hochberg(1995)]{benjamini1995fdr}
+Yoav Benjamini and Yosef Hochberg.
+\newblock Controlling the false discovery rate: A practical and powerful
+  approach to multiple testing.
+\newblock \emph{Journal of the Royal Statistical Society: Series B
+  (Methodological)}, 57\penalty0 (1):\penalty0 289--300, 1995.
+\newblock \doi{10.1111/j.2517-6161.1995.tb02031.x}.
+
+\bibitem[Best et~al.(2007)Best, Ashworth, Sarker, and
+  Roden]{best2007brahmaputra}
+James~L. Best, Philip~J. Ashworth, Maminul~H. Sarker, and Julie~E. Roden.
+\newblock The {{Brahmaputra}-{{Jamuna River}, Bangladesh}}.
+\newblock In Avijit Gupta, editor, \emph{Large Rivers: Geomorphology and
+  Management}, pages 395--433. John Wiley \& Sons, 2007.
+\newblock \doi{10.1002/9780470723722.ch19}.
+
+\bibitem[Best et~al.(2022)Best, Ashworth, Mosselman, Sarker, and
+  Roden]{best2022jamuna}
+James~L. Best, Philip~J. Ashworth, Erik Mosselman, Maminul~H. Sarker, and
+  Julie~E. Roden.
+\newblock The {Jamuna--{{Brahmaputra} River, Bangladesh}}.
+\newblock In Avijit Gupta, editor, \emph{Large Rivers: Geomorphology and
+  Management}, pages 579--640. John Wiley \& Sons, 2nd edition, 2022.
+\newblock \doi{10.1002/9781119412632.ch20}.
+
+\bibitem[Boothroyd et~al.(2021)Boothroyd, Williams, Hoey, Barrett, and
+  Prasojo]{boothroyd2021gee}
+Richard~J. Boothroyd, Richard~D. Williams, Trevor~B. Hoey, Brian Barrett, and
+  Octria~A. Prasojo.
+\newblock Applications of {Google Earth Engine} in fluvial geomorphology for
+  detecting river channel change.
+\newblock \emph{WIREs Water}, 8\penalty0 (1):\penalty0 e21496, 2021.
+\newblock \doi{10.1002/wat2.1496}.
+
+\bibitem[Bristow(1987)]{bristow1987brahmaputra}
+Charles~S. Bristow.
+\newblock {Brahmaputra River}: Channel migration and deposition.
+\newblock In Frank~G. Ethridge, Romeo~M. Flores, and Michael~D. Harvey,
+  editors, \emph{Recent Developments in Fluvial Sedimentology}, volume~39 of
+  \emph{SEPM Special Publication}, pages 63--74. SEPM Society for Sedimentary
+  Geology, 1987.
+\newblock \doi{10.2110/pec.87.39.0063}.
+
+\bibitem[Coleman(1969)]{coleman1969brahmaputra}
+James~M. Coleman.
+\newblock {Brahmaputra River}: Channel processes and sedimentation.
+\newblock \emph{Sedimentary Geology}, 3\penalty0 (2--3):\penalty0 129--239,
+  1969.
+\newblock \doi{10.1016/0037-0738(69)90010-4}.
+
+\bibitem[Dixon et~al.(2018)Dixon, Sambrook~Smith, Best, Nicholas, Bull, Vardy,
+  Sarker, and Goodbred]{dixon2018confluences}
+Simon~J. Dixon, Gregory~H. Sambrook~Smith, James~L. Best, Andrew~P. Nicholas,
+  Jon~M. Bull, Mark~E. Vardy, Maminul~H. Sarker, and Steven Goodbred.
+\newblock The planform mobility of river channel confluences: Insights from
+  analysis of remotely sensed imagery.
+\newblock \emph{Earth-Science Reviews}, 176:\penalty0 1--18, 2018.
+\newblock \doi{10.1016/j.earscirev.2017.09.009}.
+
+\bibitem[Donovan et~al.(2019)Donovan, Belmont, Notebaert, Coombs, Larson, and
+  Souffront]{donovan2019uncertainty}
+Mitchell Donovan, Patrick Belmont, Bastiaan Notebaert, Tyrel Coombs, Phillip
+  Larson, and Michael Souffront.
+\newblock Accounting for uncertainty in remotely-sensed measurements of river
+  planform change.
+\newblock \emph{Earth-Science Reviews}, 193:\penalty0 220--236, 2019.
+\newblock \doi{10.1016/j.earscirev.2019.04.009}.
+
+\bibitem[Drusch et~al.(2012)Drusch, Del~Bello, Carlier, Colin, Fernandez,
+  Gascon, Hoersch, Isola, Laberinti, Martimort, Meygret, Spoto, Sy, Marchese,
+  and Bargellini]{drusch2012sentinel2}
+M.~Drusch, U.~Del~Bello, S.~Carlier, O.~Colin, V.~Fernandez, F.~Gascon,
+  B.~Hoersch, C.~Isola, P.~Laberinti, P.~Martimort, A.~Meygret, F.~Spoto,
+  O.~Sy, F.~Marchese, and P.~Bargellini.
+\newblock {{Sentinel}-2}: {ESA}'s optical high-resolution mission for {GMES}
+  operational services.
+\newblock \emph{Remote Sensing of Environment}, 120:\penalty0 25--36, 2012.
+\newblock \doi{10.1016/j.rse.2011.11.026}.
+
+\bibitem[Feyisa et~al.(2014)Feyisa, Meilby, Fensholt, and
+  Proud]{feyisa2014awei}
+Gudina~L. Feyisa, Henrik Meilby, Rasmus Fensholt, and Simon~R. Proud.
+\newblock {Automated Water Extraction Index}: A new technique for surface water
+  mapping using {Landsat} imagery.
+\newblock \emph{Remote Sensing of Environment}, 140:\penalty0 23--35, 2014.
+\newblock \doi{10.1016/j.rse.2013.08.029}.
+
+\bibitem[Gneiting and Raftery(2007)]{gneiting2007scoring}
+Tilmann Gneiting and Adrian~E. Raftery.
+\newblock Strictly proper scoring rules, prediction, and estimation.
+\newblock \emph{Journal of the American Statistical Association}, 102\penalty0
+  (477):\penalty0 359--378, 2007.
+\newblock \doi{10.1198/016214506000001437}.
+
+\bibitem[Goswami(1985)]{goswami1985brahmaputra}
+Dulal~C. Goswami.
+\newblock {Brahmaputra River, Assam, India}: Physiography, basin denudation,
+  and channel aggradation.
+\newblock \emph{Water Resources Research}, 21\penalty0 (7):\penalty0 959--978,
+  1985.
+\newblock \doi{10.1029/WR021i007p00959}.
+
+\bibitem[Greenberg et~al.(2023)Greenberg, Chadwick, and
+  Ganti]{greenberg2023mobility}
+Evan Greenberg, Austin~J. Chadwick, and Vamsi Ganti.
+\newblock A generalized area-based framework to quantify river mobility from
+  remotely sensed imagery.
+\newblock \emph{Journal of Geophysical Research: Earth Surface}, 128\penalty0
+  (9):\penalty0 e2023JF007189, 2023.
+\newblock \doi{10.1029/2023jf007189}.
+
+\bibitem[Hamed and Ramachandra~Rao(1998)]{hamed1998mk}
+Khaled~H. Hamed and A.~Ramachandra~Rao.
+\newblock A modified {Mann--Kendall} trend test for autocorrelated data.
+\newblock \emph{Journal of Hydrology}, 204\penalty0 (1--4):\penalty0 182--196,
+  1998.
+\newblock \doi{10.1016/S0022-1694(97)00125-X}.
+
+\bibitem[Hickin and Nanson(1984)]{hickin1984migration}
+Edward~J. Hickin and Gerald~C. Nanson.
+\newblock Lateral migration rates of river bends.
+\newblock \emph{Journal of Hydraulic Engineering}, 110\penalty0 (11):\penalty0
+  1557--1567, 1984.
+\newblock \doi{10.1061/(asce)0733-9429(1984)110:11(1557)}.
+
+\bibitem[Himmelstoss et~al.(2021)Himmelstoss, Henderson, Kratzmann, and
+  Farris]{himmelstoss2021dsas}
+Emily~A. Himmelstoss, Rachel~E. Henderson, Meredith~G. Kratzmann, and Amy~S.
+  Farris.
+\newblock Digital shoreline analysis system ({DSAS}) version 5.1 user guide.
+\newblock Open-File Report 2021-1091, U.S. Geological Survey, 2021.
+
+\bibitem[Howard and Knutson(1984)]{howard1984meander}
+Alan~D. Howard and Thomas~R. Knutson.
+\newblock Sufficient conditions for river meandering: A simulation approach.
+\newblock \emph{Water Resources Research}, 20\penalty0 (11):\penalty0
+  1659--1667, 1984.
+\newblock \doi{10.1029/WR020i011p01659}.
+
+\bibitem[Hyndman and Koehler(2006)]{hyndman2006forecast}
+Rob~J. Hyndman and Anne~B. Koehler.
+\newblock Another look at measures of forecast accuracy.
+\newblock \emph{International Journal of Forecasting}, 22\penalty0
+  (4):\penalty0 679--688, 2006.
+\newblock \doi{10.1016/j.ijforecast.2006.03.001}.
+
+\bibitem[Koenker and Bassett(1978)]{koenker1978quantile}
+Roger Koenker and Gilbert Bassett.
+\newblock Regression quantiles.
+\newblock \emph{Econometrica}, 46\penalty0 (1):\penalty0 33, 1978.
+\newblock \doi{10.2307/1913643}.
+
+\bibitem[Lahiri and Sinha(2014)]{lahiri2014majuli}
+Siddhartha~K. Lahiri and Rajiv Sinha.
+\newblock Morphotectonic evolution of the {Majuli Island} in the {Brahmaputra}
+  valley of {Assam, India} inferred from geomorphic and geophysical analysis.
+\newblock \emph{Geomorphology}, 227:\penalty0 101--111, 2014.
+\newblock \doi{10.1016/j.geomorph.2014.04.032}.
+
+\bibitem[Langhorst and Pavelsky(2023)]{langhorst2023erosion}
+Theodore Langhorst and Tamlin Pavelsky.
+\newblock Global observations of riverbank erosion and accretion from {Landsat}
+  imagery.
+\newblock \emph{Journal of Geophysical Research: Earth Surface}, 128\penalty0
+  (2):\penalty0 e2022JF006774, 2023.
+\newblock \doi{10.1029/2022jf006774}.
+
+\bibitem[Lea and Legleiter(2016)]{lea2016registration}
+Devin~M. Lea and Carl~J. Legleiter.
+\newblock Refining measurements of lateral channel movement from image time
+  series by quantifying spatial variations in registration error.
+\newblock \emph{Geomorphology}, 258:\penalty0 11--20, 2016.
+\newblock \doi{10.1016/j.geomorph.2016.01.009}.
+
+\bibitem[Leopold et~al.(1964)Leopold, Wolman, and Miller]{leopold1964fluvial}
+Luna~B. Leopold, M.~Gordon Wolman, and John~P. Miller.
+\newblock \emph{Fluvial Processes in Geomorphology}.
+\newblock W. H. Freeman, San Francisco, CA, 1964.
+\newblock Dover reprint ISBN 0-486-68588-8.
+
+\bibitem[Long and Plant(2012)]{long2012ekf}
+Joseph~W. Long and Nathaniel~G. Plant.
+\newblock Extended {Kalman Filter} framework for forecasting shoreline
+  evolution.
+\newblock \emph{Geophysical Research Letters}, 39\penalty0 (13):\penalty0
+  2012GL052180, 2012.
+\newblock \doi{10.1029/2012gl052180}.
+
+\bibitem[McFeeters(1996)]{mcfeeters1996ndwi}
+S.~K. McFeeters.
+\newblock The use of the {Normalized Difference Water Index (NDWI)} in the
+  delineation of open water features.
+\newblock \emph{International Journal of Remote Sensing}, 17\penalty0
+  (7):\penalty0 1425--1432, 1996.
+\newblock \doi{10.1080/01431169608948714}.
+
+\bibitem[Meyer et~al.(2018)Meyer, Reudenbach, Hengl, Katurji, and
+  Nauss]{meyer2018spatiotemporal}
+Hanna Meyer, Christoph Reudenbach, Tomislav Hengl, Marwan Katurji, and Thomas
+  Nauss.
+\newblock Improving performance of spatio-temporal machine learning models
+  using forward feature selection and target-oriented validation.
+\newblock \emph{Environmental Modelling \& Software}, 101:\penalty0 1--9, 2018.
+\newblock \doi{10.1016/j.envsoft.2017.12.001}.
+
+\bibitem[Mount et~al.(2013)Mount, Tate, Sarker, and Thorne]{mount2013wavelet}
+Nick~J. Mount, Nicholas~J. Tate, Maminul~H. Sarker, and Colin~R. Thorne.
+\newblock Evolutionary, multi-scale analysis of river bank line retreat using
+  continuous wavelet transforms: {{Jamuna River}, Bangladesh}.
+\newblock \emph{Geomorphology}, 183:\penalty0 82--95, 2013.
+\newblock \doi{10.1016/j.geomorph.2012.07.017}.
+
+\bibitem[Murphy(1988)]{murphy1988skill}
+Allan~H. Murphy.
+\newblock Skill scores based on the mean square error and their relationships
+  to the correlation coefficient.
+\newblock \emph{Monthly Weather Review}, 116\penalty0 (12):\penalty0
+  2417--2424, 1988.
+\newblock \doi{10.1175/1520-0493(1988)116<2417:ssbotm>2.0.co;2}.
+
+\bibitem[Nobre et~al.(2011)Nobre, Cuartas, Hodnett, and
+  Renn{\'o}]{nobre2011hand}
+A.~D. Nobre, L.~A. Cuartas, M.~Hodnett, and C.~D. Renn{\'o}.
+\newblock {Height Above the Nearest Drainage} --- a hydrologically relevant new
+  terrain model.
+\newblock \emph{Journal of Hydrology}, 404\penalty0 (1--2):\penalty0 13--29,
+  2011.
+\newblock \doi{10.1016/j.jhydrol.2011.03.051}.
+
+\bibitem[Otsu(1979)]{otsu1979threshold}
+Nobuyuki Otsu.
+\newblock A threshold selection method from gray-level histograms.
+\newblock \emph{IEEE Transactions on Systems, Man, and Cybernetics}, 9\penalty0
+  (1):\penalty0 62--66, 1979.
+\newblock \doi{10.1109/tsmc.1979.4310076}.
+
+\bibitem[Pekel et~al.(2016)Pekel, Cottam, Gorelick, and Belward]{pekel2016gsw}
+Jean-Fran{\c{c}}ois Pekel, Andrew Cottam, Noel Gorelick, and Alan~S. Belward.
+\newblock High-resolution mapping of global surface water and its long-term
+  changes.
+\newblock \emph{Nature}, 540\penalty0 (7633):\penalty0 418--422, 2016.
+\newblock \doi{10.1038/nature20584}.
+
+\bibitem[Pettitt(1979)]{pettitt1979changepoint}
+A.~N. Pettitt.
+\newblock A non-parametric approach to the change-point problem.
+\newblock \emph{Journal of the Royal Statistical Society: Series C (Applied
+  Statistics)}, 28\penalty0 (2):\penalty0 126--135, 1979.
+\newblock \doi{10.2307/2346729}.
+
+\bibitem[Phipson and Smyth(2010)]{phipson2010permutation}
+Belinda Phipson and Gordon~K. Smyth.
+\newblock Permutation {P}-values should never be zero: Calculating exact
+  {P}-values when permutations are randomly drawn.
+\newblock \emph{Statistical Applications in Genetics and Molecular Biology},
+  9\penalty0 (1):\penalty0 Article 39, 2010.
+\newblock \doi{10.2202/1544-6115.1585}.
+
+\bibitem[Renn{\'o} et~al.(2008)Renn{\'o}, Nobre, Cuartas, Soares, Hodnett,
+  Tomasella, and Waterloo]{renno2008hand}
+Camilo~Daleles Renn{\'o}, Antonio~Donato Nobre, Luz~Adriana Cuartas,
+  Jo{\~a}o~Vianei Soares, Martin~G. Hodnett, Javier Tomasella, and Maarten~J.
+  Waterloo.
+\newblock {HAND}, a new terrain descriptor using {SRTM-DEM}: Mapping
+  terra-firme rainforest environments in {Amazonia}.
+\newblock \emph{Remote Sensing of Environment}, 112\penalty0 (9):\penalty0
+  3469--3481, 2008.
+\newblock \doi{10.1016/j.rse.2008.03.018}.
+
+\bibitem[Roberts et~al.(2017)Roberts, Bahn, Ciuti, Boyce, Elith,
+  Guillera-Arroita, Hauenstein, Lahoz-Monfort, Schr{\"o}der, Thuiller, Warton,
+  Wintle, Hartig, and Dormann]{roberts2017cv}
+David~R. Roberts, Volker Bahn, Simone Ciuti, Mark~S. Boyce, Jane Elith,
+  Gurutzeta Guillera-Arroita, Severin Hauenstein, Jos{\'e}~J. Lahoz-Monfort,
+  Boris Schr{\"o}der, Wilfried Thuiller, David~I. Warton, Brendan~A. Wintle,
+  Florian Hartig, and Carsten~F. Dormann.
+\newblock Cross-validation strategies for data with temporal, spatial,
+  hierarchical, or phylogenetic structure.
+\newblock \emph{Ecography}, 40\penalty0 (8):\penalty0 913--929, 2017.
+\newblock \doi{10.1111/ecog.02881}.
+
+\bibitem[Romano et~al.(2019)Romano, Patterson, and Cand{\`e}s]{romano2019cqr}
+Yaniv Romano, Evan Patterson, and Emmanuel~J. Cand{\`e}s.
+\newblock Conformalized quantile regression.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, volume~32, 2019.
+\newblock URL \url{https://arxiv.org/abs/1905.03222}.
+
+\bibitem[Rowland et~al.(2016)Rowland, Shelef, Pope, Muss, Gangodagamage,
+  Brumby, and Wilson]{rowland2016scream}
+Joel~C. Rowland, Eitan Shelef, Paul~A. Pope, Jordan Muss, Chandana
+  Gangodagamage, Steven~P. Brumby, and Cathy~J. Wilson.
+\newblock A morphology independent methodology for quantifying planview river
+  change and characteristics from remotely sensed imagery.
+\newblock \emph{Remote Sensing of Environment}, 184:\penalty0 212--228, 2016.
+\newblock \doi{10.1016/j.rse.2016.07.005}.
+
+\bibitem[Sarker et~al.(2014)Sarker, Thorne, Aktar, and
+  Ferdous]{sarker2014brahmaputra}
+Maminul~H. Sarker, Colin~R. Thorne, M.~Nazneen Aktar, and Md.~Ruknul Ferdous.
+\newblock Morpho-dynamics of the {{Brahmaputra}--{{Jamuna River}, Bangladesh}}.
+\newblock \emph{Geomorphology}, 215:\penalty0 45--59, 2014.
+\newblock \doi{10.1016/j.geomorph.2013.07.025}.
+
+\bibitem[Sarma(2005)]{sarma2005brahmaputra}
+J.N. Sarma.
+\newblock Fluvial process and morphology of the {{Brahmaputra} River in {Assam,
+  India}}.
+\newblock \emph{Geomorphology}, 70\penalty0 (3-4):\penalty0 226--256, 2005.
+\newblock \doi{10.1016/j.geomorph.2005.02.007}.
+
+\bibitem[Schwenk et~al.(2017)Schwenk, Khandelwal, Fratkin, Kumar, and
+  Foufoula-Georgiou]{schwenk2017rivmap}
+Jon Schwenk, Ankush Khandelwal, Mulu Fratkin, Vipin Kumar, and Efi
+  Foufoula-Georgiou.
+\newblock High spatiotemporal resolution of river planform dynamics from
+  {Landsat}: The {RivMAP} toolbox and results from the {Ucayali River}.
+\newblock \emph{Earth and Space Science}, 4\penalty0 (2):\penalty0 46--75,
+  2017.
+\newblock \doi{10.1002/2016ea000196}.
+
+\bibitem[Takagi et~al.(2007)Takagi, Oguchi, Matsumoto, Grossman, Sarker, and
+  Matin]{takagi2007brahmaputra}
+T.~Takagi, T.~Oguchi, J.~Matsumoto, M.J. Grossman, M.H. Sarker, and M.A. Matin.
+\newblock Channel braiding and stability of the {{Brahmaputra} River,
+  Bangladesh}, since 1967: {GIS} and remote sensing analyses.
+\newblock \emph{Geomorphology}, 85\penalty0 (3-4):\penalty0 294--305, 2007.
+\newblock \doi{10.1016/j.geomorph.2006.03.028}.
+
+\bibitem[Williams(1978)]{williams1978bankfull}
+Garnett~P. Williams.
+\newblock Bank-full discharge of rivers.
+\newblock \emph{Water Resources Research}, 14\penalty0 (6):\penalty0
+  1141--1154, 1978.
+\newblock \doi{10.1029/wr014i006p01141}.
+
+\bibitem[Wulder et~al.(2022)Wulder, Roy, Radeloff, Loveland, Anderson, Johnson,
+  Healey, Zhu, Scambos, Pahlevan, Hansen, Gorelick, Crawford, Masek,
+  Hermosilla, White, Belward, Schaaf, Woodcock, Huntington, Lymburner, Hostert,
+  Gao, Lyapustin, Pekel, Strobl, and Cook]{wulder2022landsat}
+Michael~A. Wulder, David~P. Roy, Volker~C. Radeloff, Thomas~R. Loveland,
+  Martha~C. Anderson, David~M. Johnson, Sean Healey, Zhe Zhu, Theodore~A.
+  Scambos, Nima Pahlevan, Matthew Hansen, Noel Gorelick, Christopher~J.
+  Crawford, Jeffrey~G. Masek, Txomin Hermosilla, Joanne~C. White, Alan~S.
+  Belward, Crystal Schaaf, Curtis~E. Woodcock, Justin~L. Huntington, Leo
+  Lymburner, Patrick Hostert, Feng Gao, Alexei Lyapustin, Jean-Francois Pekel,
+  Peter Strobl, and Bruce~D. Cook.
+\newblock Fifty years of {Landsat} science and impacts.
+\newblock \emph{Remote Sensing of Environment}, 280:\penalty0 113195, 2022.
+\newblock \doi{10.1016/j.rse.2022.113195}.
+
+\bibitem[Xu(2006)]{xu2006mndwi}
+Hanqiu Xu.
+\newblock Modification of normalised difference water index ({NDWI}) to enhance
+  open water features in remotely sensed imagery.
+\newblock \emph{International Journal of Remote Sensing}, 27\penalty0
+  (14):\penalty0 3025--3033, 2006.
+\newblock \doi{10.1080/01431160600589179}.
+
+\bibitem[Yamazaki et~al.(2014)Yamazaki, O'Loughlin, Trigg, Miller, Pavelsky,
+  and Bates]{yamazaki2014gwdlr}
+Dai Yamazaki, Fiachra O'Loughlin, Mark~A. Trigg, Zachary~F. Miller, Tamlin~M.
+  Pavelsky, and Paul~D. Bates.
+\newblock Development of the {Global Width Database for Large Rivers}.
+\newblock \emph{Water Resources Research}, 50\penalty0 (4):\penalty0
+  3467--3480, 2014.
+\newblock \doi{10.1002/2013wr014664}.
+
+\bibitem[Yamazaki et~al.(2019)Yamazaki, Ikeshima, Sosa, Bates, Allen, and
+  Pavelsky]{yamazaki2019merithydro}
+Dai Yamazaki, Daiki Ikeshima, Jeison Sosa, Paul~D. Bates, George~H. Allen, and
+  Tamlin~M. Pavelsky.
+\newblock {MERIT Hydro}: A high-resolution global hydrography map based on
+  latest topography dataset.
+\newblock \emph{Water Resources Research}, 55\penalty0 (6):\penalty0
+  5053--5073, 2019.
+\newblock \doi{10.1029/2019wr024873}.
+
+\end{thebibliography}

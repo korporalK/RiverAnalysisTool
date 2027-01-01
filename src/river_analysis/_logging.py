@@ -197,8 +197,11 @@ def _probe_module(mod_name: str) -> Dict[str, Any]:
                 ver = gdal.VersionInfo("RELEASE_NAME")
             except Exception:
                 ver = None
+        if ver is None and mod_name == "river_analysis":
+            # Prefer live module __version__ (sourced from pyproject.toml) over stale site-packages .dist-info
+            ver = getattr(mod, "__version__", None)
         if ver is None:
-            pkg_dist = {"yaml": "PyYAML", "sklearn": "scikit-learn"}.get(mod_name, mod_name)
+            pkg_dist = {"yaml": "PyYAML", "sklearn": "scikit-learn", "river_analysis": "river-analysis"}.get(mod_name, mod_name)
             try:
                 ver = importlib_metadata.version(pkg_dist)
             except Exception:

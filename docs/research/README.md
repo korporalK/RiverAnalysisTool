@@ -1,6 +1,8 @@
-# Research & Manuscript Archive
+# Historical Research & Manuscript Archive
 
-> **Scope Note for AI Agents & Engineers:** Files in `docs/research/` capture manuscript blueprints, historical peer-review audits, and verified cross-river experiments. They are **not** active runtime instructions or open bug lists (for runtime workflows see [`.agents/skills/river-analysis/SKILL.md`](../../.agents/skills/river-analysis/SKILL.md); for open tasks see GitHub Issues).
+> **Historical Archive Notice:** Files in `docs/research/` preserve early manuscript blueprints, historical peer-review audits, and pre-`global_v1` / pre-`Tool 2.5` experiment snapshots. They are **not** active runtime instructions, open bug lists, or current manuscript drafts.
+> - **Active manuscripts:** [`papers/article1_bankline_extraction/`](../../papers/article1_bankline_extraction/) and [`papers/article2_brahmaputra_migration/`](../../papers/article2_brahmaputra_migration/) (arXiv links will be added once published); shared bibliography/template in [`papers/shared/`](../../papers/shared/).
+> - **Runtime workflows & open tasks:** See [`.agents/skills/river-analysis/SKILL.md`](../../.agents/skills/river-analysis/SKILL.md) and GitHub Issues.
 
 ## Contents
 

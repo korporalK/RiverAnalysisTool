@@ -5866,11 +5866,17 @@ def splice_corridor_chunks(
     seams: Sequence[float],
     min_clearance_m: float = 10.0,
     corridor_half_width_m: float = 10_000.0,
+    src_crs: Optional[Union[str, Any]] = None,
+    excise_tentacles: bool = True,
 ) -> Dict[str, Any]:
     """
     Splice overlapping 9-step chunk outputs (``polygon``, ``left_bank``, ``right_bank``,
     ``centerline``) across overlap midpoints ``seams`` into one continuous, simple,
     non-crossing source-to-mouth river geometry set.
+
+    When ``src_crs`` is provided and ``excise_tentacles`` is True, re-runs
+    ``excise_utm_tentacles`` post-splice so narrow hairpin spurs introduced at
+    chunk seams are snipped before final orientation.
     """
     if not chunks:
         raise ValueError("splice_corridor_chunks requires at least one chunk")
@@ -5902,6 +5908,16 @@ def splice_corridor_chunks(
         guide_line=guide_line,
         min_clearance_m=float(min_clearance_m),
     )
+    if excise_tentacles and src_crs is not None:
+        lb_full, n_exc_l = excise_utm_tentacles(lb_full, guide_line, opposite_bank=rb_full, src_crs=src_crs)
+        rb_full, n_exc_r = excise_utm_tentacles(rb_full, guide_line, opposite_bank=lb_full, src_crs=src_crs)
+        if n_exc_l or n_exc_r:
+            lb_full, rb_full = _repair_crossings_with_local_guide(
+                lb_full,
+                rb_full,
+                guide_line=guide_line,
+                min_clearance_m=float(min_clearance_m),
+            )
 
     lb_full = _orient_line_downstream(lb_full, guide_line)
     rb_full = _orient_line_downstream(rb_full, guide_line)
