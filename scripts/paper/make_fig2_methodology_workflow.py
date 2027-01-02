@@ -1,8 +1,16 @@
 """Generate Article 2 Methodology & Decision-Flow Diagram (fig2_methodology_workflow).
 
-Clean 4-swimlane vector flowchart using unified fig_style.py Okabe-Ito palette,
-rounded process cards, true rotated diamond decision nodes with Yes/No badges,
-exact orthogonal connectors, and TrueType PDF + 600-DPI PNG output.
+Redesigned for JGR: Earth Surface (Stage B, #37):
+- Uses fig_style.py River-Themed Symbology Kit (FLOWCHART_PALETTE + embedded vector icons).
+- Strictly follows the locked Article 2 blueprint architecture:
+    Stage 1: Annual Archive & Corridor Datum
+    Stage 2: Genuine 2-Way Parallel Fork (Track A: Transects & Kinematics | Track B: Polygon Mass Balance)
+    Stage 3: Sequential Forensics -> Screening -> Coupled Forecasting (all 10 models in 3 families)
+             -> Persistence Fallback Gate -> Strict-OOS CQR Screening Envelopes (<= 2050)
+- Zero hardcoded empirical results, zero raw Python kwargs or internal code tags.
+- Harmonized boolean gate semantics across BOTH diamonds:
+    Yes = solid forest green (pass/active/retain) | No = dashed coral (below-LoD / zero-shift fallback)
+- Exact 1:1 AGU full width (7.00 in) so 6.0 pt in matplotlib = 6.0 pt in print!
 """
 
 from __future__ import annotations
@@ -18,246 +26,377 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "paper"))
 import fig_style as fs  # noqa: E402
 
-LANES = {
-    "l1": {"bg": "#EEF4F9", "edge": "#0072B2", "hdr": "#005587"},
-    "l2": {"bg": "#EEF6F4", "edge": "#009E73", "hdr": "#006D4F"},
-    "l3": {"bg": "#FAF3EC", "edge": "#D55E00", "hdr": "#9C4500"},
-    "l4": {"bg": "#F4F0F7", "edge": "#6A3D9A", "hdr": "#4A235A"},
+P = fs.FLOWCHART_PALETTE
+YES_COL = P["ok_forest"]     # Solid forest green = Yes / pass / retain
+NO_COL = P["oxbow_coral"]    # Dashed coral = No / below-LoD / zero-shift fallback
+ARROW_COL = P["valley_slate"]
+
+STAGES = {
+    "s1": {"bg": "#EEF5F8", "edge": P["deep_channel"],  "hdr": P["deep_channel"]},
+    "s2": {"bg": "#EEF7F5", "edge": P["river_teal"],    "hdr": "#0B6B70"},
+    "s3": {"bg": "#FBF5EC", "edge": P["sandbar_amber"], "hdr": "#9A6212"},
 }
-YES_COL = "#007D5B"
-NO_COL = "#B83227"
-WARN_COL = "#B35806"
-ARROW_COL = "#334155"
 
 
-def _lane(ax, y0: float, y1: float, label: str, pal: dict) -> None:
+def _stage_band(ax, y0: float, y1: float, label: str, pal: dict) -> None:
     ax.add_patch(FancyBboxPatch(
-        (1.0, y0), 98.0, y1 - y0,
+        (0.8, y0), 98.4, y1 - y0,
         boxstyle="round,pad=0.0,rounding_size=1.2",
-        facecolor=pal["bg"], edgecolor=pal["edge"], linewidth=0.75, alpha=0.92, zorder=0,
+        facecolor=pal["bg"], edgecolor=pal["edge"], linewidth=0.85, alpha=0.95, zorder=0,
     ))
     ax.add_patch(FancyBboxPatch(
-        (1.0, y0), 3.3, y1 - y0,
+        (0.8, y0), 3.6, y1 - y0,
         boxstyle="round,pad=0.0,rounding_size=0.9",
         facecolor=pal["hdr"], edgecolor="none", zorder=1,
     ))
     ax.text(
-        2.65, 0.5 * (y0 + y1), label,
+        2.6, 0.5 * (y0 + y1), label,
         rotation=90, ha="center", va="center",
-        fontsize=4.25, fontweight="bold", color="white", zorder=2,
+        fontsize=6.2, fontweight="bold", color="white", zorder=2,
     )
 
 
 def _card(
     ax, x: float, y: float, w: float, h: float,
-    title: str, body: str = "", edge: str = "#334155", fc: str = "white",
-    title_fs: float = 5.2, body_fs: float = 4.2, lw: float = 0.8,
-    accent: bool = False, title_color: str = "#111827",
+    title: str, body: str = "",
+    edge: str = "#0D4F6C", fc: str = "white",
+    title_fs: float = 6.3, body_fs: float = 6.0,
+    lw: float = 0.85, accent: bool = False,
+    title_color: str = "#0F172A", icon: str | None = None,
+    icon_size: float = 5.4, linespacing: float = 1.24,
+    body_ha: str = "center", icon_pos: str = "top",
 ) -> None:
+    """Draw rounded card with optional river icon cleanly placed at top-left or left."""
     ax.add_patch(FancyBboxPatch(
-        (x + 0.28, y - 0.28), w, h,
-        boxstyle="round,pad=0.0,rounding_size=0.75",
-        facecolor="#0F172A", edgecolor="none", alpha=0.07, zorder=2,
+        (x + 0.25, y - 0.25), w, h,
+        boxstyle="round,pad=0.0,rounding_size=0.8",
+        facecolor="#0F172A", edgecolor="none", alpha=0.06, zorder=2,
     ))
     ax.add_patch(FancyBboxPatch(
         (x, y), w, h,
-        boxstyle="round,pad=0.0,rounding_size=0.75",
+        boxstyle="round,pad=0.0,rounding_size=0.8",
         facecolor=fc, edgecolor=edge, linewidth=lw, zorder=3,
     ))
+    left_edge = x
     if accent:
         ax.add_patch(FancyBboxPatch(
-            (x, y + 0.3), 0.72, h - 0.6,
-            boxstyle="round,pad=0.0,rounding_size=0.3",
+            (x, y + 0.35), 0.72, h - 0.70,
+            boxstyle="round,pad=0.0,rounding_size=0.25",
             facecolor=edge, edgecolor="none", zorder=4,
         ))
-    cx = x + 0.5 * w + (0.28 if accent else 0.0)
-    if body:
-        ax.text(cx, y + 0.68 * h, title, ha="center", va="center",
-                fontsize=title_fs, fontweight="bold", color=title_color, zorder=5)
-        ax.text(cx, y + 0.30 * h, body, ha="center", va="center",
-                fontsize=body_fs, color="#334155", linespacing=1.18, zorder=5)
+        left_edge = x + 0.72
+
+    if icon is not None and icon_pos == "top":
+        # Clean icon tucked top-left beside header, full card width free for body below!
+        ic_fn = fs.FLOWCHART_ICONS[icon]
+        ic_x = left_edge + 1.1
+        ic_y = y + h - icon_size - 1.05
+        ic_fn(ax, xy=(ic_x, ic_y), size=icon_size, zorder=5)
+        tx = ic_x + icon_size + 0.5 * (x + w - (ic_x + icon_size))
+        ax.text(tx, y + h - 0.5 * icon_size - 1.05, title,
+                ha="center", va="center", fontsize=title_fs,
+                fontweight="bold", color=title_color, linespacing=1.10, zorder=6)
+        if body:
+            bx = (left_edge + 1.3) if body_ha == "left" else (0.5 * (left_edge + x + w))
+            by = y + 0.5 * (h - icon_size - 1.2)
+            ax.text(bx, by, body, ha=body_ha, va="center",
+                    fontsize=body_fs, color="#334155", linespacing=linespacing, zorder=6)
+    elif icon is not None and icon_pos == "left":
+        ic_fn = fs.FLOWCHART_ICONS[icon]
+        ic_x = left_edge + 1.1
+        ic_y = y + 0.5 * (h - icon_size)
+        ic_fn(ax, xy=(ic_x, ic_y), size=icon_size, zorder=5)
+        tx0 = ic_x + icon_size + 1.15
+        tx = 0.5 * (tx0 + x + w - 0.6)
+        ax.text(tx, y + 0.76 * h, title, ha="center", va="center",
+                fontsize=title_fs, fontweight="bold", color=title_color, zorder=6)
+        if body:
+            bx = tx0 if body_ha == "left" else tx
+            ax.text(bx, y + 0.36 * h, body, ha=body_ha, va="center",
+                    fontsize=body_fs, color="#334155", linespacing=linespacing, zorder=6)
     else:
-        ax.text(cx, y + 0.50 * h, title, ha="center", va="center",
-                fontsize=title_fs, fontweight="bold", color=title_color, zorder=5)
+        cx = 0.5 * (left_edge + x + w)
+        if body:
+            ax.text(cx, y + (0.79 if "\n" in title else 0.72) * h, title, ha="center", va="center",
+                    fontsize=title_fs, fontweight="bold", color=title_color,
+                    linespacing=1.08, zorder=6)
+            bx = (left_edge + 1.2) if body_ha == "left" else cx
+            ax.text(bx, y + (0.35 if body.count("\n") >= 4 else 0.33) * h, body, ha=body_ha, va="center",
+                    fontsize=body_fs, color="#334155", linespacing=linespacing, zorder=6)
+        else:
+            ax.text(cx, y + 0.50 * h, title, ha="center", va="center",
+                    fontsize=title_fs, fontweight="bold", color=title_color,
+                    linespacing=1.12, zorder=6)
 
 
 def _diamond(
     ax, cx: float, cy: float, rx: float, ry: float, text: str,
-    edge: str = "#0072B2", fc: str = "#FFFFFF", fs_pt: float = 4.25,
+    edge: str = "#0E8A8F", fc: str = "#FFFFFF", fs_pt: float = 6.0,
 ) -> None:
     ax.add_patch(Polygon(
-        [(cx + 0.28, cy + ry - 0.28), (cx + rx + 0.28, cy - 0.28),
-         (cx + 0.28, cy - ry - 0.28), (cx - rx + 0.28, cy - 0.28)],
-        closed=True, facecolor="#0F172A", edgecolor="none", alpha=0.07, zorder=2,
+        [(cx + 0.25, cy + ry - 0.25), (cx + rx + 0.25, cy - 0.25),
+         (cx + 0.25, cy - ry - 0.25), (cx - rx + 0.25, cy - 0.25)],
+        closed=True, facecolor="#0F172A", edgecolor="none", alpha=0.06, zorder=2,
     ))
     ax.add_patch(Polygon(
         [(cx, cy + ry), (cx + rx, cy), (cx, cy - ry), (cx - rx, cy)],
-        closed=True, facecolor=fc, edgecolor=edge, linewidth=0.95, zorder=4,
+        closed=True, facecolor=fc, edgecolor=edge, linewidth=1.0, zorder=4,
     ))
     ax.text(cx, cy, text, ha="center", va="center",
-            fontsize=fs_pt, fontweight="bold", color="#111827", linespacing=1.12, zorder=5)
+            fontsize=fs_pt, fontweight="bold", color="#0F172A", linespacing=1.14, zorder=6)
 
 
 def _badge(ax, x: float, y: float, label: str, col: str) -> None:
     ax.text(
-        x, y, label, ha="center", va="center", fontsize=4.0, fontweight="bold",
-        color="white", zorder=8,
-        bbox=dict(boxstyle="round,pad=0.17", facecolor=col, edgecolor="white", linewidth=0.45),
+        x, y, label, ha="center", va="center", fontsize=6.0, fontweight="bold",
+        color="white", zorder=9,
+        bbox=dict(boxstyle="round,pad=0.16", facecolor=col, edgecolor="white", linewidth=0.5),
     )
 
 
-def _arrow(ax, p0: tuple[float, float], p1: tuple[float, float], col: str = ARROW_COL, lw: float = 0.85, ls: str = "-") -> None:
+def _arrow(
+    ax, p0: tuple[float, float], p1: tuple[float, float],
+    col: str = ARROW_COL, lw: float = 1.0, ls: str = "-",
+) -> None:
     ax.add_patch(FancyArrowPatch(
         p0, p1,
-        arrowstyle="-|>,head_length=3.3,head_width=2.0",
+        arrowstyle="-|>,head_length=3.6,head_width=2.2",
         linewidth=lw, linestyle=ls, color=col,
-        shrinkA=0, shrinkB=0, zorder=6,
+        shrinkA=0, shrinkB=0, zorder=10,
     ))
 
 
-def _ortho(ax, pts: list[tuple[float, float]], col: str = ARROW_COL, lw: float = 0.85, ls: str = "-") -> None:
-    xs, ys = [p[0] for p in pts[:-1]], [p[1] for p in pts[:-1]]
-    ax.plot(xs, ys, color=col, lw=lw, ls=ls, solid_capstyle="round", solid_joinstyle="round", zorder=5)
+def _ortho(
+    ax, pts: list[tuple[float, float]],
+    col: str = ARROW_COL, lw: float = 1.0, ls: str = "-",
+) -> None:
+    xs = [pt[0] for pt in pts[:-1]]
+    ys = [pt[1] for pt in pts[:-1]]
+    ax.plot(xs, ys, color=col, lw=lw, ls=ls,
+            solid_capstyle="round", solid_joinstyle="round", zorder=9)
     _arrow(ax, pts[-2], pts[-1], col=col, lw=lw, ls=ls)
 
 
 def build_figure(out_stem: Path) -> None:
-    fs.apply_style("agu", base_fontsize=8.0)
+    fs.apply_style("agu", base_fontsize=7.0)
 
-    fig, ax = plt.subplots(figsize=(7.2, 5.4))
+    # Tall 1:1 AGU full width (7.00 in) -> ZERO scaling shrink of 6.0 pt fonts!
+    fig, ax = plt.subplots(figsize=(fs.AGU_FULL_WIDTH_IN, 8.20))
     ax.set_xlim(0, 100)
-    ax.set_ylim(0, 75)
+    ax.set_ylim(0, 117.1)
     ax.set_aspect("equal")
     ax.axis("off")
 
     ax.text(
-        50, 72.4,
-        "Brahmaputra 30-Year Change Detection, Diagnostics & Forecasting Workflow",
-        ha="center", va="center", fontsize=8.5, fontweight="bold", color="#0F172A",
+        50, 114.2,
+        "Brahmaputra–Yarlung–Jamuna Analytical & Forecasting Workflow",
+        ha="center", va="center", fontsize=10.2, fontweight="bold", color="#0F172A",
     )
-
-    # =========================================================================
-    # LANE 1: Multi-Decadal Archive & Geometry
-    # =========================================================================
-    p1 = LANES["l1"]
-    _lane(ax, 56.8, 69.4, "ARCHIVE & CRS", p1)
-    _card(ax, 6.0, 58.8, 22.0, 8.6, "30 Optical Epochs (1996–2025)",
-          "Landsat 5/7/8 (30 m, 1996–2016)\nSentinel-2 L2A (20 m, 2017–2025)\nannual dry-season banklines", edge=p1["edge"], accent=True, title_fs=4.4, body_fs=4.1)
-    _card(ax, 30.8, 58.8, 20.4, 8.6, "4 Geomorphic Reaches",
-          "R1 Yarlung · R2 Gorge\nR3 Assam · R4 Jamuna\n(3,262 km total corridor)", edge=p1["edge"], accent=True)
-    _card(ax, 54.0, 58.8, 21.4, 8.6, "Orthogonal Transects",
-          "14,701 rays at 200 m spacing\nLB / RB / CL intersections\n(official L-bank sign flip)", edge=p1["edge"], accent=True)
-    _card(ax, 78.2, 58.8, 19.0, 8.6, "Ellipsoidal Scale k_A",
-          "Scale_Correction_k\n+0.447% → +0.0002%\ngeodesic area parity", edge=p1["edge"], accent=True)
-
-    _arrow(ax, (28.0, 63.1), (30.8, 63.1))
-    _arrow(ax, (51.2, 63.1), (54.0, 63.1))
-    _arrow(ax, (75.4, 63.1), (78.2, 63.1))
-
-    # Drop gutter L1 -> L2
-    _ortho(ax, [(87.7, 58.8), (87.7, 55.2), (16.4, 55.2), (16.4, 53.0)], col=p1["hdr"], lw=0.95)
-
-    # =========================================================================
-    # LANE 2: Kinematics, Mass-Balance & Diagnostics (3 parallel tracks)
-    # =========================================================================
-    p2 = LANES["l2"]
-    _lane(ax, 36.2, 53.6, "CHANGE & DIAGNOSTICS", p2)
-
-    # Split bus at left of Lane 2
-    ax.plot([16.4, 7.2, 7.2], [53.0, 53.0, 39.2], color=p2["hdr"], lw=0.85, zorder=5)
-    _arrow(ax, (7.2, 49.0), (8.6, 49.0), col=p2["hdr"], lw=0.8)
-    _arrow(ax, (7.2, 43.7), (9.4, 43.7), col=p2["hdr"], lw=0.8)
-    _arrow(ax, (7.2, 39.0), (9.4, 39.0), col=p2["hdr"], lw=0.8)
-
-    # Track 1 (top): LoD_95 decision diamond
-    _diamond(ax, 19.6, 48.8, 10.6, 3.4, "|Δd| > LoD_95?\n(27.7 / 35.3 / 41.6 m)", edge=p2["edge"], fs_pt=4.0)
-    _card(ax, 36.0, 46.7, 22.8, 4.2, "Fluvial Regime Class",
-          "Erosion · accretion · migration · stable", edge=YES_COL, title_fs=4.75, body_fs=4.0)
-    _arrow(ax, (30.2, 48.8), (36.0, 48.8), col=YES_COL, lw=0.8)
-    _badge(ax, 33.1, 50.4, "Yes", YES_COL)
-
-    _card(ax, 63.4, 46.7, 20.6, 4.2, "Stable / Below LoD",
-          "Within sensor-pair noise floor", edge=NO_COL, fc="#FDF2F2", title_fs=4.75, body_fs=3.95, title_color=NO_COL, lw=0.7)
-    _ortho(ax, [(19.6, 52.2), (73.7, 52.2), (73.7, 50.9)], col=NO_COL, lw=0.7, ls="--")
-    _badge(ax, 46.6, 52.2, "No", NO_COL)
-
-    # Track 2 (middle): Polygon Mass-Balance (full aligned width -> w=74.4!)
-    _card(ax, 9.6, 41.7, 74.4, 3.8, "Polygon Mass-Balance  ·  Round-Disk LoD Opening (join_style = 1)  ·  Local-Ray Braiding Intensity",
-          "Erosion, accretion, turnover & reversal triplets (R_ov)  |  Restored BI: R2 1.04 < R1 1.08 < R3 1.44 < R4 2.20", edge=p2["edge"], accent=True, title_fs=4.5, body_fs=4.0)
-
-    # Track 3 (bottom): Diagnostics & Trend Tests (full aligned width -> w=74.4!)
-    _card(ax, 9.6, 37.1, 74.4, 3.6, "Diagnostics & Statistics  ·  QA Flags  ·  Same-Window L8/S2  ·  2010 Bleed Check",
-          "QA_CROSS_BANK / QA_OBLIQUE  |  MMK · Pettitt · Getis-Ord Gi* · FDR (Bartlett N_eff)", edge=p2["edge"], accent=True, title_fs=4.5, body_fs=4.0)
-
-    # Right merge collector card
-    _card(ax, 86.2, 37.2, 11.2, 14.0, "Verified\nTime Series\n& QA Table",
-          "Clean panels\nfor coupled\nforecasting\n(R1–R4)", edge=p2["hdr"], fc="#DFF0EB", lw=0.95, title_fs=4.5, body_fs=3.85, title_color=p2["hdr"])
-    _ortho(ax, [(58.8, 48.8), (61.1, 48.8), (61.1, 46.0), (86.2, 46.0)], col=p2["hdr"], lw=0.72)
-    _arrow(ax, (84.0, 48.8), (86.2, 48.8), col=NO_COL, lw=0.68, ls="--")
-    _arrow(ax, (84.0, 43.6), (86.2, 43.6), col=p2["hdr"], lw=0.75)
-    _arrow(ax, (84.0, 38.9), (86.2, 38.9), col=p2["hdr"], lw=0.75)
-
-    # Drop gutter L2 -> L3
-    _ortho(ax, [(91.8, 37.2), (91.8, 34.8), (15.2, 34.8), (15.2, 31.2)], col=p2["hdr"], lw=0.95)
-
-    # =========================================================================
-    # LANE 3: Coupled Forecasting & Conformal Calibration
-    # =========================================================================
-    p3 = LANES["l3"]
-    _lane(ax, 18.6, 33.8, "FORECAST & CV", p3)
-
-    _card(ax, 6.0, 22.0, 18.4, 9.2, "Coupled Targets",
-          "Centerline C ± W/2 (log W)\n10 models: KF (6r/dt²),\nRidge, RF, MLP,\nHistGBR & CQR", edge=p3["edge"], accent=True, body_fs=4.1)
-    _card(ax, 27.6, 22.0, 19.6, 9.2, "Causal Split & CV",
-          "t1 ≥ t_cut = 2016 (0 overlap)\nHoldout (2024→25) +\nSpatial, Rolling &\nST-Block CV + 5–10 yr", edge=p3["edge"], accent=True, body_fs=4.1)
-    _arrow(ax, (24.4, 26.6), (27.6, 26.6))
-
-    _diamond(ax, 59.0, 26.6, 9.0, 4.9, "Holdout SS_zero ≤ 0\nOR\nST-Block CV ≤ 0?", edge=p3["edge"], fs_pt=4.05)
-    _arrow(ax, (47.2, 26.6), (50.0, 26.6))
-
-    _card(ax, 73.2, 27.2, 24.0, 5.2, "Zero-Change Persistence (R2, R4)",
-          "Fallback triggered: 0 m mean shift\n(avoids extrapolating jitter or bleed)", edge=WARN_COL, fc="#FEF3E2", title_fs=4.75, body_fs=3.95, title_color=WARN_COL, lw=0.95)
-    _card(ax, 73.2, 20.6, 24.0, 5.0, "CQR Point Shift (R1, R3)",
-          "Retained positive-CV mean shift\n(R1 Yarlung, R3 Assam Valley)", edge=YES_COL, fc="#EBF7F3", title_fs=4.75, body_fs=3.95, title_color=YES_COL, lw=0.85)
-
-    _ortho(ax, [(68.0, 26.6), (70.2, 26.6), (70.2, 29.8), (73.2, 29.8)], col=WARN_COL, lw=0.85)
-    _badge(ax, 70.0, 31.3, "Yes", WARN_COL)
-    _ortho(ax, [(59.0, 21.7), (59.0, 20.0), (70.2, 20.0), (70.2, 23.1), (73.2, 23.1)], col=YES_COL, lw=0.8, ls="--")
-    _badge(ax, 64.6, 20.0, "No", YES_COL)
-
-    # Drop gutter L3 -> L4
-    _ortho(ax, [(97.2, 29.8), (98.2, 29.8), (98.2, 17.2), (16.4, 17.2), (16.4, 13.6)], col=p3["hdr"], lw=0.85)
-    _plot_merge_x = 85.2
-    ax.plot([97.2, 98.2], [23.1, 23.1], color=p3["hdr"], lw=0.85, zorder=5)
-    ax.plot([98.2, 98.2], [23.1, 29.8], color=p3["hdr"], lw=0.85, zorder=5)
-
-    # =========================================================================
-    # LANE 4: Uncertainty Envelopes & Outputs
-    # =========================================================================
-    p4 = LANES["l4"]
-    _lane(ax, 1.8, 16.0, "CALIB. & OUTPUTS", p4)
-
-    _card(ax, 6.0, 4.4, 21.0, 9.2, "Monotonic OOS CQR",
-          "Observed-Span Indicative\n(≤ 2050, isotonic Buf_95)\nR1–R4: 174–4,011 m\n(2075/2100 excluded)", edge=p4["edge"], accent=True, body_fs=4.1)
-    _card(ax, 29.8, 4.4, 20.6, 9.2, "Calibration vs. Null",
-          "CQR vs. Empirical Null\nWinkler95: −12% to −46%\nCov_68: 67.8–68.1%\nCov_95: 94.3–94.9%", edge=p4["edge"], accent=True, body_fs=4.1)
-    _card(ax, 53.2, 4.4, 20.6, 9.2, "Sensitivity Checks",
-          "5–10 yr SS_zero horizons\n2010-excluded R4 CQR:\nCov_95 −0.75 pp,\nBuf_95 RMS −6.5%", edge=p4["edge"], accent=True, body_fs=4.1)
-    _card(ax, 76.6, 4.0, 20.6, 10.0, "Archival Outputs",
-          "Bankline, CL & regime\nGeoPackages · planform\nbudgets · indicative\nnon-setback corridors", edge=p4["hdr"], fc="#E9E0F2", lw=1.15, title_fs=5.05, body_fs=4.05, title_color=p4["hdr"])
-
-    _arrow(ax, (27.0, 9.0), (29.8, 9.0), col=p4["hdr"], lw=0.85)
-    _arrow(ax, (50.4, 9.0), (53.2, 9.0), col=p4["hdr"], lw=0.85)
-    _arrow(ax, (73.8, 9.0), (76.6, 9.0), col=p4["hdr"], lw=0.9)
-
     ax.text(
-        50, 0.55,
-        "Diamonds = decision gates (Yes/No badges)   |   Un-normalized annual optical-archive limits; indicative corridors are screening envelopes, not setbacks or flood lines",
-        ha="center", va="center", fontsize=4.15, color="#475569",
+        50, 111.0,
+        "Three sequential stages  ·  two-way parallel fork (Tracks A & B)  ·  harmonized decision gates",
+        ha="center", va="center", fontsize=6.5, color=P["valley_slate"],
     )
 
+    # =========================================================================
+    # STAGE 1: Annual Archive & Corridor Datum (§3.1–3.2)
+    # =========================================================================
+    s1 = STAGES["s1"]
+    _stage_band(ax, 90.0, 108.4, "STAGE 1\nARCHIVE", s1)
+
+    _card(ax, 6.2, 92.2, 27.6, 14.0,
+          "Optical Archive\n(§3.1)",
+          "30 annual composites\nLandsat 30 m & S2 20 m\n4 reaches (R1–R4)",
+          edge=s1["edge"], accent=True, icon="satellite_grid", icon_size=5.6,
+          title_fs=6.4, body_fs=6.0)
+
+    _card(ax, 37.8, 92.2, 27.6, 14.0,
+          "Projection &\nScaling (§3.2)",
+          "Continuous TM CRS\nLocal linear $k$, areal $k_A$\nGeodesic area parity",
+          edge=s1["edge"], accent=True, icon="river_polygon", icon_size=5.6,
+          title_fs=6.4, body_fs=6.0)
+
+    _card(ax, 69.4, 92.2, 27.8, 14.0,
+          "Bedrock Datum\n(R2, §3.2)",
+          "Control scatter $\\sigma_{\\mathrm{1ep}}$\nCross-sensor bias\nEmpirical P95 tail",
+          edge=s1["edge"], accent=True, icon="anomaly_flag", icon_size=5.6,
+          title_fs=6.4, body_fs=6.0)
+
+    _arrow(ax, (33.8, 99.2), (37.8, 99.2), col=s1["hdr"])
+    _arrow(ax, (65.4, 99.2), (69.4, 99.2), col=s1["hdr"])
+
+    # Drop Stage 1 -> Stage 2 parallel fork (bold, unmistakable routing)
+    _ortho(ax, [(83.3, 92.2), (83.3, 88.1), (7.6, 88.1), (7.6, 85.4)], col=s1["hdr"], lw=1.25)
+
+    # =========================================================================
+    # STAGE 2: Genuine 2-Way Parallel Fork (Track A | Track B)
+    # =========================================================================
+    s2 = STAGES["s2"]
+    _stage_band(ax, 50.8, 86.2, "STAGE 2\nPARALLEL TRACKS", s2)
+
+    # Split bus for Track A (top) and Track B (bottom)
+    ax.plot([7.6, 6.2, 6.2], [85.4, 85.4, 59.5], color=s2["hdr"], lw=1.0, zorder=5)
+    _arrow(ax, (6.2, 76.2), (8.6, 76.2), col=s2["hdr"], lw=0.95)
+    _arrow(ax, (6.2, 59.5), (8.6, 59.5), col=s2["hdr"], lw=0.95)
+
+    # Track pill headers
+    ax.text(8.8, 84.3, "Track A — Orthogonal Transects & Regimes",
+            ha="left", va="center", fontsize=6.1, fontweight="bold", color=s2["hdr"],
+            bbox=dict(boxstyle="round,pad=0.14", facecolor="#D7ECE8", edgecolor="none"), zorder=4)
+    ax.text(8.8, 67.6, "Track B — Polygon Mass Balance & Braiding",
+            ha="left", va="center", fontsize=6.1, fontweight="bold", color=s2["hdr"],
+            bbox=dict(boxstyle="round,pad=0.14", facecolor="#D7ECE8", edgecolor="none"), zorder=4)
+
+    # Track A (y = 69.8..82.6)
+    _card(ax, 8.6, 69.8, 22.8, 12.8,
+          "200 m Transects\n& Rates",
+          "LB/RB/CL rays\nNBM$_L$, NBM$_R$, $\\Delta W$\n(neg. = retreat)",
+          edge=s2["edge"], accent=True, icon="transect_rays", icon_size=5.0,
+          title_fs=6.1, body_fs=6.0)
+
+    _card(ax, 33.4, 69.8, 19.6, 12.8,
+          "Trends & 29\nMorphometrics",
+          "EPR & LRR\n$\\kappa$, $R_c/W_n$, lags,\nsinuosity",
+          edge=s2["edge"], accent=True, title_fs=6.1, body_fs=6.0)
+
+    _diamond(ax, 63.0, 76.2, 8.4, 5.2,
+             "$|\\Delta d| >$\n$\\mathrm{LoD}_{95}$?",
+             edge=s2["edge"], fs_pt=6.1)
+
+    _card(ax, 74.6, 77.2, 13.0, 5.6,
+          "Regime Class", "Active shift",
+          edge=YES_COL, fc="#EBF7F3", title_fs=6.0, body_fs=6.0, title_color=YES_COL, lw=0.9)
+    _card(ax, 74.6, 69.6, 13.0, 5.6,
+          "Below LoD", "Stable / noise",
+          edge=NO_COL, fc=P["oxbow_light"], title_fs=6.0, body_fs=6.0, title_color=NO_COL, lw=0.9)
+
+    _arrow(ax, (31.4, 76.2), (33.4, 76.2), col=s2["hdr"])
+    _arrow(ax, (53.0, 76.2), (54.6, 76.2), col=s2["hdr"])
+    _ortho(ax, [(71.4, 76.2), (73.0, 76.2), (73.0, 80.0), (74.6, 80.0)], col=YES_COL, lw=0.95)
+    _badge(ax, 72.1, 82.0, "Yes", YES_COL)
+    _ortho(ax, [(63.0, 71.0), (63.0, 68.7), (73.0, 68.7), (73.0, 72.4), (74.6, 72.4)],
+           col=NO_COL, lw=0.90, ls="--")
+    _badge(ax, 68.0, 68.7, "No", NO_COL)
+
+    # Track B (y = 53.0..66.0)
+    _card(ax, 8.6, 53.0, 25.0, 13.0,
+          "Polygons &\nIslands",
+          "$k_A$-scaled areas\n$A_{\\mathrm{env}}, A_{\\mathrm{wet}}, A_{\\mathrm{isl}}$\nEff. width $W_{\\mathrm{eff}}$",
+          edge=s2["edge"], accent=True, icon="river_polygon", icon_size=5.0,
+          title_fs=6.1, body_fs=6.0)
+
+    _card(ax, 35.8, 53.0, 25.8, 13.0,
+          "Disk LoD\nOpening",
+          "Radius $\\mathrm{LoD}_{95}/2$\nTrims thin slivers\nTriplet reversals",
+          edge=s2["edge"], accent=True, icon="planform_budget", icon_size=5.0,
+          title_fs=6.1, body_fs=6.0)
+
+    _card(ax, 63.8, 53.0, 23.8, 13.0,
+          "Local-Ray\nBraiding ($B$)",
+          "25 orthogonal rays\nHalf-span $3\\,\\overline{W}_n$\n(5–95% reach axis)",
+          edge=s2["edge"], accent=True, title_fs=6.1, body_fs=6.0)
+
+    _arrow(ax, (33.6, 59.5), (35.8, 59.5), col=s2["hdr"])
+    _arrow(ax, (61.6, 59.5), (63.8, 59.5), col=s2["hdr"])
+
+    # Right merge collector
+    _card(ax, 89.8, 53.2, 7.8, 29.4,
+          "Merged\nPanel\n(A + B)", "",
+          edge=s2["hdr"], fc="#D7ECE8", lw=1.0, title_fs=6.0, title_color=s2["hdr"])
+    _arrow(ax, (87.6, 80.0), (89.8, 80.0), col=YES_COL, lw=0.85)
+    _arrow(ax, (87.6, 72.4), (89.8, 72.4), col=NO_COL, lw=0.85, ls="--")
+    _arrow(ax, (87.6, 59.5), (89.8, 59.5), col=s2["hdr"], lw=0.9)
+
+    # Drop Stage 2 -> Stage 3 directly into first card ('Stage & Bleed Forensics')
+    _ortho(ax, [(93.7, 53.2), (93.7, 48.8), (18.7, 48.8), (18.7, 45.2)], col=s2["hdr"], lw=1.30)
+
+    # =========================================================================
+    # STAGE 3: Sequential Forensics, Screening, Forecasting & Corridors
+    # =========================================================================
+    s3 = STAGES["s3"]
+    _stage_band(ax, 6.2, 46.8, "STAGE 3\nFORENSICS, FORECAST & CQR", s3)
+
+    # Row 3A (y = 30.8..45.2): Forensics -> Screening -> 10 Models (3 Families)
+    _card(ax, 6.2, 30.8, 25.0, 14.4,
+          "Stage & Bleed\nForensics (§3.3)",
+          "Paired L8 / S2 check\nWinter stage audit\nLat-band bleed",
+          edge=s3["edge"], accent=True, icon="cloud_filter", icon_size=5.2,
+          title_fs=6.1, body_fs=6.0)
+
+    _card(ax, 33.4, 30.8, 25.2, 14.4,
+          "QA & Hotspot\nScreen (§3.5)",
+          "6 QA rules · jumps\nMK · Pettitt break\n$G_i^*$ (FDR, $N_{\\mathrm{eff}}$)",
+          edge=s3["edge"], accent=True, icon="anomaly_flag", icon_size=5.2,
+          title_fs=6.1, body_fs=6.0)
+
+    _card(ax, 60.8, 30.8, 36.4, 14.4,
+          "Coupled Models\n(10 in 3 Families)",
+          "Targets: $(\\Delta C,\\,\\Delta \\ln W_n)$\n"
+          "• Null/Kin.: ZC · Vel. · HMZ\n"
+          "• Lin./ML: Ridge · RF · HGBR · MLP\n"
+          "• State/Hyb.: KF · EKF-H · CQR",
+          edge=s3["edge"], accent=True, icon="forecast_fan", icon_size=5.2,
+          title_fs=6.1, body_fs=6.0, linespacing=1.20, body_ha="left")
+
+    _arrow(ax, (31.2, 38.0), (33.4, 38.0), col=s3["hdr"])
+    _arrow(ax, (58.6, 38.0), (60.8, 38.0), col=s3["hdr"])
+
+    # Clean wrap connector Row 3A ('Coupled Models') -> Row 3B ('Causal Split & 4-Axis CV')
+    _ortho(ax, [(79.0, 30.8), (79.0, 27.9), (17.2, 27.9), (17.2, 25.0)], col=s3["hdr"], lw=1.30)
+
+    # Row 3B (y = 8.4..25.0): Causal CV -> Fallback Gate -> Strict-OOS CQR -> Outputs
+    _card(ax, 6.2, 10.6, 22.0, 14.4,
+          "Causal Split &\n4-Axis CV",
+          "Split: $t_1 \\geq 2016$\nSpatial · Rolling\nST-Block CV\n5 & 10 yr checks",
+          edge=s3["edge"], accent=True, title_fs=6.2, body_fs=6.0, linespacing=1.22)
+
+    _diamond(ax, 40.4, 17.8, 9.8, 6.0,
+             "$SS_{\\mathrm{zero}} > 0$\nAND\nST-CV $> 0$?",
+             edge=s3["hdr"], fs_pt=6.0)
+
+    _card(ax, 53.6, 19.2, 16.4, 5.9,
+          "Keep Shift", "Active model",
+          edge=YES_COL, fc="#EBF7F3", title_fs=6.1, body_fs=6.0, title_color=YES_COL, lw=0.9)
+
+    _card(ax, 53.6, 10.2, 16.4, 5.9,
+          "Fallback Null", "0 m shift",
+          edge=NO_COL, fc=P["oxbow_light"], title_fs=6.1, body_fs=6.0, title_color=NO_COL, lw=0.9)
+
+    _card(ax, 73.0, 8.6, 24.2, 17.6,
+          "Strict-OOS CQR\n& Outputs (§3.6)",
+          "Block-OOS ($\\leq 2050$)\nWinkler vs. null\nBleed sensitivity\nScreening envelopes\n(not setbacks /\nflood lines)",
+          edge=P["deep_channel"], fc="#E7F1F5", accent=True, lw=1.05,
+          title_fs=6.2, body_fs=6.0, title_color=P["deep_channel"], linespacing=1.18)
+
+    _arrow(ax, (28.2, 17.8), (30.6, 17.8), col=s3["hdr"])
+    _ortho(ax, [(50.2, 17.8), (51.9, 17.8), (51.9, 22.15), (53.6, 22.15)], col=YES_COL, lw=0.95)
+    _badge(ax, 51.0, 24.0, "Yes", YES_COL)
+    _ortho(ax, [(40.4, 11.8), (40.4, 8.6), (51.9, 8.6), (51.9, 13.15), (53.6, 13.15)],
+           col=NO_COL, lw=0.90, ls="--")
+    _badge(ax, 46.1, 8.6, "No", NO_COL)
+
+    _arrow(ax, (70.0, 22.15), (73.0, 22.15), col=YES_COL, lw=0.9)
+    _arrow(ax, (70.0, 13.15), (73.0, 13.15), col=NO_COL, lw=0.9, ls="--")
+
+    # Clean non-overlapping bottom legend strip (two crisp centered rows!)
+    ax.add_patch(FancyBboxPatch(
+        (0.8, 0.8), 98.4, 4.1,
+        boxstyle="round,pad=0.0,rounding_size=0.6",
+        facecolor="#F8FAFC", edgecolor="#CBD5E1", linewidth=0.6, zorder=1,
+    ))
+    ax.plot([3.5, 7.2], [3.45, 3.45], color=YES_COL, lw=1.5, ls="-")
+    ax.text(8.2, 3.45, "Yes / pass (above LoD or positive CV)", va="center", ha="left",
+            fontsize=6.0, color=YES_COL, fontweight="bold")
+    ax.plot([51.5, 55.2], [3.45, 3.45], color=NO_COL, lw=1.5, ls="--")
+    ax.text(56.2, 3.45, "No / fail (below LoD or zero-shift fallback)", va="center", ha="left",
+            fontsize=6.0, color=NO_COL, fontweight="bold")
+    ax.text(50.0, 1.85,
+            "Diamonds = gates  ·  ZC = Zero-Change  ·  Vel. = 1-Step Velocity  ·  HGBR = HistGBR  ·  EKF-H = EKF-Hybrid  ·  MK = Hamed–Rao Mann–Kendall",
+            va="center", ha="center", fontsize=6.0, color=P["valley_slate"])
+
+    adjusted = fs.enforce_print_font_floor(fig, target_width_in=fs.AGU_FULL_WIDTH_IN, min_pt=6.0)
     written = fs.save_figure(fig, out_stem, formats=("pdf", "png"), dpi=fs.DEFAULT_PNG_DPI)
-    print(f"Saved Fig 2 Workflow: {[str(p) for p in written]}")
+    print(f"Saved Fig 2 Workflow ({adjusted} text artists floored to >=6.0 pt): {[str(p) for p in written]}")
 
 
 def main() -> None:
