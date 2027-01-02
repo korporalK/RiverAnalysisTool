@@ -42,64 +42,41 @@
 \newcommand{\kscale}{k}
 \newcommand{\karea}{k_{A}}
 
+\renewcommand{\thetable}{S\arabic{table}}
+\renewcommand{\thefigure}{S\arabic{figure}}
+\renewcommand{\theHtable}{S\arabic{table}}
+\renewcommand{\theHfigure}{S\arabic{figure}}
+
 \title{\textbf{Supporting Information for ``Stage Sampling, Planform Morphodynamics, and Limits of Optical Forecasting on the Brahmaputra--Yarlung--Jamuna (1996--2025)''}}
-\author{Aadil Hamid Ganie\thanks{[Affiliation pending author confirmation]. Email: \href{mailto:aadilhamid3079@gmail.com}{\texttt{aadilhamid3079@gmail.com}} \,|\, ORCID: \href{https://orcid.org/0009-0008-2515-4811}{\texttt{0009-0008-2515-4811}} (corresponding author)} \and Raihan Ahmad Khan\thanks{[Affiliation pending author confirmation]. Email: \href{mailto:raihanahmadkhan@gmail.com}{\texttt{raihanahmadkhan@gmail.com}} \,|\, ORCID: \href{https://orcid.org/0009-0008-2060-6559}{\texttt{0009-0008-2060-6559}}}}
-\date{\small Auxiliary Reproducibility Specifications, Diagnostics, and Delta Proof (Zero AGU Publication Units)}
+\author{Aadil Hamid Ganie\textsuperscript{*,$\dagger$} \and Raihan Ahmad Khan\textsuperscript{*,$\dagger$}}
+\date{\small%
+  Independent Researcher \,|\, \textsuperscript{$\dagger$}Equal contributors \,|\, \textsuperscript{*}Co-corresponding authors\\[2pt]
+  \scriptsize A.H.G.: \href{mailto:aadilhamid3079@gmail.com}{\texttt{aadilhamid3079@gmail.com}} (\href{https://orcid.org/0009-0008-2515-4811}{ORCID 0009-0008-2515-4811}) \quad|\quad
+  R.A.K.: \href{mailto:raihanahmadkhan@gmail.com}{\texttt{raihanahmadkhan@gmail.com}} (\href{https://orcid.org/0009-0008-2060-6559}{ORCID 0009-0008-2060-6559})\\[3pt]
+  \small Auxiliary Reproducibility Specifications, Diagnostics, and Delta Proof (Zero AGU Publication Units)}
 
 \begin{document}
 \maketitle
 
-\noindent\textbf{Contents of this file:} Text~S1--S3, Tables~S1--S7, and Figure~S1.
+\noindent\textbf{Contents of this file:} Text~S1--S3, Tables~S1--S8 (ordered by main-text appearance), and Figure~S1.
 
 \medskip
 \noindent\textbf{Epoch-year convention.} Throughout both the main article and this Supporting Information, each nominal annual epoch $Y$ denotes the dry-season optical composite spanning 1~November~$Y$ through 28~February~$Y{+}1$.
 
+\medskip
+\noindent\textbf{Table index (main-text appearance order).}
+\textbf{Table~S1:} Primary satellite and elevation datasets (\S3.1).
+\textbf{Table~S2:} Compute environment and per-reach runtimes (\S3.1; Open Research).
+\textbf{Table~S3:} 29 canonical morphometric metrics (\S3.4).
+\textbf{Table~S4:} 32 causal forecasting features (\S3.6).
+\textbf{Table~S5:} Cross-validation, holdout, and calibration splits (\S3.6).
+\textbf{Table~S6:} Bedrock R2 static-datum precision breakdown (\S4.1).
+\textbf{Table~S7:} Multi-horizon forecast skill diagnostics (\S4.5).
+\textbf{Table~S8:} 2010- and 1999-excluded R4 CQR sensitivity (\S4.6).
+
 % =============================================================================
 \section*{Text S1. Complete Forecasting Feature Set (32 Causal Features)}
-All ten forecasting models share 32 translation-invariant, strictly causal features evaluated at origin epoch $t_{1}$ with zero absolute spatial coordinates. Core kinematic/neighbor inputs contribute 10 features, centerline morphometrics contribute 21 features (defined in detail in Text~S3 and Table~S1), and one binary availability indicator flags missing prior velocity. Notably, two curvature features are distinct: \texttt{C\_curv} measures local three-station curvature directly from neighboring transect offsets $[i{-}1,i,i{+}1]$, whereas \texttt{Curv\_Center\_1\_m} measures arc-length Gaussian-smoothed parametric curvature at smoothing scale $W_{\mathrm{smooth}} = 1.0\,\overline{W}_{\mathrm{reach}}$ (Table~S1).
-
-\medskip
-\noindent{\small\setlength{\tabcolsep}{3.0pt}%
-\begin{tabularx}{\textwidth}{@{}r >{\ttfamily\raggedright\arraybackslash}p{3.2cm} l >{\raggedright\arraybackslash}X@{}}
-\toprule
-\# & Feature Label & Unit & Operational Definition (Evaluated at Origin $t_{1}$) \\
-\midrule
-\multicolumn{4}{@{}l}{\textbf{Core Kinematic and Neighbor Features (10)}} \\
- 1 & C\_rel\_up1 & m & Centerline offset of upstream neighbor ($i{-}1$) relative to station $i$ \\
- 2 & C\_rel\_dn1 & m & Centerline offset of downstream neighbor ($i{+}1$) relative to station $i$ \\
- 3 & W\_curr & m & Contemporary outer bank-to-bank wetted width $\Wn$ \\
- 4 & Vel\_C & m/yr & Prior-step centerline migration velocity ($V_{C}$) \\
- 5 & Vel\_W & m/yr & Prior-step wetted-width change rate ($V_{W}$) \\
- 6 & Horizon\_dt & yr & Elapsed forecast horizon ($\Delta t = t_{2} - t_{1}$) \\
- 7 & Vel\_C\_x\_dt & m & Linear kinematic displacement interaction ($V_{C}\cdot\Delta t$) \\
- 8 & C\_curv & m$^{-1}$ & Local discrete centerline curvature from 3-point stencil $[i{-}1,i,i{+}1]$ \\
- 9 & W\_up1\_rel & m & Wetted width of upstream neighbor minus local $\Wn$ \\
-10 & W\_dn1\_rel & m & Wetted width of downstream neighbor minus local $\Wn$ \\
-\midrule
-\multicolumn{4}{@{}l}{\textbf{Morphometric Features (21; full equations and defaults in Text~S3 and Table~S1)}} \\
-11 & Curv\_Center\_1\_m & m$^{-1}$ & Smoothed parametric centerline curvature ($\sigma_{s}=0.25\,W_{\mathrm{smooth}}$) \\
-12 & Radius\_Rc\_m & m & Local bend radius $R_{c}=1/|\kappa|$ capped at $50\,\overline{W}_{\mathrm{reach}}$ \\
-13 & Hickin\_Rc\_W & -- & Curvature-to-width ratio $R_{c}/\Wn$ capped at $50$ \\
-14 & Curv\_LB\_1\_m & m$^{-1}$ & Smoothed parametric left-bank curvature \\
-15 & Curv\_RB\_1\_m & m$^{-1}$ & Smoothed parametric right-bank curvature \\
-16--20 & Curv\_Lag\_Up1--5 & m$^{-1}$ & Upstream centerline curvature lagged by $(0.5, 1, 2, 3, 5)\,\overline{W}_{\mathrm{reach}}$ \\
-21 & Curv\_Grad & m$^{-2}$ & Along-stream derivative $d\kappa/ds$ (one-sided at reach ends) \\
-22 & Sinuosity\_Local & -- & Arc-to-chord ratio over window $10\,\overline{W}_{\mathrm{reach}}$ \\
-23 & Deflect\_Angle\_deg & deg & Bend deflection angle across window $10\,\overline{W}_{\mathrm{reach}}$ \\
-24 & Bend\_Rel\_Pos & -- & Normalized position $[0,1]$ between curvature inflections \\
-25 & Norm\_Width & -- & Local orthogonal width divided by reach mean $\overline{W}_{\mathrm{reach}}$ \\
-26 & Asymmetry\_Ratio & -- & Normalized bank-shift asymmetry $(\Delta d_{L}+\Delta d_{R})/(|\Delta d_{L}|+|\Delta d_{R}|+\varepsilon)$ \\
-27 & Neck\_Dist\_m & m & Shortest non-adjacent arc distance (min arc $4\,\overline{W}_{\mathrm{reach}}$; cap $50\,\overline{W}_{\mathrm{reach}}$) \\
-28 & Neck\_Width\_Ratio & -- & Neck distance divided by local $\Wn$ (capped at $50$) \\
-29 & Disp\_Volatility & m/yr & Sample SD of consecutive centerline step velocities ($n \ge 3$) \\
-30 & Historical\_LRR\_R2 & -- & Linearity $R^{2}$ of causal OLS centerline trend ($n \ge 3$) \\
-31 & Spatial\_Var\_Disp & m$^{2}$/yr$^{2}$ & Local velocity variance inside window $5\,\overline{W}_{\mathrm{reach}}$ \\
-\midrule
-\multicolumn{4}{@{}l}{\textbf{Availability Indicator (1)}} \\
-32 & Has\_Prior\_Vel & 0/1 & Binary flag indicating valid prior-step velocity at $t_{1}$ \\
-\bottomrule
-\end{tabularx}}
-\normalsize
+All ten forecasting models share 32 translation-invariant, strictly causal features evaluated at origin epoch $t_{1}$ with zero absolute spatial coordinates (listed in full in \textbf{Table~S4}). Core kinematic and neighbor inputs contribute 10 features, centerline morphometrics contribute 21 features (defined in detail in Text~S3 and \textbf{Table~S3}), and one binary availability indicator flags missing prior velocity. Notably, two curvature features are distinct: \texttt{C\_curv} measures local three-station curvature directly from neighboring transect offsets $[i{-}1,i,i{+}1]$, whereas \texttt{Curv\_Center\_1\_m} measures arc-length Gaussian-smoothed parametric curvature at smoothing scale $W_{\mathrm{smooth}} = 1.0\,\overline{W}_{\mathrm{reach}}$ (Table~S3).
 
 % =============================================================================
 \section*{Text S2. Model Hyperparameters, Sample Weights, Joseph-Form Update, CQR Calibration, and Anomaly Screening}
@@ -107,14 +84,14 @@ All ten forecasting models share 32 translation-invariant, strictly causal featu
 \paragraph{Sample weighting.}
 Stratified training pairs carry inverse horizon-overlap weights $w_{i} = 1/(\Delta t_{i}\cdot n_{\mathrm{steps},i})$, normalized to unit mean within each fit. The Multi-Layer Perceptron (MLP) trains unweighted because the underlying neural-network solver omits per-sample weights \citep{pedregosa2011sklearn}.
 
-\paragraph{Cross-validation versus production hyperparameters.}
+\paragraph{Cross-validation versus final-benchmark hyperparameters.}
 Two hyperparameter regimes exist so cross-validation remains tractable across repeated folds while final holdout benchmarks use slightly deeper ensembles (all fixed at random seed~42):
 \begin{itemize}\setlength{\itemsep}{1.5pt}
-  \item \textbf{Ridge Regression} \citep{hoerl1970ridge}: Cross-validation fixes $\alpha = 10.0$; production and holdout benchmark fits select $\alpha \in \{1.0, 10.0, 100.0, 500.0\}$ via 4-fold contiguous spatial-block CV (fallback $\alpha = 10.0$).
-  \item \textbf{Random Forest} \citep{breiman2001rf}: Cross-validation uses $80$ trees; production and holdout fits use $100$ trees. Both enforce maximum depth $8$ and minimum leaf size $\max(2, \min(10, \lfloor n_{\mathrm{tr}}/20\rfloor))$.
-  \item \textbf{Histogram Gradient Boosting (HistGBR)} \citep{friedman2001gbm,pedregosa2011sklearn}: Cross-validation uses $200$ boosting iterations; production and holdout fits use $250$ iterations. Both use learning rate $0.06$, $15$ maximum leaf nodes, minimum leaf size $\min(30, \max(2, \lfloor n_{\mathrm{tr}}/8\rfloor))$, $L_{2}$ penalty $10.0$, and no early stopping.
+  \item \textbf{Ridge Regression} \citep{hoerl1970ridge}: Cross-validation fixes $\alpha = 10.0$; final-benchmark and holdout fits select $\alpha \in \{1.0, 10.0, 100.0, 500.0\}$ via 4-fold contiguous spatial-block CV (fallback $\alpha = 10.0$).
+  \item \textbf{Random Forest} \citep{breiman2001rf}: Cross-validation uses $80$ trees; final-benchmark and holdout fits use $100$ trees. Both enforce maximum depth $8$ and minimum leaf size $\max(2, \min(10, \lfloor n_{\mathrm{tr}}/20\rfloor))$.
+  \item \textbf{Histogram Gradient Boosting (HistGBR)} \citep{friedman2001gbm,pedregosa2011sklearn}: Cross-validation uses $200$ boosting iterations; final-benchmark and holdout fits use $250$ iterations. Both use learning rate $0.06$, $15$ maximum leaf nodes, minimum leaf size $\min(30, \max(2, \lfloor n_{\mathrm{tr}}/8\rfloor))$, $L_{2}$ penalty $10.0$, and no early stopping.
   \item \textbf{Multi-Layer Perceptron (MLP)} \citep{pedregosa2011sklearn}: Standardized targets and inputs. For $n_{\mathrm{tr}} \ge 150$: hidden layers $(64,32)$, $L_{2}$ penalty $1.0$, Adam ($\eta_{0}=10^{-3}$, max $600$ iterations, tolerance $10^{-3}$). For $n_{\mathrm{tr}} < 150$: hidden layers $(16,)$ ($n_{\mathrm{tr}} < 60$) or $(32,16)$, $L_{2}$ penalty $2.0$, L-BFGS (max $1{,}500$ iterations, tolerance $10^{-2}$).
-  \item \textbf{CQR point model versus interval quantile trees} \citep{koenker1978quantile,romano2019cqr}: The standalone CQR \emph{point} forecast reported in main Table~3 uses a separate $\tau = 0.50$ quantile HistGBR model ($250$ iterations, $L_{2}=10.0$, minimum leaf $\min(30, \max(2, \lfloor n_{\mathrm{tr}}/8\rfloor))$). Corridor \emph{interval} calibration fits five rearranged quantile HistGBR models ($\tau \in \{0.025, 0.16, 0.50, 0.84, 0.975\}$; $180$ iterations, learning rate $0.06$, $15$ maximum leaf nodes, minimum leaf $\min(25, \max(2, \lfloor n_{\mathrm{tr}}/10\rfloor))$, $L_{2}=5.0$). Width-residual prediction minimizes absolute error ($L_{1}$ loss, $120$ iterations, $L_{2}=5.0$), estimating the conditional \emph{median} (not mean) width change.
+  \item \textbf{CQR point model versus interval quantile trees} \citep{koenker1978quantile,romano2019cqr,angelopoulos2023conformal}: The standalone CQR \emph{point} forecast reported in main Table~3 uses a separate $\tau = 0.50$ quantile HistGBR model ($250$ iterations, $L_{2}=10.0$, minimum leaf $\min(30, \max(2, \lfloor n_{\mathrm{tr}}/8\rfloor))$). Corridor \emph{interval} calibration fits five rearranged quantile HistGBR models ($\tau \in \{0.025, 0.16, 0.50, 0.84, 0.975\}$; $180$ iterations, learning rate $0.06$, $15$ maximum leaf nodes, minimum leaf $\min(25, \max(2, \lfloor n_{\mathrm{tr}}/10\rfloor))$, $L_{2}=5.0$). Width-residual prediction minimizes absolute error ($L_{1}$ loss, $120$ iterations, $L_{2}=5.0$), estimating the conditional \emph{median} (not mean) width change.
 \end{itemize}
 
 \paragraph{Joseph-form 1D Kinematic Kalman Filter.}
@@ -125,26 +102,84 @@ Each transect tracks state $\mathbf{x}_{k} = [z_{k},\,v_{k}]^{\top}$ with observ
 \end{equation*}
 followed by symmetrization $\mathbf{P}_{k} \leftarrow \tfrac{1}{2}(\mathbf{P}_{k} + \mathbf{P}_{k}^{\top})$. This algebraic form prevents negative diagonal variances under roundoff, although an unforced constant-velocity filter still diverges when annual optical shifts carry negative lag-1 autocorrelation.
 
-\paragraph{CQR floors, binning, calibration blocks, and Winkler score.}
-Centerline base floors are $c_{68} = 1.0$~m and $c_{95} = 2.0$~m with ordering constraint $h_{95} \ge 1.25\,h_{68}$. Reach-scaled projected corridor floors are $f_{68} = \max(1.0,\,\rho W_{\mathrm{med}})$ and $f_{95} = \max(2.0,\,1.96\,\rho W_{\mathrm{med}})$, where $\rho = 0.10$ by default and $W_{\mathrm{med}}$ is reach median width. Diffusive scaling $s(\Delta t) = \sqrt{\Delta t / \Delta t_{\max}}$ applies \emph{both} to the calibrated half-width and to $f_{p}$ when $\Delta t > \Delta t_{\max} = 28$~yr (the full training-matrix span, 1997--2025); strict non-overlapping calibration pairs ($t_{1} \ge 2016.0$) span $\Delta t \le 9$~yr. Production CQR calibration partitions transects into $4$ leave-one-spatial-block-out blocks (distinct from the $5$ folds used in Spatial-Block CV), and omits the production floor clamp $f_{p}$ during leave-one-block-out out-of-sample evaluation. Single-step pairs ($\Delta t \le 1.25$~yr) occupy an isolated bin; remaining pairs split into up to 3 quantile bins (minimum 8 pairs/bin), followed by isotonic cumulative-maximum enforcement across bins ordered by median $\Delta t$. Conformal adjustments $q_{\mathrm{adj},p}$ use inverse horizon-overlap weights with a normalized unit tail mass per \citet{barber2023conformal}, whereas out-of-fold residual width SD ($\sigma_{W,\mathrm{resid}}$) uses unweighted population SD. Note that auxiliary predicted-polygon area columns inside forecasting outputs remain planar (unscaled by $\karea$, $+0.45\%$ on R4 relative to geodesic mass-balance totals in main Table~2).
+\paragraph{CQR floors, binning, and weighting.}
+Centerline base floors are $c_{68} = 1.0$~m and $c_{95} = 2.0$~m with ordering constraint $h_{95} \ge 1.25\,h_{68}$. Reach-scaled projected corridor floors are $f_{68} = \max(1.0,\,\rho W_{\mathrm{med}})$ and $f_{95} = \max(2.0,\,1.96\,\rho W_{\mathrm{med}})$, where $\rho = 0.10$ by default and $W_{\mathrm{med}}$ is reach median width. Diffusive scaling $s(\Delta t) = \sqrt{\Delta t / \Delta t_{\max}}$ applies \emph{both} to the calibrated half-width and to $f_{p}$ when $\Delta t > \Delta t_{\max} = 28$~yr (the full training-matrix span, 1997--2025). Single-step pairs ($\Delta t \le 1.25$~yr) occupy an isolated bin; remaining pairs split into up to 3 quantile bins (minimum 8 pairs/bin), followed by isotonic cumulative-maximum enforcement across bins ordered by median $\Delta t$. Conformal adjustments $q_{\mathrm{adj},p}$ use inverse horizon-overlap weights with a normalized unit tail mass per \citet{barber2023conformal}, whereas out-of-fold residual width SD ($\sigma_{W,\mathrm{resid}}$) uses unweighted population SD.
+
+\paragraph{Strict-OOS blocks, auxiliary area note, and Winkler score.}
+Primary-benchmark CQR calibration uses strict non-overlapping pairs ($t_{1} \ge 2016.0$, spanning $\Delta t \le 9$~yr) partitioned into $4$ leave-one-spatial-block-out blocks (distinct from the $5$ folds used in Spatial-Block CV), omitting the primary-benchmark floor clamp $f_{p}$ during leave-one-block-out out-of-sample evaluation. Auxiliary predicted-polygon area columns inside forecasting outputs remain planar (unscaled by $\karea$, $+0.45\%$ on R4 relative to geodesic mass-balance totals in main Table~2).
 
 Interval quality is evaluated with the strictly proper Winkler score \citep{winkler1972interval,gneiting2007scoring} at miscoverage level $\alpha \in \{0.32, 0.05\}$:
 \begin{equation*}
   S_{\alpha}(l,u;y) = (u - l) + \frac{2}{\alpha}\bigl[(l - y)\,\mathbf{1}_{y<l} + (y - u)\,\mathbf{1}_{y>u}\bigr],
 \end{equation*}
-in meters (lower is sharper and better calibrated). Misses incur a penalty multiplier of $2/0.32 = 6.25\times$ at 68\% and $2/0.05 = 40.0\times$ at 95\%. The \emph{Empirical Quantile Null} uses reach-pooled, zero-centered empirical error quantiles matched by horizon bin with no spatial width covariates. In Table~S3, \texttt{Lin.\ 10-yr} denotes a standalone ordinary linear centerline trend fit strictly to the preceding 10-year causal window with fixed width (distinct from the full-history HMZ envelope in main Table~3).
+in meters (lower is sharper and better calibrated). Misses incur a penalty multiplier of $2/0.32 = 6.25\times$ at 68\% and $2/0.05 = 40.0\times$ at 95\%. The \emph{Empirical Quantile Null} uses reach-pooled, zero-centered empirical error quantiles matched by horizon bin with no spatial width covariates. In Table~S7, \texttt{Lin.\ 10-yr} denotes a standalone ordinary linear centerline trend fit strictly to the preceding 10-year causal window with fixed width (distinct from the full-history HMZ envelope in main Table~3).
 
 \paragraph{Anomaly screening parameters.}
 Data-quality rules screen systemic interval shifts exceeding $1.0\,\LoD$ ($\LoD = 1.96\,\sigma_{\mathrm{pair}}$). Remaining stations pass through median-based abrupt-jump screening requiring both shift $> 3.0\,\LoD$ and modified $|Z_{\mathrm{mod}}| = 0.6745\,|x - \mathrm{med}|/\mathrm{MAD} > 3.5$ \citep{iglewicz1993outliers}. Trend and break detection apply Hamed--Rao autocorrelation-adjusted Mann--Kendall tests ($n \ge 10$; variance-collapse floor $0.05$; \citealt{hamed1998mk}) and Pettitt change-point tests ($n \ge 10$; \citealt{pettitt1979changepoint}). Spatial clusters use gap-broken 1D Getis--Ord $G_{i}^{*}$ \citep{ord1995gistar} with binary band weights broken at gaps $>3\times$ median spacing, 499 conditional permutations (seed~42, minimum $p = 1/500 = 0.002$; \citealt{phipson2010permutation}), and Benjamini--Hochberg FDR control \citep{benjamini1995fdr}.
 
 % =============================================================================
 \section*{Text S3. Complete Morphometric Definitions (29 Metrics) and Default Scales}
-Centerlines are resampled to uniform arc length, smoothed with a Gaussian kernel ($\sigma_{s} = 0.25\,W_{\mathrm{smooth}}$, default $W_{\mathrm{smooth}} = 1.0\,\overline{W}_{\mathrm{reach}}$), and differentiated via centered interior finite differences with one-sided clamped reach ends ($\kappa_{0}=\kappa_{1}$, $\kappa_{n-1}=\kappa_{n-2}$). Both bend radius $R_{c}$ and meander neck distance are capped at $50\,\overline{W}_{\mathrm{reach}}$; curvature lags are interpolated along true $\kscale$-corrected upstream arc length at $(0.5, 1.0, 2.0, 3.0, 5.0)\,\overline{W}_{\mathrm{reach}}$ \citep{howard1984meander,sylvester2019curvatures}. Local sinuosity and deflection angle span $10.0\,\overline{W}_{\mathrm{reach}}$, spatial velocity variance spans $5.0\,\overline{W}_{\mathrm{reach}}$, inflection detection enforces minimum bend arc $0.5\,\overline{W}_{\mathrm{reach}}$ and dimensionless curvature deadband $0.01/\overline{W}_{\mathrm{reach}}$, and neck proximity enforces minimum arc separation $4.0\,\overline{W}_{\mathrm{reach}}$. Fluvial regime classification uses $2.0 \le R_{c}/\Wn \le 3.2$ as a heuristic meandering diagnostic band (extending \citealt{hickin1984migration}'s classic $2.0$--$3.0$ peak).
+Centerlines are resampled to uniform arc length, smoothed with a Gaussian kernel ($\sigma_{s} = 0.25\,W_{\mathrm{smooth}}$, default $W_{\mathrm{smooth}} = 1.0\,\overline{W}_{\mathrm{reach}}$), and differentiated via centered interior finite differences with one-sided clamped reach ends ($\kappa_{0}=\kappa_{1}$, $\kappa_{n-1}=\kappa_{n-2}$). Both bend radius $R_{c}$ and meander neck distance are capped at $50\,\overline{W}_{\mathrm{reach}}$; curvature lags are interpolated along true $\kscale$-corrected upstream arc length at $(0.5, 1.0, 2.0, 3.0, 5.0)\,\overline{W}_{\mathrm{reach}}$ \citep{howard1984meander,sylvester2019curvatures}. Local sinuosity and deflection angle span $10.0\,\overline{W}_{\mathrm{reach}}$, spatial velocity variance spans $5.0\,\overline{W}_{\mathrm{reach}}$, inflection detection enforces minimum bend arc $0.5\,\overline{W}_{\mathrm{reach}}$ and dimensionless curvature deadband $0.01/\overline{W}_{\mathrm{reach}}$, and neck proximity enforces minimum arc separation $4.0\,\overline{W}_{\mathrm{reach}}$. Fluvial regime classification uses $2.0 \le R_{c}/\Wn \le 3.2$ as a heuristic meandering diagnostic band (extending \citealt{hickin1984migration}'s classic $2.0$--$3.0$ peak). Complete metric definitions appear in \textbf{Table~S3}.
+
+\medskip
+% =============================================================================
+% SUPPLEMENTARY TABLES S1-S8 (STRICT MAIN-TEXT APPEARANCE ORDER)
+% =============================================================================
 
 \begin{table}[htbp]
   \centering
-  \caption{Complete 29 canonical morphometric and kinematic metrics across 7 physical families, matching the open-source analytics implementation.}
-  \label{tab:s1_morphometrics}
+  \caption{Primary optical satellite and digital elevation data sources used across the 1996--2025 Brahmaputra--Yarlung--Jamuna record.}
+  \label{tab:s1_data_sources}
+  \scriptsize
+  \setlength{\tabcolsep}{3.0pt}
+  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.4cm} l l >{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}X@{}}
+    \toprule
+    Dataset & Years & Res. & STAC / Source Endpoint & License / Reference \\
+    \midrule
+    Landsat 5 TM / 7 ETM+ C2 L2 & 1996--2012 & 30~m & Microsoft Planetary Computer STAC & Public domain (USGS/NASA; \citealt{wulder2022landsat,crawford2023landsatc2}) \\
+    Landsat 8 OLI C2 L2 & 2013--2025$^{a}$ & 30~m & Microsoft Planetary Computer STAC & Public domain (USGS/NASA; \citealt{crawford2023landsatc2}) \\
+    Sentinel-2 L2A (MSI) & 2017--2025 & 20~m$^{b}$ & AWS Earth Search STAC (Element~84) & Open (ESA/Copernicus; \citealt{drusch2012sentinel2,esa2022pb0400}) \\
+    Copernicus GLO-30 DEM & Static ref. & 30~m & AWS Open Data / Copernicus Archive & Free/open \citep{copernicusdem2020} \\
+    \bottomrule
+  \end{tabularx}
+  \begin{flushleft}\scriptsize
+  $^{a}$Primary source 2013--2016; void infill and diagnostic checks 2017--2025.
+  $^{b}$Processed on a 20~m working grid (native VNIR 10~m, SWIR 20~m). Landsat~7 SLC-off scenes (post-May 2003) are deprioritized behind Landsat~5.
+  \end{flushleft}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{CPU-only workstation environment and per-reach computational footprint (open-source Python library and CLI requiring no proprietary GIS license; CPU-only; optional ArcGIS Pro \texttt{.pyt} toolbox distributed separately).}
+  \label{tab:s2_compute}
+  \scriptsize
+  \setlength{\tabcolsep}{3.0pt}
+  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.0cm} r r >{\raggedright\arraybackslash}X@{}}
+    \toprule
+    Component / Reach & Wall Time & Peak RAM (RSS) & Configuration / Notes \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textbf{Hardware and Software Stack}} \\
+    Dell G15~5515 laptop workstation & --- & 24~GB DDR4 & AMD Ryzen~5 5600H (6 cores / 12 threads), 512~GB NVMe SSD, Windows~11 \\
+    Software environment & --- & --- & Python~3.13.13, \texttt{river\_analysis}~0.1.0, GDAL~3.12.2, NumPy~2.5.5, Shapely~2.2.0, scikit-learn~1.9.1 \citep{pedregosa2011sklearn} \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textbf{Upstream Extraction and Full 4-Reach Baseline Diagnostic Run (All Reaches Incl.\ R1)}} \\
+    30-yr optical extraction (1996--2025) & 39.58~h & --- & 1,318~MB GeoPackage archive (30 annual epochs, 3,262~km) \\
+    R4 Jamuna (1,546 transects) & 315.5~s & 762.5~MB & Initial 4-reach analytics benchmark (39 pairs, 8 figs, horizons to 2100) \\
+    R2 Gorge (2,385 transects) & 490.5~s & 907.4~MB & Initial 4-reach analytics benchmark \\
+    R3 Assam (3,199 transects) & 652.1~s & 1,017.9~MB & Initial 4-reach analytics benchmark \\
+    R1 Yarlung (7,571 transects) & 1,485.9~s & 1,724.2~MB & Initial 4-reach analytics benchmark \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textbf{Final Publication Strict-OOS Multi-Model Suite}} \\
+    R4 / R2 / R3 (strict-OOS CQR) & 60.4--97.9~min & 0.96--1.43~GB & Full 10-model benchmark, 5-fold CV, 5,000-resample block bootstrap, strict CQR \\
+    R1 Yarlung (7,571 transects) & Not logged & Not logged & Completed archive outputs reported in main Tables~1--4; wall-time log not retained \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Complete 29 canonical morphometric and kinematic metrics across 7 physical families, matching the open-source analytics implementation (see Text~S3 for default scales and clamping rules).}
+  \label{tab:s3_morphometrics}
   \scriptsize
   \setlength{\tabcolsep}{2.8pt}
   \begin{tabularx}{\textwidth}{@{}r >{\ttfamily\raggedright\arraybackslash}p{3.0cm} l l >{\raggedright\arraybackslash}X@{}}
@@ -187,11 +222,57 @@ Centerlines are resampled to uniform arc length, smoothed with a Gaussian kernel
   \end{flushleft}
 \end{table}
 
-% =============================================================================
+\begin{table}[htbp]
+  \centering
+  \caption{Complete 32 translation-invariant, strictly causal forecasting features shared across all ten coupled models (evaluated at origin epoch $t_{1}$; see Text~S1).}
+  \label{tab:s4_features}
+  \scriptsize
+  \setlength{\tabcolsep}{3.0pt}
+  \begin{tabularx}{\textwidth}{@{}r >{\ttfamily\raggedright\arraybackslash}p{3.2cm} l >{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \# & Feature Label & Unit & Operational Definition (Evaluated at Origin $t_{1}$) \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textbf{Core Kinematic and Neighbor Features (10)}} \\
+     1 & C\_rel\_up1 & m & Centerline offset of upstream neighbor ($i{-}1$) relative to station $i$ \\
+     2 & C\_rel\_dn1 & m & Centerline offset of downstream neighbor ($i{+}1$) relative to station $i$ \\
+     3 & W\_curr & m & Contemporary outer bank-to-bank wetted width $\Wn$ \\
+     4 & Vel\_C & m/yr & Prior-step centerline migration velocity ($V_{C}$) \\
+     5 & Vel\_W & m/yr & Prior-step wetted-width change rate ($V_{W}$) \\
+     6 & Horizon\_dt & yr & Elapsed forecast horizon ($\Delta t = t_{2} - t_{1}$) \\
+     7 & Vel\_C\_x\_dt & m & Linear kinematic displacement interaction ($V_{C}\cdot\Delta t$) \\
+     8 & C\_curv & m$^{-1}$ & Local discrete centerline curvature from 3-point stencil $[i{-}1,i,i{+}1]$ \\
+     9 & W\_up1\_rel & m & Wetted width of upstream neighbor minus local $\Wn$ \\
+    10 & W\_dn1\_rel & m & Wetted width of downstream neighbor minus local $\Wn$ \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textbf{Morphometric Features (21; full equations and defaults in Text~S3 and Table~S3)}} \\
+    11 & Curv\_Center\_1\_m & m$^{-1}$ & Smoothed parametric centerline curvature ($\sigma_{s}=0.25\,W_{\mathrm{smooth}}$) \\
+    12 & Radius\_Rc\_m & m & Local bend radius $R_{c}=1/|\kappa|$ capped at $50\,\overline{W}_{\mathrm{reach}}$ \\
+    13 & Hickin\_Rc\_W & -- & Curvature-to-width ratio $R_{c}/\Wn$ capped at $50$ \\
+    14 & Curv\_LB\_1\_m & m$^{-1}$ & Smoothed parametric left-bank curvature \\
+    15 & Curv\_RB\_1\_m & m$^{-1}$ & Smoothed parametric right-bank curvature \\
+    16--20 & Curv\_Lag\_Up1--5 & m$^{-1}$ & Upstream centerline curvature lagged by $(0.5, 1, 2, 3, 5)\,\overline{W}_{\mathrm{reach}}$ \\
+    21 & Curv\_Grad & m$^{-2}$ & Along-stream derivative $d\kappa/ds$ (one-sided at reach ends) \\
+    22 & Sinuosity\_Local & -- & Arc-to-chord ratio over window $10\,\overline{W}_{\mathrm{reach}}$ \\
+    23 & Deflect\_Angle\_deg & deg & Bend deflection angle across window $10\,\overline{W}_{\mathrm{reach}}$ \\
+    24 & Bend\_Rel\_Pos & -- & Normalized position $[0,1]$ between curvature inflections \\
+    25 & Norm\_Width & -- & Local orthogonal width divided by reach mean $\overline{W}_{\mathrm{reach}}$ \\
+    26 & Asymmetry\_Ratio & -- & Normalized bank-shift asymmetry $(\Delta d_{L}+\Delta d_{R})/(|\Delta d_{L}|+|\Delta d_{R}|+\varepsilon)$ \\
+    27 & Neck\_Dist\_m & m & Shortest non-adjacent arc distance (min arc $4\,\overline{W}_{\mathrm{reach}}$; cap $50\,\overline{W}_{\mathrm{reach}}$) \\
+    28 & Neck\_Width\_Ratio & -- & Neck distance divided by local $\Wn$ (capped at $50$) \\
+    29 & Disp\_Volatility & m/yr & Sample SD of consecutive centerline step velocities ($n \ge 3$) \\
+    30 & Historical\_LRR\_R2 & -- & Linearity $R^{2}$ of causal OLS centerline trend ($n \ge 3$) \\
+    31 & Spatial\_Var\_Disp & m$^{2}$/yr$^{2}$ & Local velocity variance inside window $5\,\overline{W}_{\mathrm{reach}}$ \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textbf{Availability Indicator (1)}} \\
+    32 & Has\_Prior\_Vel & 0/1 & Binary flag indicating valid prior-step velocity at $t_{1}$ \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
 \begin{table}[htbp]
   \centering
   \caption{Exact cross-validation, holdout, and calibration split definitions across the 30 annual Brahmaputra--Yarlung--Jamuna epochs (1996--2025; epoch $Y$ = November~$Y$--February~$Y{+}1$).}
-  \label{tab:s2_cv_folds}
+  \label{tab:s5_cv_folds}
   \scriptsize
   \setlength{\tabcolsep}{3.0pt}
   \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.0cm} c >{\raggedright\arraybackslash}p{4.6cm} >{\raggedright\arraybackslash}X@{}}
@@ -202,17 +283,39 @@ Centerlines are resampled to uniform arc length, smoothed with a Gaussian kernel
     Spatial-Block CV & 5 blocks & All 1996--2025 pairs (1-step test when present) & Contiguous reach blocks separated by width-scaled gap (R1: 6, R2: 6, R3: 127, R4: 154 transects; $\max(5,\,\lceil 5\overline{W}/\Delta s\rceil)$) \\
     Rolling-Origin Temporal CV & 8 origins & Strided $t_{2} \le t_{\mathrm{cut}} \to (t_{\mathrm{cut}} \to t_{\mathrm{cut}}{+}1)$: \newline 1998$\to$99, 2001$\to$02, 2005$\to$06, 2009$\to$10, \newline 2012$\to$13, 2016$\to$17, 2020$\to$21, 2024$\to$25 & Full spatial reach; expanding causal training history ($n_{\mathrm{tr}} \ge 4$); evenly strided across eligible origins \\
     Spatio-Temporal Block CV & 5 blocks & Train $t_{2} \le 2024$ $\to$ Test $2024 \to 2025$ & Simultaneous temporal cut and width-scaled spatial exclusion buffer (triggers fallback if mean or median $\SSzero \le 0$) \\
-    Multi-Horizon Causal CV & $h = 1,3,5,10,15$~yr & Up to 5 evenly strided origins $t_{1}$ per horizon; train $t_{2} \le t_{1}$ & Tolerance $\max(0.6,\,0.25h)$~yr; evaluates multi-year drift skill \\
+    Multi-Horizon Diagnostics (Table~S7) & $h = 1, 5, 10$~yr$^{a}$ & Single-origin tests ending 2025 ($2024$, $2020$, $2015$); train $t_{2} \le t_{\mathrm{origin}}$ & Fixed $\alpha=10.0$ Ridge and 200-iteration HistGBR; evaluates multi-year stage-drift sensitivity \\
     Strict-OOS CQR Calibration & 4 blocks & Train $t_{2} \le 2015$ (or complementary block); calibrate $t_{1} \ge 2016.0$ ($\Delta t \le 9$~yr) & Leave-one-spatial-block-out evaluation inside strict non-overlapping window; floor $f_{p}$ omitted in OOS check \\
     \bottomrule
   \end{tabularx}
+  \begin{flushleft}\scriptsize
+  $^{a}$Additional 3- and 15-year horizons were screened in exploratory causal CV (tolerance $\max(0.6,\,0.25h)$~yr); Table~S7 reports the 1-, 5-, and 10-year origins aligned with Figure~5c.
+  \end{flushleft}
 \end{table}
 
-% =============================================================================
 \begin{table}[htbp]
   \centering
-  \caption{Multi-horizon forecast skill diagnostics ($\SSzero$) across 1-, 5-, and 10-year origins ending in 2025. \textbf{Reconciliation with main Table~3:} These single-origin runs use a standalone multi-horizon diagnostic protocol (fixed $\alpha=10.0$ Ridge and 200-iteration HistGBR) evaluated across common origin years ($2024$, $2020$, $2015$), whereas main Table~3 reports the full 10-model coupled benchmark suite (4-fold blocked Ridge CV, 250-iteration HistGBR, full masking pipeline) strictly at $2024 \to 2025$; exact 1-year RMSE and skill values therefore differ slightly between the two tables.}
-  \label{tab:s3_multihorizon}
+  \caption{Full bedrock R2 static-datum precision breakdown ($n = 2{,}368$ clean transects), comparing single-bank, medial centerline ($C$), and wetted-width ($W$) scatter across sensor eras.}
+  \label{tab:s6_r2_datum}
+  \scriptsize
+  \setlength{\tabcolsep}{2.4pt}
+  \begin{tabular}{lrrrrrrrrr}
+    \toprule
+    Sensor Pair & $n$ Pairs & Bias (m) & Bank $\sigma_{\mathrm{1ep}}$ & $C$ $\sigma_{\mathrm{1ep}}$ & $W$ $\sigma_{\mathrm{1ep}}$ & $\LoD$ (m)$^{a}$ & Bank $>\LoD$ & $C$/$W$ $>\LoD$ & P95 / RMSE (m) \\
+    \midrule
+    Landsat--Landsat (1996--2016) & 92,976 &   0.00 & 11.80 & 8.52 & 21.50 & 41.58 & 23.94\% & 13.73 / 34.17\% & 248.2 / 226.2 \\
+    Landsat--Sentinel-2 (2016--2017) & 4,646 & $-0.49$ & 13.70 & 8.92 & 22.61 & 35.33 & 19.54\% & 10.01 / 33.23\% & 98.8 / 206.6 \\
+    Sentinel-2--Sentinel-2 (2017--2025) & 37,294 &   0.00 &  8.64 & 6.76 & 15.19 & 27.72 & 17.43\% & 10.29 / 29.48\% & 80.0 / 101.8 \\
+    \bottomrule
+  \end{tabular}
+  \begin{flushleft}\scriptsize
+  Outlier-resistant single-epoch precision $\sigma_{\mathrm{1ep}} = 1.4826\,\mathrm{MAD}(\Delta x)/\sqrt{2}$ (m) \citep{leys2013mad}. $^{a}$Nominal central-core floor $1.96\sqrt{u_{1}^{2}+u_{2}^{2}}$ ($u_{\mathrm{L}} = 15.0$~m, $u_{\mathrm{S2}} = 10.0$~m). Centerline scatter is $0.651$--$0.782\times$ bank scatter---close to $1/\sqrt{2}=0.707$ independent-bank averaging (with modest extra cancellation only on Landsat--Sentinel-2, $0.651\times$)---while width scatter ($1.65$--$1.82\times > \sqrt{2}$) reveals correlated symmetric stage or threshold shifts. Empirical P95 reaches $2.8$--$6.0\times$ nominal $\LoD$.
+  \end{flushleft}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Multi-horizon forecast skill diagnostics ($\SSzero$) across 1-, 5-, and 10-year origins ending in 2025. \emph{Protocol note:} These single-origin runs use fixed $\alpha=10.0$ Ridge and 200-iteration HistGBR across common origin years ($2024$, $2020$, $2015$) to span 1--10~yr uniformly; main Table~3 reports the tuned 10-model benchmark (4-fold blocked Ridge CV, 250-iteration HistGBR) strictly at $2024 \to 2025$, accounting for minor 1-year differences.}
+  \label{tab:s7_multihorizon}
   \scriptsize
   \setlength{\tabcolsep}{3.0pt}
   \begin{tabular}{llrrrrrr}
@@ -238,11 +341,10 @@ Centerlines are resampled to uniform arc length, smoothed with a Gaussian kernel
   \end{flushleft}
 \end{table}
 
-% =============================================================================
 \begin{table}[htbp]
   \centering
-  \caption{2010- and 1999-excluded R4 Jamuna CQR sensitivity. \textbf{Reconciliation with main Table~4:} This sensitivity experiment uses an un-monotonized strict chronological split (train $t_{2} \le 2012$, calibrate 2013--2018, test 2019--2025) \emph{without} the production diffusive floor clamp $f_{p}$ or isotonic cumulative-maximum envelope, which accounts for the smaller 2050 baseline RMS half-width ($2{,}415.1$~m) compared with production main Table~4 ($4{,}011$~m).}
-  \label{tab:s4_cqr_sens}
+  \caption{2010- and 1999-excluded R4 Jamuna CQR sensitivity. \emph{Protocol note:} This sensitivity experiment evaluates an un-monotonized strict chronological split (train $t_{2} \le 2012$, calibrate 2013--2018, test 2019--2025) \emph{without} the primary-benchmark diffusive floor clamp $f_{p}$ or isotonic cumulative-maximum envelope, accounting for the smaller 2050 baseline RMS half-width ($2{,}415.1$~m) compared with main Table~4 ($4{,}011$~m).}
+  \label{tab:s8_cqr_sens}
   \scriptsize
   \setlength{\tabcolsep}{2.4pt}
   \begin{tabular}{lrrrrrrr}
@@ -257,87 +359,18 @@ Centerlines are resampled to uniform arc length, smoothed with a Gaussian kernel
 \end{table}
 
 % =============================================================================
-\begin{table}[htbp]
-  \centering
-  \caption{Primary optical satellite and digital elevation data sources used across the 1996--2025 Brahmaputra--Yarlung--Jamuna record.}
-  \label{tab:s5_data_sources}
-  \scriptsize
-  \setlength{\tabcolsep}{3.0pt}
-  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.4cm} l l >{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}X@{}}
-    \toprule
-    Dataset & Years & Res. & STAC / Source Endpoint & License / Reference \\
-    \midrule
-    Landsat 5 TM / 7 ETM+ C2 L2 & 1996--2012 & 30~m & Microsoft Planetary Computer STAC & Public domain (USGS/NASA; \citealt{wulder2022landsat,crawford2023landsatc2}) \\
-    Landsat 8 OLI C2 L2 & 2013--2025$^{a}$ & 30~m & Microsoft Planetary Computer STAC & Public domain (USGS/NASA; \citealt{crawford2023landsatc2}) \\
-    Sentinel-2 L2A (MSI) & 2017--2025 & 20~m$^{b}$ & AWS Earth Search STAC (Element~84) & Open (ESA/Copernicus; \citealt{drusch2012sentinel2,esa2022pb0400}) \\
-    Copernicus GLO-30 DEM & Static ref. & 30~m & AWS Open Data / Copernicus Archive & Free/open \citep{copernicusdem2020} \\
-    \bottomrule
-  \end{tabularx}
-  \begin{flushleft}\scriptsize
-  $^{a}$Primary source 2013--2016; void infill and diagnostic checks 2017--2025.
-  $^{b}$Processed on a 20~m working grid (native VNIR 10~m, SWIR 20~m). Landsat~7 SLC-off scenes (post-May 2003) are deprioritized behind Landsat~5.
-  \end{flushleft}
-\end{table}
-
-% =============================================================================
-\begin{table}[htbp]
-  \centering
-  \caption{CPU-only workstation environment and per-reach computational footprint (zero ArcPy, zero GPU).}
-  \label{tab:s6_compute}
-  \scriptsize
-  \setlength{\tabcolsep}{3.0pt}
-  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.0cm} r r >{\raggedright\arraybackslash}X@{}}
-    \toprule
-    Component / Reach & Wall Time & Peak RAM (RSS) & Configuration / Notes \\
-    \midrule
-    \multicolumn{4}{@{}l}{\textbf{Hardware and Software Stack}} \\
-    Dell G15~5515 laptop workstation & --- & 24~GB DDR4 & AMD Ryzen~5 5600H (6 cores / 12 threads), 512~GB NVMe SSD, Windows~11 \\
-    Software environment & --- & --- & Python~3.13.13, \texttt{river\_analysis}~0.1.0, GDAL~3.12.2, NumPy~2.5.5, Shapely~2.2.0, scikit-learn~1.9.1 \citep{pedregosa2011sklearn} \\
-    \midrule
-    \multicolumn{4}{@{}l}{\textbf{Upstream Extraction and Full 4-Reach Baseline Diagnostic Run (All Reaches Incl.\ R1)}} \\
-    30-yr optical extraction (1996--2025) & 39.58~h & --- & 1,318~MB GeoPackage archive (30 annual epochs, 3,262~km) \\
-    R4 Jamuna (1,546 transects) & 315.5~s & 762.5~MB & Initial 4-reach analytics benchmark (39 pairs, 8 figs, horizons to 2100) \\
-    R2 Gorge (2,385 transects) & 490.5~s & 907.4~MB & Initial 4-reach analytics benchmark \\
-    R3 Assam (3,199 transects) & 652.1~s & 1,017.9~MB & Initial 4-reach analytics benchmark \\
-    R1 Yarlung (7,571 transects) & 1,485.9~s & 1,724.2~MB & Initial 4-reach analytics benchmark \\
-    \midrule
-    \multicolumn{4}{@{}l}{\textbf{Final Publication Strict-OOS Multi-Model Suite}} \\
-    R4 / R2 / R3 (strict-OOS CQR) & 60.4--97.9~min & 0.96--1.43~GB & Full 10-model benchmark, 5-fold CV, 5,000-resample block bootstrap, strict CQR \\
-    R1 Yarlung (7,571 transects) & Not logged & Not logged & Completed archive outputs reported in main Tables~1--4; wall-time log not retained \\
-    \bottomrule
-  \end{tabularx}
-\end{table}
-
-% =============================================================================
-\begin{table}[htbp]
-  \centering
-  \caption{Full bedrock R2 static-datum precision breakdown ($n = 2{,}368$ clean transects), comparing single-bank, medial centerline ($C$), and wetted-width ($W$) scatter across sensor eras.}
-  \label{tab:s7_r2_datum}
-  \scriptsize
-  \setlength{\tabcolsep}{2.4pt}
-  \begin{tabular}{lrrrrrrrrr}
-    \toprule
-    Sensor Pair & $n$ Pairs & Bias (m) & Bank $\sigma_{\mathrm{1ep}}$ & $C$ $\sigma_{\mathrm{1ep}}$ & $W$ $\sigma_{\mathrm{1ep}}$ & $\LoD$ (m)$^{a}$ & Bank $>\LoD$ & $C$/$W$ $>\LoD$ & P95 / RMSE (m) \\
-    \midrule
-    Landsat--Landsat (1996--2016) & 92,976 &   0.00 & 11.80 & 8.52 & 21.50 & 41.58 & 23.94\% & 13.73 / 34.17\% & 248.2 / 226.2 \\
-    Landsat--Sentinel-2 (2016--2017) & 4,646 & $-0.49$ & 13.70 & 8.92 & 22.61 & 35.33 & 19.54\% & 10.01 / 33.23\% & 98.8 / 206.6 \\
-    Sentinel-2--Sentinel-2 (2017--2025) & 37,294 &   0.00 &  8.64 & 6.76 & 15.19 & 27.72 & 17.43\% & 10.29 / 29.48\% & 80.0 / 101.8 \\
-    \bottomrule
-  \end{tabular}
-  \begin{flushleft}\scriptsize
-  Outlier-resistant single-epoch precision $\sigma_{\mathrm{1ep}} = 1.4826\,\mathrm{MAD}(\Delta x)/\sqrt{2}$ (m) \citep{leys2013mad}. $^{a}$Nominal central-core floor $1.96\sqrt{u_{1}^{2}+u_{2}^{2}}$ ($u_{\mathrm{L}} = 15.0$~m, $u_{\mathrm{S2}} = 10.0$~m). Symmetric canyon-wall shadow errors partly cancel on medial centerlines (halving exceedance) while differencing banks amplifies width scatter.
-  \end{flushleft}
-\end{table}
-
-% =============================================================================
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.98\textwidth,alt={Six-panel real-data delta proof showing orthogonal 200 m transects with ellipsoidal area-scaling inset, circular-disk LoD opening removing thin slivers in the R2 gorge, local width-scaled braiding rays versus bounding-box diagonal rays on a real R2 hairpin bend, and R4 Jamuna 2009-2010-2011 floodplain-bleed triptych with 1999 scene-dropout inset}]{../figures/article2/fig2_s1_analytics_step_by_step_delta.pdf}
-  \caption{Real-data analytical corrections and extreme artifact delta proof (zero AGU Publication Units). (a)~Orthogonal 200~m transects with inverted left-bank sign convention (negative = outward retreat on both banks) and inset showing local $\karea$ areal-scaling correction on R4 2025 ($+0.447\% \to +0.0001\%$ versus WGS84 geodesic). (b)~Circular-disk morphological opening (diameter $\LoD = 35.33$~m) on a 1~km R2 gorge zoom, removing sub-detection magenta slivers while retaining coherent blue change pockets. (c)~Local width-scaled braiding rays ($3\,\overline{W}_{n}$ half-span, green) versus reach bounding-box diagonal rays (coral) on a real R2 hairpin switchback, preventing spurious multi-bend crossings \citep{egozi2008braiding}. (d--f)~R4 Jamuna $2009 \to 2010 \to 2011$ seasonal floodplain-lake (\emph{beel}) spillover highlighted in magenta outside the $2009 \cup 2011$ belt, with open-margin inset displaying the 1999 scene-dropout void ($6.2$ and $3.5$~km$^{2}$ across $24.75$--$25.25^{\circ}\mathrm{N}$).}
+  \includegraphics[width=0.98\textwidth,alt={Six-panel real-data delta proof showing orthogonal 200 m transects with ellipsoidal area-error strip below the map, circular-disk LoD opening removing dotted red slivers in the R2 gorge, local width-scaled braiding rays versus bounding-box diagonal rays on a real R2 hairpin bend, and delta-in-between R4 Jamuna 2009 baseline, 2009-to-2010 floodplain spillover in dotted red, and 2011 recovery with gray-hatched 1999 scene-dropout inset}]{../figures/article2/fig2_s1_analytics_step_by_step_delta.pdf}
+  \caption{Real-data analytical corrections and extreme outlier delta proof (zero AGU Publication Units). (a)~Orthogonal 200~m transects with inverted left-bank sign convention (negative = outward retreat on both banks); strip below neatline compares raw versus local $\karea$-corrected R4 2025 area error ($+0.45\% \to +0.0001\%$ versus WGS84 geodesic). (b)~Circular-disk morphological opening (diameter $\LoD = 35.33$~m) on a 1~km R2 gorge zoom, removing sub-detection dotted-red slivers while retaining coherent blue change pockets. (c)~Local width-scaled braiding rays ($3\,\overline{W}_{n}$ half-span, green) versus reach bounding-box diagonal rays (dashed red) on a real R2 hairpin switchback, preventing spurious multi-bend crossings \citep{egozi2008braiding}. (d--f)~Delta-in-between R4 Jamuna $2009 \to \Delta(2009\text{--}2010) \to 2011$ sequence highlighting seasonal floodplain-lake (\emph{beel}) spillover in dotted red ($+1{,}006$~km$^{2}$ full R4; $>5$~km: $341.5$~km$^{2}$), paired with the gray-hatched 1999 scene-dropout void inset ($6.2$ and $3.5$~km$^{2}$ across $24.75$--$25.25^{\circ}\mathrm{N}$).}
   \label{fig:s1_delta_proof}
 \end{figure}
 
 \clearpage
+\begingroup
+\footnotesize
+\setlength{\bibsep}{0.6pt}
 \bibliography{../shared/references}
+\endgroup
 
 \end{document}

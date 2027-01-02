@@ -59,7 +59,7 @@
 \newcommand{\Wbf}{W_{\mathrm{bf}}}     % Hydraulic bankfull width [m]
 \newcommand{\upx}{u_{\mathrm{px}}}     % Half-pixel discretization floor [m]
 \newcommand{\sigmapair}{\sigma_{\mathrm{pair}}} % Single-pair discretization SD [m]
-\newcommand{\LoD}{\mathrm{LoD}}        % Level of Detection [m]
+\newcommand{\LoD}{\mathrm{LoD}_{95}}   % Nominal 95% Level of Detection [m]
 \newcommand{\kscale}{k}                % Local linear projection scale factor
 \newcommand{\karea}{k_{A}}             % Local areal projection scale factor
 
@@ -70,12 +70,16 @@
 \title{\textbf{RiverAnalysisTool: Automated Extraction of\\Non-Crossing River Banklines and Channel Polygons\\From Optical Imagery}}
 
 \author{%
-  \textbf{Aadil Hamid Ganie}\thanks{Affiliation: [Affiliation pending author confirmation].\newline Email: \href{mailto:aadilhamid3079@gmail.com}{\texttt{aadilhamid3079@gmail.com}} \,|\, ORCID: \href{https://orcid.org/0009-0008-2515-4811}{\texttt{0009-0008-2515-4811}} (corresponding author).}
+  \textbf{Aadil Hamid Ganie}\textsuperscript{$\ast,\dagger$}\\
+  {\small Independent Researcher}\\
+  {\small \href{mailto:aadilhamid3079@gmail.com}{\texttt{aadilhamid3079@gmail.com}} \,|\, ORCID: \href{https://orcid.org/0009-0008-2515-4811}{\texttt{0009-0008-2515-4811}}}
   \and
-  \textbf{Raihan Ahmad Khan}\thanks{Affiliation: [Affiliation pending author confirmation].\newline Email: \href{mailto:raihanahmadkhan@gmail.com}{\texttt{raihanahmadkhan@gmail.com}} \,|\, ORCID: \href{https://orcid.org/0009-0008-2060-6559}{\texttt{0009-0008-2060-6559}}.}
+  \textbf{Raihan Ahmad Khan}\textsuperscript{$\ast,\dagger$}\\
+  {\small Independent Researcher}\\
+  {\small \href{mailto:raihanahmadkhan@gmail.com}{\texttt{raihanahmadkhan@gmail.com}} \,|\, ORCID: \href{https://orcid.org/0009-0008-2060-6559}{\texttt{0009-0008-2060-6559}}}
 }
 
-\date{\small Short title: \emph{RiverAnalysisTool: Optical Bankline Extraction} \quad|\quad Preprint --- arXiv (\texttt{physics.geo-ph}, \texttt{cs.CV}, \texttt{eess.IV})}
+\date{\small $^{\ast}$Co-corresponding authors. \quad $^{\dagger}$These authors contributed equally to this work.\\[3pt] Short title: \emph{RiverAnalysisTool: Optical Bankline Extraction} \quad|\quad Preprint --- arXiv (\texttt{physics.geo-ph}, \texttt{cs.CV}, \texttt{eess.IV})}
 
 % =============================================================================
 \begin{document}
@@ -84,7 +88,7 @@
 % --- Abstract (<= 250 words; zero citations, zero slashes, zero undefined acronyms) ---
 \begin{abstract}
 \noindent
-Automated extraction of continuous river banklines from optical satellite imagery breaks down when processed tile by tile. Unconstrained water thresholds flood wet farmland and hill shadows, while per-tile vectorization fractures braided belts. We introduce \textsc{RiverAnalysisTool}, an open-source Python framework (free of Google Earth Engine and ArcPy) that turns Sentinel-2, Landsat, and Copernicus GLO-30 data into simple, non-crossing wetted banklines, centerlines, and island-preserving polygons. Its two-phase workflow pairs radiometrically harmonized, corridor-seeded Otsu thresholding (an automated histogram cutoff) and shadow-guarded hysteresis with ten sequential polygon-first topology steps incorporating Height Above Nearest Drainage valley barriers, dam welding, canal cutting, Voronoi medial-axis splitting, loop pruning, wet-edge snapping, and valley-following splicing. Across ten benchmark rivers on six continents (34{,}201~km in the SWOT River Database, SWORD v17c), all twenty runs satisfy the zero-crossing invariant under broad-window 20~m and baseflow-refined 10~m or 20~m configurations, delivering 2.40-fold cold-fetch speedup, 81.6\% fewer branch spurs, and sub-pixel median parity against legacy cloud exports. On the engineered Mississippi River against U.S.\ Geological Survey sonar widths, unfiltered effective width ($N = 19$) trails SWORD v17c on root-mean-square error (276.6~m and 310.3~m versus 212.0~m). Excluding Lake Pepin ($N = 18$) reverses that ranking (163.0~m and 163.2~m versus 213.3~m); co-located gauges ($N = 13$) reach 48.8~m and 57.0~m. Outputs map date-stamped dry-season wetted edges, 20~m pixels under-resolve channels below 80--100~m, and no global manual reference exists.
+Automated extraction of continuous river banklines from optical satellite imagery breaks down tile by tile: unconstrained thresholds flood wet farmland and hill shadows, while per-tile boundaries fracture braided belts. We present \textsc{RiverAnalysisTool}, an open-source framework converting Sentinel-2, Landsat, and Copernicus GLO-30 data into non-crossing wetted banklines, medial centerlines, and island-preserving polygons. Its two-phase workflow pairs radiometrically harmonized, corridor-seeded Otsu thresholding (an automated histogram cutoff) and shadow-guarded hysteresis with ten sequential polygon-first topology steps incorporating Height Above Nearest Drainage valley barriers, dam welding, canal cutting, Voronoi medial-axis splitting, loop and spur pruning, wet-edge snapping, and valley-following splicing. Across ten rivers on six continents (34{,}201~km in SWORD v17c), all twenty broad-window (20~m) and baseflow-refined (10~m or 20~m) runs yield zero cross-bank intersections, 81.6\% fewer branch spurs, 63--84\% smaller worst gorge seam jumps, 2.40-fold lower wall time across seven cold-fetch pairs (co-varying with tighter windows), and sub-pixel median parity versus Google Earth Engine exports (90th-percentile tails 10--967~m). Against 2022 U.S.\ Geological Survey sonar widths along the engineered Mississippi River, unfiltered effective width ($N = 19$) trails SWORD v17c (276.6~m, 310.3~m vs.\ 212.0~m; 97\% of mean squared error from three gauges offset $>1.5$~km). Excluding Lake Pepin and dam-reach Keokuk ($N = 17$) leaves SWORD ahead (121.1~m vs.\ 167.7~m, 165.9~m); co-located non-dam gauges ($N = 12$) yield 50.5~m vs.\ 84.3~m. Outputs map date-stamped dry-season wetted edges; 20~m pixels under-resolve channels below 80--100~m.
 \end{abstract}
 
 \vspace{4pt}
@@ -96,11 +100,11 @@ Automated extraction of continuous river banklines from optical satellite imager
 \medskip
 \noindent\textbf{Highlights:}
 \begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
-  \item Open-source Python framework turns optical imagery into non-crossing river banks.
+  \item Open-source framework turns optical imagery into non-crossing river banks.
   \item Two-phase workflow unites seeded Otsu masking with 10-step polygon topology.
-  \item Zero bank crossings across ten benchmark rivers spanning six continents.
-  \item Splicing cuts worst gorge seam jumps by 84\% on left bank and 63\% on right bank.
-  \item Mississippi effective width beats SWORD when excluding Lake Pepin ($N = 18$).
+  \item Zero cross-bank intersections across ten rivers on six continents.
+  \item Splicing cuts worst gorge seam jumps by 84\% (left) and 63\% (right bank).
+  \item Co-located non-dam Mississippi RMSE: 50.5~m vs.\ 84.3~m SWORD ($N = 12$).
 \end{itemize}
 
 % =============================================================================
@@ -132,53 +136,59 @@ Second, remote-sensing studies routinely conflate four distinct channel-width de
 
 Third, existing tools address fragments of this chain, depend on proprietary cloud platforms, or output masks and static graphs rather than dynamic outer banklines. Mask post-processors such as \textsc{RivWidth} \citep{pavelsky2008rivwidth}, \textsc{RivMAP} \citep{schwenk2017rivmap}, \textsc{RivGraph} \citep{schwenk2020rivgraph,schwenk2021rivgraph}, and \textsc{SCREAM} \citep{rowland2016scream} require pre-classified water rasters and either target network graphs or bank-pixel displacements. Cloud-backed or single-thread tools---\textsc{CoastSat} \citep{vos2019coastsat}, sub-pixel shoreline mappers \citep{pardopascual2018shorelines}, \textsc{PyRIS} \citep{monegaglia2018pyris}, and \textsc{RivWidthCloud} \citep{yang2020rivwidthcloud}---automate imagery access, but focus on coastlines, single-thread meanders, or Google Earth Engine (GEE) workflows. Deep-learning water segmenters such as DeepWaterMap \citep{isikdogan2020deepwatermap2}, WatNet \citep{luo2021watnet}, and Dynamic World \citep{brown2022dynamicworld} classify pixels robustly without reconstructing vector outer banks. Static hydrographic databases---the Global River Widths from Landsat database \citep[GRWL;][]{allen2018grwl}, MERIT Hydro \citep{yamazaki2019merithydro}, and the Surface Water and Ocean Topography (SWOT) River Database \citep[SWORD v17c;][]{altenau2021sword,sword_zenodo}---supply mean-discharge baselines, while post-launch SWOT Ka-band radar interferometry \citep{fu2024swot} measures cloud-penetrating water-surface elevation and width on a 21-day repeat without the 30-year optical archive or 10--20~m continuous bankline geometry.
 
-This paper introduces \textsc{RiverAnalysisTool}, an open-source, pure-Python framework (with an optional desktop GIS adapter) that converts cloud-native Sentinel-2 and Landsat imagery from SpatioTemporal Asset Catalog (STAC, an open cloud imagery search standard) endpoints plus Copernicus GLO-30 elevation data into continuous, non-crossing outer banklines, medial centerlines, and island-preserving channel polygons. Using ten benchmark rivers strictly as validation and stress-test cases across contrasting fluvial archetypes, we pursue four objectives:
+This paper introduces \textsc{RiverAnalysisTool}, an open-source Python framework (distributed as a standalone library, a command-line tool, and an optional ArcGIS Pro Python Toolbox) that converts cloud-native Sentinel-2 and Landsat imagery from SpatioTemporal Asset Catalog (STAC, an open cloud imagery search standard) endpoints plus Copernicus GLO-30 elevation data into continuous, non-crossing outer banklines, medial centerlines, and island-preserving channel polygons. Rather than proposing a new spectral index or neural segmenter, the contribution is a corridor-scale systems synthesis that unites classical optical and geometric operators behind explicit topological invariants. Using ten benchmark rivers strictly as validation and stress-test cases across contrasting fluvial archetypes, we pursue four objectives:
 \begin{enumerate}
   \item Formulate a self-contained two-phase methodology uniting radiometrically harmonized, corridor-seeded optical masking (Stages~1--3) with ten sequential polygon-first vector topology steps (Steps~1--10) where each rule targets a named optical or fluvial artifact.
-  \item Evaluate topological integrity, seam-jump reduction, narrow-channel resolution, and runtime scaling across ten rivers spanning six continents under two seasonal-window configurations: a \emph{broad-window 20~m} baseline (wider dry-season dates at 20~m) and a \emph{baseflow-refined 10/20~m} configuration (tighter low-flow dates with 10~m refinement on three narrow rivers).
-  \item Quantify parity between direct Cloud STAC ingestion and legacy GEE exports, alongside tile-level ablations isolating projection bias, wet-edge snapping, terrain barriers, and threshold clamping.
-  \item Validate extracted channel widths against quality-controlled U.S.\ Geological Survey (USGS) acoustic Doppler current profiler (ADCP, a boat-mounted sonar instrument measuring stream width and discharge) transects along 3{,}063~km of the Mississippi River, reporting unfiltered and confound-screened tiers symmetrically against SWORD v17c.
+  \item Conduct a seasonal-window and spatial-resolution sensitivity study across ten rivers spanning six continents, comparing a \emph{broad-window 20~m} configuration (wider dry-season dates at 20~m) against a \emph{baseflow-refined 10/20~m} configuration (tighter low-flow dates with 10~m refinement on three narrow rivers) for topological integrity, seam-jump reduction, resolution floor, and runtime scaling.
+  \item Quantify parity between direct Cloud STAC ingestion and Google Earth Engine exports, alongside tile-level ablations isolating projection bias, wet-edge snapping, terrain barriers, threshold clamping, and single-SWIR shadow guarding.
+  \item Validate extracted channel widths against quality-controlled U.S.\ Geological Survey (USGS) acoustic Doppler current profiler (ADCP, a boat-mounted sonar instrument measuring stream width and discharge) transects along 3{,}063~km of the Mississippi River, reporting unfiltered, confound-screened, and single-station leverage tiers symmetrically against SWORD v17c.
 \end{enumerate}
 
-Section~\ref{sec:methods} presents the two-phase extraction methodology, splicing mechanics, uncertainty floor, and software design. Section~\ref{sec:validation_setup} details the ten-river benchmark suite, open data sources, and evaluation protocols. Section~\ref{sec:results} reports topological validity, runtime scaling, seam and infrastructure proofs, tile ablations, cross-track parity, and Mississippi field accuracy. Section~\ref{sec:discussion} compares existing toolkits and emerging radar or deep-learning products, interprets seasonal stage effects, and defines operational guardrails. Section~\ref{sec:conclusions} synthesizes four core takeaways.
+Section~\ref{sec:methods} presents the two-phase extraction methodology, splicing mechanics, discretization floor, software interfaces, and computational design. Section~\ref{sec:validation_setup} details the ten-river benchmark suite, open data sources, and evaluation protocols. Section~\ref{sec:results} reports topological validity, runtime scaling, seam and infrastructure proofs, tile ablations, cross-track parity, and Mississippi field accuracy. Section~\ref{sec:discussion} compares existing toolkits and emerging radar or deep-learning products, interprets validation comparability and seasonal stage effects, and defines operational limits and future priorities. Section~\ref{sec:conclusions} synthesizes four core takeaways.
 
 % =============================================================================
-\section{Methodology and Framework Design}
+\section{Methodology}
 \label{sec:methods}
 
-Given an upstream-to-downstream \emph{guide polyline}, a target dry-season window, and optional elevation or exclusion masks, \textsc{RiverAnalysisTool} outputs four core vector deliverables: an island-preserving wetted channel polygon, a downstream-oriented left bankline, a paired right bankline, and a medial centerline. Processing executes in two strictly linear phases: optical conditioning and water classification on local metric grids (Stages~1--3), followed by polygon-first corridor topology reconstruction (Steps~1--10). Figure~\ref{fig:methodology_workflow} maps the workflow and its three binary decision gates: an early-stop coverage check halting downloads once valid corridor coverage exceeds 99\% across at least two dates, a conditional Landsat infill gate triggered only when missing pixels remain, and a multi-chunk splicing gate activated for corridors exceeding 1{,}000~km. Symbols and specialist terms are collected in Appendix Table~\ref{tab:glossary}.
+Given an upstream-to-downstream \emph{guide polyline}, a target dry-season window, and optional elevation or exclusion masks, \textsc{RiverAnalysisTool} outputs four core vector deliverables: an island-preserving wetted channel polygon, a downstream-oriented left bankline, a paired right bankline, and a medial centerline. Processing executes in two strictly linear phases: optical conditioning and water classification on local metric grids (Stages~1--3), followed by polygon-first corridor topology reconstruction (Steps~1--10). Figure~\ref{fig:methodology_workflow} maps the workflow, its pre-2016 Landsat-primary branch, all three Sentinel-2 observation branches, and the multi-chunk splicing gate activated for corridors exceeding 1{,}000~km. Symbols and specialist terms are collected in Appendix Table~\ref{tab:glossary}.
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.98\textwidth,alt={Four-lane workflow diagram of RiverAnalysisTool showing Phase 1 Stages 1 to 3 with UTM tiling, early-stop compositing, conditional Landsat infill, and seeded Otsu masking; Phase 2 Steps 1 to 10 sequential polygon-first vector topology including opt-in HAND barrier; and multi-chunk valley-following splicing for corridors longer than 1000 km leading to archival vector outputs and validation.}]{../figures/article1/fig1_methodology_workflow.pdf}
-  \caption{End-to-end extraction workflow and binary decision gates in \textsc{RiverAnalysisTool}. Swimlanes separate (1)~inputs, cloud/elevation sources, and Stage~1 local UTM tiling; (2)~Stages~2--3 seasonal median compositing, early-stop coverage check, conditional Harmonized Landsat and Sentinel-2 (HLS) infill, and water-seeded Otsu plus shadow-guarded hysteresis; (3)~Phase~2 sequential polygon-first vector topology reconstruction (Steps~1--10, matching Table~\ref{tab:10step_physics}); and (4)~multi-chunk valley-following splicing beyond 1{,}000~km, median date and discretization-floor assignment, archival vector outputs, and external validation. Solid green arrows mark \texttt{Yes} branches; dashed coral arrows mark \texttt{No} bypass or loop branches; dashed borders mark the optional terrain barrier (Step~4).}
+  \includegraphics[width=0.98\textwidth,height=0.80\textheight,keepaspectratio,alt={End-to-end extraction workflow diagram for RiverAnalysisTool showing pre-2016 Landsat-primary routing, Phase 1 Stages 1 to 3 with local UTM tiling, PB 04.00 calibration, cloud masking, median compositing, all three observation branches (S2 sufficient, HLS infill, and zero-S2 or void logging), four spectral indices and seeded Otsu masking; Phase 2 displaying all ten individual Steps S1 through S10 including opt-in HAND barrier; and multi-chunk valley-following splicing for corridors longer than 1000 km.}]{../figures/article1/fig1_methodology_workflow.pdf}
+  \caption{End-to-end extraction workflow and decision gates in \textsc{RiverAnalysisTool}. Swimlanes separate (1)~inputs and pre-2016 Landsat-primary routing; (2)~Phase~1 optical conditioning and classification (Stages~1--3), explicitly numbering all three Sentinel-2 observation branches: \texttt{B1} sufficient Sentinel-2 ($\ge 99\%$ coverage), \texttt{B2} conditional Harmonized Landsat and Sentinel-2 (HLS) infill (missingness $\ge 0.5\%$, $\le 2$ scenes), and \texttt{B3} zero-Sentinel-2 primary Landsat fallback or residual void logging ($n_{\mathrm{obs}} = 0$); (3)~Phase~2 displaying all ten individual polygon-first topology steps (\texttt{S1}--\texttt{S10}, matching Table~\ref{tab:10step_physics}; dashed border marks opt-in Step~4 HAND barrier); and (4)~multi-chunk valley-following splicing beyond 1{,}000~km, post-splice spur checks, and archival vector outputs.}
   \label{fig:methodology_workflow}
 \end{figure}
 
 \subsection{Optical Conditioning and Water Classification (Stages 1--3)}
 \label{sec:spectral}
 
-\paragraph{Stage 1: Corridor Tiling, Local Metric Grids, and Radiometric Calibration.}
+\subsubsection{Stage 1: Corridor Tiling, Local Metric Grids, and Radiometric Calibration}
+\label{sec:stage1}
+
 Projecting continental rivers onto Web Mercator inflates horizontal distances by $\sec\phi$ and planar areas by $\sec^2\phi$ with latitude $\phi$ alone---reaching $+12.0\%$ linear and $+25.5\%$ areal bias at $26.8^\circ\text{N}$ (Brahmaputra), and $+16.3\%$ linear and $+35.3\%$ areal bias at $30.7^\circ\text{N}$ (Yangtze). Stage~1 eliminates this distortion before classification by splitting the guide polyline into overlapping 50--120~km tiles (50~km with 5~km overlap in benchmarks) and projecting each tile onto its local Universal Transverse Mercator (UTM) zone with bounds snapped outward to integer multiples of target pixel spacing $\Delta x$ (10~m or 20~m for Sentinel-2; 30~m for Landsat). Continuous spectral bands resample bilinearly, whereas categorical quality flags use nearest-neighbor resampling so classification bits stay intact.
 
-For Sentinel-2 Level-2A scenes acquired under Processing Baseline 04.00 and later \citep[effective 25~January~2022;][]{esa2022pb0400}, raw digital numbers ($\mathrm{DN}$) carry a $+0.1$ bottom-of-atmosphere reflectance offset. Surface reflectance $\rho_{\mathrm{S2}}$ is recovered via
+For Sentinel-2 Level-2A scenes acquired under Processing Baseline 04.00 and later \citep[effective 25~January~2022;][]{esa2022pb0400}, raw digital numbers ($\mathrm{DN}$) carry a $+0.1$ bottom-of-atmosphere reflectance offset---like a bathroom scale reading $+0.1$ before anyone steps on it, where subtracting the offset twice pushes dark water negative. Surface reflectance $\rho_{\mathrm{S2}}$ is recovered via
 \begin{equation}
   \rho_{\mathrm{S2}} = \operatorname{clip}\!\left(\alpha\,\mathrm{DN} + \beta,\; 10^{-4},\; 1.0\right),
   \label{eq:s2_boa}
 \end{equation}
-where $\alpha = 10^{-4}$ (or the asset's declared band scale). If the STAC provider already subtracted the Processing Baseline 04.00 offset, $\beta = 0.0$ to prevent double correction; if the provider declares an explicit unapplied baseline offset, $\beta = -0.1$. When a provider supplies an explicit band-level offset in scaled digital-number units ($|\text{offset}| > 10.0$) rather than reflectance units, defensive unit normalization multiplies that offset by $\alpha$ (e.g., $-1000 \times 10^{-4} = -0.1$). If offset status is omitted completely, $\beta = 0.0$ avoids pushing legacy unshifted scenes below zero.
+where $\alpha = 10^{-4}$ (or the asset's declared band scale). If the STAC provider already applied the Processing Baseline 04.00 shift, $\beta = 0.0$ prevents double subtraction; if the provider declares an unapplied baseline offset, $\beta = -0.1$. When a provider supplies an explicit band-level offset in scaled digital-number units ($|\text{offset}| > 10.0$) rather than reflectance units, unit normalization multiplies that offset by $\alpha$ (e.g., $-1000 \times 10^{-4} = -0.1$). If offset status is omitted completely, $\beta = 0.0$ avoids pushing pre-2022 unshifted scenes below zero.
 
-\paragraph{Stage 2: Cloud Masking, Seasonal Median Compositing, and Harmonized Landsat Infill.}
-Nine Sentinel-2 Scene Classification Layer (SCL) classes are excluded: no-data (0), saturated or defective (1), dark-area or cast shadow (2), cloud shadow (3), unclassified (7), medium- and high-probability cloud (8, 9), thin cirrus (10), and snow or ice (11). Bare soils and sandbars (5), vegetation (4), and water (6) proceed to compositing. Clear pixels from up to $K_{\max} = 5$ acquisition dates combine via memory-bounded chunked temporal median (processing spatial strips so sorting does not trigger large peak-memory spikes), suppressing transient haze and isolated boat wakes. Early stopping halts downloads once valid corridor coverage exceeds $99\%$ after at least $n_{\mathrm{early}} \ge 2$ scenes, avoiding excess transfers while preventing single-date bias. For pre-2016 Landsat-7 scan-line-corrector-off primary scenes, those limits rise automatically to $K_{\max} = 6$ and $n_{\mathrm{early}} = 3$ to bridge diagonal data stripes.
+\subsubsection{Stage 2: Cloud Masking, Seasonal Median Compositing, and Harmonized Landsat Infill}
+\label{sec:stage2}
 
-Whenever corridor missingness stays $\ge 0.5\%$ after Sentinel-2 compositing, optical voids are filled using cloud-masked Landsat~8/9 Collection~2 Level-2 scenes \citep{crawford2023landsatc2}, clearing fill, dilated cloud, cirrus, cloud, cloud shadow, and snow bits in the Landsat quality-assurance bitmask. To prevent cross-sensor brightness jumps, each Landsat Operational Land Imager (OLI) reflectance band $\rho_{\mathrm{OLI}}$ converts into Sentinel-2A Multispectral Instrument (MSI) bandpass space via the Harmonized Landsat and Sentinel-2 (HLS) linear transformation \citep{claverie2018hls}, applied uniformly to Sentinel-2A and Sentinel-2B scenes:
+Nine Sentinel-2 Scene Classification Layer (SCL) classes are excluded: no-data (0), saturated or defective (1), dark-area or cast shadow (2), cloud shadow (3), unclassified (7), medium- and high-probability cloud (8, 9), thin cirrus (10), and snow or ice (11). Bare soils and sandbars (5), vegetation (4), and water (6) proceed to compositing.
+
+Clear pixels from up to $K_{\max} = 5$ acquisition dates combine via memory-bounded chunked temporal median (Section~\ref{sec:architecture}), suppressing transient haze and isolated boat wakes. Early stopping halts downloads once valid corridor coverage exceeds $99\%$ after at least $n_{\mathrm{early}} \ge 2$ scenes, avoiding excess transfers while preventing single-date bias. For pre-2016 Landsat-7 scan-line-corrector-off primary scenes, those limits rise automatically to $K_{\max} = 6$ and $n_{\mathrm{early}} = 3$ to bridge diagonal data stripes. Whenever corridor missingness stays $\ge 0.5\%$ after Sentinel-2 compositing, optical voids are filled using cloud-masked Landsat~8/9 Collection~2 Level-2 scenes \citep{crawford2023landsatc2}, clearing fill, dilated cloud, cirrus, cloud, cloud shadow, and snow bits in the Landsat quality-assurance bitmask. To prevent cross-sensor brightness jumps, each Landsat Operational Land Imager (OLI) reflectance band $\rho_{\mathrm{OLI}}$ converts into Sentinel-2A Multispectral Instrument (MSI) bandpass space via the Harmonized Landsat and Sentinel-2 (HLS) linear transformation \citep{claverie2018hls}, applied uniformly to Sentinel-2A and Sentinel-2B scenes:
 \begin{equation}
   \rho_{\mathrm{MSI}} = \operatorname{clip}\!\left(\frac{\rho_{\mathrm{OLI}} - c_{0,b}}{c_{1,b}},\; 10^{-4},\; 1.0\right),
   \label{eq:hls}
 \end{equation}
-where $(c_{1,b}, c_{0,b})$ equal blue $(0.9778,{-}0.0040)$, green $(1.0053,{-}0.0009)$, red $(0.9765,0.0009)$, near-infrared $(0.9983,{-}0.0001)$, SWIR1 $(0.9987,{-}0.0011)$, and SWIR2 $(1.0030,{-}0.0012$; local six-band fallback only). Every tile logs its retained scene dates so each extracted epoch reports a true median survey date and intra-seasonal interquartile range (IQR, days).
+where $(c_{1,b}, c_{0,b})$ equal blue $(0.9778,{-}0.0040)$, green $(1.0053,{-}0.0009)$, red $(0.9765,0.0009)$, near-infrared $(0.9983,{-}0.0001)$, SWIR1 $(0.9987,{-}0.0011)$, and SWIR2 $(1.0030,{-}0.0012$; local six-band fallback only). Every tile logs its retained scene dates so each extracted epoch reports a true median survey date and intra-seasonal interquartile range (IQR, days), and residual $n_{\mathrm{obs}} = 0$ voids are masked and recorded explicitly.
 
-\paragraph{Stage 3: Water-Seeded Clamped Otsu Thresholding and Shadow-Guarded Hysteresis.}
+\subsubsection{Stage 3: Water-Seeded Clamped Otsu Thresholding and Shadow-Guarded Hysteresis}
+\label{sec:stage3}
+
 From median blue ($B$), green ($G$), red ($R$), near-infrared ($N$), and shortwave-infrared~1 ($S_1$, 1.6~$\mu$m) reflectance bands, the water classifier computes four indices: the Modified Normalized Difference Water Index \citep[MNDWI;][]{xu2006mndwi}, Normalized Difference Water Index \citep[NDWI;][]{mcfeeters1996ndwi}, Normalized Difference Vegetation Index \citep[NDVI;][]{tucker1979ndvi}, and a single-SWIR adaptation of the shadow-suppressing Automated Water Extraction Index \citep[$\mathrm{AWEI}_{\mathrm{sh}}^*$;][]{feyisa2014awei}:
 \begin{align}
   \mathrm{MNDWI} &= \frac{G - S_1}{G + S_1}, &
@@ -187,9 +197,9 @@ From median blue ($B$), green ($G$), red ($R$), near-infrared ($N$), and shortwa
   \mathrm{AWEI}_{\mathrm{sh}}^* &= B + 2.5\,G - 1.5\,(N + S_1) - 0.25\,S_1.
   \label{eq:indices}
 \end{align}
-Dropping SWIR2 removes a missing-band dependency in cloud-infilled scenes while keeping close agreement with the two-SWIR index: on a clear Sentinel-2 test scene acquired on 3~February~2023 over the Ganga floodplain, only $0.34\%$ of guard pixels flip (binary water intersection-over-union $\mathrm{IoU} = 0.9764$, area difference $-2.36\%$).
+Dropping SWIR2 removes a missing-band dependency in cloud-infilled scenes with negligible loss of shadow-guard agreement (quantified on a clear Ganga test scene in Section~\ref{sec:results_ablations}).
 
-Scene-wide Otsu thresholding \citep[maximizing between-class histogram variance;][]{otsu1979threshold} drifts negative whenever bright farmland dominates scene area, flooding wet crops (illustrated quantitatively on Patna in Section~\ref{sec:results_seams} and Table~\ref{tab:tile_ablation}). Like setting a camera exposure meter on the doorframe rather than a sunlit wall, corridor seeding balances water and bank pixels; hysteresis then accepts dim shoreline pixels only if they touch solid core water, like ink seeping outward from a puddle rather than raindrops scattered over dry pavement. Stage~3 identifies core seeds ($\mathrm{MNDWI} > 0.0$, $\mathrm{NDVI} < 0.15$, $S_1 < 0.18$) within 6~km of the guide polyline. If fewer than 200 seeds appear, a three-step relaxation lowers the corridor test to $\mathrm{MNDWI} > -0.05$, then tests scene-wide $\mathrm{MNDWI} > 0.0$, and finally scene-wide $\mathrm{MNDWI} > -0.05$. Seeds dilate by 250~m to sample a balanced water--bank histogram, producing a 256-bin Otsu split $T_{\mathrm{raw}}$ on $[-1, 1]$ clamped to rails $[T_{\min}, T_{\max}]$ ($[-0.15, 0.20]$ for configured global corridors; $[-0.08, 0.15]$ default) with optional user shift $\delta_w$:
+Scene-wide Otsu thresholding \citep[maximizing between-class histogram variance;][]{otsu1979threshold} drifts negative whenever bright farmland dominates scene area, flooding wet crops. Corridor seeding balances water and bank pixels inside the histogram, like metering a camera on the subject rather than a sunlit wall. Hysteresis then extends that mask outward: dim shoreline pixels qualify only when connected to solid core water, like ink spreading outward from a puddle rather than isolated raindrops on dry pavement. Technically, Stage~3 identifies core seeds ($\mathrm{MNDWI} > 0.0$, $\mathrm{NDVI} < 0.15$, $S_1 < 0.18$) within 6~km of the guide polyline. If fewer than 200 seeds appear, a three-step relaxation lowers the corridor test to $\mathrm{MNDWI} > -0.05$, then tests scene-wide $\mathrm{MNDWI} > 0.0$, and finally scene-wide $\mathrm{MNDWI} > -0.05$. Seeds dilate by 250~m to sample a balanced water--bank histogram, producing a 256-bin Otsu split $T_{\mathrm{raw}}$ on $[-1, 1]$ clamped to rails $[T_{\min}, T_{\max}]$ ($[-0.15, 0.20]$ for configured global corridors; $[-0.08, 0.15]$ library default) with optional user shift $\delta_w$:
 \begin{equation}
   T_{w} = \operatorname{clip}\!\left(T_{\mathrm{raw}},\; T_{\min},\; T_{\max}\right) + \delta_w.
   \label{eq:otsu}
@@ -199,19 +209,21 @@ Two-tier 8-connected hysteresis retains smooth shorelines without accepting isol
   E \equiv \left(\mathrm{AWEI}_{\mathrm{sh}}^* > -0.02\right) \;\lor\; \left(\mathrm{NDWI} > -0.05\right) \;\lor\; \left(\mathrm{MNDWI} > \max\!\left(0.35,\, T_w + 0.25\right)\right).
   \label{eq:ensemble}
 \end{equation}
-Edge candidates satisfying $\mathrm{MNDWI} > \max(T_{\min},\, T_w - 0.05)$, $\mathrm{NDVI} < 0.18$, $S_1 < 0.20$, and $E$ survive only when 8-connected to core water. Turbid threads can dip slightly negative in NDWI yet remain positive in MNDWI and $\mathrm{AWEI}_{\mathrm{sh}}^*$, whereas dark cast shadows fail $\mathrm{AWEI}_{\mathrm{sh}}^* > -0.02$. The secondary local-raster fallback path replaces Eq.~\eqref{eq:ensemble}'s strong-MNDWI branch with $\mathrm{MNDWI} > T_w + 0.15$. Very dark blackwater channels or extreme suspended-sediment plumes resembling bare soil can still drop out under optical reflectance constraints. Figure~\ref{fig:spectral_stages} illustrates Stages~1--3 on a real partially cloudy Patna (Ganga) scene pair combining Sentinel-2 L2A and HLS-harmonized Landsat~8 infill.
+Edge candidates satisfying $\mathrm{MNDWI} > \max(T_{\min},\, T_w - 0.05)$, $\mathrm{NDVI} < 0.18$, $S_1 < 0.20$, and $E$ survive only when 8-connected to core water. Turbid threads can dip slightly negative in NDWI yet remain positive in MNDWI and $\mathrm{AWEI}_{\mathrm{sh}}^*$, whereas dark cast shadows fail $\mathrm{AWEI}_{\mathrm{sh}}^* > -0.02$. The secondary local-raster fallback path replaces Eq.~\eqref{eq:ensemble}'s strong-MNDWI branch with $\mathrm{MNDWI} > T_w + 0.15$. Very dark blackwater channels or extreme suspended-sediment plumes resembling bare soil can still drop out under optical reflectance constraints.
+
+Figure~\ref{fig:spectral_stages} demonstrates Stages~1--3 end-to-end on a real Sentinel-2 L2A mosaic over the Ganga River at Patna (February~2023, \texttt{EPSG:32645}, 20~m, $2{,}128 \times 1{,}305$ pixels, 1{,}110.82~km$^2$, generated directly by the radiometrically guarded STAC ingestion module). Median dry-season green reflectance is $0.078$ (water $0.061$, land $0.078$) and median SWIR1 is $0.178$ (water $0.015$, land $0.181$), confirming properly offset-aligned Processing Baseline 04.00 reflectance across all scenes. Because the mosaic reaches $99.98\%$ clear coverage ($0.20$~km$^2$ residual void), HLS infill stays at $0.00$~km$^2$. Unclamped global Otsu selects $T_g = 0.098$ (57.74~km$^2$), whereas corridor-seeded Otsu raises the cutoff to $T_c = 0.160$ (56.85~km$^2$, inside tile-check clamp rails $[-0.10, 0.25]$), removing $0.89$~km$^2$ of scattered off-channel wet pixels with $0.00$~km$^2$ of core water loss.
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.98\textwidth,alt={Eight-panel real-data spectral progression at Patna on the Ganga River combining Sentinel-2 L2A and Landsat 8 HLS infill: raw RGB with tile overlap seam, SCL cloud mask, gap-filled composite, MNDWI index, single-SWIR AWEI shadow guard, unconstrained global Otsu bleed, Stage 3 seeded clamped Otsu mask, and binary delta mask removing 244.6 square kilometers including the eastern swath edge.}]{../figures/article1/fig1_spectral_stages_delta.pdf}
-  \caption{Real-data optical conditioning and water-masking progression (Stages~1--3) at Patna on the Ganga River (Sentinel-2 L2A tiles 44RRP, 45RTJ, and 45RUJ plus HLS-harmonized Landsat~8 Collection~2 Level-2 infill; January--February~2023). (a)~Raw Processing Baseline 04.00 true-color pass (14~February~2023) showing an MGRS overlap seam. (b)~Cloudy pass (25~January~2023) SCL exclusion mask (39.2\% masked; mean 1.4 valid observations). (c)~Multi-date composite with 18.7\% eastern swath void filled from Landsat~8 (15~February~2023, magenta). (d)~MNDWI index contrasting water ($>0$) against land ($<0$). (e)~Single-SWIR $\mathrm{AWEI}_{\mathrm{sh}}^*$ shadow and urban guard. (f)~Unconstrained global Otsu cutoff ($T_g = -0.43$, 298~km$^2$, bleeding across wet fields and the eastern swath edge). (g)~Stage~3 corridor-seeded clamped Otsu with shadow-guarded hysteresis ($T_c = +0.13$, 53~km$^2$). (h)~Binary delta mask showing $-244.6$~km$^2$ of removed bleed (combining off-channel wet farmland and the eastern swath edge wrongly classified as water by unconstrained Otsu) with $+0.0$~km$^2$ core edge loss.}
+  \includegraphics[width=0.98\textwidth,alt={Twelve-panel real-data spectral progression at Patna on the Ganga River (February 2023, 20 m UTM 45N, PB 04.00 guarded): top row shows raw RGB, cloud/SCL mask delta, clean median composite, and observation count; middle row shows all four spectral indices MNDWI, NDWI, NDVI, and single-SWIR AWEI; bottom row shows unclamped global Otsu (T_g=0.098, 57.74 km^2), removed bleed delta (-0.89 km^2), final clamped mask (T_c=0.160, 56.85 km^2), and 256-bin seeded Otsu histogram.}]{../figures/article1/fig1_2a_spectral_progression.pdf}
+  \caption{Real-data optical conditioning, spectral indices, and seeded Otsu progression (Stages~1--3) over the Ganga River at Patna (February~2023; \texttt{EPSG:32645}, 20~m, $1{,}110.82$~km$^2$; dates 2023-02-09 and 2023-02-11, $n_{\mathrm{scenes}} = 6$, Processing Baseline 04.00 offset guard active). (a)~Raw Sentinel-2 true-color pass (median green reflectance $0.078$, $100\%$ finite coverage). (b)~$\Delta$ cloud and SCL exclusion mask ($0.68$~km$^2$ masked; $0.02\%$ void). (c)~Clean median composite. (d)~Observation count $n_{\mathrm{obs}}$ ($0.02\%$ residual void, $0.20$~km$^2$; $0.00$~km$^2$ HLS infill). (e--h)~All four Stage~3 spectral indices showing median water ($W$) and land ($L$) values: MNDWI ($+0.64$/$-0.41$), NDWI ($+0.58$/$-0.53$), NDVI ($-0.41$/$+0.56$), and single-SWIR $\mathrm{AWEI}_{\mathrm{sh}}^*$ ($+0.15$/$-0.46$). (i)~Unclamped global Otsu water mask ($T_g = 0.098$, 57.74~km$^2$). (j)~$\Delta$ removed off-channel bleed ($-0.89$~km$^2$ cut; $+0.00$~km$^2$ hysteresis added). (k)~Final clamped and hysteresis-guarded water mask ($T_c = 0.160$, 56.85~km$^2$). (l)~256-bin corridor-seeded Otsu histogram with clamp rails $[-0.10, 0.25]$ and $T_c = 0.160$.}
   \label{fig:spectral_stages}
 \end{figure}
 
 \subsection{Polygon-First Topology Reconstruction (Steps 1--10)}
 \label{sec:10step}
 
-Tracing bank polylines independently on each tile breaks braided belts whenever sandbars or clouds cross tile seams. Instead, \textsc{RiverAnalysisTool} operates like stitching a torn map flat on a drafting table before tracing the shoreline in pen, rather than sketching disconnected lines on separate index cards and hoping they meet at the fold. Binary water masks are vectorized to polygons, dissolved across overlapping tiles in a single continuous metric coordinate reference system (CRS), and split into paired banks only after whole-corridor topology is unified. Table~\ref{tab:10step_physics} summarizes Steps~1--10 strictly in execution order, and Figure~\ref{fig:pipeline_proof} demonstrates real-data Before, After, and Delta vector transformations along the Brahmaputra.
+Tracing bank polylines independently on each tile breaks braided belts whenever sandbars or clouds cross tile seams. Instead, \textsc{RiverAnalysisTool} operates like stitching a torn map flat on a drafting table before tracing the shoreline in pen, rather than sketching disconnected lines on separate index cards and hoping they meet at the fold. Binary water masks are vectorized to polygons, dissolved across overlapping tiles in a single continuous metric coordinate reference system (CRS), and split into paired banks only after whole-corridor topology is unified. Table~\ref{tab:10step_physics} summarizes Steps~1--10 strictly in execution order. Figures~\ref{fig:vector_steps_1_5} and \ref{fig:vector_steps_6_10} present real-data \emph{Before $\to \Delta(k \to k+1) \to$ After} visualizations for every individual step along the Jamuna (Brahmaputra) and Siang Gorge.
 
 \begin{table}[htbp]
   \centering
@@ -239,13 +251,22 @@ Tracing bank polylines independently on each tile breaks braided belts whenever 
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.95\textwidth,alt={Four-by-three real-data matrix showing Before, After, and Delta topology transformations on the Brahmaputra River and Siang Gorge: Step 1 to Step 2 pond pruning, Step 4 GLO-30 HAND valley-wall barrier masking 97.4 percent of gorge walls, Steps 5 to 6 belt closing and stub pruning, and Steps 7 to 10 medial split yielding 3 preserved islands and final non-crossing banklines.}]{../figures/article1/fig1_2_step_by_step_pipeline.pdf}
-  \caption{Real-data Before, After, and Delta vector topology matrix along the Brahmaputra River (2022 dry season) and Siang Gorge (Copernicus GLO-30 elevation). Row~1 (Jamuna, Steps~1$\to$2): reach-span filtering trims 218 raw polygons (96.8~km$^2$) to 100 active polygons (92.2~km$^2$), removing 4.6~km$^2$ of off-channel ponds. Row~2 (Siang Gorge, Step~4 HAND barrier): 3{,}140~m gorge relief feeds asymmetric flow-conditioned Dijkstra costs ($\lambda = 5$, $\Delta Z_{\mathrm{thr}} = 30$~m, log scale), masking 97.4\% of valley walls against closing bleed. Row~3 (Jamuna, Steps~5$\to$6): stub pruning removes 4.5~km$^2$ while regime-adaptive closing adds 66.7~km$^2$ across dry chutes to unify the 151.1~km$^2$ active belt. Row~4 (Jamuna, Steps~7$\to$10): pre-snap Voronoi medial-axis splitting produces paired outer left (blue) and right (vermilion) banklines, medial centerline (dashed black), and three retained vegetated islands (\emph{chars}, 166.0~km$^2$ total inside the window).}
-  \label{fig:pipeline_proof}
+  \includegraphics[width=0.98\textwidth,height=0.78\textheight,keepaspectratio,alt={Four-by-three real-data matrix of vector topology Steps 1 to 5 on the Jamuna (UTM 45N) and Siang Gorge (UTM 46N) showing Before, Delta(k to k+1), and After panels: Step 1 to 2 removes 125 ponds (-39.6 km^2), Step 2 to 3 fills 178 small holes (+22.6 km^2) while keeping 27 large chars, Step 3 to 4 applies the opt-in HAND barrier blocking 342.6 km^2 of valley walls, and Step 4 to 5 welds 21 disconnected parts into 1 unified channel (+24.2 km^2 welded).}]{../figures/article1/fig1_2b_vector_steps_1_to_5.pdf}
+  \caption{Real-data vector topology conditioning for Steps~1--5 shown as \emph{Before $\to \Delta(k \to k+1) \to$ After} triplets from canonical intermediate GeoPackages (Jamuna 2022, \texttt{EPSG:32645}; Siang Gorge, \texttt{EPSG:32646}). (a--c)~Steps~1$\to$2: reach-span and lateral filtering removes 125 off-channel ponds ($-39.6$~km$^2$; 146 parts, 245.7~km$^2$ $\to$ 21 parts, 206.1~km$^2$). (d--f)~Steps~2$\to$3: selective hole retention fills 178 ephemeral specks ($+22.6$~km$^2$) while preserving 27 vegetated mid-channel islands (\emph{chars}; 228.7~km$^2$ total). (g--i)~Steps~3$\to$4 (Siang Gorge): opt-in flow-conditioned HAND barrier ($\Delta Z_{\mathrm{HAND}} > 30$~m) blocks 342.6~km$^2$ of steep valley walls while leaving active gorge water ($3.50$~km$^2$, $0.00$~km$^2$ wall bleed) open. (j--l)~Steps~4$\to$5: braid bridging and welding unite 21 disconnected water parts ($228.7$~km$^2$) into one continuous channel ($252.0$~km$^2$; $+24.2$~km$^2$ welded, $-0.86$~km$^2$ trimmed).}
+  \label{fig:vector_steps_1_5}
 \end{figure}
 
-\paragraph{Sensor-Scaled Opening Radius and Simplification Tolerances (Step 1).}
-Given pixel spacing $\Delta x$ and minimum preservable channel neck $w_{\mathrm{neck}} = 40$~m (two pixels at 20~m), Step~1 scales the circular morphological opening radius $r$ (yielding discrete kernel diameters of 40~m at 10~m, 40~m at 20~m, and 60~m at 30~m) while defining the simplification tolerances consumed later in Step~10.1:
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\textwidth,height=0.77\textheight,keepaspectratio,alt={Five-by-three real-data matrix of vector topology Steps 6 to 10 on the Jamuna (UTM 45N) showing Before, Delta(k to k+1), and After panels: Step 5 to 6 closes and span-trims belt to 120.1 km^2, Step 6 to 7 performs Voronoi medial-axis split into LB/RB/CL (289.9 km incl. caps), Step 7 to 8 trims 195.8 km of end-caps and tails, Step 8 to 9 prunes off-stem loops (LB -8.6 km, RB -10.5 km), and Step 9 to 10 zooms into a bend showing smoothing and wet-edge snapping (max snap 148 m) yielding clean final banks.}]{../figures/article1/fig1_2c_vector_steps_6_to_10.pdf}
+  \caption{Real-data vector topology reconstruction for Steps~6--10 shown as \emph{Before $\to \Delta(k \to k+1) \to$ After} triplets along the Jamuna reach (2022, \texttt{EPSG:32645}). (a--c)~Steps~5$\to$6: regime-adaptive closing ($+7.2$~km$^2$) and active-reach span trimming ($-134.0$~km$^2$) consolidate the 252.0~km$^2$ (53~km raw) network into a 120.1~km$^2$ (27~km active) closed belt. (d--f)~Steps~6$\to$7: Voronoi medial-axis splitting generates medial spokes separating the unified ring into paired outer left (blue) and right (vermilion) banklines and centerline (dashed black; 289.9~km total including caps). (g--i)~Steps~7$\to$8: terminal trimming strips 195.8~km of artificial crop end-caps and tails (94.1~km LB+RB+CL retained). (j--l)~Steps~8$\to$9: hybrid dimensionless loop pruning removes off-stem detours (LB $-8.6$~km, RB $-10.5$~km; 71.1 $\to$ 54.9~km bank pair). (m--o)~Steps~9$\to$10 (500~m bend zoom): Douglas--Peucker simplification, Chaikin smoothing, and wet-edge snapping pull angular vertices onto active shorelines (maximum snap 148~m; full reach 81.4~km LB+RB+CL).}
+  \label{fig:vector_steps_6_10}
+\end{figure}
+
+\subsubsection{Sensor-Scaled Opening Radius and Simplification Tolerances (Step 1)}
+\label{sec:step1}
+
+Given pixel spacing $\Delta x$ and minimum preservable channel neck $w_{\mathrm{neck}} = 40$~m (two pixels at 20~m), Step~1 scales the circular morphological opening radius $r$ (yielding discrete kernel diameters of 40~m at 10~m, 40~m at 20~m, and 60~m at 30~m) and precomputes the simplification tolerances passed forward to Step~10.1:
 \begin{equation}
   r = \max\!\left(1,\; \left\lfloor \frac{w_{\mathrm{neck}}}{2\Delta x} + \frac{1}{2} \right\rfloor\right), \quad
   \delta_{\mathrm{alluv}} = 0.8\,\Delta x, \quad
@@ -254,7 +275,16 @@ Given pixel spacing $\Delta x$ and minimum preservable channel neck $w_{\mathrm{
 \end{equation}
 Scaling directly with $\Delta x$ suppresses raster staircasing uniformly across 10, 20, and 30~m sensors without over-eroding narrow necks.
 
-\paragraph{Flow-Conditioned Valley-Wall Terrain Barrier (Step 4).}
+\subsubsection{Reach-Span Filtering and Selective Island Retention (Steps 2--3)}
+\label{sec:steps2_3}
+
+Raw Step~1 water masks capture thousands of disconnected floodplain ponds, irrigation tanks, and oxbow scars alongside the active river. Step~2 intersects every dissolved water polygon against the active corridor and projects its boundary onto the guide polyline: components survive only if they meet either a minimum longitudinal span ($\ge 300$~m along-stream) or a minimum area floor ($\ge 0.25$~km$^2$) within the lateral search corridor. Because the screen tests reach continuity rather than raw pixel area alone, elongated shallow braids stay intact while compact off-channel ponds are discarded (removing 56.5\%--86.6\% of Step~1 polygons across the ten-river benchmark; Section~\ref{sec:results_global}).
+
+Step~3 then inspects every interior land hole inside the retained active-water polygons to distinguish transient mixed-pixel bar gaps from persistent vegetated mid-channel islands (\emph{chars}). Each hole's centroid maps to its downstream station $s$ along the guide polyline, where area is compared against the piecewise interpolated island threshold $A_{\max}(s)$ (Appendix Table~\ref{tab:hyperparams}). Holes with area $\le A_{\max}(s)$ are filled into the Step~3 working channel polygon so minor sandbars do not splinter morphological closing; larger holes are preserved explicitly as island cutouts carried forward to Step~10.5.
+
+\subsubsection{Flow-Conditioned Valley-Wall Terrain Barrier (Step 4)}
+\label{sec:step4}
+
 Raw elevation differences fail where a neighboring low plain lies behind a narrow ridge saddle. Step~4 computes flow-conditioned Height Above Nearest Drainage \citep[HAND;][]{renno2008hand,nobre2011hand} via multi-target Dijkstra shortest paths \citep{dijkstra1959graphs} over Copernicus GLO-30 elevation tiles \citep{copernicusdem2020}, avoiding full continental sink-filling. Like walking out of a river valley carrying a pack that feels five times heavier for every meter descended into an adjacent valley, climbing uphill is cheap, whereas dropping over a ridge saddle into an off-stem plain incurs a steep penalty. On a directed 8-neighbor graph connecting adjacent cells $(u, v)$ separated by distance $s_{uv}$ with elevation step $\Delta z = z_v - z_u$, traversal cost is
 \begin{equation}
   w(u \to v) =
@@ -264,12 +294,16 @@ Raw elevation differences fail where a neighboring low plain lies behind a narro
   \end{cases}
   \label{eq:hand}
 \end{equation}
-with $\lambda = 5.0$ (climbing up and down a 10~m levee accumulates 60~m of barrier cost). Combining penalized geodesic cost $D(v)$ with vertical rise above reference drainage cell $z_{\mathrm{ref}}(v)$ yields $\Delta Z_{\mathrm{HAND}}(v) = \max\!\big(0,\; \max(z_v - z_{\mathrm{ref}}(v),\; D(v))\big)$. Cells exceeding threshold $\Delta Z_{\mathrm{thr}}$ (20--35~m globally), minus a 30~m buffer around active Step~2 water, form the ridge barrier. For runtime efficiency on lowland plains, Step~4 skips Dijkstra entirely when raw window relief stays below $0.75\,\Delta Z_{\mathrm{thr}}$ and applies integer block downsampling only when elevation windows exceed 150{,}000 pixels (yielding $\sim$30--120~m working spacing, while smaller windows stay at native 30~m). Evaluation caps corridor half-width at 8{,}000~m; when cached terrain barriers are reused across epochs, drainage seeds come from the guide polyline rather than Step~2 water polygons. Because GLO-30 is a digital surface model (DSM), tall riparian forest canopies (25--40~m in Amazonian or Assam valleys) can create false ridges; bare-earth models such as FABDEM \citep{hawker2022fabdem} offer a direct refinement. Step~4 was directly motivated by canyon-spur shearing observed along the upper Ganga at Haridwar (Section~\ref{sec:results_seams}).
+with $\lambda = 5.0$ (climbing up and down a 10~m levee accumulates 60~m of barrier cost). Combining penalized geodesic cost $D(v)$ with vertical rise above reference drainage cell $z_{\mathrm{ref}}(v)$ yields $\Delta Z_{\mathrm{HAND}}(v) = \max\!\big(0,\; \max(z_v - z_{\mathrm{ref}}(v),\; D(v))\big)$. Cells exceeding threshold $\Delta Z_{\mathrm{thr}}$ (20--35~m globally), minus a 30~m buffer around active Step~2 water, form the ridge barrier within an 8{,}000~m corridor half-width cap. This asymmetric cost prevents closing bleed across narrow bedrock spurs (demonstrated near Haridwar in Section~\ref{sec:results_ablations}). Efficiency mechanisms (flat-plain fast-skip, block downsampling, and barrier caching) are detailed in Section~\ref{sec:architecture}; canopy elevation biases on surface models are discussed in Section~\ref{sec:disc_limits}.
 
-\paragraph{Canal Cutting, Dam Welding, and Voronoi Medial-Axis Split (Steps 5--7).}
-Step~5 severs narrow off-take canals where an elongated water ribbon meets the mainstem at an oblique angle ($\ge 30^\circ$) through a mouth $\le 280$~m wide; to avoid shredding wide multi-thread networks or tiny fragments, canal cutting is skipped for polygons $<0.5$~km$^2$, braided reaches, or corridor half-widths $\ge 8$~km. Disconnected mainstem pools interrupted by dam crests or barrages weld longitudinally across gaps $\le 1{,}500$~m when both ends align with the guide corridor, preserving valley-wall protection. Step~6 closes active braid chutes using a morphological radius scaled to local channel half-width $w_{\mathrm{hw}}(s)$ and removes short lateral stubs. Step~7 separates the unified outer ring into left and right banks via a Voronoi medial-axis split \citep{blum1967medialaxis} and the fluvial right-hand rule facing downstream. Conceptually, this resembles inflating water balloons inward from the left and right outer walls simultaneously until they meet: the collision seam traces the river centerline regardless of interior sandbars, avoiding the spurious twigs produced by raster skeletonization inside wide braided belts.
+\subsubsection{Canal Cutting, Dam Welding, and Voronoi Medial-Axis Split (Steps 5--7)}
+\label{sec:steps5_7}
 
-\paragraph{Terminal Trim, Dimensionless Loop Pruning, and Final Refinement (Steps 8--10).}
+Step~5 severs narrow off-take canals where an elongated water ribbon meets the mainstem at an oblique angle ($\ge 30^\circ$) through a mouth $\le 280$~m wide; to avoid shredding wide multi-thread networks or tiny fragments, canal cutting is skipped for polygons $<0.5$~km$^2$, braided reaches, or corridor half-widths $\ge 8$~km. Disconnected mainstem pools interrupted by dam crests or barrages weld longitudinally across gaps $\le 1{,}500$~m when both ends align with the guide corridor, preserving valley-wall protection. Step~6 forms a single watertight active-belt perimeter by applying a morphological closing scaled to local station-interpolated channel half-width $w_{\mathrm{hw}}(s)$ (respecting Step~4 terrain barriers where enabled) and trimming short lateral stubs. Step~7 separates the unified outer ring into left and right banks via a Voronoi medial-axis split \citep{blum1967medialaxis} and the fluvial right-hand rule facing downstream. Conceptually, this resembles inflating water balloons inward from the left and right outer walls simultaneously until they meet: the collision seam traces the river centerline regardless of interior sandbars, avoiding the spurious twigs produced by raster skeletonization inside wide braided belts.
+
+\subsubsection{Terminal Trim and Dimensionless Loop Pruning (Steps 8--9)}
+\label{sec:steps8_9}
+
 Step~8 strips synthetic perpendicular crop boundaries (end-caps) where the corridor exits the study window. Step~9 then inspects candidate vertex pairs $(P_i, P_j)$ along each bankline separated by arc length $L_{\mathrm{arc}}$, computing four dimensionless shape ratios where $s(P)$ denotes downstream distance along the guide polyline:
 \begin{equation}
   \xi = \frac{\lVert P_j - P_i \rVert}{L_{\mathrm{arc}}}, \qquad
@@ -285,6 +319,9 @@ Here $\xi$ measures mouth-to-path tightness, $\eta$ measures downstream progress
   \item \textbf{Protected active bends and paleochannels:} enclosed filtered mainstem water from Step~2 protects longitudinal channels ($A_{\mathrm{water}} \ge 0.5$~km$^2$, or $\rho_w \ge 0.15$ with $A_{\mathrm{water}} \ge 0.2$~km$^2$) and large meanders ($A_{\mathrm{water}} \ge 3.0$~km$^2$, $\eta \ge 0.08$, $C \ge 0.22$); macro-paleochannel loops trim only when $\rho_w < 0.15$.
 \end{itemize}
 Shortcut chords may cross neither the guide polyline nor the opposite bank. Auxiliary Step~9 cleaners also apply a streamline momentum throat guard, untangle residual self-intersections, trim narrow dry spikes, and tighten mid-corridor dry bulges. Fixed-meter bounds in Steps~5 and 10 (280~m canal mouth, 1.5~km dam weld, 350~m spur mouth) suit medium-to-large rivers and can clip sharp meanders narrower than $\sim$100~m.
+
+\subsubsection{Five-Part Final Refinement (Step 10)}
+\label{sec:step10}
 
 Step~10 executes five strictly linear sub-operations to restore shoreline fit and guarantee non-crossing geometry:
 \begin{itemize}\setlength{\itemsep}{1.5pt}\setlength{\parskip}{0pt}
@@ -311,14 +348,21 @@ Each extracted epoch reports median acquisition date and a half-pixel discretiza
   \end{cases}
   \label{eq:uncy}
 \end{equation}
-yielding 5.0~m at 10~m, 10.0~m at 20~m, and 20.0~m on adaptive wide tiles processed at 40~m spacing. Mixed-sensor epochs report the primary sensor's floor. Like the finest tick mark on a wooden ruler, $\upx$ bounds reading resolution---not total positional error from clouds, turbidity, canopy overhang, or river stage. For two-epoch change studies, individual floors combine into single-pair standard error $\sigmapair = \sqrt{u_1^2 + u_2^2}$ and a nominal 95\% baseline Level of Detection $\LoD_{95} = 1.96\,\sigmapair$ \citep{donovan2019uncertainty,ganie2026brahmaputra}.
+yielding 5.0~m at 10~m, 10.0~m at 20~m, and 20.0~m on wide adaptive tiles (an optional mode choosing 40~m when tile half-width $\ge 4{,}000$~m and 20~m otherwise; ten-river benchmarks below passed explicit 10~m or 20~m spacing). Mixed-sensor epochs report the primary sensor's floor. Like the finest tick mark on a wooden ruler, $\upx$ bounds reading resolution---not total positional error from clouds, turbidity, canopy overhang, or river stage. For two-epoch change studies, individual floors combine into single-pair standard error $\sigmapair = \sqrt{u_1^2 + u_2^2}$ and a nominal 95\% baseline Level of Detection $\LoD = 1.96\,\sigmapair$ \citep{donovan2019uncertainty,ganie2026brahmaputra}.
 
-\subsection{Software Design and Reproducibility Architecture}
+\subsection{Software Interfaces, Computational Design, and Reproducibility}
 \label{sec:architecture}
 
-\textsc{RiverAnalysisTool} isolates its core extraction, metric-projection, terrain-barrier, and vector-topology engines in a pure-Python package completely free of proprietary GIS dependencies. Identical engines operate through a Python API, a scriptable command-line interface, and an optional ArcGIS Pro Python Toolbox adapter for desktop GIS users. Three ingestion backends---cloud-native STAC catalogs, USGS machine-to-machine archives, and local GeoTIFF stacks---feed the same Stages~1--3 and Steps~1--10 contract.
+\textsc{RiverAnalysisTool} isolates its extraction, metric-projection, terrain-barrier, and vector-topology engines in an open-source Python package built on compiled geospatial libraries---GDAL, GEOS (via Shapely), PROJ (via PyProj), NumPy, and SciPy---requiring no proprietary GIS or cloud-computing license. Identical engines operate through three interfaces: (1)~a standalone Python library (\texttt{river\_analysis}), (2)~a scriptable command-line interface (\texttt{river-analysis}), and (3)~an optional ArcGIS Pro Python Toolbox (\texttt{RiverAnalysisTools.pyt}) for desktop GIS users who already hold an Esri license. Three ingestion backends---cloud-native STAC catalogs, USGS machine-to-machine archives, and local GeoTIFF stacks---feed the same Stages~1--3 and Steps~1--10 contract.
 
-Piecewise station-based YAML configuration files let corridors crossing gorges, alluvial plains, and deltas adjust corridor half-width, closing radius, and island-retention threshold $A_{\max}(s)$ smoothly downstream (Appendix Table~\ref{tab:hyperparams}). Automated environment diagnostics verify projection libraries and network endpoints prior to batch execution, while continuous-integration unit and integration tests guard topological invariants (simple geometries, zero crossings, radiometric offset rules, and sensor-scaled morphology) across pinned dependency versions. Because the core library is distributed under GNU AGPL-3.0, it remains independent of proprietary runtimes; the optional ArcGIS Pro wrapper sits purely on the user side, invoking the standalone open-source package only when a user already holds a desktop GIS license. Full API manuals, configuration templates, and output-layer dictionaries reside in the public repository linked under \emph{Software and Data Availability}.
+To keep continental extractions feasible on a single CPU-only workstation, the pipeline combines memory-bounded raster handling, I/O pacing, and terrain caching:
+\begin{itemize}\setlength{\itemsep}{1.5pt}\setlength{\parskip}{0pt}
+  \item \textbf{Single-year versus multi-year execution:} Single-year runs (including all ten-river benchmarks in Section~\ref{sec:results}) execute sequentially per river with static tile, band, and chunk worker pools, a 1{,}024~MiB GDAL block cache, and thread-safe per-host call pacing (0.10~s Element~84, 0.25~s Planetary Computer; shared access tokens cached up to 1{,}500~s). Multi-year archive runs (more than one target year) additionally activate a two-stage producer--consumer orchestrator overlapping remote STAC fetches with vector assembly, an additive-increase multiplicative-decrease (AIMD) concurrency controller reacting to HTTP 429/503 throttling, and empirical resident-set-size (RSS) memory admission with 10\% operating-system headroom.
+  \item \textbf{Bounded memory and minimal disk footprint:} Temporal median compositing processes horizontal row strips capped at $32 \times 10^6$ elements (skipping all-null pixels to prevent multi-gigabyte sort buffers). Streaming cleanup writes temporary 2-band byte water rasters, immediately vectorizes them to tile GeoJSON files, and deletes the rasters in a cleanup block so continental run directories stay compact (17~MB to 1.47~GB).
+  \item \textbf{Early stopping and sensor-isolated caching:} Early-stop compositing halts downloads at $\ge 99\%$ valid coverage ($n_{\mathrm{early}} \ge 2$; trading fewer scenes against potential stage bias inside broad windows). Automatic tile caches isolate sensor slugs (\texttt{auto}, \texttt{landsat}, \texttt{sentinel2}) and invalidate stale tiles whenever start dates, end dates, or excluded months change.
+  \item \textbf{Terrain-barrier acceleration:} On lowland plains whose raw elevation relief falls below $0.75\,\Delta Z_{\mathrm{thr}}$, Step~4 skips Dijkstra routing completely. Elevation windows exceeding 150{,}000 pixels block-average toward $\sim$90~m working spacing. On local DEMs and multi-year archives, guide-seeded HAND barriers persist as SHA-256-keyed binary geometry caches to avoid repeating routing across epochs.
+\end{itemize}
+Piecewise station-based YAML configuration files let corridors crossing gorges, alluvial plains, and deltas adjust corridor half-width, closing radius, and $A_{\max}(s)$ smoothly downstream (Appendix Table~\ref{tab:hyperparams}). Automated environment diagnostics and continuous-integration tests verify projection libraries, radiometric offset rules, and non-crossing vector invariants across pinned dependency versions.
 
 % =============================================================================
 \section{Benchmark Design and Evaluation Protocols}
@@ -332,20 +376,20 @@ We benchmark \textsc{RiverAnalysisTool} across ten source-to-mouth rivers spanni
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=0.95\textwidth,alt={Equal Earth global map of ten benchmark rivers across six continents colored by dominant morphology with baseflow-refined centerline lengths totaling 34,438 km, plus four local-UTM inset maps showing Brahmaputra, Amazon, Mississippi, and Danube wetted polygons, islands, paired banklines, and centerlines.}]{../figures/article1/fig1_1_global_aoi_map.pdf}
-  \caption{Ten-river global validation suite spanning six continents (Natural Earth 1:50m Equal Earth projection; 2022 dry-season composites; baseflow-refined extracted centerline total 34{,}438~km vs.\ 34{,}201.3~km SWORD v17c reference). (a)~Global overview colored by dominant corridor morphology, noting the three rivers upgraded to 10~m Sentinel-2 spacing (Po, Loire, Murray) and seven retained at 20~m. Open black squares locate inset zooms. (b--e)~Local-UTM zoomed examples displaying final wetted channel polygons, preserved islands, paired left and right banklines, medial centerlines, and flow directions across four planform archetypes.}
+  \caption{Ten-river global validation suite spanning six continents (Natural Earth 1:50m Equal Earth projection; 2022 dry-season composites; baseflow-refined extracted centerline total 34{,}438~km vs.\ 34{,}201.3~km SWORD v17c reference). (a)~Global overview colored by dominant corridor morphology, noting the three rivers evaluated at 10~m Sentinel-2 spacing (Po, Loire, Murray) and seven at 20~m. Open black squares locate inset zooms. (b--e)~Local-UTM zoomed examples displaying final wetted channel polygons, preserved islands, paired left and right banklines, medial centerlines, and flow directions across four planform archetypes.}
   \label{fig:global_aoi}
 \end{figure}
 
-We compare two completed configurations---designated \textbf{BW} (\emph{broad-window 20~m baseline}, spanning wider dry-season windows at 20~m) and \textbf{BR} (\emph{baseflow-refined 10/20~m configuration}, tightening monsoon/flood windows and upgrading three narrow corridors to 10~m). Because five parameters co-varied (seasonal dates, pixel spacing on Po, Loire, and Murray, $A_{\min}$, HAND relief $\Delta Z_{\mathrm{thr}}$, and minimum early-stop scenes $n_{\mathrm{early}}$), this is a \emph{configuration comparison} rather than a single-factor ablation. Two physical motives guided the BR configuration:
+To evaluate sensitivity to seasonal-window placement and spatial resolution, we compare two completed ten-river configurations: \textbf{BW} (\emph{broad-window 20~m}, spanning wider dry-season windows at 20~m) and \textbf{BR} (\emph{baseflow-refined 10/20~m}, tightening monsoon/flood windows and evaluating three narrow corridors at 10~m). Because five parameters co-varied (seasonal dates, pixel spacing on Po, Loire, and Murray, $A_{\min}$, HAND relief $\Delta Z_{\mathrm{thr}}$, and minimum early-stop scenes $n_{\mathrm{early}}$), this is a \emph{seasonal-window and resolution sensitivity comparison} rather than a single-factor ablation. Two physical motives defined the BR configuration:
 \begin{enumerate}
   \item \textbf{Limiting post-monsoon recession sampling:} Broad monsoon windows (November--February) allow early stopping on clear post-flood passes rather than winter baseflow. Paired Landsat-8 imagery along a 77.2~km Bangladesh Jamuna reach exhibits a $+57.13\%$ wetted-area jump ($323.89 \to 508.93$~km$^2$) solely from sampling November post-flood dates instead of January--February low flow \citep{ganie2026brahmaputra}. Accordingly, BR excludes November--December on Ganga and Brahmaputra (1~January to 20~February~2023), excludes November on Yangtze and Nile, ends Murray on 30~September~2022 ahead of the October~2022 La Ni\~na flood \citep{alluvium2024murray}, and enforces $n_{\mathrm{early}} \ge 2$ everywhere while logging per-tile date IQR.
-  \item \textbf{Targeted 10~m refinement and terrain tuning:} At 20~m spacing, BW headwater truncation reached 1{,}018.0~km on Murray (SWORD median width 125~m) and 181.5~km on Loire (226~m). BR upgrades Po, Loire, and Murray (13--50 tiles) to 10~m Sentinel-2 with smaller minimum polygon areas (0.6--0.8~ha) and tighter HAND relief (Loire 25~m, Murray 20~m), while raising relief to 35~m across steep Tsangpo--Siang and Jinsha/Three Gorges canyons. Seven larger corridors stay at 20~m; Mississippi keeps 1~July to 15~October~2022 to match summer field surveys.
+  \item \textbf{Targeted 10~m refinement and terrain tuning:} At 20~m spacing, headwater truncation reached 1{,}018.0~km on Murray (SWORD median width 125~m) and 181.5~km on Loire (226~m). BR evaluates Po, Loire, and Murray (13--50 tiles) at 10~m Sentinel-2 with smaller minimum polygon areas (0.6--0.8~ha) and tighter HAND relief (Loire 25~m, Murray 20~m), while raising relief to 35~m across steep Tsangpo--Siang and Jinsha/Three Gorges canyons. Seven larger corridors remain at 20~m; Mississippi keeps 1~July to 15~October~2022 to align with summer field surveys.
 \end{enumerate}
 
 \begin{table}[htbp]
   \centering
   \footnotesize
-  \caption{Ten-river validation suite and configuration summary comparing broad-window 20~m (BW) and baseflow-refined 10/20~m (BR) runs. All corridors enable Step~4 HAND barriers, 50~km tiles (5~km overlap), and 1{,}000~km chunks. Per-river $A_{\max}$ ranges remain identical across both runs.}
+  \caption{Ten-river validation suite and configuration summary comparing broad-window 20~m (BW) and baseflow-refined 10/20~m (BR) runs. All corridors enable Step~4 HAND barriers, 50~km tiles (5~km overlap), and 1{,}000~km chunks. Per-river $A_{\max}$ ranges remain identical across both configurations.}
   \label{tab:global_configs}
   \setlength{\tabcolsep}{3.0pt}
   \begin{tabular}{@{}llrrlrrrrrc@{}}
@@ -395,66 +439,79 @@ All five optical, topographic, hydrographic, and field datasets used for extract
   \end{tabularx}
 \end{table}
 
-\subsection{Hydrographic Consistency, Parity, Ablation, and Field Width Protocols}
+\subsection{Evaluation Protocols}
 \label{sec:validation_proto}
 
-\paragraph{SWORD v17c Intercomparison.}
-Because no manual reference bankline archive covers 34{,}201~km globally, geometric consistency is assessed via orthogonal ray-casting every 500~m along non-lake river reaches of SWORD v17c \citep{altenau2021sword}. Reported diagnostics track longitudinal envelope coverage, open-water coverage, headwater and interior gaps, median centerline offset, and median relative width difference. Because SWORD represents static mean-discharge geometry while our outputs map date-stamped dry-season composites, observed discrepancies combine extraction error with hydrologic stage divergence \citep[echoing area-accuracy reporting guidelines in][]{olofsson2014goodpractices}.
+\subsubsection{SWORD v17c Longitudinal Intercomparison}
+\label{sec:proto_sword}
 
-\paragraph{Tile-Level Ablations and Cross-Track Parity.}
-Controlled tile benchmarks isolate five design choices (Table~\ref{tab:tile_ablation}): (a)~unconstrained Otsu versus bounded hysteresis at Patna on the Ganga; (b)~isotropic closing versus regime-adaptive closing plus HAND barriers near Haridwar; (c)~Web Mercator removal versus local UTM grids on Brahmaputra, Yangtze, and Ucayali; (d)~uncapped wet-edge snapping; and (e)~flow-conditioned HAND confinement on Yangtze. Cross-track parity compares direct Cloud STAC ingestion against legacy GEE exports across four Ganga reaches (gorge, piedmont, Zamania, and Patna) plus a 938.7~km Brahmaputra corridor (Table~\ref{tab:parity}).
+Because no manual reference bankline archive covers 34{,}201~km globally, geometric consistency is assessed via orthogonal ray-casting every 500~m along SWORD v17c stations \citep{altenau2021sword}, matching nearest one-dimensional along-stream stationing (\texttt{station\_km}). Reported diagnostics track longitudinal envelope coverage, open-water coverage, headwater and interior gaps, median centerline offset, and median relative width difference. Four structural caveats prevent treating SWORD width ratios as direct extraction error (expanded in Section~\ref{sec:disc_comparability}): (1)~rays compare outer bank-to-bank wetted width $\Wn$ (islands included) against SWORD mean-discharge widths; (2)~width and centerline statistics condition on covered stations only, so BW and BR evaluate non-identical station subsets; (3)~longitudinal continuity includes lake/reservoir reaches (\texttt{lakeflag} $\neq 0$), whereas width and centerline metrics filter them out without filtering \texttt{type=4} dam reaches; and (4)~dry-season low-flow composites systematically depart from mean annual discharge \citep[echoing area-accuracy guidelines in][]{olofsson2014goodpractices}.
 
-\paragraph{Independent Mississippi River Field Validation and Screening Tiers.}
-We retrieved channel-width measurements from the USGS OGC API--Features water-data service along 3{,}063.2~km of the Mississippi River (Brainerd, Minnesota to Belle Chasse, Louisiana; widths 51--1{,}055~m). From 4{,}077 discovered gauges (533 within 2~km; 37 reporting 2020--2024 visits, 1{,}376 raw rows), explicit screening excluded 8 tributaries and 4 sloughs, bayous, or diversions, leaving 25 mainstem stations (1{,}048 rows across 1{,}013 visits; 98.4\% ADCP). Among 33 multi-row visits, 26 repeat check passes across the same channel were \emph{median-collapsed} (summing Keokuk on 10~August~2022 doubled width to 1{,}484.4~m vs.\ 742.2~m true, inflating 2020--2024 CV from $4.0\%$ to $30.6\%$), while 7 split-flow multi-channel visits were summed.
+\subsubsection{Tile-Level Ablations and Cloud-Export Parity}
+\label{sec:proto_ablation}
 
-Widths were measured orthogonally in local UTM (\texttt{EPSG:32615} and \texttt{EPSG:32616}) for outer $\Wn$ and island-excluded $\Weff$, scored using bias, mean absolute error (MAE), median absolute error (MedAE), root-mean-square error (RMSE), median absolute percentage error (MedAPE), Pearson $r$, $R^2$, and 1:1 Nash--Sutcliffe efficiency \citep[NSE, where 1 marks exact agreement and 0 matches the observed mean;][]{nash1970river,ritter2013nse}. Paired comparisons against SWORD v17c compute 10{,}000-resample bootstrap 95\% confidence intervals on RMSE differences alongside Wilcoxon signed-rank tests. We lead with unfiltered $T_0$ and report six \emph{a priori} screening tiers symmetrically:
+Controlled tile benchmarks isolate six design choices (Table~\ref{tab:tile_ablation}): (a)~unconstrained Otsu versus bounded hysteresis at Patna on the Ganga; (b)~isotropic closing versus regime-adaptive closing plus HAND barriers near Haridwar; (c)~Web Mercator removal versus local UTM grids on Brahmaputra, Yangtze, and Ucayali; (d)~uncapped wet-edge snapping; (e)~flow-conditioned HAND confinement on Yangtze; and (f)~single-SWIR $\mathrm{AWEI}_{\mathrm{sh}}^*$ agreement against the two-SWIR formulation on a clear 3~February~2023 Ganga scene. Cross-track parity compares direct Cloud STAC ingestion against Google Earth Engine exports across four Ganga reaches (gorge, piedmont, Zamania, and Patna) plus a 938.7~km Brahmaputra corridor (Table~\ref{tab:parity}).
 
+\subsubsection{Mississippi River Field Width Validation (USGS ADCP)}
+\label{sec:proto_usgs}
+
+We retrieved channel-width measurements from the USGS OGC API--Features water-data service along 3{,}063.2~km of the Mississippi River (Brainerd, Minnesota to Belle Chasse, Louisiana; widths 51--1{,}055~m). From 4{,}077 discovered gauges (533 within 2~km; 37 reporting 2020--2024 visits, 1{,}376 raw rows), screening excluded 8 tributaries and 4 sloughs, bayous, or diversions, leaving 25 mainstem stations (1{,}048 rows across 1{,}013 visits; 98.4\% ADCP). Among 33 multi-row visits, 26 repeat check passes across the same channel were \emph{median-collapsed} (summing Keokuk on 10~August~2022 doubled width to 1{,}484.4~m vs.\ 742.2~m true, inflating 2020--2024 CV from $4.0\%$ to $30.6\%$), while 7 split-flow multi-channel visits were summed.
+
+At each station, the static USGS gauge pin projects orthogonally onto the extracted centerline in local UTM (\texttt{EPSG:32615} or \texttt{EPSG:32616}) without shifting by the reported boat measurement offset; a 100~m local tangent casts an 8~km ray ($\pm 4{,}000$~m) requiring opposite-side bank crossings to measure outer $\Wn$ and island-excluded $\Weff$ via polygon intersection. Temporally, the 106-day summer ADCP median (1~July to 15~October~2022) compares against BR's late-September median composite (27~September~2022, IQR 22~d) and BW's summer 2022 composite (nominal stamp 15~October~2022; per-tile scene dates unlogged). Raw quality-controlled gauge records and retrieval scripts are scheduled for archival in the Zenodo companion package.
+
+Metrics report bias, mean absolute error (MAE), median absolute error (MedAE), root-mean-square error (RMSE), median absolute percentage error (MedAPE), Pearson $r$, $R^2$, and 1:1 Nash--Sutcliffe efficiency \citep[NSE, where 1 marks exact agreement and 0 matches the observed mean;][]{nash1970river,ritter2013nse}. On the four primary tiers ($T_0$, $T_1$, $T_4$, $T_6$), paired comparisons against SWORD v17c compute 10{,}000-resample bootstrap 95\% confidence intervals on RMSE differences alongside Wilcoxon signed-rank tests. We lead with unfiltered $T_0$ and report six \emph{a priori} screening tiers plus two single-station/offset sensitivity subsets:
 \begin{center}
 \footnotesize
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}cl@{}}
   \toprule
-  Tier & Screening Criterion (Summer 2022 Primary Window; $N$ Shown for 2022) \\
+  Tier / Subset & Screening Criterion (Summer 2022 Primary Window; $N$ Shown for 2022) \\
   \midrule
   $T_0$ & All QC-deduplicated mainstem stations ($N = 19$; unfiltered baseline) \\
-  $T_1$ & Excludes impounded Lake Pepin (Red Wing, SWORD lake reach; $N = 18$) \\
+  $T_0$ (excl.\ 3 far-offset) & Sensitivity: removes Red Wing, New Madrid, and Clinton ($|\mathrm{offset}| > 1.5$~km; $N = 16$) \\
+  $T_1$ & Excludes impounded Lake Pepin (Red Wing, SWORD \texttt{type=3} lake reach; $N = 18$) \\
+  $T_1$ (excl.\ Keokuk) & Sensitivity: $T_1$ minus Keokuk (\texttt{type=4} Lock \& Dam~19 reach; $N = 17$) \\
   $T_2$ & $T_1$ minus Alton Pool behind Lock~\&~Dam~26 ($T_2 = T_1$ in 2022; $N = 18$) \\
-  $T_3$ & Gauge-pin distance to extracted centerline $\le 500$~m \\
-  $T_4$ & ADCP cross-section longitudinal offset $|\mathrm{offset}| \le 1$~km from gauge pin ($N = 13$) \\
-  $T_5$ & Observed USGS wetted width $\ge 150$~m \\
+  $T_3$ & Gauge-pin distance to extracted centerline $\le 500$~m and \texttt{lakeflag}=0 ($N = 17$) \\
+  $T_4$ & ADCP longitudinal offset $|\mathrm{offset}| \le 1$~km from gauge pin ($N = 13$) \\
+  $T_4$ (excl.\ Keokuk) & Sensitivity: $T_4$ minus Keokuk (\texttt{type=4} dam reach; $N = 12$) \\
+  $T_5$ & Observed USGS wetted width $\ge 150$~m ($N = 17$) \\
   $T_6$ & Strict intersection: $T_2 \cap T_3 \cap T_4 \cap T_5$ ($N = 12$) \\
   \bottomrule
 \end{tabular}
 \end{center}
 
-\noindent All global runs executed CPU-only on a single consumer laptop (AMD Ryzen~5~5600H, 24~GB DDR4-3200 RAM, 512~GB NVMe SSD; full stack in Appendix Table~\ref{tab:hardware}). Measured peak process memory (RAM resident set size, RSS---never residual sum of squares) ranged from 3.80~GB (Danube) to 16.48~GB (Amazon).
+\subsection{Compute Environment and Runtime Measurement}
+\label{sec:compute_env}
+
+All global runs executed CPU-only on a single consumer laptop (AMD Ryzen~5~5600H, 6 cores / 12 threads, 24~GB DDR4-3200 RAM, 512~GB NVMe SSD, Windows~11, Python~3.13, GDAL~3.12.2, \texttt{GDAL\_CACHEMAX=1024 MiB}; full stack in Appendix Table~\ref{tab:hardware}). No GPU acceleration, proprietary GIS runtime, or distributed cloud cluster was used. Wall-clock time, disk footprint, and peak process memory (RAM resident set size, RSS---never residual sum of squares) were logged continuously across each parent and worker process tree.
 
 % =============================================================================
 \clearpage
 \section{Benchmark Results and Validation}
 \label{sec:results}
 
-\subsection{Topological Validity, Runtime Scaling, and Configuration Comparison}
+\subsection{Ten-River Topology and Seasonal-Window Comparison}
 \label{sec:results_global}
 
-All ten BW runs and all \GlobalVTwoCompletedCount/\GlobalVTwoTotalCount{} BR runs enforce the pipeline's zero-crossing invariant: simple left and right banklines with zero cross-bank intersections across six continents (Table~\ref{tab:global_results}). Across BW outputs, total wetted area reaches 83{,}439.6~km$^2$ enclosing 9{,}052 interior holes (12{,}080.1~km$^2$) and 640 branch spurs in 200{,}048.6~s (3{,}334.1~min: 2{,}846.9~min across seven cold fetches and 487.2~min across three cached-tile reassemblies). In Step~2 of the BW baseline, reach-span and proximity filtering removed 78{,}164 of 100{,}113 raw water polygons (range $56.47\%$ on Murray to $86.55\%$ on Yangtze; median $74.18\%$; weighted mean $78.08\%$; Figure~\ref{fig:step2_pruning}). Internal distance from final banks to Step~2 active water maintained a median of 27.8--31.6~m ($\sim$1.4--1.6 pixels at 20~m). Across BR outputs, total wetted area shifts to 71{,}781.7~km$^2$, interior holes fall to 172 (7{,}829.0~km$^2$), residual branch spurs drop $81.6\%$ ($640 \to 118$), mean longitudinal SWORD coverage rises from $80.8\%$ to $84.0\%$, and median centerline offset tightens from 29.7 to 27.0~m in 102{,}600.5~s (28.50~h cumulative wall time).
+All ten BW runs and all \GlobalVTwoCompletedCount/\GlobalVTwoTotalCount{} BR runs produce simple left and right banklines with zero cross-bank intersections across six continents (Table~\ref{tab:global_results}). Across BW outputs, total wetted area reaches 83{,}439.6~km$^2$ enclosing 9{,}052 interior holes (12{,}080.1~km$^2$) and 640 branch spurs. In Step~2 of the BW configuration, reach-span and proximity filtering removed 78{,}164 of 100{,}113 raw water polygons (range $56.47\%$ on Murray to $86.55\%$ on Yangtze; median $74.18\%$; weighted mean $78.08\%$; Figure~\ref{fig:step2_pruning}). Internal distance from final banks to Step~2 active water maintained a median of 27.8--31.6~m ($\sim$1.4--1.6 pixels at 20~m). Across BR outputs, total wetted area shifts to 71{,}781.7~km$^2$, interior holes fall to 172 (7{,}829.0~km$^2$), residual branch spurs drop $81.6\%$ ($640 \to 118$), mean longitudinal SWORD coverage rises from $80.8\%$ to $84.0\%$, and median centerline offset tightens from 29.7 to 27.0~m.
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.90\textwidth,alt={Horizontal bar chart of Step 1 to Step 2 off-channel pond pruning percentages across all ten benchmark rivers under the broad-window 20 m baseline, ranging from 56.5 percent on Murray to 86.5 percent on Yangtze with median 74.2 percent and Brahmaputra highlighted in teal at 83.1 percent.}]{../figures/article1/fig1_5_step2_pruning_bars.pdf}
-  \caption{Off-channel polygon pruning in Step~2 under the broad-window 20~m (BW) baseline, removing 78{,}164 of 100{,}113 raw Step~1 water polygons across all ten benchmark rivers (exact range $56.47\%$--$86.55\%$, median $74.18\%$, weighted mean $78.08\%$). Labels show rounded percentage and exact dropped/total feature counts. Brahmaputra (focal river in Figure~\ref{fig:pipeline_proof}) is highlighted in teal. Counts reflect BW vector outputs directly; baseflow-refined (BR) intermediate counts are not archived locally.}
+  \includegraphics[width=0.90\textwidth,alt={Horizontal bar chart of Step 1 to Step 2 off-channel pond pruning percentages across all ten benchmark rivers under the broad-window 20 m configuration, ranging from 56.5 percent on Murray to 86.5 percent on Yangtze with median 74.2 percent and Brahmaputra highlighted in teal hatch at 83.1 percent.}]{../figures/article1/fig1_5_step2_pruning_bars.pdf}
+  \caption{Off-channel polygon pruning in Step~2 under the broad-window 20~m (BW) configuration, removing 78{,}164 of 100{,}113 raw Step~1 water polygons across all ten benchmark rivers (exact range $56.47\%$--$86.55\%$, median $74.18\%$, weighted mean $78.08\%$). Labels show rounded percentage and exact dropped/total feature counts. Brahmaputra (focal river in Figures~\ref{fig:vector_steps_1_5} and \ref{fig:vector_steps_6_10}) is highlighted in petrol teal hatch. Counts reflect BW vector outputs directly; BR intermediate polygon counts are not archived locally.}
   \label{fig:step2_pruning}
 \end{figure}
 
 \begin{table}[htbp]
   \centering
   \footnotesize
-  \caption{Ten-river configuration comparison stacked by run: Panel~A reports broad-window 20~m (BW) outputs; Panel~B reports baseflow-refined 10/20~m (BR) outputs with true median acquisition date and half-pixel discretization floor ($\upx = 5.0$~m at 10~m, $10.0$~m at 20~m). All 20 runs yield simple banklines with zero cross-bank intersections. Asterisks ($^*$) denote cached-tile Panel~A reassemblies; cold-vs-cold speedups cover only unmarked rows.}
+  \caption{Ten-river configuration comparison stacked by run: Panel~A reports broad-window 20~m (BW) outputs; Panel~B reports baseflow-refined 10/20~m (BR) outputs with true median acquisition date and half-pixel discretization floor ($\upx = 5.0$~m at 10~m, $10.0$~m at 20~m). All 20 runs yield simple banklines with zero cross-bank intersections. Asterisks ($^*$) denote cached-tile Panel~A reassemblies; cold-vs-cold wall-time ratios cover only unmarked rows.}
   \label{tab:global_results}
   \setlength{\tabcolsep}{3.2pt}
 
   \vspace{2pt}
-  \noindent\textbf{Panel A: Broad-Window 20~m Baseline (BW; 10/10 Completed)}\par\vspace{2pt}
+  \noindent\textbf{Panel A: Broad-Window 20~m Configuration (BW; 10/10 Completed)}\par\vspace{2pt}
   \begin{tabular}{@{}lrrrrrr@{}}
     \toprule
     River & Area (km$^2$) & Islands $n$ (km$^2$) & Spurs ($n$) & Max Seg.\ L/R (km) & $>5$~km & Wall (min) \\
@@ -479,7 +536,7 @@ All ten BW runs and all \GlobalVTwoCompletedCount/\GlobalVTwoTotalCount{} BR run
   \setlength{\tabcolsep}{2.0pt}
   \begin{tabular}{@{}lrrrrrrrrr@{}}
     \toprule
-    River & Res. & Area & Isl.\ $n$ & Spurs & Max Seg.\ L/R & Wall & Spd. & RSS & Med.\ Date \\
+    River & Res. & Area & Isl.\ $n$ & Spurs & Max Seg.\ L/R & Wall & Ratio & RSS & Med.\ Date \\
     & (m) & (km$^2$) & (km$^2$) & ($n$) & (km; $>5$) & (min) & ($\times$) & (GB) & (ISO; IQR d) \\
     \midrule
     Po & \GVTwoPoResM & \GVTwoPoAreaKmSq & 0 (0.0) & \GVTwoPoTentacles & 1.15/1.07 (0) & 32.0 & \GVTwoPoSpeedup & 4.73 & \GVTwoPoDateMed{} (\GVTwoPoDateIQR) \\
@@ -496,51 +553,92 @@ All ten BW runs and all \GlobalVTwoCompletedCount/\GlobalVTwoTotalCount{} BR run
     \textbf{Total / Rng} & 10/20 & \textbf{71{,}781.7} & \textbf{172 (7{,}829.0)} & \textbf{118} & 0.68--20.84 & \textbf{28.50~h} & 1.09--10.67$^\S$ & 3.8--16.5 & IQR 17--65 \\
     \bottomrule
   \end{tabular}
-  \par\vspace{2pt}{\raggedright\scriptsize $^\ddagger$Unrounded totals: Panel~A 200{,}048.6~s = 3{,}334.1~min (displayed rounded rows sum to 3{,}334.3~min); Panel~B 102{,}600.5~s = 1{,}710.0~min (28.50~h; displayed rounded rows sum to 71{,}781.8~km$^2$ and 1{,}710.1~min). $^\S$Cold-vs-cold speedup across seven fresh-download pairs (excluding cached-tile $^*$ rows; aggregate 2{,}846.9 $\to$ 1{,}187.2~min, $2.40\times$).\par}
+  \par\vspace{2pt}{\raggedright\scriptsize $^\ddagger$Unrounded totals: Panel~A 200{,}048.6~s = 3{,}334.1~min (displayed rounded rows sum to 3{,}334.3~min); Panel~B 102{,}600.5~s = 1{,}710.0~min (28.50~h; displayed rounded rows sum to 71{,}781.8~km$^2$ and 1{,}710.1~min). $^\S$Cold-vs-cold wall-time ratio across seven fresh-download pairs (excluding cached-tile $^*$ rows; aggregate 2{,}846.9 $\to$ 1{,}187.2~min, $2.40\times$).\par}
 \end{table}
-
-Across the seven fresh cold-fetch pairs, pipelined download and chunk vectorization finished $1.09\times$--$10.67\times$ faster ($2.40\times$ aggregate, 2{,}846.9 $\to$ 1{,}187.2~min), accelerating mid-sized corridors most sharply (Ganga $10.67\times$, Danube $7.58\times$, and Murray $2.86\times$ even at $4\times$ pixel density) while keeping large continental memory bounded (peak RSS 3.80--16.48~GB; Amazon highest). Even against cached-tile BW reassemblies, fresh BR fetches finished faster on Mississippi and Brahmaputra and slower only on the 154-tile Nile corridor.
 
 Three systematic physical behaviors separate river regimes under BR relative to BW:
 \begin{itemize}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
-  \item \textbf{Sliver removal versus persistent island retention:} Re-applying $A_{\max}(s)$ inside Step~10.5 eliminates hundreds of sub-hectare closing slivers (BW median 0.34--0.66~ha) while retaining 56\%--95\% of vegetated island area (computed from unrounded areas) on Danube (95.0\%), Nile (88.3\%), Mississippi (83.8\%), Yangtze (67.5\%), and Amazon (56.2\%, median 7{,}297.8~ha). On Brahmaputra, January--February baseflow exposes mid-channel islands (\emph{chars}), tripling retained island area ($304.2 \to 1{,}019.2$~km$^2$, $335.0\%$). On Ganga, island area falls to 42.8\% ($1{,}264.3 \to 540.7$~km$^2$) because outer-bank clipping removes an 800.18~km$^2$ Lower Meghna enclosure ($90.577^\circ\text{E}$, $21.834^\circ\text{N}$) during a net 1{,}368.5~km$^2$ Step~6 envelope contraction.
+  \item \textbf{Sliver removal versus persistent island retention:} Re-applying $A_{\max}(s)$ inside Step~10.5 eliminates hundreds of sub-hectare closing slivers (BW median 0.34--0.66~ha) while retaining 56\%--95\% of vegetated island area (from unrounded totals) on Danube (95.0\%), Nile (88.3\%), Mississippi (83.8\%), Yangtze (67.5\%), and Amazon (56.2\%, median 7{,}297.8~ha). On Brahmaputra, January--February baseflow exposes mid-channel islands (\emph{chars}), tripling retained island area ($304.2 \to 1{,}019.2$~km$^2$, $335.0\%$). On Ganga, island area falls to 42.8\% ($1{,}264.3 \to 540.7$~km$^2$) because outer-bank clipping removes an 800.18~km$^2$ Lower Meghna estuarine enclosure ($90.577^\circ\text{E}$, $21.834^\circ\text{N}$) during a net 1{,}368.5~km$^2$ Step~6 envelope contraction.
   \item \textbf{Ganga winter baseflow narrowing:} Longitudinal SWORD coverage drops from $66.8\%$ to $57.5\%$ (interior gaps $798.5 \to 991.5$~km). Cloud or haze obscuration is ruled out: zero of 57 Ganga tiles exceed $5\%$ missing pixels (median $0.00\%$, maximum $0.36\%$). Gaps concentrate inside the diverted 0--1{,}000~km reach ($-276$ covered stations; unpruned versus pruned differ by only 12--13 stations), confirming genuine February~2023 low-flow narrowing.
   \item \textbf{Narrow-channel 10~m edge cases:} Finer 10~m masks resolve tiny tributary mouths and shadowed side channels previously blurred at 20~m, slightly increasing Po residual spurs ($0 \to 5$, 65~d date spread), widening Loire's maximum left-bank segment ($1.32 \to 4.72$~km, still $<5$~km), and leaving 55 Murray spurs beneath overhanging red-gum canopies (down from 120).
 \end{itemize}
 
-\subsection{Seam-Jump Elimination, Infrastructure Rules, Ablations, and Parity}
+\subsection{Performance Optimization and Runtime Scaling}
+\label{sec:results_perf}
+
+Across the seven fresh cold-fetch pairs (excluding cached-tile BW reassemblies on Mississippi, Brahmaputra, and Nile), BR runs completed in 1{,}187.2~min versus 2{,}846.9~min for BW---a $2.40\times$ aggregate wall-time reduction ($1.09\times$--$10.67\times$ per river, led by Ganga $10.67\times$, Danube $7.58\times$, and Murray $2.86\times$ despite $4\times$ higher pixel density). Because narrower dry-season windows (fewer cloudy scenes), tuned static worker pools (\texttt{T/B/C}), 1{,}024~MiB GDAL caching, and live STAC network conditions co-varied across these single-year runs, this figure represents a configuration-level wall-time reduction rather than an isolated single-factor speedup of multi-year AIMD or pipelining (which activate only when more than one year is requested; Section~\ref{sec:architecture}).
+
+Table~\ref{tab:runtime_scaling} translates all logged single-laptop runs---plus the companion 30-year Brahmaputra archive \citep{ganie2026brahmaputra}---into realistic scenario-based resource expectations. Four factors govern runtime and memory scaling:
+\begin{enumerate}\setlength{\itemsep}{1.5pt}\setlength{\parskip}{0pt}
+  \item \textbf{Corridor length and tile count:} Cold-fetch time scales roughly linearly with tile count (13--154 tiles), with super-linear tails on giant braided corridors during dissolve and Voronoi splitting.
+  \item \textbf{Spatial resolution:} Halving pixel size quadruples pixel count, roughly doubling per-tile runtime on clear windows (2.17--2.46~min/tile at 10~m on Po/Loire vs.\ 0.99--1.25~min/tile at 20~m on Danube/Ganga/Mississippi).
+  \item \textbf{Cloud cover and network pacing:} Scanning up to $K_{\max} = 5$ dates plus HTTP 429 retries creates up to $4\times$ runtime swings on the \emph{same river} across years (Brahmaputra Sentinel-2 epochs spanned 58.4~min in 2023 to 233.3~min in 2018).
+  \item \textbf{Channel complexity drives peak RAM:} At nearly identical tile counts, mega-braided Ganga (57 tiles) peaked at 13.51~GB RSS versus single-thread Danube (58 tiles) at 3.80~GB RSS ($3.5\times$ RAM). Streaming cleanup kept run directories between 16.9~MB (Po) and 1.47~GB (Amazon).
+\end{enumerate}
+
+\begin{table}[htbp]
+  \centering
+  \scriptsize
+  \caption{Scenario-based CPU-only runtime, peak RSS memory, and disk footprint observed on one consumer laptop (AMD Ryzen~5~5600H, 24~GB RAM, NVMe SSD; zero GPU). All ten-river rows reflect single-year BR cold fetches; multi-decadal rows cite the companion Brahmaputra archive \citep{ganie2026brahmaputra}.}
+  \label{tab:runtime_scaling}
+  \setlength{\tabcolsep}{1.6pt}
+  \begin{tabular}{@{}llrrrrrr@{}}
+    \toprule
+    Scenario / Class & Exemplar(s) & Length & Tiles & Res. & Wall Time & Min/Tile & RSS \\
+    & & (km) & (50~km) & (m) & (min or h) & & (GB) \\
+    \midrule
+    Short (cold S2) & Po; Loire & 588--835 & 13--19 & 10 & 32.0--41.2~min & 2.17--2.46 & 4.7--6.8 \\
+    Narrow (cold S2) & Murray & 2{,}217 & 50 & 10 & 71.0~min & 1.42 & 4.3 \\
+    Medium (low cloud) & Danube; Ganga & 2{,}529--2{,}604 & 57--58 & 20 & 57.5--71.2~min & 0.99--1.25 & 3.8--13.5 \\
+    Large (braided) & Mississippi; Brahmaputra & 3{,}093--3{,}277 & 69--73 & 20 & 90.5--110.0~min & 1.24--1.59 & 5.8--13.1 \\
+    Continental (cloudy) & Nile; Yangtze; Amazon & 6{,}061--6{,}895 & 135--154 & 20 & 5.4--8.5~h & 2.09--3.77 & 6.0--16.5 \\
+    \midrule
+    30-yr (21 LS yrs) & Brahmaputra 1996--2016 & 3{,}262/yr & 69/yr & 30 & 34--93~min/yr (21.6~h) & --- & n/l$^*$ \\
+    30-yr (9 S2 yrs) & Brahmaputra 2017--2025 & 3{,}262/yr & 69/yr & 20 & 58--233~min/yr (18.0~h) & --- & n/l$^*$ \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{2pt}{\raggedright\scriptsize $^*$Peak RSS not logged in the 30-year extraction archive (GPKG footprints 26--58~MB/yr Landsat, 52--64~MB/yr Sentinel-2; cumulative 39.58~h). BR run directories span 16.9~MB (Po) to 1{,}468~MB (Amazon); GeoPackages span 10.5--339.6~MB.\par}
+\end{table}
+
+\subsection{Seam-Jump Elimination and Infrastructure Case Studies}
 \label{sec:results_seams}
 
-Valley-following chunk splicing and post-splice spur excision cut worst Tsangpo--Siang Gorge seam jumps on the Brahmaputra by $84.3\%$ on the left bank ($19.25 \to 3.03$~km) and $63.4\%$ on the right bank ($19.50 \to 7.14$~km). Across the gorge, segments $>5$~km drop from 11 to 1, branch spurs fall $89\%$ ($90 \to 10$), and headwater truncation shrinks from 102.0 to 17.0~km (Table~\ref{tab:global_results} and Figure~\ref{fig:seams_proofs}a--b). Seven of ten BR rivers reach zero segments $>5$~km, including Murray ($62.81/64.45 \to 3.42/2.64$~km; headwater truncation $1{,}018.0 \to 57.5$~km at 10~m) and Loire (headwater truncation $181.5 \to 1.0$~km). On Nile, tighter $A_{\min} = 1.2$~ha and excluding November lift coverage from $83.7\%$ to $\GVTwoNileCovPct\%$ (headwater truncation $870.5 \to 170.0$~km; spurs $104 \to 10$), while wide wetland basins at Lake Nasser, Lake Victoria, and the Sudd preserve 23 segments $>5$~km. On Amazon, branch spurs drop $86.8\%$ ($136 \to 18$) alongside modest coverage and centerline-offset gains across seasonally flooded \emph{v\'arzea} forests (Figure~\ref{fig:seams_proofs}c--d; full breakdown in Appendix Table~\ref{tab:br_sword}).
+Valley-following chunk splicing and post-splice spur excision cut worst Tsangpo--Siang Gorge seam jumps on the Brahmaputra by $84.3\%$ on the left bank ($19.25 \to 3.03$~km) and $63.4\%$ on the right bank ($19.50 \to 7.14$~km). Across the gorge, segments $>5$~km drop from 11 to 1, branch spurs fall $89\%$ ($90 \to 10$), and headwater truncation shrinks from 102.0 to 17.0~km (Table~\ref{tab:global_results} and Figure~\ref{fig:seams_proofs}a--c). Seven of ten BR rivers reach zero segments $>5$~km, including Murray ($62.81/64.45 \to 3.42/2.64$~km; headwater truncation $1{,}018.0 \to 57.5$~km at 10~m) and Loire (headwater truncation $181.5 \to 1.0$~km). On Nile, tighter $A_{\min} = 1.2$~ha and excluding November lift coverage from $83.7\%$ to $\GVTwoNileCovPct\%$ (headwater truncation $870.5 \to 170.0$~km; spurs $104 \to 10$), while wide wetland basins at Lake Nasser, Lake Victoria, and the Sudd preserve 23 segments $>5$~km. On Amazon, branch spurs drop $86.8\%$ ($136 \to 18$) alongside modest coverage and centerline-offset gains across seasonally flooded \emph{v\'arzea} forests (Figure~\ref{fig:seams_proofs}d--e; full breakdown in Appendix Table~\ref{tab:br_sword}).
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.95\textwidth,alt={Four-panel comparison showing Brahmaputra chord seam jumps versus valley-following splicing with ghosted baseline jumps, centerline offsets against SWORD v17c on a log scale with arrowed BW to BR shifts, and longitudinal coverage bars comparing BW and BR across ten rivers.}]{../figures/article1/fig1_3_seam_and_pathology_proofs.pdf}
-  \caption{Seam-jump elimination and ten-river SWORD v17c consistency diagnostics. (a)~BW Brahmaputra extraction along the Tsangpo--Siang Gorge displaying black-haloed magenta chord seam jumps (19.25~km LB, 19.50~km RB; 11 segments $>5$~km; 90 branch spurs). (b)~Independent dry-season valley-following splice over the same gorge (dotted magenta traces the ghosted BW jump; local archive yields 1.82~km LB / 4.36~km RB and 0 segments $>5$~km, whereas the full ten-river BR benchmark in Table~\ref{tab:global_results} yields 3.03~km LB / 7.14~km RB and 1 segment $>5$~km). (c)~Corridor median (P50) and 50~km reach P90 centerline offsets vs.\ SWORD v17c (log scale), with arrowed shifts from BW (black circles) to BR (orange stars; Murray and Loire upgraded to 10~m). Panel~(c) marks BW P90 maxima (Amazon 4{,}873~m, Ganga 1{,}485~m); corresponding BR P90 values appear in Appendix Table~\ref{tab:br_sword}. (d)~Longitudinal corridor coverage for BW (blue) and BR (orange, 3$\times$10~m and 7$\times$20~m). Panel~(d) rounds half-up (Ganga BW 66.9\%, Mississippi BR 94.1\%), whereas Table~\ref{tab:br_sword} rounds IEEE half-even (66.8\%, 94.0\%).}
+  \includegraphics[width=0.95\textwidth,alt={Five-panel seam-jump elimination and SWORD v17c diagnostic figure: top row shows Before (BW chord jumps 19.25 and 19.50 km), Delta eliminated jumps (4 in-view cuts, 11 to 0 full reach), and After BR valley-following splice; bottom row shows log-scale centerline offsets against SWORD v17c with arrowed BW to BR shifts and paired BW versus BR longitudinal coverage bars across all ten rivers matching Appendix Table A2.}]{../figures/article1/fig1_3_seam_and_pathology_proofs.pdf}
+  \caption{Seam-jump elimination and ten-river SWORD v17c consistency diagnostics. (a)~BW Brahmaputra extraction along the Tsangpo--Siang Gorge displaying chord seam jumps (19.25~km LB, 19.50~km RB; 11 segments $>5$~km; 90 branch spurs). (b)~$\Delta$ eliminated jumps (dotted red; 4 in-view jumps $>5$~km removed, full-reach count $11 \to 0$ in the local splice showcase). (c)~Valley-following splice over the same gorge (local showcase: 1.82~km LB, 4.36~km RB, 0 segments $>5$~km; full ten-river BR benchmark yields 3.03~km LB, 7.14~km RB, and 1 segment $>5$~km in Table~\ref{tab:global_results}). (d)~Corridor median (P50) and 50~km reach P90 centerline offsets vs.\ SWORD v17c (log scale), with arrowed shifts from BW (grey circles) to BR (teal stars; Murray and Loire at 10~m). Panel~(d) annotates BW P90 maxima (Amazon 4{,}873~m, Ganga 1{,}485~m, Murray 78~m, Loire 50~m); BR P90 values appear in Appendix Table~\ref{tab:br_sword}. (e)~Longitudinal corridor coverage comparing BW (20~m, grey) and BR (3$\times$10~m, 7$\times$20~m, teal hatch), matching Appendix Table~\ref{tab:br_sword}.}
   \label{fig:seams_proofs}
 \end{figure}
 
-Figure~\ref{fig:case_studies} provides real-data Before, After, and Delta proof for two targeted Yangtze infrastructure and confluence rules. At Gezhouba Dam near Yichang ($111.257^\circ\text{--}111.303^\circ\text{E}$, $30.710^\circ\text{--}30.745^\circ\text{N}$), Step~5 bridges spillway crests without breaching gorge walls: inside the zoom window, two water parts totaling 10.42~km$^2$ weld into one continuous 14.29~km$^2$ channel ($+3.87$~km$^2$ added, $0.00$~km$^2$ cut), while across the broader dam complex four disconnected reservoir and tailrace pools reconnect across 12.6~m and 79.7~m gaps. Downstream at Wuhan ($114.16^\circ\text{--}114.32^\circ\text{E}$, $30.35^\circ\text{--}30.50^\circ\text{N}$), Step~9 cuts a 49.83~km Han River tributary loop cleanly across a 305.7~m mouth ($\xi = 0.006$, $\eta = 0.005$), trimming 5.11~km$^2$ of off-stem water inside the view window (35 parts $\to$ 2). Corridor-wide pruning across \emph{multiple} Yangtze loops compresses total bank length from 4{,}001.0~km (LB) and 3{,}863.0~km (RB) down to 1{,}941.2~km and 1{,}804.4~km.
+Figure~\ref{fig:case_studies} provides real-data \emph{Before $\to \Delta \to$ After} proof for two targeted Yangtze infrastructure and confluence rules. At Gezhouba Dam near Yichang ($111.257^\circ\text{--}111.303^\circ\text{E}$, $30.710^\circ\text{--}30.745^\circ\text{N}$), Step~5 bridges spillway crests without breaching gorge walls: inside the zoom window, two water parts totaling 10.42~km$^2$ weld into one continuous 14.29~km$^2$ channel ($+3.87$~km$^2$ added, $0.00$~km$^2$ cut), while across the broader dam complex four disconnected reservoir and tailrace pools reconnect across 12.6~m and 79.7~m gaps. Downstream at Wuhan ($114.16^\circ\text{--}114.32^\circ\text{E}$, $30.35^\circ\text{--}30.50^\circ\text{N}$), Step~9 cuts a 49.83~km Han River tributary loop cleanly across a 305.7~m mouth ($\xi = 0.006$, $\eta = 0.005$), trimming 5.11~km$^2$ of off-stem water inside the view window (35 parts $\to$ 2). Corridor-wide pruning across \emph{multiple} Yangtze loops compresses total bank length from 4{,}001.0~km (LB) and 3{,}863.0~km (RB) down to 1{,}941.2~km and 1{,}804.4~km.
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.96\textwidth,alt={Two-by-three real-data Before, After, and Delta matrix on the Yangtze River demonstrating Gezhouba Dam welding in Step 5 (2 parts to 1 part, plus 3.87 square kilometers) and Han River mouth loop cutting at Wuhan in Step 9 (35 parts to 2 parts, minus 5.11 square kilometers cut).}]{../figures/article1/fig1_case_studies_delta.pdf}
-  \caption{Real-data Before, After, and Delta demonstrations of targeted infrastructure and confluence topology rules on the Yangtze River (corridor Transverse Mercator, 2022). Top row (Gezhouba Dam, Step~5 welding): (a)~Step~2 spillway break splitting the zoom window into 2 parts (10.42~km$^2$); (b)~single welded corridor (14.29~km$^2$); (c)~added weld and closing area ($+3.87$~km$^2$, $-0.00$~km$^2$ cut). Bottom row (Han River confluence at Wuhan, Step~9 loop pruning): (d)~Step~2 window with 35 water parts (22.44~km$^2$) including the Han River mouth; (e)~pruned channel with left-bank mouth bypass (2 parts, 20.46~km$^2$); (f)~excised off-channel water ($-5.11$~km$^2$) versus localized closing ($+3.13$~km$^2$).}
+  \includegraphics[width=0.96\textwidth,alt={Two-by-three real-data Before, Delta, and After matrix on the Yangtze River demonstrating Gezhouba Dam welding in Step 5 (2 parts to 1 part, plus 3.87 square kilometers added) and Han River mouth loop cutting at Wuhan in Step 9 (35 parts to 2 parts, minus 5.11 square kilometers cut versus plus 3.13 square kilometers localized closing).}]{../figures/article1/fig1_case_studies_delta.pdf}
+  \caption{Real-data \emph{Before $\to \Delta \to$ After} demonstrations of targeted infrastructure and confluence topology rules on the Yangtze River (corridor Transverse Mercator, 2022). Top row (Gezhouba Dam, Step~5 welding): (a)~Before: Step~2 spillway break splitting the zoom window into 2 parts (10.42~km$^2$); (b)~$\Delta$ added weld and closing area ($+3.87$~km$^2$, $-0.00$~km$^2$ cut); (c)~After: single welded corridor (14.29~km$^2$). Bottom row (Han River confluence at Wuhan, Step~9 loop pruning): (d)~Before: Step~2 window with 35 water parts (22.44~km$^2$) including the Han River mouth; (e)~$\Delta$ excised off-channel water ($-5.11$~km$^2$) versus localized closing ($+3.13$~km$^2$); (f)~After: pruned channel with left-bank mouth bypass (2 parts, 20.46~km$^2$).}
   \label{fig:case_studies}
 \end{figure}
 
-Tables~\ref{tab:tile_ablation} and \ref{tab:parity} quantify tile-level ablations and direct STAC-versus-GEE parity. At Patna on the Ganga, unconstrained Otsu shifted the cutoff to $-0.098$, adding $+90.41$~km$^2$ of wet farmland bleed relative to Stage~3 bounded hysteresis ($142.68$ vs.\ $52.27$~km$^2$; $+68.15$~km$^2$ vs.\ standard hysteresis at $74.53$~km$^2$). Near Haridwar, isotropic 1{,}200~m closing without terrain barriers sheared 1.4~km bedrock spurs and bled 1.2~km into urban margins, directly motivating regime-adaptive closing and Step~4 HAND walls. Switching from Web Mercator to local UTM removes $+26.15\%$ to $+35.88\%$ area bias; uncapped wet-edge snapping cuts P90 shoreline offset by $37.8\%$--$64.6\%$; and HAND barriers boost confinement $+19.2\%$ while cutting closing bleed $-18.3\%$ on Yangtze Tile~01. Direct Cloud STAC ingestion reproduces legacy GEE exports with $0.0$~m grid phase shift, MNDWI $r = 0.952$--$0.982$, water $\mathrm{IoU} = 0.827$--$0.969$, zero branch spurs, and sub-pixel median bankline offsets (1.64--18.27~m on four Ganga reaches; 10.81~m LB and 8.44~m RB over 938.7~km of Brahmaputra).
+\subsection{Tile-Level Ablations and Cloud-Export Parity}
+\label{sec:results_ablations}
+
+Table~\ref{tab:tile_ablation} isolates six individual algorithmic choices. On the single-SWIR shadow-guard check (clear Sentinel-2 scene acquired 3~February~2023 over the Ganga floodplain; single clear-scene test, multi-biome sensitivity remains untested), dropping SWIR2 flips only $0.34\%$ of guard pixels (binary water intersection-over-union $\mathrm{IoU} = 0.9764$, area difference $-2.36\%$). In a separate archived Patna tile benchmark (a different extent and scene set from the February~2023 window of Figure~\ref{fig:spectral_stages}), unconstrained Otsu shifted the cutoff to $-0.098$, adding $+90.41$~km$^2$ of wet farmland bleed relative to Stage~3 bounded hysteresis ($142.68$ vs.\ $52.27$~km$^2$; $+68.15$~km$^2$ vs.\ standard hysteresis at $74.53$~km$^2$). Near Haridwar, isotropic 1{,}200~m closing without terrain barriers sheared 1.4~km bedrock spurs and bled 1.2~km into urban margins, directly motivating regime-adaptive closing and Step~4 HAND walls. Switching from Web Mercator to local UTM removes $+26.15\%$ to $+35.88\%$ area bias; uncapped wet-edge snapping cuts P90 shoreline offset by $37.8\%$--$64.6\%$; and HAND barriers boost confinement $+19.2\%$ while cutting closing bleed $-18.3\%$ on Yangtze Tile~01.
+
+Table~\ref{tab:parity} quantifies direct Cloud STAC ingestion against Google Earth Engine exports. Across four Ganga reaches, STAC reproduces GEE grids with $0.0$~m phase shift, MNDWI $r = 0.952$--$0.982$, water $\mathrm{IoU} = 0.827$--$0.969$, zero branch spurs, and sub-pixel median bankline offsets (1.64--18.27~m vs.\ 20~m pixels). Along 938.7~km of Brahmaputra, median offsets remain sub-pixel (10.81~m LB, 8.44~m RB). However, heavy upper tails occur where steep terrain shadows or braided mid-channel bars shift threshold membership: 90th-percentile (P90) offsets reach 268.88~m on the Ganga piedmont left bank and 967.38~m on the Brahmaputra left bank (138.35~m right bank).
 
 \begin{table}[htbp]
   \centering
   \footnotesize
-  \caption{Tile-level ablations and historical reach diagnostics isolating threshold clamping, terrain barriers, Web Mercator removal, wet-edge snapping, and terminal trimming.}
+  \caption{Tile-level ablations and reach diagnostics isolating single-SWIR shadow guarding, threshold clamping, terrain barriers, Web Mercator removal, wet-edge snapping, and terminal trimming.}
   \label{tab:tile_ablation}
   \setlength{\tabcolsep}{1.8pt}
   \begin{tabular}{@{}llrrr@{}}
     \toprule
     Test Case & Metric & Before & After & Rel.\ Change \\
     \midrule
+    Ganga, 3 Feb 2023 ($\mathrm{AWEI}_{\mathrm{sh}}^*$)$^\dagger$ & Guard flips / water IoU & 2-SWIR ref. & 1-SWIR & $0.34\%$ / 0.9764 \\
     Ganga, Patna (Otsu) & Wet area (km$^2$, vs.\ clamped) & $142.68$ & $52.27$ & $-63.4\%$ ($-90.41$) \\
     Ganga, Patna (std.\ hyst.) & Wet area (km$^2$, vs.\ clamped) & $74.53$ & $52.27$ & $-29.9\%$ ($-22.26$) \\
     Ganga, Haridwar (closing) & Spur shear / urban bleed (km) & $1.4$ / $1.2$ & blocked & HAND + adaptive \\
@@ -555,13 +653,13 @@ Tables~\ref{tab:tile_ablation} and \ref{tab:parity} quantify tile-level ablation
     Invariant probe & 120~m snap residual (m) & $120.0$ & $0.0$ & $-100.0\%$ \\
     \bottomrule
   \end{tabular}
-  \par\vspace{2pt}{\raggedright\scriptsize $^*$Archived Ucayali Tile~12 metadata lists $6.5^\circ\text{S}$ (theoretical Web Mercator bias $+1.30\%$ area / $+0.65\%$ length); measured $+2.33\%$ / $+1.10\%$ corresponds to $\approx 8.7^\circ\text{S}$ (tile centroid absent from archive).\par}
+  \par\vspace{2pt}{\raggedright\scriptsize $^\dagger$Single clear-scene check over the Ganga floodplain (area difference $-2.36\%$). $^*$Archived metadata lists $6.5^\circ\text{S}$, whereas measured bias matches $\approx 8.7^\circ\text{S}$ (exact tile centroid absent from archive).\par}
 \end{table}
 
 \begin{table}[htbp]
   \centering
   \footnotesize
-  \caption{Cross-track parity comparing direct Cloud STAC ingestion against legacy Google Earth Engine (GEE) exports (2022 dry season; 0.0~m grid phase shift on all Ganga reaches; zero branch spurs and zero cross-bank intersections on both tracks).}
+  \caption{Cross-track parity comparing direct Cloud STAC ingestion against Google Earth Engine (GEE) exports (2022 dry season; 0.0~m grid phase shift on all Ganga reaches; zero branch spurs and zero cross-bank intersections on both tracks).}
   \label{tab:parity}
   \setlength{\tabcolsep}{2.6pt}
   \begin{tabular}{@{}lrrrrrrrr@{}}
@@ -583,94 +681,128 @@ Tables~\ref{tab:tile_ablation} and \ref{tab:parity} quantify tile-level ablation
 \subsection{Mississippi River Field Width Validation (USGS ADCP)}
 \label{sec:results_usgs}
 
-Figure~\ref{fig:usgs_validation} and Table~\ref{tab:usgs_results} evaluate BW and BR (median date \GVTwoMississippiDateMed{}, IQR 22~d) widths symmetrically against QC-deduplicated USGS ADCP measurements (1~July to 15~October~2022). On unfiltered $T_0$ ($N = 19$), \textbf{SWORD v17c leads RMSE and NSE} ($212.0$~m, $\mathrm{NSE} = 0.508$) over BW $\Weff$ ($276.6$~m, $0.163$) and BR $\Weff$ ($\GVTwoUSGSTZeroRMSE$~m, $\GVTwoUSGSTZeroNSE$). Extracted $\Weff$ posts lower MedAE (37.0~m BW and 53.7~m BR vs.\ 63.0~m SWORD), and Wilcoxon signed-rank tests cannot separate $T_0$ errors ($p = 0.768$ and $0.738$). Outer $\Wn$ nearly doubles RMSE (514.3~m and 513.8~m, $\mathrm{NSE} = -1.89$). Split-channel Winona (\texttt{USGS-05378500}; Figure~\ref{fig:usgs_validation}d) illustrates why island exclusion matters: subtracting the mid-channel island trims BW $\Wn = 609.6$~m to $\Weff = 315.1$~m (BR $309$~m), close to the 352.0~m ADCP measurement and well below SWORD ($582$~m).
+Figure~\ref{fig:usgs_validation} and Table~\ref{tab:usgs_results} evaluate BW and BR (median date \GVTwoMississippiDateMed{}, IQR 22~d) widths symmetrically against QC-deduplicated USGS ADCP measurements (1~July to 15~October~2022), with all 19 individual station values and signed deltas itemized in Appendix Table~\ref{tab:usgs_stations}. On unfiltered $T_0$ ($N = 19$), \textbf{SWORD v17c leads RMSE and NSE} ($212.0$~m, $\mathrm{NSE} = 0.508$) over BW $\Weff$ ($276.6$~m, $0.163$) and BR $\Weff$ ($\GVTwoUSGSTZeroRMSE$~m, $\GVTwoUSGSTZeroNSE$). Extracted $\Weff$ posts lower MedAE (37.0~m BW and 53.7~m BR vs.\ 63.0~m SWORD), and Wilcoxon tests cannot separate $T_0$ errors ($p = 0.768$ and $0.738$). Outer $\Wn$ nearly doubles RMSE (514.3~m and 513.8~m, $\mathrm{NSE} = -1.89$). Split-channel Winona (\texttt{USGS-05378500}; Figure~\ref{fig:usgs_validation}d) illustrates island exclusion: subtracting the mid-channel island trims BW $\Wn = 609.6$~m to $\Weff = 315.1$~m (BR $309.2$~m) versus 352.0~m measured and 582.0~m SWORD---though its ADCP transect sits $3.05$~km upstream of the gauge pin, so proximity is partly coincidental.
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.96\textwidth,alt={Four-panel Mississippi River validation against 2022 USGS ADCP widths: unfiltered T0 scatter comparing BW and BR with delta connectors, island-exclusion dumbbell shifts highlighting Winona, RMSE bars across T0, T1, and T4 tiers, and a Winona reach map inset with preserved island and exact width decomposition bars.}]{../figures/article1/fig1_4_usgs_mississippi_validation.pdf}
-  \caption{Targeted field width validation along 3{,}063~km of the Mississippi River (1 of 10 benchmark rivers; 1~July to 15~October~2022; engineered reach with at-a-station exponent $b = 0.097$). (a)~Unfiltered $T_0$ scatter ($N = 19$) comparing BW and BR effective width against the 1:1 line and $\pm 20\%$ band, with arrows connecting station shifts from BW to BR; Red Wing$^*$ lies on impounded Lake Pepin (SWORD lake reach, pin 4{,}176~m from transect). (b)~Island-exclusion shift ($\Wn \to \Weff$) across the eight largest gaps. (c)~RMSE across $T_0$, $T_1$ ($= T_2$), and $T_4$ comparing BW $\Wn$, BW $\Weff$, BR $\Weff$, and SWORD v17c (integer rounded labels; exact decimals in Table~\ref{tab:usgs_results}). (d)~Winona reach inset (\texttt{USGS-05378500}, $44.055^\circ\text{N}$, $91.638^\circ\text{W}$, \texttt{EPSG:32615}) illustrating the preserved mid-channel island and exact width decomposition: $\Wn$ BW 610~m, $\Weff$ BW 315~m, $\Weff$ BR 309~m, ADCP 352~m, and SWORD 582~m.}
+  \includegraphics[width=0.96\textwidth,alt={Four-panel Mississippi River validation against 2022 USGS ADCP widths: unfiltered T0 scatter highlighting Red Wing lake reach and Keokuk t=4 dam outlier (SWORD 1,469 m vs ADCP 714 m), island-exclusion dumbbell shifts for the top 8 BW gaps, RMSE bars across T0, T1=T2, and T4 tiers, and a Winona reach map inset marking the -3.05 km ADCP offset with exact width decomposition bars.}]{../figures/article1/fig1_4_usgs_mississippi_validation.pdf}
+  \caption{Targeted field width validation along 3{,}063~km of the Mississippi River (1 of 10 benchmark rivers; 1~July to 15~October~2022; engineered reach with at-a-station exponent $b = 0.097$). (a)~Unfiltered $T_0$ scatter ($N = 19$) comparing BW and BR effective width against the 1:1 line and $\pm 20\%$ band, marking far-offset gauges ($|\mathrm{off}| > 1$~km), Lake Pepin (Red Wing$^*$, SWORD \texttt{type=3} lake reach), and Keokuk (\texttt{type=4} dam outlier: SWORD 1{,}469~m vs.\ ADCP 714~m). (b)~Island-exclusion shift ($\Wn \to \Weff$) across the eight largest gaps. (c)~RMSE across $T_0$, $T_1$ ($= T_2$), and $T_4$ comparing BW $\Wn$, BW $\Weff$, BR $\Weff$, and SWORD v17c (integer rounded labels; exact decimals in Table~\ref{tab:usgs_results}). (d)~Winona reach inset (\texttt{USGS-05378500}, \texttt{EPSG:32615}) noting the $-3.05$~km ($-10{,}000$~ft) upstream ADCP offset and exact width decomposition: $\Wn$ BW 610~m, $\Weff$ BW 315~m, $\Weff$ BR 309~m, ADCP 352~m, and SWORD 582~m.}
   \label{fig:usgs_validation}
 \end{figure}
 
 \begin{table}[htbp]
   \centering
-  \footnotesize
-  \caption{Symmetric Mississippi River width validation (20~m Sentinel-2; BW and BR) against QC-deduplicated USGS ADCP transects. $\Delta$RMSE equals $\mathrm{RMSE}_{\mathrm{model}} - \mathrm{RMSE}_{\mathrm{SWORD}}$ with 10{,}000-resample paired bootstrap 95\% CIs; Wilc.\ $p$ denotes paired Wilcoxon signed-rank tests on $|e|$. $T_2 = T_1$ in summer 2022 (zero Alton Pool visits).}
+  \scriptsize
+  \caption{Symmetric Mississippi River width validation (20~m Sentinel-2; BW and BR) against QC-deduplicated USGS ADCP transects, including centerline-proximity ($T_3$) and minimum-width ($T_5$) screening tiers and single-station leverage sensitivities. $\Delta$RMSE equals $\mathrm{RMSE}_{\mathrm{model}} - \mathrm{RMSE}_{\mathrm{SWORD}}$ with 10{,}000-resample paired bootstrap 95\% CIs; Wilc.\ $p$ denotes paired Wilcoxon signed-rank tests on $|e|$ (computed on primary tiers $T_0$, $T_1$, $T_4$, $T_6$). $T_2 = T_1$ in summer 2022.}
   \label{tab:usgs_results}
-  \setlength{\tabcolsep}{1.8pt}
+  \setlength{\tabcolsep}{1.1pt}
   \begin{tabular}{@{}llrrrrrrrrr@{}}
     \toprule
-    Tier & Product & $N$ & Bias & MedAE & RMSE & MedAPE & $R^2$ & NSE & $\Delta$RMSE [95\% CI] & $p$ \\
+    Tier / Subset & Product & $N$ & Bias & MedAE & RMSE & MedAPE & $R^2$ & NSE & $\Delta$RMSE [95\% CI] & $p$ \\
     & & & (m) & (m) & (m) & (\%) & & (1:1) & vs.\ SWORD (m) & \\
     \midrule
-    $T_0$ & SWORD & 19 & $+113.3$ & 63.0 & \textbf{212.0} & 21.3 & 0.764 & \textbf{0.508} & --- & --- \\
-    $T_0$ & BW $\Weff$ & 19 & $+122.4$ & 37.0 & 276.6 & 10.5 & 0.608 & 0.163 & $+64.6$ [$-182,+282$] & 0.768 \\
-    $T_0$ & BR $\Weff$ & 19 & $+111.8$ & 53.7 & \GVTwoUSGSTZeroRMSE & \GVTwoUSGSTZeroMedAPE & 0.524 & \GVTwoUSGSTZeroNSE & $+98.3$ [$-170,+347$] & 0.738 \\
-    $T_0$ & BW / BR $\Wn$ & 19 & +198/+195 & 38/68 & 514/514 & 13/15 & .24/.22 & $-$1.89/$-$1.89 & --- & --- \\
+    $T_0$ (all) & SWORD & 19 & $+113.3$ & 63.0 & \textbf{212.0} & 21.3 & 0.764 & \textbf{0.508} & --- & --- \\
+    $T_0$ (all) & BW $\Weff$ & 19 & $+122.4$ & 37.0 & 276.6 & 10.5 & 0.608 & 0.163 & $+64.6$ [$-182,+282$] & 0.768 \\
+    $T_0$ (all) & BR $\Weff$ & 19 & $+111.8$ & 53.7 & \GVTwoUSGSTZeroRMSE & \GVTwoUSGSTZeroMedAPE & 0.524 & \GVTwoUSGSTZeroNSE & $+98.3$ [$-170,+347$] & 0.738 \\
+    $T_0$ (all) & BW/BR $\Wn$ & 19 & +198/+195 & 38/68 & 514/514 & 13/15 & .24/.22 & $-$1.89/$-$1.89 & --- & --- \\
+    \midrule
+    $T_0$ (no far-3) & SWORD & 16 & $+103.6$ & 56.6 & 213.5 & 17.8 & 0.760 & 0.459 & --- & --- \\
+    $T_0$ (no far-3) & BW/BR $\Weff$ & 16 & +25.6/+2.3 & 31.9/47.7 & \textbf{53.5/56.6} & 10.2/11.6 & .97/.96 & \textbf{.966/.962} & --- & --- \\
     \midrule
     $T_1$=$T_2$ & SWORD & 18 & $+109.3$ & 56.6 & 213.3 & 17.8 & 0.766 & 0.517 & --- & --- \\
     $T_1$=$T_2$ & BW $\Weff$ & 18 & $+74.3$ & 35.3 & \textbf{163.0} & 10.5 & 0.860 & \textbf{0.718} & $-50.3$ [$-229,+110$] & 0.468 \\
     $T_1$=$T_2$ & BR $\Weff$ & 18 & $+53.5$ & 52.7 & \GVTwoUSGSTOneRMSE & 12.8 & 0.845 & \GVTwoUSGSTOneNSE & $-50.1$ [$-217,+103$] & 0.442 \\
     \midrule
-    $T_4$ & SWORD & 13 & $+95.0$ & 45.3 & 224.5 & 13.8 & 0.713 & 0.317 & --- & --- \\
-    $T_4$ & BW $\Weff$ & 13 & $+26.2$ & 30.2 & \textbf{48.8} & 9.8 & 0.977 & \textbf{0.968} & \textbf{$-$175.8 [$-$334,$-$4]} & 0.244 \\
-    $T_4$ & BR $\Weff$ & 13 & $-0.2$ & 51.8 & \GVTwoUSGSTFourRMSE & 11.1 & 0.956 & \GVTwoUSGSTFourNSE & \textbf{$-$167.5 [$-$306,$-$7]} & 0.216 \\
+    $T_1$ (no Keokuk) & SWORD & 17 & $+71.3$ & 50.2 & \textbf{121.1} & 14.2 & 0.906 & \textbf{0.848} & --- & --- \\
+    $T_1$ (no Keokuk) & BW/BR $\Weff$ & 17 & +79.7/+62.9 & 37.0/51.8 & 167.7/165.9 & 10.5/12.2 & .86/.86 & .709/.715 & --- & --- \\
     \midrule
-    $T_6$ & SWORD & 12 & $+102.3$ & 47.7 & 233.7 & 17.6 & 0.678 & 0.215 & --- & --- \\
-    $T_6$ & BW $\Weff$ & 12 & $+30.9$ & 27.0 & \textbf{50.0} & 8.9 & 0.979 & \textbf{0.964} & \textbf{$-$183.7 [$-$349,$-$5]} & 0.176 \\
-    $T_6$ & BR $\Weff$ & 12 & $+5.4$ & 47.7 & 56.0 & 10.5 & 0.956 & 0.955 & \textbf{$-$177.7 [$-$321,$-$13]} & 0.129 \\
+    $T_3$ ($d_{\mathrm{cl}}\le$500~m) & SWORD & 17 & $+115.1$ & 63.0 & 219.5 & 21.3 & 0.753 & 0.395 & --- & --- \\
+    $T_3$ ($d_{\mathrm{cl}}\le$500~m) & BW/BR $\Weff$ & 17 & +49.6/+29.2 & 33.5/51.8 & \textbf{117.2/124.4} & 10.5/12.2 & .87/.84 & \textbf{.828/.806} & --- & --- \\
     \midrule
-    $T_0^*$ & BW / BR $\Weff$ & 23 & +168/+158 & 55/56 & 385/399 & 15/18 & .46/.43 & $-$.68/$-$.80 & --- & --- \\
-    $T_6^*$ & BW / BR $\Weff$ & 13 & $-$9/$-$31 & 39/50 & 90/93 & 10/10 & .91/.91 & .901/.894 & --- & --- \\
+    $T_4$ ($|$off$|\le$1~km) & SWORD & 13 & $+95.0$ & 45.3 & 224.5 & 13.8 & 0.713 & 0.317 & --- & --- \\
+    $T_4$ ($|$off$|\le$1~km) & BW $\Weff$ & 13 & $+26.2$ & 30.2 & \textbf{48.8} & 9.8 & 0.977 & \textbf{0.968} & \textbf{$-$175.8 [$-$334,$-$4]} & 0.244 \\
+    $T_4$ ($|$off$|\le$1~km) & BR $\Weff$ & 13 & $-0.2$ & 51.8 & \GVTwoUSGSTFourRMSE & 11.1 & 0.956 & \GVTwoUSGSTFourNSE & \textbf{$-$167.5 [$-$306,$-$7]} & 0.216 \\
+    \midrule
+    $T_4$ (no Keokuk) & SWORD & 12 & $+39.9$ & 43.3 & 84.3 & 11.5 & 0.925 & 0.903 & --- & --- \\
+    $T_4$ (no Keokuk) & BW/BR $\Weff$ & 12 & +29.8/+8.7 & 31.9/47.7 & \textbf{50.5/50.5} & 10.2/10.5 & .98/.97 & \textbf{.965/.965} & --- & --- \\
+    \midrule
+    $T_5$ ($\ge$150~m) & SWORD & 17 & $+122.6$ & 118.4 & \textbf{223.6} & 21.3 & 0.711 & \textbf{0.387} & --- & --- \\
+    $T_5$ ($\ge$150~m) & BW/BR $\Weff$ & 17 & +132/+124 & 37.0/51.8 & 291.0/327.0 & 10.5/12.2 & .54/.44 & $-$.038/$-$.310 & --- & --- \\
+    \midrule
+    $T_6$ (strict) & SWORD & 12 & $+102.3$ & 47.7 & 233.7 & 17.6 & 0.678 & 0.215 & --- & --- \\
+    $T_6$ (strict) & BW $\Weff$ & 12 & $+30.9$ & 27.0 & \textbf{50.0} & 8.9 & 0.979 & \textbf{0.964} & \textbf{$-$183.7 [$-$349,$-$5]} & 0.176 \\
+    $T_6$ (strict) & BR $\Weff$ & 12 & $+5.4$ & 47.7 & 56.0 & 10.5 & 0.956 & 0.955 & \textbf{$-$177.7 [$-$321,$-$13]} & 0.129 \\
+    \midrule
+    $T_0^*$ (2020--24) & BW/BR $\Weff$ & 23 & +168/+158 & 55/56 & 385/399 & 15/18 & .46/.43 & $-$.68/$-$.80 & --- & --- \\
+    $T_6^*$ (2020--24) & BW/BR $\Weff$ & 13 & $-$9/$-$31 & 39/50 & 90/93 & 10/10 & .91/.91 & .901/.894 & --- & --- \\
     \bottomrule
   \end{tabular}
-  \par\vspace{2pt}{\raggedright\scriptsize $^*$Multi-year 2020--2024 window (exact RMSEs: $T_0$ $\Wn$ 514.3~m BW, 513.8~m BR; $T_0^*$ 385.4~m BW, 398.8~m BR; $T_6^*$ 89.8~m BW, 93.3~m BR). $\Delta$RMSE values are rounded from unrounded RMSEs. Within $\pm 20\%$: $T_0$ 47.4\%, 63.2\%, 57.9\%; $T_1$ 50.0\%, 66.7\%, 61.1\%; $T_4$ 53.8\%, 76.9\%, 69.2\%; $T_6$ 50.0\%, 83.3\%, 75.0\% (SWORD, BW, BR). Pearson $r$: $T_0$ 0.874, 0.780, 0.724; $T_4$ 0.844, 0.988, 0.978; $T_6$ 0.823, 0.989, 0.978.\par}
+  \par\vspace{2pt}{\raggedright\scriptsize $^*$Multi-year 2020--2024 window (exact RMSEs: $T_0$ $\Wn$ 514.3~m BW, 513.8~m BR; $T_0^*$ 385.4~m BW, 398.8~m BR; $T_6^*$ 89.8~m BW, 93.3~m BR). Exact $T_5$ mean bias: $+131.8$~m BW, $+124.0$~m BR. Exact $T_0$--$T_6$ Pearson $r$: $T_0$ 0.874, 0.780, 0.724; $T_0$ (no far-3) 0.872, 0.987, 0.981; $T_1$ 0.875, 0.927, 0.919; $T_1$ (no Keokuk) 0.952, 0.930, 0.928; $T_3$ 0.868, 0.933, 0.917; $T_4$ 0.844, 0.988, 0.978; $T_4$ (no Keokuk) 0.962, 0.989, 0.984; $T_5$ 0.843, 0.734, 0.666; $T_6$ 0.823, 0.989, 0.978 (SWORD, BW, BR).\par}
 \end{table}
 
-Removing impounded Red Wing ($T_1 = T_2$, $N = 18$; gauge pin 4{,}176~m from transect) reverses the RMSE ranking: BW $\Weff$ drops to 163.0~m and BR $\Weff$ to 163.2~m versus 213.3~m for SWORD v17c. Because only $100/1{,}013$ visits ($9.9\%$) occur at the gauge pin while $326/1{,}013$ ($32.2\%$) sit $>1$~km away, restricting \emph{a priori} to co-located gauges ($T_4$, $N = 13$) lowers RMSE to 48.8~m (BW) and 57.0~m (BR; bias $-0.2$~m), with paired bootstrap 95\% CIs on $\Delta$RMSE strictly below zero on both $T_4$ and $T_6$. At single-thread $T_4$ gauges, BW outer $\Wn$ ($47.6$~m RMSE) matches $\Weff$ ($48.8$~m) closely.
+Sensitivity rows expose sharp single-station leverage on \emph{both} sides of the comparison (analyzed fully in Section~\ref{sec:disc_comparability}). Removing impounded Red Wing ($T_1 = T_2$, $N = 18$) drops BW/BR RMSE to 163.0/163.2~m versus 213.3~m for SWORD; however, \textbf{also excluding Keokuk} (\texttt{type=4} Lock~\&~Dam~19 reach; $N = 17$) reverses the ranking back to SWORD ($121.1$~m vs.\ $167.7$~m BW and $165.9$~m BR). Excluding the three far-offset gauges ($|\mathrm{offset}| > 1.5$~km: Red Wing, New Madrid, Clinton; $N = 16$) drops BW/BR RMSE by $\sim 81\%$ to $53.5/56.6$~m. Restricting to co-located gauges ($T_4$, $N = 13$) yields $48.8$~m (BW) and $57.0$~m (BR; bias $-0.2$~m), and removing Keokuk ($N = 12$) narrows the advantage over SWORD from $\sim 176$~m to a realistic $33.8$~m ($50.5$~m vs.\ $84.3$~m).
 
-Comparing configurations neutrally reveals autumn stage sensitivity rather than uniform superiority. On $T_0$, BR RMSE rose $+33.7$~m ($276.6 \to 310.3$~m) and $T_4$ MedAE rose $+71.5\%$ ($30.2 \to 51.8$~m): Red Wing shifted $+174.0$~m ($1{,}267.3 \to 1{,}441.2$~m vs.\ 279.5~m measured), while Keokuk ($-90.2$~m), Brooklyn Park ($-74.1$~m), and Royalton ($-37.5$~m) narrowed under the later 27~September~2022 composite even as 7 of 13 $T_4$ stations moved closer to USGS widths. At narrow Brainerd (\texttt{USGS-05242300}, 2.5--3.0 pixels at 20~m), BW $\Weff = 166.6$~m overestimates summer 2022 width (51.1~m) by $+226.4\%$ and the 2020--2024 median (61.3~m) by $+172.0\%$ (BR: 135.5~m, $+165.4\%$). Armored bank revetments (riprap and concrete mats) mute stage--width response on the Mississippi (median within-season CV $7.1\%$; at-a-station hydraulic geometry exponent $b = 0.097$ in $W \propto Q^b$ \citep{leopold1953ahg}, range $-0.023$ to $0.576$), so these error magnitudes do not transfer directly to un-revetted braided or semi-arid rivers.
+Differences between BW and BR reflect autumn stage shifts rather than uniform accuracy gains. On $T_0$, BR RMSE rose $+33.7$~m ($276.6 \to 310.3$~m) and $T_4$ MedAE rose $+71.5\%$ ($30.2 \to 51.8$~m): Red Wing shifted $+174.0$~m ($1{,}267.3 \to 1{,}441.2$~m vs.\ 279.5~m measured), while Keokuk ($-90.2$~m), Brooklyn Park ($-74.1$~m), and Royalton ($-37.5$~m) narrowed under the later 27~September~2022 composite even as 7 of 13 $T_4$ stations moved closer to USGS widths. At narrow Brainerd (\texttt{USGS-05242300}, 2.5--3.0 pixels at 20~m), BW $\Weff = 166.6$~m overestimates summer 2022 width (51.0~m) by $+226.4\%$ (BR: 135.5~m, $+165.4\%$). Armored revetments mute stage--width response on the Mississippi (median within-season CV $7.1\%$; at-a-station hydraulic geometry exponent $b = 0.097$ in $W \propto Q^b$ \citep{leopold1953ahg}, range $-0.023$ to $0.576$), so these magnitudes do not transfer directly to un-revetted braided or semi-arid rivers.
 
 % =============================================================================
 \section{Discussion}
 \label{sec:discussion}
 
-\subsection{Comparison With Existing Toolkits, Deep-Learning Mappers, and SWOT}
+\subsection{Comparison With Existing Toolkits, Deep-Learning Mappers, Radar, and SWOT}
 \label{sec:disc_tools}
 
-Table~\ref{tab:tool_comparison} positions \textsc{RiverAnalysisTool} alongside fourteen classic mask processors, cloud-backed shoreline tools, deep-learning pixel segmenters, global surface-water archives, static hydrographic databases, and SWOT Ka-band radar interferometry. Classic vector tools depend either on pre-classified masks (\textsc{RivWidth}, \textsc{RivMAP}, \textsc{RivGraph}, \textsc{SCREAM}) or cloud/single-thread assumptions (\textsc{CoastSat}, sub-pixel shoreline fitting \citep{pardopascual2018shorelines,vos2023benchmark}, \textsc{PyRIS}, \textsc{RivWidthCloud}). Deep-learning segmenters---\textsc{DeepWaterMap} v1/v2 \citep{isikdogan2017deepwatermap,isikdogan2020deepwatermap2}, \textsc{WatNet} \citep{luo2021watnet}, and \textsc{Dynamic World} \citep{brown2022dynamicworld}---outperform threshold indices under haze, thin cloud, and extreme turbidity. Yet they output pixel probabilities rather than continuous non-crossing outer banklines and typically require GPU training or cloud hosting. \textsc{RiverAnalysisTool} runs CPU-only with transparent, auditable physical thresholds and solves corridor-scale polygon topology; learned water masks therefore represent a complementary future backend rather than a rival. Likewise, post-launch SWOT KaRIn radar \citep{fu2024swot} penetrates cloud cover to measure water-surface elevation, slope, and width directly on a 21-day repeat, complementing optical archives that extend back 30+~years at 10--20~m resolution.
+Table~\ref{tab:tool_comparison} positions \textsc{RiverAnalysisTool} alongside seventeen established tools, datasets, and radar missions across four distinct families. First, classic width-table and mask-dependent lineages---from \textsc{RivWidth} \citep{pavelsky2008rivwidth} to \textsc{GRWL} \citep{allen2018grwl} and \textsc{RivWidthCloud} \citep{yang2020rivwidthcloud}, plus \textsc{RivMAP} \citep{schwenk2017rivmap}, \textsc{RivGraph} \citep{schwenk2020rivgraph,schwenk2021rivgraph}, and \textsc{SCREAM} \citep{rowland2016scream}---either require pre-classified binary water masks or output point widths and directed link graphs rather than paired outer banklines. \textsc{RiverAnalysisTool} closes that end-to-end ingestion-to-topology gap without IDL, MATLAB, or Google Earth Engine requirements, embedding HAND valley barriers, dam welding, canal cutting, and loop pruning directly. Conversely, \textsc{RivGraph} decisively outperforms us for delta distributary routing and bifurcation graphs (under a permissive BSD-3 license), \textsc{SCREAM} computes morphology-free pixel displacement budgets without fixed-meter heuristics, \textsc{RivWidthCloud} executes planetary Landsat~5--9 jobs rapidly inside GEE with zero local RAM, and \textsc{GRWL} supplies a far deeper North American validation ($N = 1{,}250$ discharge-matched gauges, RMSE $25.2$~m).
+
+Second, sub-pixel coastal extractors and deep-learning water segmenters excel where integer-pixel spectral indices hit fundamental limits. \textsc{CoastSat} \citep{vos2019coastsat} and SWIR shoreline fitting \citep{pardopascual2018shorelines,vos2023benchmark} achieve $\sim$10~m horizontal RMSE ($\sim$1/3 Landsat pixel) across diverse sandy beaches---outperforming our integer-pixel 20~m masks ($\upx = 10$~m; 30--52~m MedAE on $T_4$). Likewise, convolutional water mappers---\textsc{DeepWaterMap} v1/v2 \citep{isikdogan2017deepwatermap,isikdogan2020deepwatermap2}, \textsc{WatNet} \citep{luo2021watnet}, and \textsc{Dynamic World} \citep{brown2022dynamicworld}---leverage spatial context to separate rivers from thin cirrus, haze, urban glare, and turbidity plumes more robustly than single-pixel indices. Yet none of these tools reconstructs continuous, non-crossing outer banklines, medial centerlines, or dam-welded corridors. Treating learned water masks as drop-in Stage~3 inputs feeding Steps~1--10---and adopting sub-pixel SWIR contouring inside Step~10.2---combines their classification strength with our CPU-only, physically interpretable vector topology.
+
+Third, global optical archives and cloud-penetrating radar missions serve complementary temporal and physical roles. Expert-system Global Surface Water \citep[GSW;][]{pekel2016gsw} maps 1984--present pixel occurrence validated at $>40{,}000$ global control points, whereas \textsc{Aqua Monitor} \citep{donchyts2016aquamonitor} delivers sub-pixel water-change rasters via GEE. Beyond optical limits, C-band Sentinel-1 SAR \citep{torres2012sentinel1} powers fully automated all-weather flood and water chains---Bayesian, local-threshold, radiometric-terrain-corrected, multi-temporal, and combined S1/S2 reference workflows \citep{twele2016s1flood,bioresita2018s1water,wieland2019modular,liang2020s1threshold,markert2020s1rtc,martinis2022s1s2ref,bauer2022gfm,mccormack2022s1annual,drakonakis2022ombrianet,wagner2026gfm}---while the L/S-band NASA-ISRO NISAR mission \citep{rosen2025nisar} penetrates dense tropical canopies (e.g., flooded \emph{v\'arzea} and gallery forests), and SWOT KaRIn interferometry \citep{fu2024swot,andreadis2025swotq} measures cloud-proof water-surface elevation (WSE), slope, width, and discharge every 21~days. Optical 10--20~m archives retain clear advantages for 30+~year pre-2023 historical depth, speckle-free shorelines, continuous outer vectors, and steep Himalayan gorges free of radar layover.
+
+Overall, \textsc{RiverAnalysisTool}'s advance is a \emph{corridor-scale systems synthesis} of classical optical and geometric operators behind strict topological invariants---not a new spectral index, learned segmenter, or cloud-free sensing modality.
 
 \begin{table}[htbp]
   \centering
-  \footnotesize
-  \caption{State-of-the-art comparison across classic extraction toolkits, deep-learning water segmenters, global hydrographic datasets, and SWOT radar observations.}
+  \scriptsize
+  \caption{State-of-the-art comparison across classic extraction toolkits, deep-learning water segmenters, global surface-water archives, C-/L-band SAR products, and SWOT KaRIn interferometry.}
   \label{tab:tool_comparison}
-  \setlength{\tabcolsep}{2.2pt}
-  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.18\textwidth} >{\raggedright\arraybackslash}p{0.14\textwidth} >{\raggedright\arraybackslash}p{0.17\textwidth} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{0.13\textwidth} >{\raggedright\arraybackslash}p{0.14\textwidth}}
+  \setlength{\tabcolsep}{2.0pt}
+  \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.16\textwidth} >{\raggedright\arraybackslash}p{0.14\textwidth} >{\raggedright\arraybackslash}p{0.16\textwidth} >{\raggedright\arraybackslash}p{0.18\textwidth} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{0.14\textwidth}}
     \toprule
-    Tool / Dataset & Reference & Imagery / Platform & Primary Output & Terrain / Islands & License \\
+    Tool / Dataset & Reference & Input / Platform & Primary Output & Key Trade-Off vs.\ This Study & License / Access \\
     \midrule
-    \textsc{RiverAnalysisTool} & This study & STAC (S2, L8/9), local, M2M; pure Python & Outer LB/RB, CL, island-kept polygon & HAND wall; per-hole filter & AGPL-3.0; no GEE/ArcPy \\
-    \textsc{RivWidth} & \citet{pavelsky2008rivwidth} & External water mask (IDL) & CL + orthogonal widths & Mask-dependent & Research code \\
-    \textsc{RivWidthCloud} & \citet{yang2020rivwidthcloud} & GEE (Landsat 5--9); Python/JS & CL points + $\Weff$ table & Mask-level islands & MIT$^*$; GEE \\
-    \textsc{RivMAP} & \citet{schwenk2017rivmap} & External water mask (MATLAB) & CL, banks, cutoffs, widths & Mask-dependent & MATLAB \\
-    \textsc{RivGraph} & \citet{schwenk2021rivgraph} & External water mask (Python) & Directed delta/braid graph & Full link network & BSD-3; Python \\
-    \textsc{CoastSat} & \citet{vos2019coastsat} & GEE (L5--8, S2); Python & Sub-pixel coastlines & Tidal correction & GPL-3.0; GEE \\
-    \textsc{PyRIS} & \citet{monegaglia2018pyris} & Local Landsat (Python) & Meander CL, curvature, bars & Single-thread bars & Open Python \\
-    \textsc{SCREAM} & \citet{rowland2016scream} & External water mask & Bank-pixel displacement & Morphology-free & Research code \\
-    \textsc{DeepWaterMap} & \citet{isikdogan2017deepwatermap,isikdogan2020deepwatermap2} & Landsat CNN (TensorFlow) & Water probability masks & Cloud/shadow robust & Open research \\
-    \textsc{WatNet} & \citet{luo2021watnet} & Sentinel-2 CNN (Python) & 10~m binary water masks & Turbidity robust & Open Python \\
-    Dynamic World & \citet{brown2022dynamicworld} & GEE (S2 near-real-time CNN) & 10~m 9-class probabilities & Flooded-veg class & CC BY 4.0; GEE \\
-    GSW / Aqua Monitor & \citet{pekel2016gsw}; \citet{donchyts2016aquamonitor} & Global Landsat (1984+) & Surface-water rasters & Pixel-only history & Public data \\
-    MERIT Hydro & \citet{yamazaki2019merithydro} & DEM + GSW fusion ($\sim$90~m) & Flow dir.\ / width grid & Static hydrography & CC-BY-NC / ODbL \\
-    GRWL / SWORD & \citet{allen2018grwl}; \citet{altenau2021sword,sword_zenodo} & Static Landsat (+ SWOT in v17c) & CL nodes + mean-$Q$ widths & Static reach graph & CC BY 4.0 \\
-    SWOT (KaRIn) & \citet{fu2024swot} & Ka-band SAR (2023+, 21~d) & WSE, slope, width, $Q$ & Cloud-proof radar & Public NASA/CNES \\
+    \textsc{RiverAnalysisTool} & This study & STAC (S2, L8/9), local, M2M; Python + GDAL/GEOS & Outer LB/RB, CL, island-kept polygon & Optical dry-season only; $<80$--100~m blurred at 20~m & AGPL-3.0; API/CLI + opt.\ ArcGIS Pro \\
+    \textsc{RivWidth} & \citet{pavelsky2008rivwidth} & External mask (IDL) & CL + orthogonal widths & Needs pre-classified mask & Research code \\
+    \textsc{RivWidthCloud} & \citet{yang2020rivwidthcloud} & GEE (L5--9); Py/JS & CL points + $\Weff$ table & Faster on GEE; no outer banks & MIT$^*$; GEE \\
+    \textsc{RivMAP} & \citet{schwenk2017rivmap} & External mask (MATLAB) & CL, banks, cutoffs & Handles cutoffs; MATLAB req. & MATLAB \\
+    \textsc{RivGraph} & \citet{schwenk2021rivgraph} & External mask (Python) & Directed delta graph & Best delta routing; needs mask & BSD-3; Python \\
+    \textsc{CoastSat} & \citet{vos2019coastsat} & GEE (L5--9, S2); Python & Sub-pixel coastlines & $\sim$10~m sub-pixel; coastal focus & GPL-3.0; GEE \\
+    \textsc{PyRIS} & \citet{monegaglia2018pyris} & Local Landsat (Python) & Meander CL, bars & Single-thread bends only & Open Python \\
+    \textsc{SCREAM} & \citet{rowland2016scream} & External mask & Bank displacement & Morphology-free; needs mask & Research code \\
+    \textsc{DeepWaterMap} & \citet{isikdogan2017deepwatermap,isikdogan2020deepwatermap2} & Landsat CNN (TF) & Water probabilities & Cloud/haze robust; no vectors & Open research \\
+    \textsc{WatNet} & \citet{luo2021watnet} & Sentinel-2 CNN (Python) & 10~m binary masks & Turbidity robust; no vectors & Open Python \\
+    Dynamic World & \citet{brown2022dynamicworld} & GEE (S2 NRT CNN) & 10~m 9-class probs. & Global NRT; no bank topology & CC BY 4.0; GEE \\
+    GSW (Pekel) & \citet{pekel2016gsw} & Global Landsat (1984+) & 30~m occurrence rasters & $>40$k val.\ pts; raster-only & Public data \\
+    Aqua Monitor & \citet{donchyts2016aquamonitor} & GEE (Landsat 1985+) & Sub-pixel change grid & Global change; raster-only & Public GEE \\
+    MERIT Hydro & \citet{yamazaki2019merithydro} & DEM + GSW ($\sim$90~m) & Flow dir.\ / width grid & Global hydrography; static & CC-BY-NC / ODbL \\
+    GRWL / SWORD & \citet{allen2018grwl}; \citet{altenau2021sword,sword_zenodo} & Static Landsat/GRWL + hydrography (SWOT prior v17c) & CL nodes + mean-$Q$ widths & $N=1{,}250$ val.\ (25.2~m); static & CC BY 4.0 \\
+    Sentinel-1 / GFM & \citet{twele2016s1flood,bauer2022gfm,wagner2026gfm} & C-band SAR (10--20~m) & All-weather flood masks & Cloud-proof; speckle / layover & Copernicus open \\
+    NISAR & \citet{rosen2025nisar} & L/S-band SAR & Sub-canopy flood maps & Penetrates forest; post-2025 & Public NASA/ISRO \\
+    SWOT (KaRIn) & \citet{fu2024swot,andreadis2025swotq} & Ka-band InSAR (21~d) & WSE, slope, width, $Q$ & Direct $Q$/WSE; 2023+ only\hspace{3pt} & Public NASA/CNES \\
     \bottomrule
   \end{tabularx}
-  \par\vspace{2pt}{\raggedright\scriptsize $^*$Upstream repository (\texttt{github.com/seanyx/RivWidthCloudPaper}, branch \texttt{master}) carries a lowercase root \texttt{license} file granting the MIT License (\texttt{Copyright (c) [2018] [Xiao Yang]}), wrapped in \texttt{/* ... */} comment delimiters.\par}
+  \par\vspace{2pt}{\raggedright\scriptsize $^*$Upstream repository (\texttt{github.com/seanyx/RivWidthCloudPaper}, branch \texttt{master}) carries a root \texttt{license} file granting the MIT License (\texttt{Copyright (c) [2018] [Xiao Yang]}).\par}
 \end{table}
 
-Against published North American multi-river gauge benchmarks, GRWL achieved $\mathrm{RMSE} = 25.2$~m on 30~m Landsat matched to mean annual discharge across $N = 1{,}250$ USGS gauges \citep{allen2018grwl}, and \textsc{RivWidthCloud} achieved $\mathrm{RMSE} = 99$~m, $\mathrm{MAE} = 43$~m, and bias $-21$~m \citep{yang2020rivwidthcloud}. These are \emph{non-paired comparisons} across different rivers, gauge selections, and discharge-matching protocols: our co-located Mississippi $T_4$ subset ($48.8$~m BW and $57.0$~m BR without discharge matching) falls inside that range, whereas unfiltered $T_0$ ($276.6$~m and $310.3$~m) shows how one impounded reach and multi-kilometer gauge offsets dominate unscreened RMSE.
+\subsection{Validation Comparability and Ground-Truth Interpretation}
+\label{sec:disc_comparability}
+
+Decomposing mean squared error (MSE) clarifies that headline Mississippi statistics reflect \emph{extreme leverage from a handful of mismatched stations} rather than uniform river-wide error:
+\begin{itemize}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
+  \item \textbf{Three far-offset gauges dominate $T_0$:} Of total $T_0$ MSE ($N = 19$; $276.6$~m BW, $310.3$~m BR), \textbf{96.8\% (BW) and 97.2\% (BR)} originate at just three stations whose ADCP transects lie $>1.5$~km from the gauge pin: Red Wing (\texttt{type=3} Lake Pepin reach, $-4.18$~km: 67.1\%/73.8\%), New Madrid ($-1.52$~km: 16.8\%/11.8\%), and Clinton ($-1.83$~km: 12.9\%/11.6\%). Dropping only those three ($N = 16$) slashes RMSE by $\sim 81\%$ to $53.5/56.6$~m.
+  \item \textbf{Keokuk Dam dominates SWORD v17c:} At Keokuk (\texttt{USGS-05474500}, $0.0$~m offset), nearest-station matching hits a 428~m \texttt{type=4} dam reach carrying Lock~\&~Dam~19 Pool's width ($1{,}469.0$~m) rather than the downstream tailrace ($742.0$~m vs.\ $714.0$~m ADCP). That single $+755.0$~m mismatch drives \textbf{66.7\% ($T_0$), 69.6\% ($T_1$), and 87.0\% ($T_4$)} of SWORD's entire MSE. Removing Keokuk reverses $T_1$ ($N = 17$) back to SWORD ($121.1$~m vs.\ $167.7/165.9$~m) and shrinks the $T_4$ ($N = 12$) advantage from $\sim 176$~m to a realistic $33.8$~m ($50.5$~m vs.\ $84.3$~m).
+  \item \textbf{Channel-width regime of $T_4$ accuracy:} At 20~m Sentinel-2 spacing, $T_4$ RMSE ($48.8$--$57.0$~m) equals $2.4$--$2.9$ pixels total ($1.2$--$1.4$ pixels per bank). On wide, armored reaches ($>250$--300~m: Memphis $+0.7\%$, Thebes $+2.8$--$3.2\%$, Baton Rouge $-3.5$ to $+1.5\%$, Belle Chasse $+7.1$--$9.8\%$), this represents physically expected sub-to-single-pixel bank accuracy without discharge matching. On narrow upper channels ($<200$~m), 50--110~m errors become $28\%$--$226\%$ relative error (Royalton $-62.9\%$ BR, St.\ Cloud $+55$--$65\%$, Brainerd $+165$--$226\%$). Close agreement at Winona ($-3.05$~km offset) and Grafton ($+4.88$~km offset) must \emph{not} be cited as co-located accuracy.
+  \item \textbf{SWORD intercomparison and published benchmarks:} Because SWORD evaluation compares outer $\Wn$ (islands included) against mean-discharge widths on non-paired covered subsets (e.g., Murray $n_{\mathrm{cov}}$ jumps $1{,}755 \to 2{,}958$; Ganga drops $2{,}910 \to 2{,}506$), retains \texttt{lakeflag} $\neq 0$ in continuity counts, leaves \texttt{type=4} dams unmasked, and uses 1D station matching, SWORD is valid for coarse longitudinal continuity and centerline offset tracking (P50 12.4--53.9~m on 7/10 rivers)---not width ground truth. Likewise, comparisons against published North American benchmarks---GRWL ($\mathrm{RMSE} = 25.2$~m, $N = 1{,}250$ discharge-matched gauges; \citealt{allen2018grwl}) and \textsc{RivWidthCloud} ($\mathrm{RMSE} = 99$~m, $\mathrm{MAE} = 43$~m, bias $-21$~m; \citealt{yang2020rivwidthcloud})---are \emph{non-paired} across different rivers, gauge selections, and discharge-normalization protocols.
+\end{itemize}
+Future field-validation protocols should project directly onto actual ADCP boat coordinates (shifting by the reported boat-to-gauge offset), match single cloud-free satellite overpasses ($\pm 7$~d) rather than 106-day visit medians, and separate impounded \texttt{type=3/4} reaches explicitly.
 
 \subsection{Hydrologic Stage Effects in Optical Composites}
 \label{sec:disc_stage}
@@ -680,25 +812,13 @@ Date-stamped optical composites encode the 2022 hydrologic year directly rather 
 \subsection{Limitations and Priorities for Future Work}
 \label{sec:disc_limits}
 
-Four operational boundaries remain open:
+Four observed limitations define clear research priorities (outputs support regional screening and morphodynamic mapping prior to local hydraulic or geotechnical surveys---never statutory floodway or setback lines; studies requiring directed distributary flow graphs across multi-channel deltas should pair extracted polygons with \textsc{RivGraph} \citep{schwenk2020rivgraph,schwenk2021rivgraph}):
 \begin{enumerate}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
-  \item \textbf{Pixel-resolution floor and fixed-meter heuristics:} Channels narrower than 80--100~m at 20~m suffer mixed-pixel bias (Brainerd $+165\%$--$226\%$; BW Murray and Loire truncation). Fixed-meter rules in Steps~5 and 10 (280~m canal cut, 1.5~km dam weld, 350~m spur mouth) and $\lambda = 5.0$ warrant systematic $\pm 25\%$ sensitivity testing and local $\kscale$-scaled adaptation on small rivers.
-  \item \textbf{Optical obscuration and canopy elevation bias:} Persistent equatorial cloud cover, dense gallery trees (Murray), extreme suspended sediment, dark blackwater, and wetland reeds (Sudd) degrade optical water masks. On GLO-30 DSM tiles, tall riparian canopies mimic topographic ridges; bare-earth FABDEM substitution \citep{hawker2022fabdem} directly mitigates this bias.
-  \item \textbf{Untested river end-members and lack of global manual truth:} Ice-affected Arctic channels, proglacial gravel-bed streams, and fully ephemeral drybeds remain untested. Field validation covers one heavily engineered river without stratified multi-biome manual digitization \citep{olofsson2014goodpractices}, leaving actual bankline positional error unquantified outside $\upx$.
-  \item \textbf{Algorithmic and ecosystem extensions:} Priorities include optional Sentinel-1 SAR or CNN water-mask backends (\textsc{WatNet}, \textsc{DeepWaterMap}) feeding Steps~1--10, local $\kscale$-scaled continental spur excision, and containerized conda/Docker environments pinning GDAL and Shapely builds.
+  \item \textbf{Persistent cloud cover and microwave/SAR fusion:} Equatorial clouds forced 65\% cloud caps on Amazon (IQR 39~d) and Yangtze (IQR 41~d), while Gangetic winter fog required 60\% caps. Integrating dual-polarization C-band Sentinel-1 SAR \citep{twele2016s1flood,bioresita2018s1water,wieland2019modular,liang2020s1threshold,markert2020s1rtc,martinis2022s1s2ref,bauer2022gfm,mccormack2022s1annual,wagner2026gfm} and L-band NISAR \citep{rosen2025nisar} water masks directly ahead of Steps~1--10 addresses persistent monsoon clouds, smoke, and flooded sub-canopy forests (\emph{v\'arzea}, Assam riparian woods). Critically, SAR introduces its own physical limits---radar speckle, steep-gorge layover and shadow (requiring optical/HAND fusion), wind-roughened open-water dropouts, and incidence-angle effects---and still maps instantaneous water stage rather than bankfull flow. Pairing optical/SAR planforms with SWOT KaRIn WSE, slope, and discharge \citep{fu2024swot,andreadis2025swotq} targets stage bias directly.
+  \item \textbf{Optical resolution floor, canopy overhang, and estuarine/lake boundaries:} Channels below 80--100~m at 20~m suffer mixed-pixel bias (Brainerd $+165\%$--$226\%$; Murray and Loire 20~m truncation). Even at 10~m, Murray retained 55 branch spurs beneath overhanging eucalyptus/red-gum canopies. Automated lake/reservoir and estuarine-funnel boundaries are also needed: Nile retained 23 segments $>5$~km across Lake Nasser, Lake Victoria, and the Sudd, while Ganga Step~10.5 clipped an 800.18~km$^2$ Lower Meghna estuarine enclosure. On GLO-30 DSM tiles, tall riparian canopies mimic ridges; bare-earth FABDEM substitution \citep{hawker2022fabdem} offers a direct remedy.
+  \item \textbf{Fixed-meter heuristics and projection-area propagation:} Steps~5 and 10 bounds (280~m canal cut, 1.5~km dam weld, 350~m spur mouth, $\lambda = 5.0$) warrant $\pm 25\%$ sensitivity testing and local $\kscale$-scaled adaptation on small rivers. Propagating exact areal Jacobian correction $\karea$ into exported continental polygons removes minor centroid-UTM area residuals ($+0.447\%$ on Jamuna).
+  \item \textbf{Untested biomes and validation footprint:} Ice-affected Arctic channels, proglacial gravel-bed streams, and ephemeral drybeds remain untested. Field validation covers one armored river ($b = 0.097$) without stratified multi-biome manual digitization \citep{olofsson2014goodpractices}; adding discharge-matched ADCP sites and CNN Stage~3 mask backends (\textsc{WatNet}, \textsc{DeepWaterMap}) remain top follow-ups.
 \end{enumerate}
-
-\subsection{Intended Use and Interpretive Guardrails}
-\label{sec:disc_guardrails}
-
-\begin{quote}\small
-\begin{itemize}\setlength{\itemsep}{3pt}\setlength{\parskip}{0pt}
-  \item \textbf{Screening, not statutory design:} Outputs support regional morphodynamic mapping and screening prior to local hydraulic or geotechnical surveys---never statutory floodway or setback lines.
-  \item \textbf{Width definitions:} Outer bankline pairs measure \emph{perpendicular} wetted span enclosing bars and islands ($\Wn$), not ``normal flow'' and not hydraulic bankfull width ($\Wbf$); use channel polygons to compute island-excluded $\Weff$.
-  \item \textbf{Uncertainty floor:} Reported $\upx$ (5.0--20.0~m) bounds only half-pixel discretization, not total 95\% positional error from clouds, turbidity, canopy overhang, or river stage.
-  \item \textbf{Delta network routing:} Studies needing directed distributary flow graphs across multi-channel deltas should pair extracted polygons with network-graph tools such as \textsc{RivGraph} \citep{schwenk2020rivgraph,schwenk2021rivgraph}.
-\end{itemize}
-\end{quote}
 
 % =============================================================================
 \section{Conclusions}
@@ -706,10 +826,10 @@ Four operational boundaries remain open:
 
 Four evidence-backed conclusions correspond to the study's objectives:
 \begin{enumerate}\setlength{\itemsep}{3pt}\setlength{\parskip}{0pt}
-  \item \textbf{Self-contained open framework:} \textsc{RiverAnalysisTool} unites radiometrically harmonized, corridor-seeded water masking (Stages~1--3) with ten strictly sequential polygon-first vector topology steps (Steps~1--10), flow-conditioned HAND barriers, valley-following chunk splicing, and post-splice spur excision in pure Python---independent of Google Earth Engine and ArcPy.
-  \item \textbf{Global topological integrity and scaling:} All twenty completed runs spanning ten rivers across six continents (34{,}201.3~km SWORD v17c) achieve zero cross-bank intersections. Baseflow-refined runs cut branch spurs by $81.6\%$ ($640 \to 118$), eliminate $84.3\%$ (left bank) and $63.4\%$ (right bank) of worst Tsangpo--Siang Gorge seam jumps, finish $2.40\times$ faster across seven cold-fetch pairs (28.50~h total; peak RSS 3.80--16.48~GB), and reduce Murray headwater truncation from 1{,}018.0 to 57.5~km at 10~m.
-  \item \textbf{Ablation efficacy and cloud-parity fidelity:} Direct Cloud STAC ingestion matches legacy GEE exports with $0.0$~m grid phase shift, water $\mathrm{IoU} = 0.827$--$0.969$, and sub-pixel median bankline offsets (1.64--18.27~m on four Ganga reaches; 10.81~m and 8.44~m over 938.7~km Brahmaputra). Clamped hysteresis prevents $+90.41$~km$^2$ wet-farmland bleed at Patna, and wet-edge snapping reduces P90 shoreline offset by $37.8\%$--$64.6\%$.
-  \item \textbf{Honest field accuracy and scope boundary:} On the engineered Mississippi River ($b = 0.097$), unfiltered $T_0$ ($N = 19$) places SWORD v17c ahead on RMSE (212.0~m vs.\ 276.6~m BW and 310.3~m BR; Wilcoxon $p = 0.74$--$0.77$). Excluding impounded Lake Pepin ($N = 18$) reverses the ranking (163.0~m and 163.2~m vs.\ 213.3~m), and co-located gauges ($N = 13$) reach 48.8~m and 57.0~m. Reporting every extraction strictly as a date-stamped dry-season wetted composite establishes a transparent geometric basis for multi-decadal planform studies.
+  \item \textbf{End-to-end systems synthesis:} \textsc{RiverAnalysisTool} unites radiometrically harmonized, corridor-seeded water masking (Stages~1--3) with ten sequential polygon-first vector topology steps (Steps~1--10), flow-conditioned HAND barriers, valley-following chunk splicing, and post-splice spur excision across three shared interfaces---an open-source Python library and CLI requiring no proprietary GIS license, plus an optional ArcGIS Pro Python Toolbox.
+  \item \textbf{Global topological integrity and scaling:} All twenty completed runs spanning ten rivers across six continents (34{,}201.3~km SWORD v17c) achieve zero cross-bank intersections. Baseflow-refined runs cut branch spurs by $81.6\%$ ($640 \to 118$), eliminate $84.3\%$ (left bank) and $63.4\%$ (right bank) of worst Tsangpo--Siang Gorge seam jumps, reduce Murray headwater truncation from 1{,}018.0 to 57.5~km at 10~m, and run in 32~min (short 10~m) to 8.5~h (continental 20~m) on a single CPU-only laptop (28.50~h total; peak RSS 3.80--16.48~GB; $2.40\times$ lower wall time across seven cold-fetch pairs, co-varying with tighter seasonal windows).
+  \item \textbf{Ablation efficacy and cloud-export parity:} Direct Cloud STAC ingestion matches Google Earth Engine exports with $0.0$~m grid phase shift, water $\mathrm{IoU} = 0.827$--$0.969$, and sub-pixel median bankline offsets (1.64--18.27~m on four Ganga reaches; 10.81~m and 8.44~m over 938.7~km Brahmaputra), alongside heavy P90 tails up to 268.9~m (Ganga piedmont) and 967.4~m (Brahmaputra LB). Clamped hysteresis prevents $+90.41$~km$^2$ wet-farmland bleed at Patna, and wet-edge snapping reduces P90 shoreline offset by $37.8\%$--$64.6\%$.
+  \item \textbf{Field accuracy and scope boundaries:} On the engineered Mississippi River ($b = 0.097$), unfiltered $T_0$ ($N = 19$) places SWORD v17c ahead on RMSE (212.0~m vs.\ 276.6~m BW and 310.3~m BR), with 97\% of MSE from three far-offset gauges ($>1.5$~km). Removing Lake Pepin and dam-reach Keokuk ($N = 17$) leaves SWORD ahead (121.1~m vs.\ 167.7~m and 165.9~m), while co-located non-dam gauges ($N = 12$) yield 50.5~m vs.\ 84.3~m (33.8~m advantage). Reporting every extraction strictly as a date-stamped dry-season wetted composite establishes a transparent geometric basis for multi-decadal planform studies.
 \end{enumerate}
 
 % =============================================================================
@@ -717,22 +837,22 @@ Four evidence-backed conclusions correspond to the study's objectives:
 
 {\small\noindent
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.24\textwidth}>{\raggedright\arraybackslash}X@{}}
-  \textbf{Software name} & \textsc{RiverAnalysisTool} (pure-Python library, CLI, and optional ArcGIS Pro Python Toolbox wrapper) \\
-  \textbf{Developers / Contact} & Aadil Hamid Ganie (\href{mailto:aadilhamid3079@gmail.com}{\texttt{aadilhamid3079@gmail.com}}) and Raihan Ahmad Khan \\
+  \textbf{Software name} & \textsc{RiverAnalysisTool}: open-source Python library and CLI (no proprietary GIS license required), plus optional ArcGIS Pro Python Toolbox (\texttt{.pyt}, Windows, requires ArcGIS Pro) \\
+  \textbf{Developers / Contact} & Aadil Hamid Ganie (\href{mailto:aadilhamid3079@gmail.com}{\texttt{aadilhamid3079@gmail.com}}) and Raihan Ahmad Khan (\href{mailto:raihanahmadkhan@gmail.com}{\texttt{raihanahmadkhan@gmail.com}}) --- equal contributors and co-corresponding authors \\
   \textbf{Version / Year} & \texttt{0.1.0} (2026); archival release frozen upon publication \\
   \textbf{Cost / License} & Free. Code: GNU AGPL-3.0; derived datasets, documentation, and figures: CC BY-SA 4.0 \\
-  \textbf{Hardware / OS} & CPU-only workstation ($\ge 24$~GB RAM recommended for 20~m mega-corridors; peak RSS 16.48~GB on Amazon); Windows, Linux, or macOS (ArcGIS Pro optional) \\
+  \textbf{Hardware / OS} & CPU-only workstation ($\ge 24$~GB RAM recommended for 20~m mega-corridors; peak RSS 16.48~GB on Amazon); Windows, Linux, or macOS (Windows only for optional ArcGIS Pro toolbox) \\
   \textbf{Software stack} & Python $\ge 3.9$ (tested 3.13.13), GDAL 3.12.2, Shapely 2.2.0, PyProj 3.8.0 \\
   \textbf{Repository / Docs} & \url{https://github.com/korporalK/RiverAnalysisTool} (installation guides, CLI workflows, YAML corridor configs, automated test suite, and output-layer dictionaries) \\
   \textbf{Primary data} & Open-access satellite, DEM, hydrographic, and USGS inputs listed in Table~\ref{tab:data_sources} \\
-  \textbf{Derived archive / DOI} & \texttt{[ZENODO\_DOI\_PENDING]} (frozen code, river YAML configs, STAC item-ID manifests, benchmark CSVs, and USGS validation scripts)
+  \textbf{Derived archive / DOI} & \texttt{[ZENODO\_DOI\_PENDING]} (frozen code, river YAML configs, STAC item-ID manifests, benchmark CSVs, raw USGS QC CSV, and validation scripts)
 \end{tabularx}\par}
 
 \section*{Funding}
 This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors.
 
 \section*{CRediT Authorship Contribution Statement}
-\textbf{Aadil Hamid Ganie:} Conceptualization, Methodology, Software, Validation, Formal analysis, Data curation, Visualization, Writing -- original draft. \textbf{Raihan Ahmad Khan:} Validation, Investigation, Writing -- review \& editing.
+\textbf{Aadil Hamid Ganie:} Methodology, Software, Validation, Formal analysis, Data curation, Visualization, Writing -- original draft, Writing -- review \& editing. \textbf{Raihan Ahmad Khan:} Initial conceptualization, Methodology, Software, Validation, Formal analysis, Visualization, Writing -- original draft, Writing -- review \& editing. Both authors contributed equally to this work and share equal responsibility as corresponding authors.
 
 \section*{Declaration of Competing Interest}
 The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
@@ -745,7 +865,7 @@ Sentinel-2 Level-2A imagery is provided by ESA/Copernicus via AWS Earth Search; 
 \appendix
 \renewcommand{\thetable}{A\arabic{table}}
 \setcounter{table}{0}
-\section*{Appendix A. Parameters, Complete SWORD Breakdown, Compute Stack, and Notation}
+\section*{Appendix A. Parameters, Complete SWORD and USGS Tables, Compute Stack, and Notation}
 
 \begin{table}[htbp]
   \centering
@@ -771,7 +891,7 @@ Sentinel-2 Level-2A imagery is provided by ESA/Copernicus via AWS Earth Search; 
 \begin{table}[htbp]
   \centering
   \footnotesize
-  \caption{Complete ten-river SWORD v17c (non-lake reaches) longitudinal coverage, headwater truncation, median relative width difference, and centerline offset comparing broad-window (BW) and baseflow-refined (BR) runs. Coverage uses IEEE half-even rounding (Ganga BW 66.85\% $\to$ 66.8\%; Mississippi BR 94.05\% $\to$ 94.0\%).}
+  \caption{Complete ten-river SWORD v17c (non-lake reaches for width and centerline; all reaches for continuity) longitudinal coverage, headwater truncation, median relative width difference ($\Wn$ vs.\ SWORD mean-$Q$), and centerline offset comparing broad-window (BW) and baseflow-refined (BR) runs.}
   \label{tab:br_sword}
   \setlength{\tabcolsep}{4.0pt}
   \begin{tabular}{@{}lrrrrrrrr@{}}
@@ -792,6 +912,41 @@ Sentinel-2 Level-2A imagery is provided by ESA/Copernicus via AWS Earth Search; 
     Amazon (20~m) & 80.3 & \GVTwoAmazonCovPct & 301.5 & 270.5 & 99.0 & 91.5 & 268.2 & 250.4 (5{,}151.3) \\
     \bottomrule
   \end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \scriptsize
+  \caption{Complete 19-station USGS Mississippi River $T_0$ validation table (Summer 2022 ADCP median widths vs.\ BW $\Weff$, BR $\Weff$, and SWORD v17c). Signed deltas equal $\mathrm{Model} - \mathrm{ADCP}$ (m). SWORD reach types: \texttt{t=1} river, \texttt{t=3} lake (\texttt{lf=1}), \texttt{t=4} dam/waterfall.}
+  \label{tab:usgs_stations}
+  \setlength{\tabcolsep}{2.2pt}
+  \begin{tabular}{@{}llrrrrrrrrrr@{}}
+    \toprule
+    USGS ID & Station (State) & Type & $d_{\mathrm{cl}}$ & Offset & ADCP & BW & BR & SWORD & BW$-$A & BR$-$A & SW$-$A \\
+    & & & (m) & (m) & (m) & (m) & (m) & (m) & (m) & (m) & (m) \\
+    \midrule
+    \texttt{05242300} & Brainerd, MN & t=4 & 84.9 & $+1{,}828.8$ & 51.0 & 166.6 & 135.5 & 114.0 & $+115.6$ & $+84.5$ & $+63.0$ \\
+    \texttt{05267000} & Royalton, MN & t=1 & 27.2 & $+24.4$ & 107.6 & 77.3 & 39.9 & 114.0 & $-30.2$ & $-67.7$ & $+6.4$ \\
+    \texttt{05270700} & St.\ Cloud, MN & t=4 & 142.4 & $-152.4$ & 169.8 & 280.9 & 263.3 & 206.0 & $+111.1$ & $+93.5$ & $+36.2$ \\
+    \texttt{05283500} & Champlin, MN & t=1 & 25.6 & $+91.4$ & 233.5 & 271.8 & 256.5 & 212.0 & $+38.3$ & $+23.0$ & $-21.5$ \\
+    \texttt{05288500} & Brooklyn Park, MN & t=4 & 32.2 & $+10.7$ & 193.6 & 214.0 & 139.9 & 312.0 & $+20.4$ & $-53.7$ & $+118.4$ \\
+    \texttt{05331000} & St.\ Paul, MN & t=1 & 106.9 & $-914.4$ & 186.2 & 201.0 & 192.6 & 190.0 & $+14.8$ & $+6.4$ & $+3.8$ \\
+    \texttt{05331580} & Hastings, MN & t=1 & 69.8 & $-152.4$ & 172.8 & 227.6 & 216.3 & 223.0 & $+54.8$ & $+43.5$ & $+50.2$ \\
+    \texttt{05355250} & Red Wing, MN$^\dagger$ & t=3 & 755.1 & $-4{,}175.8$ & 279.5 & 1{,}267.3 & 1{,}441.2 & 466.0 & $+987.8$ & $+1{,}161.7$ & $+186.5$ \\
+    \texttt{05378500} & Winona, MN$^\ddagger$ & t=1 & 149.0 & $-3{,}048.0$ & 352.0 & 315.1 & 309.2 & 582.0 & $-37.0$ & $-42.8$ & $+230.0$ \\
+    \texttt{05420500} & Clinton, IA & t=1 & 489.9 & $-1{,}828.8$ & 527.3 & 960.5 & 987.7 & 827.0 & $+433.2$ & $+460.4$ & $+299.7$ \\
+    \texttt{05474500} & Keokuk, IA$^\S$ & t=4 & 290.5 & $0.0$ & 714.0 & 696.4 & 606.2 & 1{,}469.0 & $-17.6$ & $-107.8$ & $+755.0$ \\
+    \texttt{05587450} & Grafton, IL$^\ddagger$ & t=1 & 459.8 & $+4{,}876.8$ & 917.5 & 908.0 & 915.7 & 1{,}048.0 & $-9.5$ & $-1.7$ & $+130.5$ \\
+    \texttt{07010000} & St.\ Louis, MO & t=1 & 81.5 & $-804.7$ & 490.7 & 457.2 & 436.1 & 536.0 & $-33.5$ & $-54.6$ & $+45.3$ \\
+    \texttt{07020500} & Chester, IL & t=1 & 287.8 & $+804.7$ & 519.7 & 594.0 & 589.5 & 658.0 & $+74.3$ & $+69.9$ & $+138.3$ \\
+    \texttt{07022000} & Thebes, IL & t=1 & 325.6 & $+152.4$ & 600.5 & 617.3 & 619.5 & 768.0 & $+16.9$ & $+19.1$ & $+167.5$ \\
+    \texttt{07024175} & New Madrid, MO & t=1 & 956.1 & $-1{,}524.0$ & 1{,}054.6 & 1{,}549.5 & 1{,}519.8 & 1{,}064.0 & $+494.9$ & $+465.2$ & $+9.4$ \\
+    \texttt{07032000} & Memphis, TN & t=1 & 344.8 & $-609.6$ & 798.6 & 804.8 & 803.9 & 840.0 & $+6.2$ & $+5.3$ & $+41.4$ \\
+    \texttt{07374000} & Baton Rouge, LA & t=1 & 435.7 & $-67.7$ & 905.3 & 918.6 & 873.4 & 780.0 & $+13.3$ & $-31.8$ & $-125.3$ \\
+    \texttt{07374525} & Belle Chasse, LA & t=1 & 82.3 & $-304.8$ & 728.5 & 799.9 & 780.3 & 747.0 & $+71.4$ & $+51.8$ & $+18.5$ \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{2pt}{\raggedright\scriptsize $^\dagger$Lake Pepin (\texttt{lakeflag}=1; $-4{,}175.8$~m = $-13{,}700$~ft). $^\ddagger$Large gauge-to-transect offsets (Winona $-10{,}000$~ft, Grafton $+16{,}000$~ft); exclude as co-located accuracy proofs. $^\S$Matched Lock~\&~Dam~19 Pool node (\texttt{74285000024}, $1{,}469.0$~m) rather than tailrace (\texttt{74285000011}, $742.0$~m).\par}
 \end{table}
 
 \begin{table}[htbp]
@@ -827,21 +982,23 @@ Sentinel-2 Level-2A imagery is provided by ESA/Copernicus via AWS Earth Search; 
     Symbol / Term & Definition \\
     \midrule
     $\Wn$, $\Weff$, $\Wbf$ & Outer perpendicular wetted width (bars and islands included), island-excluded effective water width, and hydraulic bankfull width (m). \\
-    $\Delta x$, $\upx$, $\sigmapair$, $\LoD_{95}$ & Pixel spacing (m), half-pixel discretization floor (5.0--20.0~m), single-pair standard error ($\sqrt{u_1^2+u_2^2}$), and nominal 95\% Level of Detection ($1.96\,\sigmapair$). \\
+    $\Delta x$, $\upx$, $\sigmapair$, $\LoD$ & Pixel spacing (m), half-pixel discretization floor (5.0--20.0~m), single-pair standard error ($\sqrt{u_1^2+u_2^2}$), and nominal 95\% Level of Detection ($1.96\,\sigmapair$). \\
     $w_{\mathrm{hw}}(s)$, $A_{\min}$, $A_{\max}(s)$ & Local channel half-width (m), Step~1 minimum water polygon area (ha), and station-varying island-hole threshold (km$^2$). \\
     $\kscale$, $\karea$ & Local linear and areal Jacobian scale factors converting projection units to geodesic meters and square meters. \\
     $\xi$, $\eta$, $\rho_w$, $C$ & Dimensionless Step~9 loop-pruning ratios: mouth-to-path, downstream-progress, water density, and isoperimetric compactness. \\
     ADCP & Acoustic Doppler current profiler: boat-mounted sonar instrument measuring stream width and discharge. \\
     AHG ($b = 0.097$) & At-a-station hydraulic geometry exponent in $W \propto Q^b$, measuring width sensitivity to discharge change. \\
+    AIMD & Additive-increase multiplicative-decrease rate controller for multi-year STAC fetch throttling. \\
     Anabranch / \emph{char} & Secondary channel diverging from and rejoining a mainstem / vegetated mid-channel river island. \\
     $\mathrm{AWEI}_{\mathrm{sh}}^*$ & Single-SWIR adaptation of the shadow-suppressing Automated Water Extraction Index (Eq.~\ref{eq:indices}). \\
-    BW / BR & Broad-window 20~m baseline configuration / baseflow-refined 10~m or 20~m configuration (Table~\ref{tab:global_configs}). \\
+    BW / BR & Broad-window 20~m configuration / baseflow-refined 10~m or 20~m configuration (Table~\ref{tab:global_configs}). \\
     HAND ($\Delta Z_{\mathrm{HAND}}$) & Height Above Nearest Drainage: vertical and divide-penalized elevation above the connected active stream. \\
     IoU & Intersection-over-union: overlap area divided by union area between two binary water masks. \\
     MNDWI / NDWI / NDVI & Spectral indices combining green, red, near-infrared, and SWIR bands to separate water, vegetation, and bare bars. \\
     NSE & 1:1 Nash--Sutcliffe efficiency ($1$ = exact match; $0$ = predicting observed mean). \\
     Otsu threshold & Histogram split maximizing between-class variance, computed inside a corridor-seeded water--bank buffer. \\
     RSS & RAM resident set size (peak process memory in GB); never residual sum of squares. \\
+    SAR / NISAR & Synthetic aperture radar (cloud-penetrating microwave imaging) / NASA-ISRO L- and S-band SAR mission. \\
     STAC / SWORD / SWOT & SpatioTemporal Asset Catalog / SWOT River Database v17c / Surface Water and Ocean Topography mission. \\
     \bottomrule
   \end{tabularx}

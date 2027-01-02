@@ -1,4 +1,4 @@
-\begin{thebibliography}{68}
+\begin{thebibliography}{75}
 \providecommand{\natexlab}[1]{#1}
 \providecommand{\url}[1]{\texttt{#1}}
 \expandafter\ifx\csname urlstyle\endcsname\relax
@@ -20,6 +20,37 @@ Elizabeth~H. Altenau, Tamlin~M. Pavelsky, Michael~T. Durand, Xiao Yang, Renato
 \newblock \emph{Water Resources Research}, 57\penalty0 (7):\penalty0
   e2021WR030054, 2021.
 \newblock \doi{10.1029/2021wr030054}.
+
+\bibitem[Andreadis et~al.(2025)Andreadis, Coss, Durand, Gleason, Simmons,
+  Tebaldi, Bjerklie, Brinkerhoff, Dudley, Gejadze, Larnier, Malaterre, Oubanas,
+  Allen, Bates, David, Domeneghetti, Elmi, Fenoglio-Marc, Prata~de
+  Moraes~Frasson, Friedmann, Garambois, Gehring, Getirana, Hughes, Lee, Matte,
+  Minear, Monnier, Muhebwa, Tourian, Pavelsky, Riggs, Rodr{\'i}guez, Sikder,
+  Smith, Stuurman, Taneja, Tarpanelli, Wang, Williams, and
+  Yadav]{andreadis2025swotq}
+Konstantinos~M. Andreadis, Steve~P. Coss, Michael Durand, Colin~J. Gleason,
+  Travis~T. Simmons, Nikki Tebaldi, David~M. Bjerklie, Craig Brinkerhoff,
+  Robert~W. Dudley, Igor Gejadze, Kevin Larnier, Pierre-Olivier Malaterre, Hind
+  Oubanas, George~H. Allen, Paul~D. Bates, C{\'e}dric~H. David, Alessio
+  Domeneghetti, Omid Elmi, Luciana Fenoglio-Marc, Renato Prata~de
+  Moraes~Frasson, Elisa Friedmann, Pierre-Andr{\'e} Garambois, Jaclyn Gehring,
+  Augusto Getirana, Marissa Hughes, Jonghyun Lee, Pascal Matte, J.~Toby Minear,
+  J{\'e}r{\^o}me Monnier, Aggrey Muhebwa, Mohammad~J. Tourian, Tamlin~M.
+  Pavelsky, Ryan~M. Riggs, Ernesto Rodr{\'i}guez, Md~Safat Sikder, Laurence~C.
+  Smith, Cassie Stuurman, Jay Taneja, Angelica Tarpanelli, Jida Wang, Brent~A.
+  Williams, and Bidhyananda Yadav.
+\newblock A first look at river discharge estimation from {SWOT} satellite
+  observations.
+\newblock \emph{Geophysical Research Letters}, 52\penalty0 (9):\penalty0
+  e2024GL114185, 2025.
+\newblock \doi{10.1029/2024gl114185}.
+
+\bibitem[Angelopoulos and Bates(2023)]{angelopoulos2023conformal}
+Anastasios~N. Angelopoulos and Stephen Bates.
+\newblock Conformal prediction: A gentle introduction.
+\newblock \emph{Foundations and Trends{\textregistered} in Machine Learning},
+  16\penalty0 (4):\penalty0 494--591, 2023.
+\newblock \doi{10.1561/2200000101}.
 
 \bibitem[Ashworth et~al.(2000)Ashworth, Best, Roden, Bristow, and
   Klaassen]{ashworth2000jamuna}
@@ -70,6 +101,14 @@ James~L. Best, Philip~J. Ashworth, Erik Mosselman, Maminul~H. Sarker, and
 \newblock In Avijit Gupta, editor, \emph{Large Rivers: Geomorphology and
   Management}, pages 579--640. John Wiley \& Sons, 2nd edition, 2022.
 \newblock \doi{10.1002/9781119412632.ch20}.
+
+\bibitem[Bioresita et~al.(2018)Bioresita, Puissant, Stumpf, and
+  Malet]{bioresita2018s1water}
+Filsa Bioresita, Anne Puissant, Andr{\'e} Stumpf, and Jean-Philippe Malet.
+\newblock A method for automatic and rapid mapping of water surfaces from
+  {Sentinel-1} imagery.
+\newblock \emph{Remote Sensing}, 10\penalty0 (2):\penalty0 217, 2018.
+\newblock \doi{10.3390/rs10020217}.
 
 \bibitem[Boothroyd et~al.(2021)Boothroyd, Williams, Hoey, Barrett, and
   Prasojo]{boothroyd2021gee}
@@ -201,6 +240,19 @@ Jerome~H. Friedman.
 \newblock \emph{The Annals of Statistics}, 29\penalty0 (5):\penalty0
   1189--1232, 2001.
 \newblock \doi{10.1214/aos/1013203451}.
+
+\bibitem[Fu et~al.(2024)Fu, Pavelsky, Cr{\'e}taux, Morrow, Farrar, Vaze,
+  Seng{\`e}nes, Vinogradova-Shiffer, Sylvestre-Baron, Picot, and
+  Dibarboure]{fu2024swot}
+Lee-Lueng Fu, Tamlin Pavelsky, Jean-Fran{\c{c}}ois Cr{\'e}taux, Rosemary
+  Morrow, J.~Thomas Farrar, Parag Vaze, Pierre Seng{\`e}nes, Nadya
+  Vinogradova-Shiffer, Annick Sylvestre-Baron, Nicolas Picot, and G{\'e}rald
+  Dibarboure.
+\newblock The {Surface Water and Ocean Topography} mission: A breakthrough in
+  radar remote sensing of the ocean and land surface water.
+\newblock \emph{Geophysical Research Letters}, 51\penalty0 (4):\penalty0
+  e2023GL107652, 2024.
+\newblock \doi{10.1029/2023gl107652}.
 
 \bibitem[Ganie and Khan(2026)]{ganie2026extraction}
 Aadil~Hamid Ganie and Raihan~Ahmad Khan.
@@ -454,6 +506,18 @@ Yaniv Romano, Evan Patterson, and Emmanuel~J. Cand{\`e}s.
 \newblock \doi{10.48550/arxiv.1905.03222}.
 \newblock URL \url{https://arxiv.org/abs/1905.03222}.
 
+\bibitem[Rosen et~al.(2025)Rosen, Bawden, Barela, Chapman, Fattahi, Jones,
+  Joughin, Lavalle, Lohman, Simons, Siqueira, Das, Desai, Kumar, Putrevu,
+  Sharma, and Shrikant]{rosen2025nisar}
+Paul~A. Rosen, Gerald~W. Bawden, Phil Barela, Bruce Chapman, Heresh Fattahi,
+  Cathleen~E. Jones, Ian~R. Joughin, Marco Lavalle, Rowena~B. Lohman, Mark
+  Simons, Paul Siqueira, Anup Das, Nilesh~M. Desai, Raj Kumar, Deepak Putrevu,
+  Rashmi Sharma, and CV~Shrikant.
+\newblock The {NASA-ISRO} {SAR} mission: A summary.
+\newblock \emph{IEEE Geoscience and Remote Sensing Magazine}, 13\penalty0
+  (2):\penalty0 8--34, 2025.
+\newblock \doi{10.1109/mgrs.2025.3578258}.
+
 \bibitem[Rowland et~al.(2016)Rowland, Shelef, Pope, Muss, Gangodagamage,
   Brumby, and Wilson]{rowland2016scream}
 Joel~C. Rowland, Eitan Shelef, Paul~A. Pope, Jordan Muss, Chandana
@@ -501,6 +565,33 @@ T.~Takagi, T.~Oguchi, J.~Matsumoto, M.J. Grossman, M.H. Sarker, and M.A. Matin.
   Bangladesh}, since 1967: {GIS} and remote sensing analyses.
 \newblock \emph{Geomorphology}, 85\penalty0 (3-4):\penalty0 294--305, 2007.
 \newblock \doi{10.1016/j.geomorph.2006.03.028}.
+
+\bibitem[Torres et~al.(2012)Torres, Snoeij, Geudtner, Bibby, Davidson, Attema,
+  Potin, Rommen, Floury, Brown, Traver, Deghaye, Duesmann, Rosich, Miranda,
+  Bruno, L'Abbate, Croci, Pietropaolo, Huchler, and
+  Rostan]{torres2012sentinel1}
+Ramon Torres, Paul Snoeij, Dirk Geudtner, David Bibby, Malcolm Davidson, Evert
+  Attema, Pierre Potin, Bj{\"o}rn Rommen, Nicolas Floury, Mike Brown,
+  Ignacio~Navas Traver, Patrick Deghaye, Berthyl Duesmann, Betlem Rosich, Nuno
+  Miranda, Claudio Bruno, Michelangelo L'Abbate, Renato Croci, Andrea
+  Pietropaolo, Markus Huchler, and Friedhelm Rostan.
+\newblock {GMES} {Sentinel-1} mission.
+\newblock \emph{Remote Sensing of Environment}, 120:\penalty0 9--24, 2012.
+\newblock \doi{10.1016/j.rse.2011.05.028}.
+
+\bibitem[Wagner et~al.(2026)Wagner, Bauer-Marschallinger, Roth, Raiger-Stachl,
+  Reimer, McCormick, Matgen, Chini, Li, Martinis, Wieland, Kraft, Festa,
+  Hassaan, Tupas, Zhao, Seewald, Riffler, Molini, Kidd, Briese, and
+  Salamon]{wagner2026gfm}
+Wolfgang Wagner, Bernhard Bauer-Marschallinger, Florian Roth, Tobias
+  Raiger-Stachl, Christoph Reimer, Niall McCormick, Patrick Matgen, Marco
+  Chini, Yu~Li, Sandro Martinis, Marc Wieland, Franziska Kraft, Davide Festa,
+  Muhammed Hassaan, Mark~Edwin Tupas, Jie Zhao, Michaela Seewald, Michael
+  Riffler, Luca Molini, Richard Kidd, Christian Briese, and Peter Salamon.
+\newblock The fully-automatic {Sentinel-1} {Global Flood Monitoring} service:
+  Scientific challenges and future directions.
+\newblock \emph{Remote Sensing of Environment}, 333:\penalty0 115108, 2026.
+\newblock \doi{10.1016/j.rse.2025.115108}.
 
 \bibitem[Williams(1978)]{williams1978bankfull}
 Garnett~P. Williams.
