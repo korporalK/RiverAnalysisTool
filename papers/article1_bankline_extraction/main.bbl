@@ -1,4 +1,4 @@
-\begin{thebibliography}{31}
+\begin{thebibliography}{54}
 \providecommand{\natexlab}[1]{#1}
 \providecommand{\url}[1]{\texttt{#1}}
 \expandafter\ifx\csname urlstyle\endcsname\relax
@@ -11,6 +11,14 @@ George~H. Allen and Tamlin~M. Pavelsky.
 \newblock \emph{Science}, 361\penalty0 (6402):\penalty0 585--588, 2018.
 \newblock \doi{10.1126/science.aat0636}.
 
+\bibitem[{Alluvium Consulting Australia}(2024)]{alluvium2024murray}
+{Alluvium Consulting Australia}.
+\newblock River {Murray} 2022--23 flood review: Final report.
+\newblock Technical report, Murray--Darling Basin Authority, Canberra, ACT,
+  Australia, 2024.
+\newblock URL
+  \url{https://www.mdba.gov.au/publications-and-data/publications/river-murray-2022-23-flood-review-report}.
+
 \bibitem[Altenau et~al.(2021)Altenau, Pavelsky, Durand, Yang, Frasson, and
   Bendezu]{altenau2021sword}
 Elizabeth~H. Altenau, Tamlin~M. Pavelsky, Michael~T. Durand, Xiao Yang, Renato
@@ -21,6 +29,12 @@ Elizabeth~H. Altenau, Tamlin~M. Pavelsky, Michael~T. Durand, Xiao Yang, Renato
   e2021WR030054, 2021.
 \newblock \doi{10.1029/2021wr030054}.
 
+\bibitem[Blum(1967)]{blum1967medialaxis}
+Harry Blum.
+\newblock A transformation for extracting new descriptors of shape.
+\newblock In Weiant Wathen-Dunn, editor, \emph{Models for the Perception of
+  Speech and Visual Form}, pages 362--380. MIT Press, Cambridge, MA, 1967.
+
 \bibitem[Boothroyd et~al.(2021)Boothroyd, Williams, Hoey, Barrett, and
   Prasojo]{boothroyd2021gee}
 Richard~J. Boothroyd, Richard~D. Williams, Trevor~B. Hoey, Brian Barrett, and
@@ -30,6 +44,26 @@ Richard~J. Boothroyd, Richard~D. Williams, Trevor~B. Hoey, Brian Barrett, and
 \newblock \emph{WIREs Water}, 8\penalty0 (1):\penalty0 e21496, 2021.
 \newblock \doi{10.1002/wat2.1496}.
 
+\bibitem[Brown et~al.(2022)Brown, Brumby, Guzder-Williams, Birch, Hyde,
+  Mazzariello, Czerwinski, Pasquarella, Haertel, Ilyushchenko, Schwehr, Weisse,
+  Stolle, Hanson, Guinan, Moore, and Tait]{brown2022dynamicworld}
+Christopher~F. Brown, Steven~P. Brumby, Brookie Guzder-Williams, Tanya Birch,
+  Samantha~Brooks Hyde, Joseph Mazzariello, Wanda Czerwinski, Valerie~J.
+  Pasquarella, Robert Haertel, Simon Ilyushchenko, Kurt Schwehr, Mikaela
+  Weisse, Fred Stolle, Craig Hanson, Oliver Guinan, Rebecca Moore, and
+  Alexander~M. Tait.
+\newblock {Dynamic World}, near real-time global 10 m land use land cover
+  mapping.
+\newblock \emph{Scientific Data}, 9\penalty0 (1):\penalty0 251, 2022.
+\newblock \doi{10.1038/s41597-022-01307-4}.
+
+\bibitem[Chaikin(1974)]{chaikin1974curves}
+George~M. Chaikin.
+\newblock An algorithm for high-speed curve generation.
+\newblock \emph{Computer Graphics and Image Processing}, 3\penalty0
+  (4):\penalty0 346--349, 1974.
+\newblock \doi{10.1016/0146-664x(74)90028-8}.
+
 \bibitem[Claverie et~al.(2018)Claverie, Ju, Masek, Dungan, Vermote, Roger,
   Skakun, and Justice]{claverie2018hls}
 Martin Claverie, Junchang Ju, Jeffrey~G. Masek, Jennifer~L. Dungan, Eric~F.
@@ -37,6 +71,39 @@ Martin Claverie, Junchang Ju, Jeffrey~G. Masek, Jennifer~L. Dungan, Eric~F.
 \newblock The {Harmonized Landsat and Sentinel-2} surface reflectance data set.
 \newblock \emph{Remote Sensing of Environment}, 219:\penalty0 145--161, 2018.
 \newblock \doi{10.1016/j.rse.2018.09.002}.
+
+\bibitem[Crawford et~al.(2023)Crawford, Roy, Arab, Barnes, Vermote, Hulley,
+  Gerace, Choate, Engebretson, Micijevic, Schmidt, Anderson, Anderson,
+  Bouchard, Cook, Dittmeier, Howard, Jenkerson, Kim, Kleyians, Maiersperger,
+  Mueller, Neigh, Owen, Page, Pahlevan, Rengarajan, Roger, Sayler, Scaramuzza,
+  Skakun, Yan, Zhang, Zhu, and Zahn]{crawford2023landsatc2}
+Christopher~J. Crawford, David~P. Roy, Saeed Arab, Christopher Barnes, Eric
+  Vermote, Glynn Hulley, Aaron Gerace, Mike Choate, Christopher Engebretson,
+  Esad Micijevic, Gail Schmidt, Cody Anderson, Martha Anderson, Michelle
+  Bouchard, Bruce Cook, Ray Dittmeier, Danny Howard, Calli Jenkerson, Minsu
+  Kim, Tania Kleyians, Thomas Maiersperger, Chase Mueller, Christopher Neigh,
+  Linda Owen, Benjamin Page, Nima Pahlevan, Rajagopalan Rengarajan, Jean-Claude
+  Roger, Kristi Sayler, Pat Scaramuzza, Sergii Skakun, Lin Yan, Hankui~K.
+  Zhang, Zhe Zhu, and Steve Zahn.
+\newblock The 50-year {Landsat} collection 2 archive.
+\newblock \emph{Science of Remote Sensing}, 8:\penalty0 100103, 2023.
+\newblock \doi{10.1016/j.srs.2023.100103}.
+
+\bibitem[Dijkstra(1959)]{dijkstra1959graphs}
+E.~W. Dijkstra.
+\newblock A note on two problems in connexion with graphs.
+\newblock \emph{Numerische Mathematik}, 1\penalty0 (1):\penalty0 269--271,
+  1959.
+\newblock \doi{10.1007/bf01386390}.
+
+\bibitem[Donchyts et~al.(2016)Donchyts, Baart, Winsemius, Gorelick, Kwadijk,
+  and van~de Giesen]{donchyts2016aquamonitor}
+Gennadii Donchyts, Fedor Baart, Hessel Winsemius, Noel Gorelick, Jaap Kwadijk,
+  and Nick van~de Giesen.
+\newblock Earth's surface water change over the past 30 years.
+\newblock \emph{Nature Climate Change}, 6\penalty0 (9):\penalty0 810--813,
+  2016.
+\newblock \doi{10.1038/nclimate3111}.
 
 \bibitem[Donovan et~al.(2019)Donovan, Belmont, Notebaert, Coombs, Larson, and
   Souffront]{donovan2019uncertainty}
@@ -47,16 +114,37 @@ Mitchell Donovan, Patrick Belmont, Bastiaan Notebaert, Tyrel Coombs, Phillip
 \newblock \emph{Earth-Science Reviews}, 193:\penalty0 220--236, 2019.
 \newblock \doi{10.1016/j.earscirev.2019.04.009}.
 
+\bibitem[Douglas and Peucker(1973)]{douglas1973dp}
+David~H. Douglas and Thomas~K. Peucker.
+\newblock Algorithms for the reduction of the number of points required to
+  represent a digitized line or its caricature.
+\newblock \emph{Cartographica: The International Journal for Geographic
+  Information and Geovisualization}, 10\penalty0 (2):\penalty0 112--122, 1973.
+\newblock \doi{10.3138/fm57-6770-u75u-7727}.
+
 \bibitem[Drusch et~al.(2012)Drusch, Del~Bello, Carlier, Colin, Fernandez,
   Gascon, Hoersch, Isola, Laberinti, Martimort, Meygret, Spoto, Sy, Marchese,
   and Bargellini]{drusch2012sentinel2}
 M.~Drusch, U.~Del~Bello, S.~Carlier, O.~Colin, V.~Fernandez, F.~Gascon,
   B.~Hoersch, C.~Isola, P.~Laberinti, P.~Martimort, A.~Meygret, F.~Spoto,
   O.~Sy, F.~Marchese, and P.~Bargellini.
-\newblock {{Sentinel}-2}: {ESA}'s optical high-resolution mission for {GMES}
+\newblock {Sentinel-2}: {ESA}'s optical high-resolution mission for {GMES}
   operational services.
 \newblock \emph{Remote Sensing of Environment}, 120:\penalty0 25--36, 2012.
 \newblock \doi{10.1016/j.rse.2011.11.026}.
+
+\bibitem[{European Space Agency}(2020)]{copernicusdem2020}
+{European Space Agency}.
+\newblock Copernicus digital elevation model ({COP-DEM} {GLO-30}), 2020.
+
+\bibitem[{European Space Agency}(2022)]{esa2022pb0400}
+{European Space Agency}.
+\newblock {Sentinel-2} processing baseline 04.00 ({BOA\_ADD\_OFFSET}
+  radiometric shift, effective 25 january 2022).
+\newblock Copernicus SentiWiki, Sentinel-2 Processing Documentation, 2022.
+\newblock URL \url{https://sentiwiki.copernicus.eu/web/s2-processing}.
+\newblock Documents the band-dependent BOA\_ADD\_OFFSET ($-1000$ DN) applied to
+  Level-2A reflectance products.
 
 \bibitem[Feyisa et~al.(2014)Feyisa, Meilby, Fensholt, and
   Proud]{feyisa2014awei}
@@ -66,6 +154,34 @@ Gudina~L. Feyisa, Henrik Meilby, Rasmus Fensholt, and Simon~R. Proud.
 \newblock \emph{Remote Sensing of Environment}, 140:\penalty0 23--35, 2014.
 \newblock \doi{10.1016/j.rse.2013.08.029}.
 
+\bibitem[Fu et~al.(2024)Fu, Pavelsky, Cr{\'e}taux, Morrow, Farrar, Vaze,
+  Seng{\`e}nes, Vinogradova-Shiffer, Sylvestre-Baron, Picot, and
+  Dibarboure]{fu2024swot}
+Lee-Lueng Fu, Tamlin Pavelsky, Jean-Fran{\c{c}}ois Cr{\'e}taux, Rosemary
+  Morrow, J.~Thomas Farrar, Parag Vaze, Pierre Seng{\`e}nes, Nadya
+  Vinogradova-Shiffer, Annick Sylvestre-Baron, Nicolas Picot, and G{\'e}rald
+  Dibarboure.
+\newblock The {Surface Water and Ocean Topography} mission: A breakthrough in
+  radar remote sensing of the ocean and land surface water.
+\newblock \emph{Geophysical Research Letters}, 51\penalty0 (4):\penalty0
+  e2023GL107652, 2024.
+\newblock \doi{10.1029/2023gl107652}.
+
+\bibitem[Ganie and Khan(2026)]{ganie2026brahmaputra}
+Aadil~Hamid Ganie and Raihan~Ahmad Khan.
+\newblock Stage sampling, planform morphodynamics, and limits of optical
+  forecasting on the {Brahmaputra--Yarlung--Jamuna} (1996--2025).
+\newblock Companion manuscript (preprint in preparation), 2026.
+
+\bibitem[Gearon et~al.(2026)Gearon, Altenau, Pavelsky, Durand, Collot~d'Escury,
+  Yang, Malaterre, Frasson, and Bendezu]{sword_zenodo}
+James~H. Gearon, Elizabeth~H. Altenau, Tamlin~M. Pavelsky, Michael~T. Durand,
+  Niek Collot~d'Escury, Xiao Yang, Pierre-Olivier Malaterre, Renato P. d.~M.
+  Frasson, and Liam Bendezu.
+\newblock {SWOT} river database ({SWORD}), 2026.
+\newblock Version v17c DOI; concept DOI 10.5281/zenodo.3898569 resolves to
+  latest release.
+
 \bibitem[Hawker et~al.(2022)Hawker, Uhe, Paulo, Sosa, Savage, Sampson, and
   Neal]{hawker2022fabdem}
 Laurence Hawker, Peter Uhe, Luntadila Paulo, Jeison Sosa, James Savage,
@@ -74,6 +190,22 @@ Laurence Hawker, Peter Uhe, Luntadila Paulo, Jeison Sosa, James Savage,
 \newblock \emph{Environmental Research Letters}, 17\penalty0 (2):\penalty0
   024016, 2022.
 \newblock \doi{10.1088/1748-9326/ac4d4f}.
+
+\bibitem[Isikdogan et~al.(2017)Isikdogan, Bovik, and
+  Passalacqua]{isikdogan2017deepwatermap}
+Furkan Isikdogan, Alan~C. Bovik, and Paola Passalacqua.
+\newblock Surface water mapping by deep learning.
+\newblock \emph{IEEE Journal of Selected Topics in Applied Earth Observations
+  and Remote Sensing}, 10\penalty0 (11):\penalty0 4909--4918, 2017.
+\newblock \doi{10.1109/jstars.2017.2735443}.
+
+\bibitem[Isikdogan et~al.(2020)Isikdogan, Bovik, and
+  Passalacqua]{isikdogan2020deepwatermap2}
+Furkan Isikdogan, Alan~C. Bovik, and Paola Passalacqua.
+\newblock Seeing through the clouds with {DeepWaterMap}.
+\newblock \emph{IEEE Geoscience and Remote Sensing Letters}, 17\penalty0
+  (10):\penalty0 1662--1666, 2020.
+\newblock \doi{10.1109/lgrs.2019.2953261}.
 
 \bibitem[Langhorst and Pavelsky(2023)]{langhorst2023erosion}
 Theodore Langhorst and Tamlin Pavelsky.
@@ -88,6 +220,20 @@ Luna~B. Leopold, M.~Gordon Wolman, and John~P. Miller.
 \newblock \emph{Fluvial Processes in Geomorphology}.
 \newblock W. H. Freeman, San Francisco, CA, 1964.
 \newblock Dover reprint ISBN 0-486-68588-8.
+
+\bibitem[Leopold and Maddock(1953)]{leopold1953ahg}
+Luna~Bergere Leopold and Thomas Maddock.
+\newblock The hydraulic geometry of stream channels and some physiographic
+  implications.
+\newblock Professional Paper 252, U.S. Geological Survey, 1953.
+
+\bibitem[Luo et~al.(2021)Luo, Tong, and Hu]{luo2021watnet}
+Xin Luo, Xiaohua Tong, and Zhongwen Hu.
+\newblock An applicable and automatic method for earth surface water mapping
+  based on multispectral images.
+\newblock \emph{International Journal of Applied Earth Observation and
+  Geoinformation}, 103:\penalty0 102472, 2021.
+\newblock \doi{10.1016/j.jag.2021.102472}.
 
 \bibitem[McFeeters(1996)]{mcfeeters1996ndwi}
 S.~K. McFeeters.
@@ -132,12 +278,32 @@ A.~D. Nobre, L.~A. Cuartas, M.~Hodnett, and C.~D. Renn{\'o}.
   2011.
 \newblock \doi{10.1016/j.jhydrol.2011.03.051}.
 
+\bibitem[Olofsson et~al.(2014)Olofsson, Foody, Herold, Stehman, Woodcock, and
+  Wulder]{olofsson2014goodpractices}
+Pontus Olofsson, Giles~M. Foody, Martin Herold, Stephen~V. Stehman, Curtis~E.
+  Woodcock, and Michael~A. Wulder.
+\newblock Good practices for estimating area and assessing accuracy of land
+  change.
+\newblock \emph{Remote Sensing of Environment}, 148:\penalty0 42--57, 2014.
+\newblock \doi{10.1016/j.rse.2014.02.015}.
+
 \bibitem[Otsu(1979)]{otsu1979threshold}
 Nobuyuki Otsu.
 \newblock A threshold selection method from gray-level histograms.
 \newblock \emph{IEEE Transactions on Systems, Man, and Cybernetics}, 9\penalty0
   (1):\penalty0 62--66, 1979.
 \newblock \doi{10.1109/tsmc.1979.4310076}.
+
+\bibitem[Pardo-Pascual et~al.(2018)Pardo-Pascual, S{\'a}nchez-Garc{\'i}a,
+  Almonacid-Caballer, Palomar-V{\'a}zquez, Priego de~los Santos,
+  Fern{\'a}ndez-Sarr{\'i}a, and Balaguer-Beser]{pardopascual2018shorelines}
+Josep Pardo-Pascual, Elena S{\'a}nchez-Garc{\'i}a, Jaime Almonacid-Caballer,
+  Jes{\'u}s Palomar-V{\'a}zquez, Enrique Priego de~los Santos, Alfonso
+  Fern{\'a}ndez-Sarr{\'i}a, and {\'A}ngel Balaguer-Beser.
+\newblock Assessing the accuracy of automatically extracted shorelines on
+  microtidal beaches from {Landsat} 7, {Landsat} 8 and {Sentinel-2} imagery.
+\newblock \emph{Remote Sensing}, 10\penalty0 (2):\penalty0 326, 2018.
+\newblock \doi{10.3390/rs10020326}.
 
 \bibitem[Pavelsky and Smith(2008)]{pavelsky2008rivwidth}
 Tamlin~M. Pavelsky and Laurence~C. Smith.
@@ -164,6 +330,13 @@ Camilo~Daleles Renn{\'o}, Antonio~Donato Nobre, Luz~Adriana Cuartas,
 \newblock \emph{Remote Sensing of Environment}, 112\penalty0 (9):\penalty0
   3469--3481, 2008.
 \newblock \doi{10.1016/j.rse.2008.03.018}.
+
+\bibitem[Ritter and Mu{\~n}oz-Carpena(2013)]{ritter2013nse}
+Axel Ritter and Rafael Mu{\~n}oz-Carpena.
+\newblock Performance evaluation of hydrological models: Statistical
+  significance for reducing subjectivity in goodness-of-fit assessments.
+\newblock \emph{Journal of Hydrology}, 480:\penalty0 33--45, 2013.
+\newblock \doi{10.1016/j.jhydrol.2012.12.004}.
 
 \bibitem[Rowland et~al.(2016)Rowland, Shelef, Pope, Muss, Gangodagamage,
   Brumby, and Wilson]{rowland2016scream}
@@ -201,10 +374,40 @@ Jon Schwenk, Anastasia Piliouras, and Joel~C. Rowland.
   2020.
 \newblock \doi{10.5194/esurf-8-87-2020}.
 
+\bibitem[Toreti et~al.(2022)Toreti, Bavera, Acosta~Navarro, Cammalleri,
+  De~Jager, Di~Ciollo, Hrast~Essenfelder, Maetens, Magni, Masante, Mazzeschi,
+  Niemeyer, and Spinoni]{toreti2022drought}
+Andrea Toreti, Davide Bavera, Juan Acosta~Navarro, Carmelo Cammalleri, Alfred
+  De~Jager, Chiara Di~Ciollo, Arthur Hrast~Essenfelder, Willem Maetens, Diego
+  Magni, Dario Masante, Marco Mazzeschi, Stefan Niemeyer, and Jonathan Spinoni.
+\newblock Drought in {Europe} --- {August} 2022.
+\newblock Technical Report EUR 31192 EN, Joint Research Centre, European
+  Commission, 2022.
+
+\bibitem[Tucker(1979)]{tucker1979ndvi}
+Compton~J. Tucker.
+\newblock Red and photographic infrared linear combinations for monitoring
+  vegetation.
+\newblock \emph{Remote Sensing of Environment}, 8\penalty0 (2):\penalty0
+  127--150, 1979.
+\newblock \doi{10.1016/0034-4257(79)90013-0}.
+
 \bibitem[Turnipseed and Sauer(2010)]{turnipseed2010usgs}
 D.~Phil Turnipseed and Vernon~B. Sauer.
 \newblock Discharge measurements at gaging stations.
 \newblock Techniques and Methods 3-A8, U.S. Geological Survey, 2010.
+
+\bibitem[Vos et~al.(2023)Vos, Splinter, Palomar-V{\'a}zquez, Pardo-Pascual,
+  Almonacid-Caballer, Cabezas-Rabad{\'a}n, Kras, Luijendijk, Calkoen, Almeida,
+  Pais, Klein, Mao, Harris, Castelle, Buscombe, and Vitousek]{vos2023benchmark}
+K.~Vos, K.~D. Splinter, J.~Palomar-V{\'a}zquez, J.~E. Pardo-Pascual,
+  J.~Almonacid-Caballer, C.~Cabezas-Rabad{\'a}n, E.~C. Kras, A.~P. Luijendijk,
+  F.~Calkoen, L.~P. Almeida, D.~Pais, A.~H.~F. Klein, Y.~Mao, D.~Harris,
+  B.~Castelle, D.~Buscombe, and S.~Vitousek.
+\newblock Benchmarking satellite-derived shoreline mapping algorithms.
+\newblock \emph{Communications Earth \& Environment}, 4\penalty0 (1):\penalty0
+  345, 2023.
+\newblock \doi{10.1038/s43247-023-01001-2}.
 
 \bibitem[Vos et~al.(2019)Vos, Splinter, Harley, Simmons, and
   Turner]{vos2019coastsat}
@@ -268,7 +471,7 @@ Dai Yamazaki, Daiki Ikeshima, Jeison Sosa, Paul~D. Bates, George~H. Allen, and
 \bibitem[Yang et~al.(2020)Yang, Pavelsky, Allen, and
   Donchyts]{yang2020rivwidthcloud}
 Xiao Yang, Tamlin~M. Pavelsky, George~H. Allen, and Gennadii Donchyts.
-\newblock {{RivWidth}Cloud}: An automated {Google Earth Engine} algorithm for
+\newblock {RivWidthCloud}: An automated {Google Earth Engine} algorithm for
   river width extraction from remotely sensed imagery.
 \newblock \emph{IEEE Geoscience and Remote Sensing Letters}, 17\penalty0
   (2):\penalty0 217--221, 2020.

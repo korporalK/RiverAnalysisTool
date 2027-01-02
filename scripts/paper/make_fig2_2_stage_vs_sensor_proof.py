@@ -311,11 +311,18 @@ def build_figure(n2_dir: Optional[Path], v3_dir: Path, out_stem: Path) -> None:
         "Intra-Seasonal Stage Sampling vs. Sensor Resolution — R4 Jamuna Sub-Reach (77.2 km)",
         fontsize=8.8, fontweight="bold", y=0.968,
     )
+    poly_note = (
+        "Δ1 (c): newly wetted = red, persistent = light blue, newly dry = blue; "
+        "Δ2 (e): paired winter 2023 Sentinel-2 minus Landsat-8 difference."
+        if (has_n2 and g23_delta is not None)
+        else "Δ1 (c): newly wetted = red, persistent = light blue, newly dry = blue; "
+             "archival dry-season polygon shown in (e) with Δ2 summary."
+    )
     fig.text(
         0.5, 0.015,
         "*2017 L8 samples Nov 2017 post-flood recession (Tile N blended with Feb 21, 2018 pass).   "
-        "†Winter check (2023-01-15 to 2023-02-15): L8 Jan 25 vs. S2 Feb 05 (+4.95%, IoU 0.901, Dice 0.948).\n"
-        "Δ1 (c): newly wetted = red, persistent = light blue, newly dry = blue (v3 archive polygons shown when paired n2 GPKGs are not supplied via --n2-dir).",
+        "†Winter check (15 Jan–15 Feb 2023): L8 Jan 25 vs. S2 Feb 05 (+4.95%, IoU 0.901, Dice 0.948).\n"
+        f"{poly_note}",
         ha="center", va="bottom", fontsize=6.0, color=fs.COLORS["text_muted"],
     )
 

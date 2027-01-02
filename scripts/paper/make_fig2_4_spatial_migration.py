@@ -139,13 +139,20 @@ def _load_pois(analysis_dir: Path, order: list[tuple[str, str]]) -> tuple[pd.Dat
     if basin_csv.exists() and basin_csv.stat().st_size > 20_000_000:
         hdr = set(pd.read_csv(basin_csv, nrows=0).columns)
         if {"Parent_Reach_ID", "Evidence_Level", "Station_km"}.issubset(hdr):
-            df = pd.read_csv(basin_csv, usecols=["Parent_Reach_ID", "Evidence_Level", "Station_km"])
+            cols = ["Parent_Reach_ID", "Evidence_Level", "Station_km"]
+            if "POI_Category" in hdr:
+                cols.append("POI_Category")
+            df = pd.read_csv(basin_csv, usecols=cols)
             return df, analysis_dir.name
     frames = []
     for rid, _ in order:
         p = analysis_dir / rid / "anomalies" / "Summary_Stats_POIs_And_Anomalies.csv"
         if p.exists() and p.stat().st_size > 0:
-            d = pd.read_csv(p, usecols=["Evidence_Level", "Station_km"])
+            hdr = set(pd.read_csv(p, nrows=0).columns)
+            cols = ["Evidence_Level", "Station_km"]
+            if "POI_Category" in hdr:
+                cols.append("POI_Category")
+            d = pd.read_csv(p, usecols=cols)
             d["Parent_Reach_ID"] = rid
             frames.append(d)
     if not frames:
@@ -164,8 +171,21 @@ def build_figure(analysis_dir: Path, merged_gpkg: Path, out_stem: Path) -> None:
     ]
 
     pois, src_tag = _load_pois(analysis_dir, order)
-    fdr = pois[pois["Evidence_Level"] == "TESTED_FDR"].copy()
-    print(f"Fig 2.4 POI source: {src_tag} | TESTED_FDR n={len(fdr):,}")
+    fdr_all = pois[pois["Evidence_Level"] == "TESTED_FDR"].copy()
+    if "POI_Category" in fdr_all.columns:
+        is_pettitt = fdr_all["POI_Category"].fillna("").str.contains(
+            "Pettitt|Structural Break", case=False, regex=True
+        )
+        fdr = fdr_all[~is_pettitt].copy()
+        n_excl = int(is_pettitt.sum())
+    else:
+        fdr = fdr_all
+        n_excl = 0
+    counts_by_reach = {rid: int((fdr["Parent_Reach_ID"] == rid).sum()) for rid, _ in order}
+    print(
+        f"Fig 2.4 POI source: {src_tag} | TESTED_FDR all={len(fdr_all):,} "
+        f"| excluded_pettitt={n_excl} | plotted={len(fdr):,} | {counts_by_reach}"
+    )
 
     def _gpkg_for(rid: str) -> Path:
         clipped = analysis_dir / rid / f"{rid}_clipped.gpkg"
@@ -267,7 +287,7 @@ def build_figure(analysis_dir: Path, merged_gpkg: Path, out_stem: Path) -> None:
     ax_d.tick_params(labelsize=6.3)
     ax_d.legend(loc="upper center", bbox_to_anchor=(0.50, 0.99), ncol=4, fontsize=6.0, frameon=True, columnspacing=0.85, handlelength=1.25, borderpad=0.22)
     ax_d.set_title(
-        f"(d) Longitudinal Density of FDR Candidates (n = {len(fdr):,}; Bartlett N_eff = 18–55 on R3/R4)",
+        f"(d) Longitudinal Density of FDR Candidates (n = {len(fdr):,}; Bartlett $N_{{\\mathrm{{eff}}}}$ = 18–55 on R3/R4)",
         fontsize=7.5, pad=5,
     )
 
