@@ -9,10 +9,12 @@ type: software
 authors:
   - family-names: Ganie
     given-names: Aadil Hamid
+    affiliation: "Independent Researcher"
     email: aadilhamid3079@gmail.com
     orcid: "https://orcid.org/0009-0008-2515-4811"
   - family-names: Khan
     given-names: Raihan Ahmad
+    affiliation: "Independent Researcher"
     email: raihanahmadkhan@gmail.com
     orcid: "https://orcid.org/0009-0008-2060-6559"
 repository-code: "https://github.com/korporalK/RiverAnalysisTool"
@@ -45,10 +47,12 @@ references:
     authors:
       - family-names: Ganie
         given-names: Aadil Hamid
+        affiliation: "Independent Researcher"
         email: aadilhamid3079@gmail.com
         orcid: "https://orcid.org/0009-0008-2515-4811"
       - family-names: Khan
         given-names: Raihan Ahmad
+        affiliation: "Independent Researcher"
         email: raihanahmadkhan@gmail.com
         orcid: "https://orcid.org/0009-0008-2060-6559"
     repository-code: "https://github.com/korporalK/RiverAnalysisTool"

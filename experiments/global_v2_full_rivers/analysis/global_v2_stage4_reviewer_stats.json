@@ -660,7 +660,18 @@
         "v1_island_area_km2": 1012.142,
         "v1_island_min_ha": 0.0,
         "v1_island_med_ha": 0.43,
-        "v2_status": "running"
+        "v2_status": "ok",
+        "v2_res_m": 20.0,
+        "v2_wall_s": 24285.13,
+        "v2_wall_min": 404.8,
+        "speedup_x": 1.09,
+        "v2_peak_rss_gb": 8.36,
+        "v2_islands_n": 13,
+        "v2_island_area_km2": null,
+        "v2_island_area_pct_of_v1": null,
+        "v2_island_min_ha": null,
+        "v2_island_med_ha": null,
+        "v2_island_area_note": "Updated from global_v2_summary.csv; island polygon areas require local global_v2 GPKGs."
       },
       {
         "river_id": "nile",
@@ -676,7 +687,18 @@
         "v1_island_area_km2": 270.189,
         "v1_island_min_ha": 0.0,
         "v1_island_med_ha": 3.59,
-        "v2_status": "pending"
+        "v2_status": "ok",
+        "v2_res_m": 20.0,
+        "v2_wall_s": 19335.9,
+        "v2_wall_min": 322.3,
+        "speedup_x": 0.44,
+        "v2_peak_rss_gb": 5.95,
+        "v2_islands_n": 42,
+        "v2_island_area_km2": null,
+        "v2_island_area_pct_of_v1": null,
+        "v2_island_min_ha": null,
+        "v2_island_med_ha": null,
+        "v2_island_area_note": "Updated from global_v2_summary.csv; island polygon areas require local global_v2 GPKGs."
       },
       {
         "river_id": "amazon",
@@ -692,7 +714,18 @@
         "v1_island_area_km2": 8732.257,
         "v1_island_min_ha": 0.0,
         "v1_island_med_ha": 0.53,
-        "v2_status": "pending"
+        "v2_status": "ok",
+        "v2_res_m": 20.0,
+        "v2_wall_s": 30576.08,
+        "v2_wall_min": 509.6,
+        "speedup_x": 1.64,
+        "v2_peak_rss_gb": 16.48,
+        "v2_islands_n": 42,
+        "v2_island_area_km2": null,
+        "v2_island_area_pct_of_v1": null,
+        "v2_island_min_ha": null,
+        "v2_island_med_ha": null,
+        "v2_island_area_note": "Updated from global_v2_summary.csv; island polygon areas require local global_v2 GPKGs."
       }
     ]
   },

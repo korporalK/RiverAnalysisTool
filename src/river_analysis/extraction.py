@@ -5,7 +5,7 @@ river_analysis.extraction
 
 Tool 1.1: Pure-Python (ZERO ArcPy) River Bankline, Polygon & Centerline
 Extraction Engine. Supports three Sentinel-2 + Landsat acquisition modes
-(`"nogee_stac"`, `"m2m_download"`, and `"local_tiles"`), runs the full 9-Step
+(`"nogee_stac"`, `"m2m_download"`, and `"local_tiles"`), runs the full 10-step
 Polygon-First Whole-Corridor Engine, and writes clean vector outputs to
 `.gpkg` or `.gdb` via `river_analysis.io`.
 """

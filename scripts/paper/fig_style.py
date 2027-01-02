@@ -103,6 +103,121 @@ COLORS = {
     "text_muted": "#555555",         # Secondary annotations
 }
 
+# ---------------------------------------------------------------------------
+# 2b. LOCKED Master Symbology Namespace (Single Grammar Across Both Articles)
+# ---------------------------------------------------------------------------
+# Channel geometry
+WATER_ACTIVE: str = "#56B4E9"       # Okabe-Ito sky blue (active wetted channel)
+WATER_ACTIVE_EDGE: str = "#2B83BA"  # Crisp shoreline border for active water
+WATER_PERSISTENT: str = "#A6D4EE"   # Soft sky blue (multi-epoch persistent water)
+ISLAND_CHAR: str = "#E6D5A8"        # Warm alluvial sand (preserved island / char)
+ISLAND_CHAR_EDGE: str = "#8C7335"   # Warm tan island border
+LEFT_BANK: str = "#004E89"          # Deep navy (left bank, facing downstream)
+RIGHT_BANK: str = "#D95F02"         # Burnt orange (right bank, facing downstream)
+CENTERLINE: str = "#111111"         # Crisp black dashed medial centerline
+HAND_BARRIER: str = "#64748B"       # Neutral slate rock wall (hatch '///')
+NODATA_VOID: str = "#D1D5DB"        # Light grey missing data (hatch 'xxx')
+
+# Processing delta grammar (Delta k -> k+1)
+DELTA_KEPT: str = "#CBD5E1"         # Muted neutral context wash
+DELTA_REMOVED: str = "#C81D25"      # High-contrast crimson (dotted dark border)
+DELTA_REMOVED_EDGE: str = "#7A0C12" # Dark crimson dotted outline
+DELTA_ADDED: str = "#009E73"        # Colorblind-safe emerald (solid dark border)
+DELTA_ADDED_EDGE: str = "#005F45"   # Dark emerald solid outline
+HLS_INFILL: str = "#7B2CBF"         # Deep violet (reserved for cross-sensor infill)
+TILE_SEAM: str = "#EAB308"          # High-visibility yellow-gold dashed seam
+DEFECT_CHORD: str = "#9D0208"       # Alarm maroon (thick dashed w/ halo)
+
+# Geomorphic multi-year land budget (Article 2)
+EROSION: str = "#B2182B"            # Newly wetted / land -> water / +stage
+ACCRETION: str = "#2166AC"          # Newly dry / water -> land / -stage
+
+# Reference data, configurations, sensors & forecast models
+ADCP: str = "#111111"               # Observed / USGS ADCP field reference
+SWORD: str = "#2A9D8F"              # SWORD v17c external reference
+CONFIG_BW: str = "#6B7280"          # Broad-window 20 m baseline (slate grey)
+CONFIG_BR: str = "#005F73"          # Baseflow-refined 10/20 m (deep petrol teal)
+LANDSAT: str = "#7F4F24"            # Landsat 30 m era (warm umber)
+SENTINEL2: str = "#386641"          # Sentinel-2 10/20 m era (forest green)
+FORECAST_NULL: str = "#6B7280"      # Empirical null / persistence baseline
+CQR_CORRIDOR: str = "#6C5B7B"       # Slate-plum CQR envelope (distinct from R4)
+CQR_PI68: str = "#D8D1E0"           # 68% CQR prediction interval tint
+CQR_PI95: str = "#EFEBF3"           # 95% CQR prediction interval tint
+
+# River-cartography UI theme accents (flowcharts & conceptual sheets)
+RIVER_CERULEAN_DARK: str = "#0B4F6C"
+RIVER_CERULEAN: str = "#126782"
+RIVER_MIST_BG: str = "#F3F9FC"
+RIVER_RIPPLE: str = "#BFE3F2"
+ALLUVIAL_TINT: str = "#FBF5E4"
+
+MASTER_SYMBOLOGY: Dict[str, str] = {
+    # Core channel geometry
+    "WATER_ACTIVE": WATER_ACTIVE,
+    "WATER_ACTIVE_EDGE": WATER_ACTIVE_EDGE,
+    "WATER_PERSISTENT": WATER_PERSISTENT,
+    "ISLAND_CHAR": ISLAND_CHAR,
+    "ISLAND_CHAR_EDGE": ISLAND_CHAR_EDGE,
+    "LEFT_BANK": LEFT_BANK,
+    "RIGHT_BANK": RIGHT_BANK,
+    "CENTERLINE": CENTERLINE,
+    "HAND_BARRIER": HAND_BARRIER,
+    "NODATA_VOID": NODATA_VOID,
+    # Processing delta grammar
+    "DELTA_KEPT": DELTA_KEPT,
+    "DELTA_REMOVED": DELTA_REMOVED,
+    "DELTA_REMOVED_EDGE": DELTA_REMOVED_EDGE,
+    "DELTA_ADDED": DELTA_ADDED,
+    "DELTA_ADDED_EDGE": DELTA_ADDED_EDGE,
+    "HLS_INFILL": HLS_INFILL,
+    "TILE_SEAM": TILE_SEAM,
+    "DEFECT_CHORD": DEFECT_CHORD,
+    # Geomorphic change grammar
+    "EROSION": EROSION,
+    "ACCRETION": ACCRETION,
+    # Comparisons, sensors & forecasts
+    "ADCP": ADCP,
+    "SWORD": SWORD,
+    "CONFIG_BW": CONFIG_BW,
+    "CONFIG_BR": CONFIG_BR,
+    "LANDSAT": LANDSAT,
+    "SENTINEL2": SENTINEL2,
+    "FORECAST_NULL": FORECAST_NULL,
+    "CQR_CORRIDOR": CQR_CORRIDOR,
+    "CQR_PI68": CQR_PI68,
+    "CQR_PI95": CQR_PI95,
+    # Brahmaputra reaches (Tol palette, strictly reserved for reach identity)
+    "REACH_R1": "#4477AA",
+    "REACH_R2": "#228833",
+    "REACH_R3": "#EE6677",
+    "REACH_R4": "#AA3377",
+}
+
+MASTER_STYLES: Dict[str, Dict[str, object]] = {
+    "WATER_ACTIVE": {"facecolor": WATER_ACTIVE, "edgecolor": WATER_ACTIVE_EDGE, "alpha": 0.80, "lw": 0.7, "ls": "-", "hatch": None},
+    "WATER_PERSISTENT": {"facecolor": WATER_PERSISTENT, "edgecolor": "none", "alpha": 0.75, "lw": 0.0, "ls": "-", "hatch": None},
+    "ISLAND_CHAR": {"facecolor": ISLAND_CHAR, "edgecolor": ISLAND_CHAR_EDGE, "alpha": 1.0, "lw": 0.7, "ls": "-", "hatch": None},
+    "LEFT_BANK": {"color": LEFT_BANK, "lw": 1.4, "ls": "-"},
+    "RIGHT_BANK": {"color": RIGHT_BANK, "lw": 1.4, "ls": "-"},
+    "CENTERLINE": {"color": CENTERLINE, "lw": 0.9, "ls": "--"},
+    "HAND_BARRIER": {"facecolor": HAND_BARRIER, "edgecolor": "#334155", "alpha": 0.85, "lw": 0.6, "ls": "-", "hatch": "///"},
+    "NODATA_VOID": {"facecolor": NODATA_VOID, "edgecolor": "#6B7280", "alpha": 0.90, "lw": 0.6, "ls": "-", "hatch": "xxx"},
+    "DELTA_REMOVED": {"facecolor": DELTA_REMOVED, "edgecolor": DELTA_REMOVED_EDGE, "alpha": 0.85, "lw": 0.85, "ls": ":", "hatch": None},
+    "DELTA_ADDED": {"facecolor": DELTA_ADDED, "edgecolor": DELTA_ADDED_EDGE, "alpha": 0.85, "lw": 0.75, "ls": "-", "hatch": None},
+    "HLS_INFILL": {"facecolor": HLS_INFILL, "edgecolor": "#FFFFFF", "alpha": 0.80, "lw": 0.6, "ls": "-", "hatch": None},
+    "TILE_SEAM": {"color": TILE_SEAM, "lw": 1.2, "ls": "--"},
+    "DEFECT_CHORD": {"color": DEFECT_CHORD, "lw": 1.6, "ls": "--"},
+    "EROSION": {"facecolor": EROSION, "edgecolor": "#6E0F1C", "alpha": 0.85, "lw": 0.6, "ls": "-", "hatch": None},
+    "ACCRETION": {"facecolor": ACCRETION, "edgecolor": "#133E68", "alpha": 0.85, "lw": 0.6, "ls": "-", "hatch": None},
+    "ADCP": {"color": ADCP, "marker": "D", "ls": "none"},
+    "SWORD": {"color": SWORD, "marker": "D", "mfc": "none", "ls": "-"},
+    "CONFIG_BW": {"facecolor": CONFIG_BW, "edgecolor": "#374151", "hatch": None},
+    "CONFIG_BR": {"facecolor": CONFIG_BR, "edgecolor": "#003B47", "hatch": "/"},
+    "LANDSAT": {"facecolor": LANDSAT, "edgecolor": "#4B2E14", "hatch": None},
+    "SENTINEL2": {"facecolor": SENTINEL2, "edgecolor": "#1F3B25", "hatch": "///"},
+    "CQR_CORRIDOR": {"facecolor": CQR_PI95, "edgecolor": CQR_CORRIDOR, "lw": 1.0, "ls": "--"},
+}
+
 # Brahmaputra 4-reach consistent palette (Article 2)
 REACH_COLORS = {
     "R1_Yarlung_Plateau": "#4477AA",     # Tol bright blue (high-altitude plateau)
@@ -877,6 +992,198 @@ FLOWCHART_ICONS: Dict[str, Callable] = {
     "forecast_fan": draw_icon_forecast_fan,
     "anomaly_flag": draw_icon_anomaly_flag,
 }
+
+
+# ---------------------------------------------------------------------------
+# 5b. Fluvial Cartography Backdrop & Flow Helpers (Methodology Sheets)
+# ---------------------------------------------------------------------------
+def draw_river_cartography_bg(
+    ax: plt.Axes,
+    world_w: float,
+    world_h: float,
+    seed_offset: float = 0.0,
+) -> None:
+    """Paint a subtle topographic river-water backdrop with contour ripples."""
+    # Soft multi-band hydrographic wash (lightest in center, cool mist near edges)
+    grad = np.linspace(0.0, 1.0, 128).reshape(-1, 1)
+    top_col = np.array(mpl.colors.to_rgb("#EAF4F9"))
+    mid_col = np.array(mpl.colors.to_rgb("#F7FBFE"))
+    bot_col = np.array(mpl.colors.to_rgb("#EDF5F8"))
+    rgb = np.where(
+        grad < 0.5,
+        top_col + (mid_col - top_col) * (grad * 2.0),
+        mid_col + (bot_col - mid_col) * ((grad - 0.5) * 2.0),
+    )
+    rgb = np.repeat(rgb[:, np.newaxis, :], 64, axis=1)
+    ax.imshow(
+        rgb,
+        extent=(0, world_w, 0, world_h),
+        origin="lower",
+        aspect="auto",
+        zorder=-10,
+        interpolation="bilinear",
+    )
+
+    # Subtle meandering floodplain contour lines running vertically behind cards
+    y = np.linspace(-2.0, world_h + 2.0, 220)
+    t = y / max(world_h, 1.0)
+    for k in range(5):
+        base_x = world_w * (0.10 + 0.20 * k)
+        amp = 2.4 + 0.6 * (k % 2)
+        phase = seed_offset + k * 1.15
+        x = base_x + amp * np.sin(2.4 * np.pi * t + phase) + 0.9 * np.cos(5.2 * np.pi * t - phase * 0.7)
+        ax.plot(x, y, color=WATER_ACTIVE, alpha=0.075, lw=1.1, zorder=-9)
+        ax.plot(x + 1.1, y, color=WATER_ACTIVE_EDGE, alpha=0.045, lw=0.6, ls="--", zorder=-9)
+
+    # Delicate horizontal hypsometric ripple bands along very top/bottom margins
+    x_h = np.linspace(0.0, world_w, 200)
+    for band_y, col in [(world_h - 1.2, WATER_ACTIVE), (world_h - 3.6, RIVER_RIPPLE), (1.0, RIVER_RIPPLE)]:
+        wave = band_y + 0.45 * np.sin(0.14 * x_h + seed_offset)
+        ax.plot(x_h, wave, color=col, alpha=0.14, lw=0.75, zorder=-8)
+
+
+def draw_river_banner(
+    ax: plt.Axes,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    badge: str,
+    title: str,
+    subtitle: str = "",
+    color: str = RIVER_CERULEAN_DARK,
+    accent: str = WATER_ACTIVE,
+    title_fs: float = 7.4,
+    sub_fs: float = 6.5,
+    zorder: float = 1.5,
+) -> None:
+    """Draw a sleek river-cerulean phase header with subtle translucent ripples."""
+    ax.add_patch(FancyBboxPatch(
+        (x, y), w, h,
+        boxstyle="round,pad=0.0,rounding_size=0.85",
+        facecolor=color, edgecolor="none", zorder=zorder,
+    ))
+    # Subtle translucent flowing ripple ribbon inside right side of banner
+    xr = np.linspace(x + w * 0.48, x + w - 0.8, 80)
+    u = (xr - (x + w * 0.48)) / max(w * 0.52, 1e-6)
+    for off, alpha, lw in [(0.0, 0.22, 1.35), (0.55, 0.14, 0.85), (-0.55, 0.12, 0.70)]:
+        yr = y + h * 0.5 + off + 0.42 * np.sin(2.6 * np.pi * u)
+        ax.plot(xr, yr, color=accent, alpha=alpha, lw=lw, solid_capstyle="round", zorder=zorder + 0.2)
+
+    # Rounded badge pill on the left
+    bw = max(5.8, len(badge) * 0.92 + 2.0)
+    ax.add_patch(FancyBboxPatch(
+        (x + 0.8, y + 0.48), bw, h - 0.96,
+        boxstyle="round,pad=0.0,rounding_size=0.55",
+        facecolor=accent, edgecolor="white", linewidth=0.55, alpha=0.95, zorder=zorder + 0.5,
+    ))
+    ax.text(
+        x + 0.8 + bw * 0.5, y + h * 0.5, badge,
+        ha="center", va="center", fontsize=sub_fs, fontweight="bold",
+        color="#072D3F", zorder=zorder + 0.8,
+    )
+    ax.text(
+        x + 1.8 + bw, y + h * 0.5, title,
+        ha="left", va="center", fontsize=title_fs, fontweight="bold",
+        color="white", zorder=zorder + 0.8,
+    )
+    if subtitle:
+        ax.text(
+            x + w - 1.2, y + h * 0.5, subtitle,
+            ha="right", va="center", fontsize=sub_fs,
+            color="#E2F2F8", fontweight="medium", zorder=zorder + 0.8,
+        )
+
+
+def draw_meandering_channel_arrow(
+    ax: plt.Axes,
+    pts: Sequence[Tuple[float, float]],
+    water_color: str = WATER_ACTIVE,
+    core_color: str = RIVER_CERULEAN_DARK,
+    core_lw: float = 1.05,
+    wash_lw: float = 3.0,
+    ls: str = "-",
+    head_len: float = 3.8,
+    head_w: float = 2.4,
+    zorder: float = 2.0,
+    show_wash: bool = True,
+) -> None:
+    """Draw a smooth cubic/piecewise river-blue channel connector with arrowhead."""
+    arr = np.asarray(pts, dtype=float)
+    if len(arr) >= 3:
+        # Catmull-Rom / quadratic-smoothed polyline for organic meandering flow
+        smooth_x: list[float] = []
+        smooth_y: list[float] = []
+        for i in range(len(arr) - 1):
+            p0 = arr[max(i - 1, 0)]
+            p1 = arr[i]
+            p2 = arr[i + 1]
+            p3 = arr[min(i + 2, len(arr) - 1)]
+            ts = np.linspace(0.0, 1.0, 18, endpoint=(i == len(arr) - 2))
+            for t in ts:
+                t2 = t * t
+                t3 = t2 * t
+                pt = 0.5 * (
+                    (2.0 * p1)
+                    + (-p0 + p2) * t
+                    + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+                    + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+                )
+                smooth_x.append(float(pt[0]))
+                smooth_y.append(float(pt[1]))
+    else:
+        smooth_x = [float(arr[0, 0]), float(arr[-1, 0])]
+        smooth_y = [float(arr[0, 1]), float(arr[-1, 1])]
+
+    if show_wash and ls == "-":
+        ax.plot(
+            smooth_x, smooth_y,
+            color=water_color, alpha=0.38, lw=wash_lw,
+            solid_capstyle="round", solid_joinstyle="round", zorder=zorder,
+        )
+    if len(smooth_x) >= 2:
+        ax.plot(
+            smooth_x[:-1], smooth_y[:-1],
+            color=core_color, lw=core_lw, ls=ls,
+            solid_capstyle="round", solid_joinstyle="round", zorder=zorder + 0.3,
+        )
+        p_prev = (smooth_x[-2], smooth_y[-2])
+        p_end = (smooth_x[-1], smooth_y[-1])
+        ax.add_patch(FancyArrowPatch(
+            p_prev, p_end,
+            arrowstyle=f"-|>,head_length={head_len},head_width={head_w}",
+            linewidth=core_lw, linestyle=ls, color=core_color,
+            shrinkA=0, shrinkB=0, zorder=zorder + 0.6,
+        ))
+
+
+def draw_ortho_river_connector(
+    ax: plt.Axes,
+    pts: Sequence[Tuple[float, float]],
+    water_color: str = WATER_ACTIVE,
+    core_color: str = RIVER_CERULEAN_DARK,
+    core_lw: float = 1.0,
+    wash_lw: float = 2.6,
+    ls: str = "-",
+    head_len: float = 3.5,
+    head_w: float = 2.2,
+    zorder: float = 2.0,
+    show_wash: bool = True,
+) -> None:
+    """Draw a clean rounded-corner channel connector with translucent river wash."""
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    if show_wash and ls == "-":
+        ax.plot(xs[:-1], ys[:-1], color=water_color, alpha=0.34, lw=wash_lw,
+                solid_capstyle="round", solid_joinstyle="round", zorder=zorder)
+    ax.plot(xs[:-1], ys[:-1], color=core_color, lw=core_lw, ls=ls,
+            solid_capstyle="round", solid_joinstyle="round", zorder=zorder + 0.3)
+    ax.add_patch(FancyArrowPatch(
+        pts[-2], pts[-1],
+        arrowstyle=f"-|>,head_length={head_len},head_width={head_w}",
+        linewidth=core_lw, linestyle=ls, color=core_color,
+        shrinkA=0, shrinkB=0, zorder=zorder + 0.6,
+    ))
 
 
 # ---------------------------------------------------------------------------

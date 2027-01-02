@@ -38,6 +38,6 @@ Run only the checks matching what changed:
 
 ## 5. Repo-Specific Conventions & Gotchas
 
-- **Attribution order:** Credit **Aadil Hamid Ganie** (`aadilhamid3079@gmail.com`) and **Raihan Ahmad Khan** (`raihanahmadkhan@gmail.com`) in that order across citations, licenses, notices, and metadata.
+- **Attribution order & equal-contribution notice:** Credit **Aadil Hamid Ganie** (`aadilhamid3079@gmail.com`) and **Raihan Ahmad Khan** (`raihanahmadkhan@gmail.com`) in that order across citations, licenses, notices, and repository metadata; both authors are **Independent Researchers**, contributed equally, and serve as **dual corresponding authors** on companion manuscripts.
 - **ArcGIS Pro + WSL2 host environment:** When `git` is run via WSL2 on Windows, execute git commands via `wsl -e bash -c 'cd /mnt/d/Geo-Informatics/RiverAnalysisTool && ...'`; pass `-R korporalK/RiverAnalysisTool` to Windows `gh` commands.
 - **Clean tree before commit:** Delete generated `_site/` and temporary test outputs before staging.

@@ -9,7 +9,8 @@ Focused regression tests for GitHub tickets #32, #34, #43, and #44:
   - Actual configured NDVI core/edge thresholds written by `_stac_ingest.py`
   - Adaptive resolution uncertainty floor in `_estimate_bank_uncertainty_m()`
   - Opt-in `save_stage_rasters` debug export (`raw_rgb`, `scl_qa`, `n_obs`,
-    `hls_infill_mask`, `mndwi`, `awei_sh`, `otsu_global`, `otsu_clamped`)
+    `hls_infill_mask`, `mndwi`, `ndwi`, `ndvi`, `swir16`, `awei_sh`,
+    `otsu_global`, `otsu_clamped`)
   - Canonical sequential Phase 2 layer names (`step01_raw_water` .. `step10_smooth_snap_clean`)
     and legacy read aliases
   - Backward-compatible `active_water_polys` / `step1_water` and `_make_w_median_model`
@@ -164,7 +165,7 @@ def test_active_water_polys_param_and_legacy_kwarg() -> None:
 
 
 def test_stac_save_stage_rasters_default_off_and_writes_expected_keys(tmp_path: Path) -> None:
-    """Default `save_stage_rasters=False` writes no stage folder; `True` persists all 8 expected rasters and actual NDVI thresholds."""
+    """Default `save_stage_rasters=False` writes no stage folder; `True` persists all 11 expected rasters and actual NDVI thresholds."""
     guide_3857 = LineString([(9_900_000.0, 2_800_000.0), (9_900_000.0, 2_810_000.0)])
     h, w = 24, 24
 
@@ -241,6 +242,20 @@ def test_stac_save_stage_rasters_default_off_and_writes_expected_keys(tmp_path: 
         stage_dir = out_on / "t1_2022_stages"
         assert stage_dir.is_dir()
         manifest = json.loads((stage_dir / "t1_2022_stage_manifest.json").read_text(encoding="utf-8"))
+        expected_keys = (
+            "raw_rgb",
+            "scl_qa",
+            "n_obs",
+            "hls_infill_mask",
+            "mndwi",
+            "ndwi",
+            "ndvi",
+            "swir16",
+            "awei_sh",
+            "otsu_global",
+            "otsu_clamped",
+        )
+        assert set(stac.STAGE_RASTER_KEYS) == set(expected_keys)
         for key in stac.STAGE_RASTER_KEYS:
             assert key in manifest["rasters"]
             tif_p = stage_dir / manifest["rasters"][key]
@@ -251,3 +266,64 @@ def test_stac_save_stage_rasters_default_off_and_writes_expected_keys(tmp_path: 
             ds = None
         assert manifest["ndvi_threshold_used"] == pytest.approx(0.20)
         assert manifest["ndvi_edge_threshold_used"] == pytest.approx(0.18)
+
+
+def test_stac_save_stage_rasters_mosaics_partial_multitile_scenes(tmp_path: Path) -> None:
+    """`raw_rgb` and `scl_qa` must mosaic across partial overlapping scenes (not stop at scene 1)."""
+    guide_3857 = LineString([(9_900_000.0, 2_800_000.0), (9_900_000.0, 2_810_000.0)])
+
+    def _mk_scene(sid: str):
+        return {
+            "id": sid,
+            "properties": {"datetime": "2023-02-09T04:00:00Z", "eo:cloud_cover": 2.0, "s2:processing_baseline": "04.00"},
+            "assets": {
+                k: {"href": f"https://example.invalid/{sid}_{k}.tif"}
+                for k in ("scl", "blue", "green", "red", "nir", "swir16")
+            },
+        }
+
+    def _fake_search(*args, **kwargs):
+        return {"selected_dates": ["2023-02-09"], "scenes_by_date": {"2023-02-09": [_mk_scene("LEFT"), _mk_scene("RIGHT")]}}
+
+    def _fake_warp(href, grid, alg, src_nodata=0.0, band_name="", **kwargs):
+        is_left = "LEFT" in href
+        sl = slice(0, grid.width // 2) if is_left else slice(grid.width // 2, grid.width)
+        if band_name == "scl":
+            arr = np.zeros((grid.height, grid.width), dtype=np.uint8)
+            arr[:, sl] = 6
+            return arr
+        arr = np.zeros((grid.height, grid.width), dtype=np.float32)
+        arr[:, sl] = 1500.0
+        if band_name == "green":
+            arr[:, sl] = 2800.0
+        elif band_name == "swir16":
+            arr[:, sl] = 1100.0
+        elif band_name == "nir":
+            arr[:, sl] = 1200.0
+        return arr
+
+    with patch.object(stac, "_search_s2_stac", side_effect=_fake_search), \
+         patch.object(stac, "_warp_cog_to_grid", side_effect=_fake_warp):
+        stac.run_nogee_stac_tile(
+            label="mt",
+            bbox_wgs84=(88.9, 24.3, 89.0, 24.4),
+            crs_epsg=32645,
+            start_date="2023-02-01",
+            end_date="2023-02-20",
+            out_dir=str(tmp_path),
+            year=2023,
+            guide_line_3857=guide_3857,
+            target_resolution_m=500.0,
+            enable_landsat_infill=False,
+            raster_storage_mode="compact",
+            save_stage_rasters=True,
+        )
+    stage_dir = tmp_path / "mt_2023_stages"
+    ds_rgb = gdal.Open(str(stage_dir / "mt_2023_raw_rgb.tif"), gdal.GA_ReadOnly)
+    rgb = np.stack([ds_rgb.GetRasterBand(i + 1).ReadAsArray() for i in range(3)], axis=0)
+    ds_rgb = None
+    ds_scl = gdal.Open(str(stage_dir / "mt_2023_scl_qa.tif"), gdal.GA_ReadOnly)
+    scl = ds_scl.GetRasterBand(1).ReadAsArray()
+    ds_scl = None
+    assert np.all(np.isfinite(rgb)), "raw_rgb must cover 100% across LEFT+RIGHT partial tiles"
+    assert np.all(scl == 6), "scl_qa must cover 100% across LEFT+RIGHT partial tiles"

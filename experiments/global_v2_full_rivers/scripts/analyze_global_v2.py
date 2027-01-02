@@ -438,8 +438,8 @@ def _evaluate_usgs_mississippi(v2_gpkg: Path, usgs_csv: Path) -> Dict[str, Any]:
 
             s_lb, d_lb = _nearest_on_side(gm["lb"])
             s_rb, d_rb = _nearest_on_side(gm["rb"])
-            # Fallback: nearest positive and negative bank crossings
-            if s_lb is not None and s_rb is not None:
+            # Guard: require left and right bank crossings on opposite sides of centerline
+            if s_lb is not None and s_rb is not None and (s_lb * s_rb < 0.0):
                 lo_s, hi_s = min(s_lb, s_rb), max(s_lb, s_rb)
                 normal_w = hi_s - lo_s
                 seg = LineString([
@@ -485,9 +485,14 @@ def _evaluate_usgs_mississippi(v2_gpkg: Path, usgs_csv: Path) -> Dict[str, Any]:
         return _metrics_dict(obs, pred)
 
     f_t0 = lambda r: True
+    f_t0_no_far3 = lambda r: r["id"] not in {"USGS-05355250", "USGS-07024175", "USGS-05420500"}
     f_t1 = lambda r: r["lakeflag"] == 0
+    f_t1_no_keokuk = lambda r: f_t1(r) and r["id"] != "USGS-05474500"
     f_t2 = lambda r: r["lakeflag"] == 0 and r["id"] != "USGS-05587498"
+    f_t3 = lambda r: f_t2(r) and r["dist_cl_m"] <= 500.0
     f_t4 = lambda r: f_t2(r) and r["median_offset_m"] is not None and abs(r["median_offset_m"]) <= 1000.0
+    f_t4_no_keokuk = lambda r: f_t4(r) and r["id"] != "USGS-05474500"
+    f_t5 = lambda r: f_t0(r) and (r["s22_w_med"] or 0.0) >= 150.0
     f_t6 = lambda r: f_t4(r) and r["dist_cl_m"] <= 500.0 and (r["s22_w_med"] or 0.0) >= 150.0
     f_t6_2024 = lambda r: f_t4(r) and r["dist_cl_m"] <= 500.0 and (r["s20_24_w_med"] or 0.0) >= 150.0
 
@@ -496,12 +501,27 @@ def _evaluate_usgs_mississippi(v2_gpkg: Path, usgs_csv: Path) -> Dict[str, Any]:
         "T0_2022s_v2_norm": _subset_metrics("s22_w_med", "v2_normal_w_m", f_t0),
         "T0_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t0),
         "T0_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t0),
+        "T0_no_far3_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t0_no_far3),
+        "T0_no_far3_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t0_no_far3),
+        "T0_no_far3_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t0_no_far3),
         "T1_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t1),
         "T1_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t1),
         "T1_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t1),
+        "T1_no_keokuk_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t1_no_keokuk),
+        "T1_no_keokuk_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t1_no_keokuk),
+        "T1_no_keokuk_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t1_no_keokuk),
+        "T3_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t3),
+        "T3_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t3),
+        "T3_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t3),
         "T4_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t4),
         "T4_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t4),
         "T4_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t4),
+        "T4_no_keokuk_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t4_no_keokuk),
+        "T4_no_keokuk_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t4_no_keokuk),
+        "T4_no_keokuk_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t4_no_keokuk),
+        "T5_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t5),
+        "T5_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t5),
+        "T5_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t5),
         "T6_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t6),
         "T6_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t6),
         "T0_2020_24s_v2_eff": _subset_metrics("s20_24_w_med", "v2_effective_w_m", f_t0),

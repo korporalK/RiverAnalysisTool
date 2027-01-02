@@ -54,6 +54,9 @@ STAGE_RASTER_KEYS = (
     "n_obs",
     "hls_infill_mask",
     "mndwi",
+    "ndwi",
+    "ndvi",
+    "swir16",
     "awei_sh",
     "otsu_global",
     "otsu_clamped",
@@ -906,6 +909,9 @@ def _write_stage_rasters(
     n_obs: np.ndarray,
     hls_infill_mask: np.ndarray,
     mndwi: np.ndarray,
+    ndwi: np.ndarray,
+    ndvi: np.ndarray,
+    swir16: np.ndarray,
     awei_sh: np.ndarray,
     otsu_global: np.ndarray,
     otsu_clamped: np.ndarray,
@@ -953,6 +959,9 @@ def _write_stage_rasters(
         "n_obs": _save_arr("n_obs", np.asarray(n_obs, dtype=np.int16), gdal.GDT_Int16, nodata=0),
         "hls_infill_mask": _save_arr("hls_infill_mask", np.asarray(hls_infill_mask, dtype=np.uint8), gdal.GDT_Byte),
         "mndwi": _save_arr("mndwi", np.asarray(mndwi, dtype=np.float32), gdal.GDT_Float32, nodata=float("nan")),
+        "ndwi": _save_arr("ndwi", np.asarray(ndwi, dtype=np.float32), gdal.GDT_Float32, nodata=float("nan")),
+        "ndvi": _save_arr("ndvi", np.asarray(ndvi, dtype=np.float32), gdal.GDT_Float32, nodata=float("nan")),
+        "swir16": _save_arr("swir16", np.asarray(swir16, dtype=np.float32), gdal.GDT_Float32, nodata=float("nan")),
         "awei_sh": _save_arr("awei_sh", np.asarray(awei_sh, dtype=np.float32), gdal.GDT_Float32, nodata=float("nan")),
         "otsu_global": _save_arr("otsu_global", np.asarray(otsu_global, dtype=np.uint8), gdal.GDT_Byte),
         "otsu_clamped": _save_arr("otsu_clamped", np.asarray(otsu_clamped, dtype=np.uint8), gdal.GDT_Byte),
@@ -1362,8 +1371,14 @@ def _run_nogee_stac_tile_body(
             )
             if scl is None:
                 continue
-            if save_stage_rasters and stage_scl_qa is None:
-                stage_scl_qa = np.asarray(scl, dtype=np.uint8).copy()
+            if save_stage_rasters:
+                scl_u8 = np.asarray(scl, dtype=np.uint8)
+                if stage_scl_qa is None:
+                    stage_scl_qa = scl_u8.copy()
+                else:
+                    fill_scl = (stage_scl_qa == 0) & (scl_u8 > 0)
+                    if np.any(fill_scl):
+                        stage_scl_qa[fill_scl] = scl_u8[fill_scl]
             clear = ~np.isin(scl, _SCL_INVALID_WITH_CIRRUS)
             del scl
             if not np.any(clear):
@@ -1391,15 +1406,23 @@ def _run_nogee_stac_tile_body(
                             feat_props=feat_props,
                             dt_str=dt_str,
                         )
-                        if save_stage_rasters and stage_raw_rgb is None and bname in ("red", "green", "blue"):
+                        if save_stage_rasters and bname in ("red", "green", "blue"):
                             sc_arrs[f"_raw_{bname}"] = refl.copy()
                         refl[~clear] = np.nan
                         sc_arrs[bname] = refl
-            if save_stage_rasters and stage_raw_rgb is None and all(f"_raw_{k}" in sc_arrs for k in ("red", "green", "blue")):
-                stage_raw_rgb = np.stack(
-                    [sc_arrs.pop("_raw_red"), sc_arrs.pop("_raw_green"), sc_arrs.pop("_raw_blue")],
-                    axis=0,
-                ).astype(np.float32, copy=False)
+            if save_stage_rasters and all(f"_raw_{k}" in sc_arrs for k in ("red", "green", "blue")):
+                raw_stack = (
+                    sc_arrs.pop("_raw_red"),
+                    sc_arrs.pop("_raw_green"),
+                    sc_arrs.pop("_raw_blue"),
+                )
+                if stage_raw_rgb is None:
+                    stage_raw_rgb = np.stack(raw_stack, axis=0).astype(np.float32, copy=True)
+                else:
+                    for ci, ch_arr in enumerate(raw_stack):
+                        fill_rgb = (~np.isfinite(stage_raw_rgb[ci])) & np.isfinite(ch_arr)
+                        if np.any(fill_rgb):
+                            stage_raw_rgb[ci][fill_rgb] = ch_arr[fill_rgb]
             else:
                 for k in ("_raw_red", "_raw_green", "_raw_blue"):
                     sc_arrs.pop(k, None)
@@ -1797,6 +1820,9 @@ def _run_nogee_stac_tile_body(
             n_obs=n_obs,
             hls_infill_mask=hls_mask_eff,
             mndwi=mndwi,
+            ndwi=ndwi,
+            ndvi=ndvi,
+            swir16=b11,
             awei_sh=awei_sh,
             otsu_global=otsu_global,
             otsu_clamped=water,
