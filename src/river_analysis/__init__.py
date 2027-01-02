@@ -5,8 +5,9 @@ river_analysis
 
 100% open-source, zero-ArcPy Python library for the 3-Part River Analysis suite:
   - Part 1 (Tool 1.1): Automated multi-temporal river bankline, polygon & centerline extraction
-  - Part 2 (Tools 2.1-2.4): Historical bank change, custom periods, morphometrics & regime dynamics
-  - Part 3 (Tools 3.1-3.2): ML channel migration forecasting & publication summary reporting
+  - Part 2 Track 2A (Tools 2A.1-2A.4): Transect-based bank change, custom periods, morphometrics & regime dynamics
+  - Part 2 Track 2B (Tool 2B.1): Polygon-first planform area budgets, effective width & braiding
+  - Part 3 (Tools 3.1-3.3): ML channel migration forecasting, anomaly/POI screening & publication summary reporting
 """
 
 from __future__ import annotations

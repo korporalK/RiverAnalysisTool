@@ -773,7 +773,7 @@ def detect_anomalies_and_pois(
     intersects:
         Optional multi-epoch bank-transect intersection layer (``Selected == 1``).
     planform_budget:
-        Optional ``PlanformBudgetResult``, DataFrame, or CSV path from Tool 2.5.
+        Optional ``PlanformBudgetResult``, DataFrame, or CSV path from Tool 2B.1 (planform-budget).
     forecast_result:
         Optional ``ForecastResult`` or diagnostics dict from Tool 3.1.
     out_gpkg:
@@ -987,11 +987,13 @@ def detect_anomalies_and_pois(
                 if int(both.sum()) < 3:
                     continue
                 delta = (s2[both] - s1[both]).to_numpy(dtype=np.float64)
-                lod_i = np.hypot(
+                sigma_pair_i = np.hypot(
                     u1[both].fillna(default_uncy_m).to_numpy(dtype=np.float64),
                     u2[both].fillna(default_uncy_m).to_numpy(dtype=np.float64),
                 )
+                lod_i = float(lod_multiplier) * sigma_pair_i
                 med_shift = float(np.median(delta))
+                med_sigma_pair = float(np.median(sigma_pair_i))
                 med_lod = float(np.median(lod_i))
                 period_tag = f"{d1}_{d2}"
                 if abs(med_shift) > med_lod:
@@ -1013,7 +1015,8 @@ def detect_anomalies_and_pois(
                             data_quality_flag="QA_SYSTEMIC_SHIFT",
                             confidence_caveat=(
                                 f"Reach-wide median shift ({med_shift:+.2f} m) exceeds median LoD "
-                                f"({med_lod:.2f} m); likely stage/registration offset (Lea & Legleiter, 2016). "
+                                f"({med_lod:.2f} m = {lod_multiplier:.2f} * sigma_pair {med_sigma_pair:.2f} m); "
+                                "likely stage/registration offset (Lea & Legleiter, 2016). "
                                 "Single-interval jump POIs suppressed for this interval."
                             ),
                         )
@@ -1023,6 +1026,7 @@ def detect_anomalies_and_pois(
                         {
                             "tid": s1[both].index.to_numpy(dtype=int),
                             "delta_m": delta,
+                            "sigma_pair_m": sigma_pair_i,
                             "lod_m": lod_i,
                             "period_tag": period_tag,
                         }
@@ -1328,9 +1332,10 @@ def detect_anomalies_and_pois(
                             epoch_or_period=period_tag,
                             data_quality_flag=qa_flag_strings[ri],
                             confidence_caveat=(
-                                "Iglewicz-Hoaglin robust spatial screen (no p-value claimed); "
-                                "requires visual check against local stage/registration or bar collapse."
-                                f"{maup_note}"
+                                f"Iglewicz-Hoaglin robust spatial screen (|d| > {_JUMP_LOD_MULTIPLIER:.1f}x LoD "
+                                f"[{lod_multiplier:.2f} * sigma_pair] and |Z_mod| > {_MODIFIED_Z_THRESHOLD:.1f}; "
+                                "no p-value claimed); requires visual check against local stage/registration "
+                                f"or bar collapse.{maup_note}"
                             ),
                         )
                     )

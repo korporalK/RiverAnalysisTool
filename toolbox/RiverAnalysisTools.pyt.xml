@@ -22,14 +22,17 @@
 Part 1 - River Bankline &amp; Polygon Extraction:
    - 1.1 Automated River Bankline, Polygon &amp; Centerline Extractor (RiverBodyExtractor)
 Part 2 - Historical Change &amp; Morphometric Analysis:
-   - 2.1 River Bank Change Analysis (RiverBankChangeAnalysis)
-   - 2.2 Custom Period Change Calculator (CustomPeriodChangeCalculator)
-   - 2.3 Bankline Morphometrics &amp; Kinematics (BanklineMorphometricsCalculator)
-   - 2.4 Fluvial Regime &amp; Channel Dynamics (ChannelDynamicsCalculator)
-   - 2.5 Planform Budget &amp; Braiding Analyzer (PlanformBudgetAnalyzer)
-Part 3 - Channel Migration Forecasting &amp; Reporting:
+   Track 2A - Transects:
+   - 2A.1 River Bank Change Analysis (RiverBankChangeAnalysis)
+   - 2A.2 Custom Period Change Calculator (CustomPeriodChangeCalculator)
+   - 2A.3 Bankline Morphometrics &amp; Kinematics (BanklineMorphometricsCalculator)
+   - 2A.4 Fluvial Regime &amp; Channel Dynamics (ChannelDynamicsCalculator)
+   Track 2B - Polygons:
+   - 2B.1 Planform Budget &amp; Braiding Analyzer (PlanformBudgetAnalyzer)
+Part 3 - Channel Migration Forecasting, QA &amp; Reporting:
    - 3.1 River Channel Migration Forecaster (RiverMigrationForecaster)
-   - 3.2 Summary Statistics &amp; Visual Insights (RiverSummaryStatistics)
+   - 3.2 Anomaly, Hotspot &amp; QA Screening (AnomalyPOIDetector)
+   - 3.3 Summary Statistics &amp; Visual Insights (RiverSummaryStatistics)
 
 Online Documentation: https://korporalk.github.io/RiverAnalysisTool/
 Report an Issue / Feature Request: https://github.com/korporalK/RiverAnalysisTool/issues/new/choose

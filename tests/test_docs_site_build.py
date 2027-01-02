@@ -42,6 +42,7 @@ EXPECTED_PAGES = [
     "tools/2-4-channel-dynamics-calculator.html",
     "tools/2-5-planform-budget-analyzer.html",
     "tools/3-1-river-migration-forecaster.html",
+    "tools/3-2-anomaly-poi-detector.html",
     "tools/3-2-river-summary-statistics.html",
     "cli-and-python.html",
     "ai-agents.html",
@@ -79,8 +80,8 @@ def built_site(tmp_path_factory: pytest.TempPathFactory) -> Tuple[Path, Dict]:
 
 def test_all_expected_pages_and_assets_exist(built_site: Tuple[Path, Dict]) -> None:
     out_dir, summary = built_site
-    assert summary["tools_count"] == 8
-    assert summary["params_count"] == 131
+    assert summary["tools_count"] == 9
+    assert summary["params_count"] == 142
     assert summary["images_copied"] >= 10
 
     for rel in EXPECTED_PAGES:
@@ -131,7 +132,7 @@ def test_zero_broken_internal_links_images_and_anchors(built_site: Tuple[Path, D
 def test_all_7_tools_and_121_parameters_rendered(built_site: Tuple[Path, Dict]) -> None:
     out_dir, _ = built_site
     tool_xml_files = sorted((REPO_ROOT / "toolbox").glob("RiverAnalysisTools.*.pyt.xml"))
-    assert len(tool_xml_files) == 8
+    assert len(tool_xml_files) == 9
 
     rendered_param_count = 0
     for xml_path in tool_xml_files:
@@ -155,7 +156,7 @@ def test_all_7_tools_and_121_parameters_rendered(built_site: Tuple[Path, Dict]) 
         for pname in params:
             assert f'id="param-{pname}"' in content, f"{matches[0].name} missing parameter {pname}"
 
-    assert rendered_param_count == 131
+    assert rendered_param_count == 142
 
 
 def test_changelog_roadmap_and_benchmarks_content(built_site: Tuple[Path, Dict]) -> None:
@@ -206,7 +207,7 @@ def test_search_index_valid_and_complete(built_site: Tuple[Path, Dict]) -> None:
     param_entries = [e for e in entries if e["kind"] == "parameter"]
 
     assert len(page_entries) == len(EXPECTED_PAGES)
-    assert len(param_entries) == 131
+    assert len(param_entries) == 142
 
     for e in entries:
         assert e.get("title") and e.get("url")
@@ -234,6 +235,7 @@ def test_xml_files_contain_anchored_online_doc_links() -> None:
         "ChannelDynamicsCalculator": "2-4-channel-dynamics-calculator",
         "PlanformBudgetAnalyzer": "2-5-planform-budget-analyzer",
         "RiverMigrationForecaster": "3-1-river-migration-forecaster",
+        "AnomalyPOIDetector": "3-2-anomaly-poi-detector",
         "RiverSummaryStatistics": "3-2-river-summary-statistics",
     }
     total_checked = 0
@@ -253,7 +255,7 @@ def test_xml_files_contain_anchored_online_doc_links() -> None:
             assert expected_anchor in dref, f"Missing dialogReference anchor for {cname}.{pname}"
             assert expected_anchor in cref, f"Missing commandReference anchor for {cname}.{pname}"
             total_checked += 1
-    assert total_checked == 131
+    assert total_checked == 142
 
 
 def test_responsive_full_width_layout_and_new_pages(built_site: Tuple[Path, Dict]) -> None:

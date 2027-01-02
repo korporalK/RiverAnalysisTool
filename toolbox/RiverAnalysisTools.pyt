@@ -6,13 +6,17 @@
 #   Part 1 - River Bankline & Polygon Extraction:
 #     1.1 Automated River Bankline, Polygon & Centerline Extractor (RiverBodyExtractor)
 #   Part 2 - Historical Change & Morphometric Analysis:
-#     2.1 River Bank Change Analysis (RiverBankChangeAnalysis)
-#     2.2 Custom Period Change Calculator (CustomPeriodChangeCalculator)
-#     2.3 Bankline Morphometrics & Kinematics (BanklineMorphometricsCalculator)
-#     2.4 Fluvial Regime & Channel Dynamics (ChannelDynamicsCalculator)
-#   Part 3 - Channel Migration Forecasting & Reporting:
+#     Track 2A - Transects:
+#       2A.1 River Bank Change Analysis (RiverBankChangeAnalysis)
+#       2A.2 Custom Period Change Calculator (CustomPeriodChangeCalculator)
+#       2A.3 Bankline Morphometrics & Kinematics (BanklineMorphometricsCalculator)
+#       2A.4 Fluvial Regime & Channel Dynamics (ChannelDynamicsCalculator)
+#     Track 2B - Polygons:
+#       2B.1 Planform Budget & Braiding Analyzer (PlanformBudgetAnalyzer)
+#   Part 3 - Channel Migration Forecasting, QA & Reporting:
 #     3.1 River Channel Migration Forecaster (RiverMigrationForecaster)
-#     3.2 Summary Statistics & Visual Insights (RiverSummaryStatistics)
+#     3.2 Anomaly, Hotspot & QA Screening (AnomalyPOIDetector)
+#     3.3 Summary Statistics & Visual Insights (RiverSummaryStatistics)
 #
 # Compatible with Python 3.9 - 3.13, ArcGIS Pro 3.x+, and headless execution
 # via the open-source `river_analysis` library + `utils_arcpy_shim`.
@@ -225,7 +229,9 @@ except ImportError:
 # ---------------------------------------------------------------------------
 CAT_PART1 = "Part 1 - River Bankline & Polygon Extraction"
 CAT_PART2 = "Part 2 - Historical Change & Morphometric Analysis"
-CAT_PART3 = "Part 3 - Channel Migration Forecasting & Reporting"
+CAT_PART2A = "Part 2 - Track 2A: Transects"
+CAT_PART2B = "Part 2 - Track 2B: Polygons"
+CAT_PART3 = "Part 3 - Channel Migration Forecasting, QA & Reporting"
 
 EXTRACTION_MODES = [
     "Cloud STAC (Sentinel-2 & Landsat)",
@@ -1964,6 +1970,7 @@ class Toolbox(object):
             ChannelDynamicsCalculator,
             PlanformBudgetAnalyzer,
             RiverMigrationForecaster,
+            AnomalyPOIDetector,
             RiverSummaryStatistics,
         ]
 
@@ -3083,8 +3090,8 @@ class RiverBodyExtractor(object):
 
 class RiverBankChangeAnalysis(object):
     def __init__(self) -> None:
-        self.label = "2.1 River Bank Change Analysis"
-        self.category = CAT_PART2
+        self.label = "2A.1 River Bank Change Analysis"
+        self.category = CAT_PART2A
         self.description = (
             "Measures historical bank movement (NBM, EPR, LRR, WLR, Theil-Sen, SCE, and HAC SE) and "
             "epoch bank-to-bank wetted widths (not hydraulic bankfull width) using automatically sized, "
@@ -3485,8 +3492,8 @@ def _get_tid_field_helper(fc: str) -> str:
 
 class CustomPeriodChangeCalculator(object):
     def __init__(self) -> None:
-        self.label = "2.2 Custom Period Change Calculator"
-        self.category = CAT_PART2
+        self.label = "2A.2 Custom Period Change Calculator"
+        self.category = CAT_PART2A
         self.description = (
             "Calculates Net Bankline Movement (NBM), End Point Rate (EPR), EPR uncertainty, and "
             "Level-of-Detection (LoD, scaled by lod_multiplier) for custom or preset historical time "
@@ -3788,8 +3795,8 @@ class CustomPeriodChangeCalculator(object):
 
 class BanklineMorphometricsCalculator(object):
     def __init__(self) -> None:
-        self.label = "2.3 Bankline Morphometrics & Kinematics"
-        self.category = CAT_PART2
+        self.label = "2A.3 Bankline Morphometrics & Kinematics"
+        self.category = CAT_PART2A
         self.description = (
             "Calculates channel shape and movement metrics on each transect using true local "
             "Scale_Correction_k, including centerline curvature, bend tightness ratio (Rc/W), "
@@ -4044,8 +4051,8 @@ class BanklineMorphometricsCalculator(object):
 
 class ChannelDynamicsCalculator(object):
     def __init__(self) -> None:
-        self.label = "2.4 Fluvial Regime & Channel Dynamics"
-        self.category = CAT_PART2
+        self.label = "2A.4 Fluvial Regime & Channel Dynamics"
+        self.category = CAT_PART2A
         self.description = (
             "Classifies each transect and period into fluvial process regimes and 5 bank stability "
             "hazard levels using Physical LoD propagation and Reach_Planform_Hint gating, with honest "
@@ -4288,8 +4295,8 @@ class ChannelDynamicsCalculator(object):
 
 class PlanformBudgetAnalyzer(object):
     def __init__(self) -> None:
-        self.label = "2.5 Planform Budget & Braiding Analyzer"
-        self.category = CAT_PART2
+        self.label = "2B.1 Planform Budget & Braiding Analyzer"
+        self.category = CAT_PART2B
         self.description = (
             "Computes polygon-first planform budgets directly from multi-epoch wetted river "
             "channel polygons using true local areal and linear projection scale correction, "
@@ -4978,9 +4985,216 @@ class RiverMigrationForecaster(object):
 # TOOL 6: River Summary Statistics & Visual Insights Generator
 # =============================================================================
 
+# =============================================================================
+# TOOL 3.2: Anomaly, Hotspot & QA Screening
+# =============================================================================
+
+class AnomalyPOIDetector(object):
+    def __init__(self) -> None:
+        self.label = "3.2 Anomaly, Hotspot & QA Screening"
+        self.category = CAT_PART3
+        self.description = (
+            "Screens multi-epoch transects, intersection points, planform budgets, and forecast "
+            "diagnostics for QA issues, systemic interval shifts, FDR-controlled trend and Gi* "
+            "hotspots, abrupt single-interval bank jumps (3.0 x LoD and |Z_mod| > 3.5), reach-scale "
+            "Pettitt break points, and forecast prediction-interval exceedances. Uses zero-ArcPy "
+            "river_analysis.anomalies. Environments: honors workspace and overwriteOutput; ignores "
+            "extent, mask, and raster environments."
+        )
+        self.canRunInBackground = False
+
+    def getParameterInfo(self) -> List[Any]:
+        p_transects = arcpy.Parameter(
+            displayName="Input Enriched Transects Feature Class",
+            name="in_transects",
+            datatype="GPFeatureLayer",
+            parameterType="Required",
+            direction="Input",
+        )
+        p_transects.filter.list = ["Polyline"]
+
+        p_intersects = arcpy.Parameter(
+            displayName="Input Multi-Epoch Intersection Points (Optional)",
+            name="in_intersects",
+            datatype="GPFeatureLayer",
+            parameterType="Optional",
+            direction="Input",
+        )
+        p_intersects.filter.list = ["Point"]
+
+        p_planform = arcpy.Parameter(
+            displayName="Input Planform Budget CSV (Optional)",
+            name="in_planform_budget",
+            datatype="DEFile",
+            parameterType="Optional",
+            direction="Input",
+        )
+
+        p_forecast_diag = arcpy.Parameter(
+            displayName="Input Forecast Diagnostics JSON (Optional)",
+            name="in_forecast_diagnostics",
+            datatype="DEFile",
+            parameterType="Optional",
+            direction="Input",
+        )
+
+        p_out_gpkg = arcpy.Parameter(
+            displayName="Output Hotspots & Anomalies GeoPackage (Optional)",
+            name="out_gpkg",
+            datatype="DEFile",
+            parameterType="Optional",
+            direction="Output",
+        )
+
+        p_out_geojson = arcpy.Parameter(
+            displayName="Output Hotspots GeoJSON EPSG:4326 (Optional)",
+            name="out_geojson",
+            datatype="DEFile",
+            parameterType="Optional",
+            direction="Output",
+        )
+
+        p_out_csv_dir = arcpy.Parameter(
+            displayName="Output Anomaly & QA Summary CSV Folder (Optional)",
+            name="out_csv_dir",
+            datatype="DEFolder",
+            parameterType="Optional",
+            direction="Output",
+        )
+
+        p_lod_mult = arcpy.Parameter(
+            displayName="LoD Multiplier on Pairwise Uncertainty (sigma_pair)",
+            name="lod_multiplier",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+        )
+        p_lod_mult.value = 1.96
+
+        p_fdr_q = arcpy.Parameter(
+            displayName="Benjamini-Hochberg FDR Target (q)",
+            name="fdr_q",
+            datatype="GPDouble",
+            parameterType="Optional",
+            direction="Input",
+        )
+        p_fdr_q.value = 0.05
+
+        p_n_perm = arcpy.Parameter(
+            displayName="Gi* Conditional Permutations",
+            name="n_permutations",
+            datatype="GPLong",
+            parameterType="Optional",
+            direction="Input",
+        )
+        p_n_perm.value = 499
+
+        p_seed = arcpy.Parameter(
+            displayName="Random Seed",
+            name="seed",
+            datatype="GPLong",
+            parameterType="Optional",
+            direction="Input",
+        )
+        p_seed.value = 42
+
+        return [
+            p_transects,
+            p_intersects,
+            p_planform,
+            p_forecast_diag,
+            p_out_gpkg,
+            p_out_geojson,
+            p_out_csv_dir,
+            p_lod_mult,
+            p_fdr_q,
+            p_n_perm,
+            p_seed,
+        ]
+
+    def isLicensed(self) -> bool:
+        return True
+
+    def updateParameters(self, parameters: List[Any]) -> None:
+        return
+
+    def updateMessages(self, parameters: List[Any]) -> None:
+        parameters[0].clearMessage()
+        _warn_non_projected_crs(parameters[0], "Input Enriched Transects Feature Class")
+        if parameters[7].value is not None and float(parameters[7].value) <= 0.0:
+            parameters[7].setErrorMessage("LoD Multiplier must be > 0 (default 1.96 for LoD_95).")
+        else:
+            parameters[7].clearMessage()
+        if parameters[8].value is not None and not (0.0 < float(parameters[8].value) < 1.0):
+            parameters[8].setErrorMessage("FDR Target q must be strictly between 0 and 1.")
+        else:
+            parameters[8].clearMessage()
+        if parameters[9].value is not None and int(parameters[9].value) < 19:
+            parameters[9].setErrorMessage("Gi* Conditional Permutations must be >= 19.")
+        else:
+            parameters[9].clearMessage()
+
+    def execute(self, parameters: List[Any], messages: Any) -> Any:
+        in_transects = _resolve_arcgis_dataset_path(_param_text(parameters[0]))
+        in_intersects = _resolve_arcgis_dataset_path(_param_text(parameters[1])) or None
+        in_planform = _param_text(parameters[2]) or None
+        in_fc_diag = _param_text(parameters[3]) or None
+        out_gpkg = _param_text(parameters[4]) or None
+        out_geojson = _param_text(parameters[5]) or None
+        out_csv_dir = _param_text(parameters[6]) or None
+        lod_mult = float(parameters[7].value) if parameters[7].value is not None else 1.96
+        fdr_q = float(parameters[8].value) if parameters[8].value is not None else 0.05
+        n_perm = int(parameters[9].value) if parameters[9].value is not None else 499
+        seed = int(parameters[10].value) if parameters[10].value is not None else 42
+
+        fc_diag = None
+        if in_fc_diag and os.path.isfile(in_fc_diag):
+            with open(in_fc_diag, "r", encoding="utf-8") as f:
+                fc_diag = json.load(f)
+
+        with _tool_log_context(
+            "AnomalyPOIDetector",
+            {
+                "in_transects": in_transects,
+                "in_intersects": in_intersects,
+                "in_planform": in_planform,
+                "in_forecast_diagnostics": in_fc_diag,
+                "out_gpkg": out_gpkg,
+                "out_geojson": out_geojson,
+                "out_csv_dir": out_csv_dir,
+                "lod_multiplier": lod_mult,
+                "fdr_q": fdr_q,
+                "n_permutations": n_perm,
+                "seed": seed,
+            },
+        ):
+            from river_analysis.anomalies import detect_anomalies_and_pois  # type: ignore
+
+            res = detect_anomalies_and_pois(
+                transects=in_transects,
+                intersects=in_intersects,
+                planform_budget=in_planform,
+                forecast_result=fc_diag,
+                out_gpkg=out_gpkg,
+                out_geojson=out_geojson,
+                out_csv_dir=out_csv_dir,
+                lod_multiplier=lod_mult,
+                fdr_q=fdr_q,
+                n_permutations=n_perm,
+                seed=seed,
+            )
+            if out_gpkg:
+                _notify_output_parameter(4, out_gpkg)
+            if out_geojson:
+                _notify_output_parameter(5, out_geojson)
+            if out_csv_dir:
+                _notify_output_parameter(6, out_csv_dir)
+            return res
+
+
 class RiverSummaryStatistics(object):
     def __init__(self) -> None:
-        self.label = "3.2 Summary Statistics & Visual Insights"
+        self.label = "3.3 Summary Statistics & Visual Insights"
         self.category = CAT_PART3
         self.description = (
             "Builds 5 summary tables (Historical Rates, Morphometrics, Channel Regimes, "

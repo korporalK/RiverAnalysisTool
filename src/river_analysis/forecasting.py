@@ -1965,7 +1965,8 @@ def _fit_cqr_calibrator(
             random_state=42,
         )
 
-    def _make_w_mean_model(n_tr: int) -> HistGradientBoostingRegressor:
+    def _make_w_median_model(n_tr: int) -> HistGradientBoostingRegressor:
+        """Conditional median width regressor (L1 ``loss='absolute_error'``)."""
         min_leaf = min(25, max(2, n_tr // 10))
         return HistGradientBoostingRegressor(
             loss="absolute_error",
@@ -1977,6 +1978,8 @@ def _fit_cqr_calibrator(
             early_stopping=False,
             random_state=42,
         )
+
+    _make_w_mean_model = _make_w_median_model  # backward-compatible internal alias
 
     y_w_arr_in = (
         np.asarray(y_w_err_all, dtype=np.float64)
@@ -2035,7 +2038,7 @@ def _fit_cqr_calibrator(
                     if yw_tr_b is not None:
                         ok_w = np.isfinite(yw_tr_b)
                         if int(ok_w.sum()) >= 4:
-                            wm = _make_w_mean_model(int(ok_w.sum()))
+                            wm = _make_w_median_model(int(ok_w.sum()))
                             sw_w = sw_tr_b[ok_w] if sw_tr_b is not None else None
                             _fit_with_optional_weight(wm, X_tr_b[ok_w], yw_tr_b[ok_w], sw_w)
                             oof_w_hat[cal_m] = wm.predict(X_ca_b)
@@ -2080,7 +2083,7 @@ def _fit_cqr_calibrator(
                     yw_tr_fb = y_w_arr_in[tr_idx]
                     ok_w = np.isfinite(yw_tr_fb)
                     if int(ok_w.sum()) >= 4:
-                        wm = _make_w_mean_model(int(ok_w.sum()))
+                        wm = _make_w_median_model(int(ok_w.sum()))
                         sw_w = sw_tr_fb[ok_w] if sw_tr_fb is not None else None
                         _fit_with_optional_weight(wm, X_tr_fb[ok_w], yw_tr_fb[ok_w], sw_w)
                         oof_w_hat[use_ca] = wm.predict(X_ca_fb)
@@ -2211,6 +2214,7 @@ def _fit_cqr_calibrator(
             if w_cal_arr is not None:
                 wb = w_cal_arr[bm]
                 wb = wb[np.isfinite(wb)]
+                # Note: unweighted population SD (ddof=0) per horizon bin; q68/q95 use inverse_dt_overlap weights.
                 sw_bin_raw = float(np.std(wb)) if len(wb) > 1 else sigma_w_cal
             else:
                 sw_bin_raw = sigma_w_cal
@@ -3203,7 +3207,8 @@ def _evaluate_long_horizon_pi_benchmarks(
         c_hi95 = qm_te[:, 2] + np.maximum(2.0, 0.5 * (qm_te[:, 4] - qm_te[:, 0]) + q95_a) * h_scale
 
         with scoped_thread_limits(plan_lh.inner_threads):
-            w_hat_te = w_hat_model.predict(X_te)
+            # Evaluate conditional median width on the same dt-capped X_ev matrix as cqr_hist quantiles
+            w_hat_te = w_hat_model.predict(X_ev)
         dl_ctr = q50_te + 0.5 * w_hat_te
         dr_ctr = q50_te - 0.5 * w_hat_te
 
@@ -4243,6 +4248,7 @@ def forecast_migration(
             "Std_Width_m": round(float(np.std(w_future)), 2),
             "Mean_Shift_m": round(float(np.mean(shift)), 2),
             "Max_Shift_m": round(float(np.max(shift)), 2),
+            # Planar work-CRS area (UTM/corridor_tmerc); differs from ellipsoidal area by k_area (~0.04-0.45% on wide corridors)
             "Chan_Area_sqkm": round(float(poly_geom.area) / 1e6, 2),
             "RMS_h68_m": round(rmse_h, 1),
             "RMSE_m": round(rmse_h, 1),

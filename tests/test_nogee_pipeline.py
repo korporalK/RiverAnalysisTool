@@ -2582,8 +2582,8 @@ def test_9step_intermediate_layers_complete_and_chunk_overlap_deduped(tmp_path, 
             cnt = con.execute(f'SELECT COUNT(*) FROM "{lname}"').fetchone()[0]
             assert cnt >= 1, f"{lname} should have >=1 feature"
         # Seam dedupe keeps each chunk's polygons strictly within its owned station span
-        assert con.execute('SELECT COUNT(*) FROM "Step2_Reach_Span_Filtered"').fetchone()[0] == rep["n_chunks"]
-        assert con.execute('SELECT COUNT(*) FROM "Step3_HoleFilled_Channel_Polygons"').fetchone()[0] == rep["n_chunks"]
+        assert con.execute('SELECT COUNT(*) FROM "step02_reach_filter"').fetchone()[0] == rep["n_chunks"]
+        assert con.execute('SELECT COUNT(*) FROM "step03_island_filter"').fetchone()[0] == rep["n_chunks"]
     finally:
         con.close()
 
@@ -2672,7 +2672,7 @@ def test_multiyear_extract_banklines_preserves_intermediate_layers_seq_and_paral
         lambda max_workers, max_tasks_per_child=None: ThreadPoolExecutor(max_workers=max(1, int(max_workers))),
     )
 
-    expected_layers = [l for l in ext.INTERMEDIATE_STEP_LAYERS if l != "Step4b_Topographic_Barrier"]
+    expected_layers = [l for l in ext.INTERMEDIATE_STEP_LAYERS if l != "step04_terrain_barrier"]
     for label, par_yrs in (("seq", 1), ("par", 2)):
         out_p = tmp_path / f"multi_{label}.gpkg"
         res = ext.extract_banklines(

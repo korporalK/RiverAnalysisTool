@@ -409,8 +409,9 @@ def render_sidebar(active_url: str, tools: Sequence[Dict[str, Any]], site_root: 
 
     part_groups = [
         ("Part 1: Extraction", [t for t in tools if t["number"].startswith("1.")]),
-        ("Part 2: Change & Morphometrics", [t for t in tools if t["number"].startswith("2.")]),
-        ("Part 3: Forecasting & Reporting", [t for t in tools if t["number"].startswith("3.")]),
+        ("Part 2 - Track 2A: Transects", [t for t in tools if t["number"].startswith("2A.")]),
+        ("Part 2 - Track 2B: Polygons", [t for t in tools if t["number"].startswith("2B.")]),
+        ("Part 3: Forecasting, QA & Reporting", [t for t in tools if t["number"].startswith("3.")]),
     ]
 
     groups_html = []

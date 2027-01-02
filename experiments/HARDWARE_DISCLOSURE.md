@@ -50,7 +50,7 @@ Auto-detected by `river_analysis._resources.compute_worker_plan` (at `12.80 GiB`
 - **10 m corridors:** `cpu_budget=8`, `ram_cap_workers=3`, `chunk_workers=1`, `tile_workers=6`, `band_workers=8`
 
 Applied production profile in `experiments/global_v2_full_rivers/scripts/run_global_v2.py`:
-- **Sequential river queue** (smallest → largest: `po`, `loire`, `danube`, `murray`, `mississippi`, `ganga`, `brahmaputra`, `yangtze`, `nile`, `amazon`) using the built-in `PipelinedCorridorOrchestrator` + closed-loop AIMD rate limiter, avoiding duplicate inter-process HTTP 429 contention on the single public IP.
+- **Sequential river queue** (smallest → largest: `po`, `loire`, `danube`, `murray`, `mississippi`, `ganga`, `brahmaputra`, `yangtze`, `nile`, `amazon`), avoiding duplicate inter-process HTTP 429 contention on the single public IP. Each single-year run (`len(years) == 1`) executes sequentially with static `T/B/C` worker pools, per-host pacing, and `GDAL_CACHEMAX=1024`; the two-stage `PipelinedCorridorOrchestrator` and closed-loop AIMD rate limiter activate only on multi-year runs (`len(years) > 1`).
 - **`GDAL_CACHEMAX=1024`** (1,024 MiB block cache per process).
 - **20 m rivers (`danube`, `mississippi`, `ganga`, `brahmaputra`, `yangtze`, `nile`, `amazon`):** `max_tile_workers=6`, `max_workers=4`, `max_chunk_workers=2` (estimated peak RSS ~7.1 GB, reserving 1 worker headroom for parallel analytics).
 - **10 m rivers (`po`, `loire`, `murray`):** `max_tile_workers=4`, `max_workers=6`, `max_chunk_workers=1` (estimated peak RSS ~5.5 GB, avoiding 4× pixel memory spikes).

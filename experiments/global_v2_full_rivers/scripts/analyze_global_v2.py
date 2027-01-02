@@ -40,15 +40,8 @@ if str(SRC_DIR) not in sys.path:
 from river_analysis._polygon_engine import count_utm_tentacles
 from river_analysis.io import read_vector
 
-DEFAULT_USGS_CSV = Path(
-    r"C:\Users\aadil\AppData\Local\Programs\MultiGravity\profiles\Alpha\home\.gemini\antigravity"
-    r"\brain\01cea1c4-6710-4298-a8d8-d16c2dd640a2\scratch\usgs_validation"
-    r"\mississippi_usgs_vs_extracted_qc_final.csv"
-)
-DEFAULT_SUMMARY_MD = Path(
-    r"C:\Users\aadil\AppData\Local\Programs\MultiGravity\profiles\Alpha\home\.gemini\antigravity"
-    r"\brain\01cea1c4-6710-4298-a8d8-d16c2dd640a2\scratch\global_v2_interim_analysis.md"
-)
+DEFAULT_USGS_CSV: Optional[Path] = None
+DEFAULT_SUMMARY_MD: Optional[Path] = None
 DEFAULT_TEX_OUT = REPO_ROOT / "papers" / "article1_bankline_extraction" / "metrics_global_v2.tex"
 
 
@@ -445,8 +438,8 @@ def _evaluate_usgs_mississippi(v2_gpkg: Path, usgs_csv: Path) -> Dict[str, Any]:
 
             s_lb, d_lb = _nearest_on_side(gm["lb"])
             s_rb, d_rb = _nearest_on_side(gm["rb"])
-            # Fallback: nearest positive and negative bank crossings
-            if s_lb is not None and s_rb is not None:
+            # Guard: require left and right bank crossings on opposite sides of centerline
+            if s_lb is not None and s_rb is not None and (s_lb * s_rb < 0.0):
                 lo_s, hi_s = min(s_lb, s_rb), max(s_lb, s_rb)
                 normal_w = hi_s - lo_s
                 seg = LineString([
@@ -492,9 +485,14 @@ def _evaluate_usgs_mississippi(v2_gpkg: Path, usgs_csv: Path) -> Dict[str, Any]:
         return _metrics_dict(obs, pred)
 
     f_t0 = lambda r: True
+    f_t0_no_far3 = lambda r: r["id"] not in {"USGS-05355250", "USGS-07024175", "USGS-05420500"}
     f_t1 = lambda r: r["lakeflag"] == 0
+    f_t1_no_keokuk = lambda r: f_t1(r) and r["id"] != "USGS-05474500"
     f_t2 = lambda r: r["lakeflag"] == 0 and r["id"] != "USGS-05587498"
+    f_t3 = lambda r: f_t2(r) and r["dist_cl_m"] <= 500.0
     f_t4 = lambda r: f_t2(r) and r["median_offset_m"] is not None and abs(r["median_offset_m"]) <= 1000.0
+    f_t4_no_keokuk = lambda r: f_t4(r) and r["id"] != "USGS-05474500"
+    f_t5 = lambda r: f_t0(r) and (r["s22_w_med"] or 0.0) >= 150.0
     f_t6 = lambda r: f_t4(r) and r["dist_cl_m"] <= 500.0 and (r["s22_w_med"] or 0.0) >= 150.0
     f_t6_2024 = lambda r: f_t4(r) and r["dist_cl_m"] <= 500.0 and (r["s20_24_w_med"] or 0.0) >= 150.0
 
@@ -503,12 +501,27 @@ def _evaluate_usgs_mississippi(v2_gpkg: Path, usgs_csv: Path) -> Dict[str, Any]:
         "T0_2022s_v2_norm": _subset_metrics("s22_w_med", "v2_normal_w_m", f_t0),
         "T0_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t0),
         "T0_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t0),
+        "T0_no_far3_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t0_no_far3),
+        "T0_no_far3_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t0_no_far3),
+        "T0_no_far3_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t0_no_far3),
         "T1_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t1),
         "T1_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t1),
         "T1_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t1),
+        "T1_no_keokuk_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t1_no_keokuk),
+        "T1_no_keokuk_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t1_no_keokuk),
+        "T1_no_keokuk_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t1_no_keokuk),
+        "T3_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t3),
+        "T3_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t3),
+        "T3_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t3),
         "T4_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t4),
         "T4_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t4),
         "T4_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t4),
+        "T4_no_keokuk_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t4_no_keokuk),
+        "T4_no_keokuk_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t4_no_keokuk),
+        "T4_no_keokuk_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t4_no_keokuk),
+        "T5_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t5),
+        "T5_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t5),
+        "T5_2022s_sword": _subset_metrics("s22_w_med", "sword_w_m", f_t5),
         "T6_2022s_v2_eff": _subset_metrics("s22_w_med", "v2_effective_w_m", f_t6),
         "T6_2022s_v1_eff": _subset_metrics("s22_w_med", "v1_effective_w_m", f_t6),
         "T0_2020_24s_v2_eff": _subset_metrics("s20_24_w_med", "v2_effective_w_m", f_t0),
@@ -666,9 +679,19 @@ def _write_summary_md(path: Path, prog: Dict[str, Any], comp_rows: List[Dict[str
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--usgs-csv", default=str(DEFAULT_USGS_CSV))
-    ap.add_argument("--summary-md", default=str(DEFAULT_SUMMARY_MD))
-    ap.add_argument("--tex-out", default=str(DEFAULT_TEX_OUT))
+    ap.add_argument(
+        "--usgs-csv",
+        type=Path,
+        default=DEFAULT_USGS_CSV,
+        help="Optional path to mississippi_usgs_vs_extracted_qc_final.csv for USGS ADCP re-scoring.",
+    )
+    ap.add_argument(
+        "--summary-md",
+        type=Path,
+        default=DEFAULT_SUMMARY_MD,
+        help="Optional path to write an interim markdown comparative summary.",
+    )
+    ap.add_argument("--tex-out", type=Path, default=DEFAULT_TEX_OUT)
     args = ap.parse_args()
 
     ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
@@ -798,11 +821,25 @@ def main() -> int:
     _write_csv(ANALYSIS_DIR / "global_v1_vs_v2_comparison.csv", comp_rows)
 
     print("[EVAL] Re-scoring Mississippi v2 vs USGS ADCP...", flush=True)
-    usgs = _evaluate_usgs_mississippi(V2_OUT / "mississippi" / "2022" / "mississippi_2022_v2.gpkg", Path(args.usgs_csv))
+    if args.usgs_csv is None:
+        print("[SKIP] --usgs-csv not provided; skipping USGS ADCP re-scoring.", flush=True)
+        usgs = {"available": False}
+    else:
+        usgs_path = Path(args.usgs_csv)
+        if not usgs_path.exists():
+            raise FileNotFoundError(
+                f"USGS validation CSV not found: {usgs_path}. "
+                "Pass --usgs-csv <path> pointing to mississippi_usgs_vs_extracted_qc_final.csv."
+            )
+        usgs = _evaluate_usgs_mississippi(
+            V2_OUT / "mississippi" / "2022" / "mississippi_2022_v2.gpkg",
+            usgs_path,
+        )
     (ANALYSIS_DIR / "global_v2_usgs_mississippi.json").write_text(json.dumps(usgs, indent=2), encoding="utf-8")
 
     _write_tex_macros(Path(args.tex_out), prog, comp_rows, usgs)
-    _write_summary_md(Path(args.summary_md), prog, comp_rows, usgs)
+    if args.summary_md is not None:
+        _write_summary_md(Path(args.summary_md), prog, comp_rows, usgs)
 
     print(f"[DONE] Analyzed {len(v2_rows)}/{len(comp_rows)} completed rivers.", flush=True)
     return 0

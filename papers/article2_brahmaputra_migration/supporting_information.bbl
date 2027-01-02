@@ -1,0 +1,220 @@
+\begin{thebibliography}{26}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Angelopoulos and Bates(2023)]{angelopoulos2023conformal}
+Anastasios~N. Angelopoulos and Stephen Bates.
+\newblock Conformal prediction: A gentle introduction.
+\newblock \emph{Foundations and Trends{\textregistered} in Machine Learning},
+  16\penalty0 (4):\penalty0 494--591, 2023.
+\newblock \doi{10.1561/2200000101}.
+
+\bibitem[Barber et~al.(2023)Barber, Cand{\`e}s, Ramdas, and
+  Tibshirani]{barber2023conformal}
+Rina~Foygel Barber, Emmanuel~J. Cand{\`e}s, Aaditya Ramdas, and Ryan~J.
+  Tibshirani.
+\newblock Conformal prediction beyond exchangeability.
+\newblock \emph{The Annals of Statistics}, 51\penalty0 (2):\penalty0 816--845,
+  2023.
+\newblock \doi{10.1214/23-aos2276}.
+
+\bibitem[Benjamini and Hochberg(1995)]{benjamini1995fdr}
+Yoav Benjamini and Yosef Hochberg.
+\newblock Controlling the false discovery rate: A practical and powerful
+  approach to multiple testing.
+\newblock \emph{Journal of the Royal Statistical Society: Series B
+  (Methodological)}, 57\penalty0 (1):\penalty0 289--300, 1995.
+\newblock \doi{10.1111/j.2517-6161.1995.tb02031.x}.
+
+\bibitem[Breiman(2001)]{breiman2001rf}
+Leo Breiman.
+\newblock Random forests.
+\newblock \emph{Machine Learning}, 45\penalty0 (1):\penalty0 5--32, 2001.
+\newblock \doi{10.1023/a:1010933404324}.
+
+\bibitem[Crawford et~al.(2023)Crawford, Roy, Arab, Barnes, Vermote, Hulley,
+  Gerace, Choate, Engebretson, Micijevic, Schmidt, Anderson, Anderson,
+  Bouchard, Cook, Dittmeier, Howard, Jenkerson, Kim, Kleyians, Maiersperger,
+  Mueller, Neigh, Owen, Page, Pahlevan, Rengarajan, Roger, Sayler, Scaramuzza,
+  Skakun, Yan, Zhang, Zhu, and Zahn]{crawford2023landsatc2}
+Christopher~J. Crawford, David~P. Roy, Saeed Arab, Christopher Barnes, Eric
+  Vermote, Glynn Hulley, Aaron Gerace, Mike Choate, Christopher Engebretson,
+  Esad Micijevic, Gail Schmidt, Cody Anderson, Martha Anderson, Michelle
+  Bouchard, Bruce Cook, Ray Dittmeier, Danny Howard, Calli Jenkerson, Minsu
+  Kim, Tania Kleyians, Thomas Maiersperger, Chase Mueller, Christopher Neigh,
+  Linda Owen, Benjamin Page, Nima Pahlevan, Rajagopalan Rengarajan, Jean-Claude
+  Roger, Kristi Sayler, Pat Scaramuzza, Sergii Skakun, Lin Yan, Hankui~K.
+  Zhang, Zhe Zhu, and Steve Zahn.
+\newblock The 50-year {Landsat} collection 2 archive.
+\newblock \emph{Science of Remote Sensing}, 8:\penalty0 100103, 2023.
+\newblock \doi{10.1016/j.srs.2023.100103}.
+
+\bibitem[Drusch et~al.(2012)Drusch, Del~Bello, Carlier, Colin, Fernandez,
+  Gascon, Hoersch, Isola, Laberinti, Martimort, Meygret, Spoto, Sy, Marchese,
+  and Bargellini]{drusch2012sentinel2}
+M.~Drusch, U.~Del~Bello, S.~Carlier, O.~Colin, V.~Fernandez, F.~Gascon,
+  B.~Hoersch, C.~Isola, P.~Laberinti, P.~Martimort, A.~Meygret, F.~Spoto,
+  O.~Sy, F.~Marchese, and P.~Bargellini.
+\newblock {Sentinel-2}: {ESA}'s optical high-resolution mission for {GMES}
+  operational services.
+\newblock \emph{Remote Sensing of Environment}, 120:\penalty0 25--36, 2012.
+\newblock \doi{10.1016/j.rse.2011.11.026}.
+
+\bibitem[Egozi and Ashmore(2008)]{egozi2008braiding}
+Roey Egozi and Peter Ashmore.
+\newblock Defining and measuring braiding intensity.
+\newblock \emph{Earth Surface Processes and Landforms}, 33\penalty0
+  (14):\penalty0 2121--2138, 2008.
+\newblock \doi{10.1002/esp.1658}.
+
+\bibitem[{European Space Agency}(2020)]{copernicusdem2020}
+{European Space Agency}.
+\newblock Copernicus digital elevation model ({COP-DEM} {GLO-30}), 2020.
+
+\bibitem[{European Space Agency}(2022)]{esa2022pb0400}
+{European Space Agency}.
+\newblock {Sentinel-2} processing baseline 04.00 ({BOA\_ADD\_OFFSET}
+  radiometric shift, effective 25 january 2022).
+\newblock Copernicus SentiWiki, Sentinel-2 Processing Documentation, 2022.
+\newblock URL \url{https://sentiwiki.copernicus.eu/web/s2-processing}.
+\newblock Documents the band-dependent BOA\_ADD\_OFFSET ($-1000$ DN) applied to
+  Level-2A reflectance products.
+
+\bibitem[Friedman(2001)]{friedman2001gbm}
+Jerome~H. Friedman.
+\newblock Greedy function approximation: A gradient boosting machine.
+\newblock \emph{The Annals of Statistics}, 29\penalty0 (5):\penalty0
+  1189--1232, 2001.
+\newblock \doi{10.1214/aos/1013203451}.
+
+\bibitem[Gneiting and Raftery(2007)]{gneiting2007scoring}
+Tilmann Gneiting and Adrian~E. Raftery.
+\newblock Strictly proper scoring rules, prediction, and estimation.
+\newblock \emph{Journal of the American Statistical Association}, 102\penalty0
+  (477):\penalty0 359--378, 2007.
+\newblock \doi{10.1198/016214506000001437}.
+
+\bibitem[Hamed and Ramachandra~Rao(1998)]{hamed1998mk}
+Khaled~H. Hamed and A.~Ramachandra~Rao.
+\newblock A modified {Mann--Kendall} trend test for autocorrelated data.
+\newblock \emph{Journal of Hydrology}, 204\penalty0 (1--4):\penalty0 182--196,
+  1998.
+\newblock \doi{10.1016/s0022-1694(97)00125-x}.
+
+\bibitem[Hickin and Nanson(1984)]{hickin1984migration}
+Edward~J. Hickin and Gerald~C. Nanson.
+\newblock Lateral migration rates of river bends.
+\newblock \emph{Journal of Hydraulic Engineering}, 110\penalty0 (11):\penalty0
+  1557--1567, 1984.
+\newblock \doi{10.1061/(asce)0733-9429(1984)110:11(1557)}.
+
+\bibitem[Hoerl and Kennard(1970)]{hoerl1970ridge}
+Arthur~E. Hoerl and Robert~W. Kennard.
+\newblock Ridge regression: Biased estimation for nonorthogonal problems.
+\newblock \emph{Technometrics}, 12\penalty0 (1):\penalty0 55--67, 1970.
+\newblock \doi{10.1080/00401706.1970.10488634}.
+
+\bibitem[Howard and Knutson(1984)]{howard1984meander}
+Alan~D. Howard and Thomas~R. Knutson.
+\newblock Sufficient conditions for river meandering: A simulation approach.
+\newblock \emph{Water Resources Research}, 20\penalty0 (11):\penalty0
+  1659--1667, 1984.
+\newblock \doi{10.1029/wr020i011p01659}.
+
+\bibitem[Iglewicz and Hoaglin(1993)]{iglewicz1993outliers}
+Boris Iglewicz and David~C. Hoaglin.
+\newblock \emph{How to Detect and Handle Outliers}, volume~16 of \emph{ASQC
+  Basic References in Quality Control: Statistical Techniques}.
+\newblock ASQ Quality Press, Milwaukee, WI, 1993.
+\newblock ISBN 9780873892605.
+
+\bibitem[Koenker and Bassett(1978)]{koenker1978quantile}
+Roger Koenker and Gilbert Bassett.
+\newblock Regression quantiles.
+\newblock \emph{Econometrica}, 46\penalty0 (1):\penalty0 33--50, 1978.
+\newblock \doi{10.2307/1913643}.
+
+\bibitem[Leys et~al.(2013)Leys, Ley, Klein, Bernard, and Licata]{leys2013mad}
+Christophe Leys, Christophe Ley, Olivier Klein, Philippe Bernard, and Laurent
+  Licata.
+\newblock Detecting outliers: Do not use standard deviation around the mean,
+  use absolute deviation around the median.
+\newblock \emph{Journal of Experimental Social Psychology}, 49\penalty0
+  (4):\penalty0 764--766, 2013.
+\newblock \doi{10.1016/j.jesp.2013.03.013}.
+
+\bibitem[Ord and Getis(1995)]{ord1995gistar}
+J.~Keith Ord and Arthur Getis.
+\newblock Local spatial autocorrelation statistics: Distributional issues and
+  an application.
+\newblock \emph{Geographical Analysis}, 27\penalty0 (4):\penalty0 286--306,
+  1995.
+\newblock \doi{10.1111/j.1538-4632.1995.tb00912.x}.
+
+\bibitem[Pedregosa et~al.(2011)Pedregosa, Varoquaux, Gramfort, Michel, Thirion,
+  Grisel, Blondel, Prettenhofer, Weiss, Dubourg, Vanderplas, Passos,
+  Cournapeau, Brucher, Perrot, and Duchesnay]{pedregosa2011sklearn}
+Fabian Pedregosa, Ga{\"e}l Varoquaux, Alexandre Gramfort, Vincent Michel,
+  Bertrand Thirion, Olivier Grisel, Mathieu Blondel, Peter Prettenhofer, Ron
+  Weiss, Vincent Dubourg, Jake Vanderplas, Alexandre Passos, David Cournapeau,
+  Matthieu Brucher, Matthieu Perrot, and {\'E}douard Duchesnay.
+\newblock Scikit-learn: Machine learning in {Python}.
+\newblock \emph{Journal of Machine Learning Research}, 12:\penalty0 2825--2830,
+  2011.
+
+\bibitem[Pettitt(1979)]{pettitt1979changepoint}
+A.~N. Pettitt.
+\newblock A non-parametric approach to the change-point problem.
+\newblock \emph{Journal of the Royal Statistical Society: Series C (Applied
+  Statistics)}, 28\penalty0 (2):\penalty0 126--135, 1979.
+\newblock \doi{10.2307/2346729}.
+
+\bibitem[Phipson and Smyth(2010)]{phipson2010permutation}
+Belinda Phipson and Gordon~K. Smyth.
+\newblock Permutation {P}-values should never be zero: Calculating exact
+  {P}-values when permutations are randomly drawn.
+\newblock \emph{Statistical Applications in Genetics and Molecular Biology},
+  9\penalty0 (1):\penalty0 Article 39, 2010.
+\newblock \doi{10.2202/1544-6115.1585}.
+
+\bibitem[Romano et~al.(2019)Romano, Patterson, and Cand{\`e}s]{romano2019cqr}
+Yaniv Romano, Evan Patterson, and Emmanuel~J. Cand{\`e}s.
+\newblock Conformalized quantile regression.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, volume~32, pages 3541--3551, 2019.
+\newblock \doi{10.48550/arxiv.1905.03222}.
+\newblock URL \url{https://arxiv.org/abs/1905.03222}.
+
+\bibitem[Sylvester et~al.(2019)Sylvester, Durkin, and
+  Covault]{sylvester2019curvatures}
+Zolt{\'a}n Sylvester, Paul Durkin, and Jacob~A. Covault.
+\newblock High curvatures drive river meandering.
+\newblock \emph{Geology}, 47\penalty0 (3):\penalty0 263--266, 2019.
+\newblock \doi{10.1130/g45608.1}.
+
+\bibitem[Winkler(1972)]{winkler1972interval}
+Robert~L. Winkler.
+\newblock A decision-theoretic approach to interval estimation.
+\newblock \emph{Journal of the American Statistical Association}, 67\penalty0
+  (337):\penalty0 187--191, 1972.
+\newblock \doi{10.1080/01621459.1972.10481224}.
+
+\bibitem[Wulder et~al.(2022)Wulder, Roy, Radeloff, Loveland, Anderson, Johnson,
+  Healey, Zhu, Scambos, Pahlevan, Hansen, Gorelick, Crawford, Masek,
+  Hermosilla, White, Belward, Schaaf, Woodcock, Huntington, Lymburner, Hostert,
+  Gao, Lyapustin, Pekel, Strobl, and Cook]{wulder2022landsat}
+Michael~A. Wulder, David~P. Roy, Volker~C. Radeloff, Thomas~R. Loveland,
+  Martha~C. Anderson, David~M. Johnson, Sean Healey, Zhe Zhu, Theodore~A.
+  Scambos, Nima Pahlevan, Matthew Hansen, Noel Gorelick, Christopher~J.
+  Crawford, Jeffrey~G. Masek, Txomin Hermosilla, Joanne~C. White, Alan~S.
+  Belward, Crystal Schaaf, Curtis~E. Woodcock, Justin~L. Huntington, Leo
+  Lymburner, Patrick Hostert, Feng Gao, Alexei Lyapustin, Jean-Francois Pekel,
+  Peter Strobl, and Bruce~D. Cook.
+\newblock Fifty years of {Landsat} science and impacts.
+\newblock \emph{Remote Sensing of Environment}, 280:\penalty0 113195, 2022.
+\newblock \doi{10.1016/j.rse.2022.113195}.
+
+\end{thebibliography}

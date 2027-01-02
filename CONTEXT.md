@@ -52,9 +52,17 @@ _Avoid_: `DSAS_date`, `Year_str`
 The canonical `Uncy_m` attribute measuring bankline mapping uncertainty in meters for a Survey Date.
 _Avoid_: `DSAS_uncy`, error bar
 
-**Level of Detection (`LoD`)**:
-The minimum physical migration displacement exceeding combined positional uncertainty between two Epochs, defined as $\sqrt{u_1^2 + u_2^2}$.
-_Avoid_: Noise floor, static threshold
+**Combined Pairwise Positional Uncertainty (`sigma_pair`)**:
+The root-sum-square uncertainty between two Epochs, defined as $\sigma_{\text{pair}} = \sqrt{u_1^2 + u_2^2}$.
+_Avoid_: Conflating $1\sigma$ `sigma_pair` with the 95% threshold `LoD_95`
+
+**Level of Detection at 95% Confidence (`LoD_95`)**:
+The minimum physical migration displacement exceeding combined positional uncertainty between two Epochs at 95% confidence, defined as $\mathrm{LoD}_{95} = 1.96 \sqrt{u_1^2 + u_2^2} = 1.96\,\sigma_{\text{pair}}$. Default screening in Tools 3.2 (`anomalies`) and multi-epoch QA uses `lod_multiplier = 1.96`; tools accepting `lod_multiplier` default explicitly.
+_Avoid_: Noise floor, static threshold, unlabeled `LoD`
+
+**Branch Spur**:
+A narrow, dead-end lateral hairpin excursion along a bankline (mouth $\le 350\text{ m}$ and path length $\ge 2.8\times$ mouth width) excised in local UTM coordinates after wet-edge snapping.
+_Avoid_: Tentacle, bank spike
 
 ### Morphodynamics & Forecasting
 
@@ -81,10 +89,10 @@ The calibrated anisotropic uncertainty envelope (68% and 95% Prediction Interval
 _Avoid_: Uniform buffer, static hazard band, guaranteed setback
 
 **Local Scale Correction (`Scale_Correction_k`)**:
-The exact local linear projection scale factor computed via `pyproj.Proj.get_factors()` at each transect/feature centroid and used to correct planar distances, widths, radii, and rates (with areal factor `k_area` for Tool 2.5 polygon budgets).
+The exact local linear projection scale factor computed via `pyproj.Proj.get_factors()` at each transect/feature centroid and used to correct planar distances, widths, radii, and rates (with areal factor `k_area` for Tool 2B.1 polygon budgets).
 _Avoid_: Constant `0.9996`, unscaled planar distance
 
-**Planform Budget (Tool 2.5)**:
+**Planform Budget (Tool 2B.1)**:
 A polygon-first mass-balance summary of wetted river channel area, enclosed island area, island-excluded effective width (Yamazaki et al., 2014), braiding intensity, erosion/accretion/reworked area, lateral mobility, and annual turnover rate with `lod_m` morphological-opening sliver filtering.
 _Avoid_: Single-transect erosion extrapolation
 

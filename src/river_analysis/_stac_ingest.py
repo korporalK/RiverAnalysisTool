@@ -46,6 +46,21 @@ S2_COLLECTION = "sentinel-2-l2a"
 S2_BANDS = ("blue", "green", "red", "nir", "swir16", "scl")
 OPTICAL_BANDS = ("blue", "green", "red", "nir", "swir16")
 OPTIONAL_S2_BANDS = ("swir22",)
+DEFAULT_NDVI_CORE_THRESHOLD = 0.20
+DEFAULT_NDVI_EDGE_THRESHOLD = 0.18
+STAGE_RASTER_KEYS = (
+    "raw_rgb",
+    "scl_qa",
+    "n_obs",
+    "hls_infill_mask",
+    "mndwi",
+    "ndwi",
+    "ndvi",
+    "swir16",
+    "awei_sh",
+    "otsu_global",
+    "otsu_clamped",
+)
 
 # Claverie et al. (2018) HLS v1.4/v2.0 linear bandpass adjustment coefficients:
 #   OLI = slope * MSI_S2A + offset
@@ -883,6 +898,96 @@ def _write_2band_compact_mask_tif(
     return out_tif_path
 
 
+def _write_stage_rasters(
+    stage_dir: str,
+    label: str,
+    year: int,
+    grid: GridSpec,
+    *,
+    raw_rgb: np.ndarray,
+    scl_qa: np.ndarray,
+    n_obs: np.ndarray,
+    hls_infill_mask: np.ndarray,
+    mndwi: np.ndarray,
+    ndwi: np.ndarray,
+    ndvi: np.ndarray,
+    swir16: np.ndarray,
+    awei_sh: np.ndarray,
+    otsu_global: np.ndarray,
+    otsu_clamped: np.ndarray,
+    t_global: float,
+    t_raw: float,
+    t_used: float,
+    ndvi_core_threshold: float,
+    ndvi_edge_threshold: float,
+) -> Dict[str, str]:
+    """
+    Persist opt-in Stage 1-3 diagnostic GeoTIFFs for a single tile (for paper figures
+    and visual QA proofs). Off by default to preserve ``stream_cleanup`` disk savings.
+    """
+    os.makedirs(stage_dir, exist_ok=True)
+    srs = osr.SpatialReference()
+    srs.ImportFromEPSG(int(grid.crs_epsg))
+    wkt = srs.ExportToWkt()
+    drv = gdal.GetDriverByName("GTiff")
+    opts = ["COMPRESS=DEFLATE", "TILED=YES"]
+
+    def _save_arr(key: str, arr: np.ndarray, gdal_type: int, nodata: Optional[float] = None) -> str:
+        out_p = os.path.join(stage_dir, f"{label}_{year}_{key}.tif")
+        n_bands = 1 if arr.ndim == 2 else int(arr.shape[0])
+        ds = drv.Create(out_p, grid.width, grid.height, n_bands, gdal_type, options=opts)
+        ds.SetGeoTransform(grid.gt)
+        ds.SetProjection(wkt)
+        if arr.ndim == 2:
+            b = ds.GetRasterBand(1)
+            b.WriteArray(arr)
+            if nodata is not None:
+                b.SetNoDataValue(float(nodata))
+        else:
+            for idx in range(n_bands):
+                b = ds.GetRasterBand(idx + 1)
+                b.WriteArray(arr[idx])
+                if nodata is not None:
+                    b.SetNoDataValue(float(nodata))
+        ds.FlushCache()
+        ds = None
+        return out_p
+
+    outputs: Dict[str, str] = {
+        "raw_rgb": _save_arr("raw_rgb", np.asarray(raw_rgb, dtype=np.float32), gdal.GDT_Float32, nodata=float("nan")),
+        "scl_qa": _save_arr("scl_qa", np.asarray(scl_qa, dtype=np.uint8), gdal.GDT_Byte, nodata=0),
+        "n_obs": _save_arr("n_obs", np.asarray(n_obs, dtype=np.int16), gdal.GDT_Int16, nodata=0),
+        "hls_infill_mask": _save_arr("hls_infill_mask", np.asarray(hls_infill_mask, dtype=np.uint8), gdal.GDT_Byte),
+        "mndwi": _save_arr("mndwi", np.asarray(mndwi, dtype=np.float32), gdal.GDT_Float32, nodata=float("nan")),
+        "ndwi": _save_arr("ndwi", np.asarray(ndwi, dtype=np.float32), gdal.GDT_Float32, nodata=float("nan")),
+        "ndvi": _save_arr("ndvi", np.asarray(ndvi, dtype=np.float32), gdal.GDT_Float32, nodata=float("nan")),
+        "swir16": _save_arr("swir16", np.asarray(swir16, dtype=np.float32), gdal.GDT_Float32, nodata=float("nan")),
+        "awei_sh": _save_arr("awei_sh", np.asarray(awei_sh, dtype=np.float32), gdal.GDT_Float32, nodata=float("nan")),
+        "otsu_global": _save_arr("otsu_global", np.asarray(otsu_global, dtype=np.uint8), gdal.GDT_Byte),
+        "otsu_clamped": _save_arr("otsu_clamped", np.asarray(otsu_clamped, dtype=np.uint8), gdal.GDT_Byte),
+    }
+    manifest_path = os.path.join(stage_dir, f"{label}_{year}_stage_manifest.json")
+    with open(manifest_path, "w", encoding="utf-8") as mf:
+        json.dump(
+            {
+                "label": label,
+                "year": int(year),
+                "crs": grid.epsg_str,
+                "res_m": float(grid.res_m),
+                "mndwi_threshold_global_unclamped": round(float(t_global), 4),
+                "mndwi_threshold_raw": round(float(t_raw), 4),
+                "mndwi_threshold_used": round(float(t_used), 4),
+                "ndvi_threshold_used": round(float(ndvi_core_threshold), 4),
+                "ndvi_edge_threshold_used": round(float(ndvi_edge_threshold), 4),
+                "rasters": {k: os.path.basename(v) for k, v in outputs.items()},
+            },
+            mf,
+            indent=2,
+        )
+    outputs["manifest"] = manifest_path
+    return outputs
+
+
 def compute_water_seeded_otsu_mask(
     mndwi: np.ndarray,
     ndvi: np.ndarray,
@@ -898,6 +1003,8 @@ def compute_water_seeded_otsu_mask(
     awei_sh: Optional[np.ndarray] = None,
     water_index_method: str = "Ensemble Consensus (MNDWI + AWEI + NDWI)",
     guide_crs: str = "EPSG:3857",
+    ndvi_core_threshold: float = DEFAULT_NDVI_CORE_THRESHOLD,
+    ndvi_edge_threshold: float = DEFAULT_NDVI_EDGE_THRESHOLD,
 ) -> Tuple[np.ndarray, float, float]:
     """
     Corridor-anchored water-seeded Otsu thresholding with 2-tier 8-connected hysteresis,
@@ -959,9 +1066,9 @@ def compute_water_seeded_otsu_mask(
     else:
         ensemble_guard = np.ones_like(valid, dtype=bool)
 
-    water_core = valid & (mndwi > t_used) & (ndvi_clean < 0.20) & ensemble_guard
+    water_core = valid & (mndwi > t_used) & (ndvi_clean < float(ndvi_core_threshold)) & ensemble_guard
     t_low = max(float(rail_mndwi[0]), t_used - 0.05)
-    candidates = valid & (mndwi > t_low) & (ndvi_clean < 0.18) & b11_ok & (b11 < 0.20) & ensemble_guard
+    candidates = valid & (mndwi > t_low) & (ndvi_clean < float(ndvi_edge_threshold)) & b11_ok & (b11 < 0.20) & ensemble_guard
 
     if np.any(water_core):
         lbl_arr, _ = ndimage_label(candidates | water_core, structure=np.ones((3, 3), dtype=np.int8))
@@ -1008,6 +1115,9 @@ def run_nogee_stac_tile(
     sensor_type: Optional[str] = None,
     telemetry_cb: Optional[Callable[[str, float, bool, bool], None]] = None,
     exclude_months: Optional[Sequence[int]] = None,
+    save_stage_rasters: bool = False,
+    ndvi_core_threshold: float = DEFAULT_NDVI_CORE_THRESHOLD,
+    ndvi_edge_threshold: float = DEFAULT_NDVI_EDGE_THRESHOLD,
 ) -> Tuple[str, str]:
     """
     Ingests Sentinel-2 L2A STAC COGs + optional Planetary Computer Landsat void infill
@@ -1102,6 +1212,9 @@ def run_nogee_stac_tile(
             sensor_type=sensor_type,
             bp_flag=bp_flag,
             exclude_months=excl_months,
+            save_stage_rasters=bool(save_stage_rasters),
+            ndvi_core_threshold=float(ndvi_core_threshold),
+            ndvi_edge_threshold=float(ndvi_edge_threshold),
         )
     except Exception:
         tile_ok = False
@@ -1160,6 +1273,9 @@ def _run_nogee_stac_tile_body(
     sensor_type: Optional[str],
     bp_flag: List[bool],
     exclude_months: Optional[Sequence[int]] = None,
+    save_stage_rasters: bool = False,
+    ndvi_core_threshold: float = DEFAULT_NDVI_CORE_THRESHOLD,
+    ndvi_edge_threshold: float = DEFAULT_NDVI_EDGE_THRESHOLD,
 ) -> Tuple[str, str]:
     excl_months = normalize_exclude_months(exclude_months)
     excl_set = set(excl_months)
@@ -1224,6 +1340,9 @@ def _run_nogee_stac_tile_body(
     per_band: Dict[str, List[np.ndarray]] = {b: [] for b in OPTICAL_BANDS}
     n_scenes = 0
     dates_scanned = 0
+    stage_raw_rgb: Optional[np.ndarray] = None
+    stage_scl_qa: Optional[np.ndarray] = None
+    stage_hls_infill_mask: Optional[np.ndarray] = np.zeros(shape_2d, dtype=np.uint8) if save_stage_rasters else None
 
     for dt_str in search["selected_dates"]:
         dates_scanned += 1
@@ -1252,6 +1371,14 @@ def _run_nogee_stac_tile_body(
             )
             if scl is None:
                 continue
+            if save_stage_rasters:
+                scl_u8 = np.asarray(scl, dtype=np.uint8)
+                if stage_scl_qa is None:
+                    stage_scl_qa = scl_u8.copy()
+                else:
+                    fill_scl = (stage_scl_qa == 0) & (scl_u8 > 0)
+                    if np.any(fill_scl):
+                        stage_scl_qa[fill_scl] = scl_u8[fill_scl]
             clear = ~np.isin(scl, _SCL_INVALID_WITH_CIRRUS)
             del scl
             if not np.any(clear):
@@ -1279,8 +1406,26 @@ def _run_nogee_stac_tile_body(
                             feat_props=feat_props,
                             dt_str=dt_str,
                         )
+                        if save_stage_rasters and bname in ("red", "green", "blue"):
+                            sc_arrs[f"_raw_{bname}"] = refl.copy()
                         refl[~clear] = np.nan
                         sc_arrs[bname] = refl
+            if save_stage_rasters and all(f"_raw_{k}" in sc_arrs for k in ("red", "green", "blue")):
+                raw_stack = (
+                    sc_arrs.pop("_raw_red"),
+                    sc_arrs.pop("_raw_green"),
+                    sc_arrs.pop("_raw_blue"),
+                )
+                if stage_raw_rgb is None:
+                    stage_raw_rgb = np.stack(raw_stack, axis=0).astype(np.float32, copy=True)
+                else:
+                    for ci, ch_arr in enumerate(raw_stack):
+                        fill_rgb = (~np.isfinite(stage_raw_rgb[ci])) & np.isfinite(ch_arr)
+                        if np.any(fill_rgb):
+                            stage_raw_rgb[ci][fill_rgb] = ch_arr[fill_rgb]
+            else:
+                for k in ("_raw_red", "_raw_green", "_raw_blue"):
+                    sc_arrs.pop(k, None)
             if len(sc_arrs) == len(OPTICAL_BANDS):
                 n_scenes += 1
                 for b in OPTICAL_BANDS:
@@ -1598,6 +1743,8 @@ def _run_nogee_stac_tile_body(
                                     if hls_harmonize:
                                         ls_refl = harmonize_landsat_to_s2(ls_refl, bk)
                                     comp[bk][v] = ls_refl
+                            if save_stage_rasters and stage_hls_infill_mask is not None:
+                                stage_hls_infill_mask[ok] = 1
                             n_obs[ok] = 1
                             void_m = n_obs == 0
                         logger.info("[STAC %s %d] Applied %d Landsat infill scene(s).", label, year, ls_applied)
@@ -1637,7 +1784,55 @@ def _run_nogee_stac_tile_body(
         awei_sh=awei_sh,
         water_index_method=water_index_method,
         guide_crs=guide_crs,
+        ndvi_core_threshold=ndvi_core_threshold,
+        ndvi_edge_threshold=ndvi_edge_threshold,
     )
+    if save_stage_rasters:
+        valid_stage = (np.asarray(n_obs) > 0) & np.isfinite(mndwi)
+        if np.any(valid_stage):
+            t_glob_raw, _ = _otsu_256(mndwi[valid_stage], -1.0, 1.0, fallback=0.0)
+        else:
+            t_glob_raw = 0.0
+        otsu_global = (valid_stage & (mndwi > t_glob_raw)).astype(np.uint8)
+        rgb_fallback = (
+            stage_raw_rgb
+            if stage_raw_rgb is not None
+            else np.zeros((3, grid.height, grid.width), dtype=np.float32)
+        )
+        scl_fallback = (
+            stage_scl_qa
+            if stage_scl_qa is not None
+            else np.zeros(shape_2d, dtype=np.uint8)
+        )
+        hls_mask_eff = (
+            stage_hls_infill_mask
+            if stage_hls_infill_mask is not None
+            else np.zeros(shape_2d, dtype=np.uint8)
+        )
+        stage_dir = os.path.join(out_dir, f"{label}_{year}_stages")
+        _write_stage_rasters(
+            stage_dir=stage_dir,
+            label=label,
+            year=year,
+            grid=grid,
+            raw_rgb=rgb_fallback,
+            scl_qa=scl_fallback,
+            n_obs=n_obs,
+            hls_infill_mask=hls_mask_eff,
+            mndwi=mndwi,
+            ndwi=ndwi,
+            ndvi=ndvi,
+            swir16=b11,
+            awei_sh=awei_sh,
+            otsu_global=otsu_global,
+            otsu_clamped=water,
+            t_global=t_glob_raw,
+            t_raw=t_raw,
+            t_used=t_used,
+            ndvi_core_threshold=ndvi_core_threshold,
+            ndvi_edge_threshold=ndvi_edge_threshold,
+        )
+        logger.info("[STAC %s %d] Saved opt-in Stage 1-3 diagnostic rasters -> %s", label, year, stage_dir)
     del b11
 
     missing_pct = round(100.0 * float(np.mean(n_obs == 0)), 4)
@@ -1660,8 +1855,8 @@ def _run_nogee_stac_tile_body(
             f,
             fieldnames=[
                 "system:index", "crs", "n_scenes", "mndwi_threshold_raw",
-                "mndwi_threshold_used", "ndvi_threshold_used", "missing_pct",
-                "start_date", "end_date", "exclude_months", "selected_dates",
+                "mndwi_threshold_used", "ndvi_threshold_used", "ndvi_edge_threshold_used",
+                "missing_pct", "start_date", "end_date", "exclude_months", "selected_dates",
             ],
         )
         w.writeheader()
@@ -1672,7 +1867,8 @@ def _run_nogee_stac_tile_body(
                 "n_scenes": n_scenes,
                 "mndwi_threshold_raw": round(t_raw, 4),
                 "mndwi_threshold_used": round(t_used, 4),
-                "ndvi_threshold_used": 0.25,
+                "ndvi_threshold_used": round(float(ndvi_core_threshold), 4),
+                "ndvi_edge_threshold_used": round(float(ndvi_edge_threshold), 4),
                 "missing_pct": missing_pct,
                 "start_date": str(start_date).strip()[:10],
                 "end_date": str(end_date).strip()[:10],
@@ -1762,6 +1958,8 @@ def _run_nogee_stac_tile_body(
             "res_m": float(res_m),
             "mndwi_threshold_raw": round(t_raw, 4),
             "mndwi_threshold_used": round(t_used, 4),
+            "ndvi_threshold_used": round(float(ndvi_core_threshold), 4),
+            "ndvi_edge_threshold_used": round(float(ndvi_edge_threshold), 4),
             "missing_pct": missing_pct,
             "start_date": str(start_date).strip()[:10],
             "end_date": str(end_date).strip()[:10],
@@ -1803,6 +2001,8 @@ def _run_nogee_stac_tile_body(
                 "dates_scanned": int(dates_scanned),
                 "mndwi_threshold_raw": round(t_raw, 4),
                 "mndwi_threshold_used": round(t_used, 4),
+                "ndvi_threshold_used": round(float(ndvi_core_threshold), 4),
+                "ndvi_edge_threshold_used": round(float(ndvi_edge_threshold), 4),
                 "missing_pct": missing_pct,
                 "start_date": str(start_date).strip()[:10],
                 "end_date": str(end_date).strip()[:10],

@@ -60,6 +60,7 @@
 \newcommand{\Weff}{W_{\mathrm{eff}}} % Island-excluded effective water width [m]
 \newcommand{\Wbf}{W_{\mathrm{bf}}}   % Hydraulic bankfull width (reference distinction) [m]
 \newcommand{\LoD}{\mathrm{LoD}}      % Level of Detection [m]
+\newcommand{\sigmapair}{\sigma_{\mathrm{pair}}} % Combined two-epoch positional uncertainty [m]
 \newcommand{\SSzero}{SS_{\mathrm{zero}}} % Skill Score vs Zero-Change Persistence
 \newcommand{\kscale}{k}              % Local linear projection scale factor
 \newcommand{\karea}{k_{A}}           % Local areal projection scale factor
@@ -103,7 +104,8 @@ Establish the Earth-science problem using crisp, verified citations, e.g., globa
 \section{Data and Methods}
 Describe every step physically with clean equations and SI units rather than pointing readers to source code. Example equations:
 \begin{equation}
-  \LoD = \sqrt{u_{1}^{2} + u_{2}^{2}}, \qquad
+  \sigmapair = \sqrt{u_{1}^{2} + u_{2}^{2}}, \qquad
+  \LoD_{95} = 1.96\sqrt{u_{1}^{2} + u_{2}^{2}}, \qquad
   \SSzero = 1 - \frac{\mathrm{MSE}_{\mathrm{model}}}{\mathrm{MSE}_{\mathrm{zero}}}.
 \end{equation}
 For field width validation on the Mississippi River, cite USGS streamgaging and ADCP protocols \citep{turnipseed2010usgs,mueller2013adcp} and Nash--Sutcliffe efficiency \citep{nash1970river}; for multiple-testing control and proper interval scoring, cite \citet{benjamini1995fdr} and \citet{gneiting2007scoring}.
@@ -122,7 +124,8 @@ Present quantitative tables (using \texttt{booktabs}) and colorblind-safe vector
     $\Wn$    & Perpendicular outer bank-to-bank wetted width & m & This study \\
     $\Weff$  & Island-excluded effective water width         & m & \citet{yamazaki2014gwdlr} \\
     $\Wbf$   & Hydraulic bankfull width                      & m & \citet{williams1978bankfull} \\
-    $\LoD$   & Two-epoch positional level of detection       & m & \citet{donovan2019uncertainty} \\
+    $\sigmapair$ & Combined two-epoch positional uncertainty     & m & \citet{donovan2019uncertainty} \\
+    $\LoD_{95}$  & 95\% two-epoch positional level of detection  & m & \citet{donovan2019uncertainty} \\
     \bottomrule
   \end{tabular}
 \end{table}

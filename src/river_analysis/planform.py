@@ -3,11 +3,11 @@
 river_analysis.planform
 =======================
 
-Tool 2.5: Pure-Python (ZERO ArcPy) Morphology-Independent Planform Polygon Budget
+Tool 2B.1 (Track 2B Polygons): Pure-Python (ZERO ArcPy) Morphology-Independent Planform Polygon Budget
 & Braiding Intensity Analyzer.
 
-Complements transect-based change analysis (Tools 2.1-2.4) for multi-thread
-braided, anabranching, and rapidly shifting corridors (e.g. Brahmaputra-Jamuna,
+Parallel polygon-first track complementing transect-based change analysis
+(Track 2A, Tools 2A.1-2A.4) for multi-thread braided, anabranching, and rapidly shifting corridors (e.g. Brahmaputra-Jamuna,
 Ucayali, Kosi) where fixed rays cannot track mid-channel bars, island splitting,
 or avulsions.
 

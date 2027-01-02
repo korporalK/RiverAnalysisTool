@@ -5,7 +5,7 @@ river_analysis.extraction
 
 Tool 1.1: Pure-Python (ZERO ArcPy) River Bankline, Polygon & Centerline
 Extraction Engine. Supports three Sentinel-2 + Landsat acquisition modes
-(`"nogee_stac"`, `"m2m_download"`, and `"local_tiles"`), runs the full 9-Step
+(`"nogee_stac"`, `"m2m_download"`, and `"local_tiles"`), runs the full 10-step
 Polygon-First Whole-Corridor Engine, and writes clean vector outputs to
 `.gpkg` or `.gdb` via `river_analysis.io`.
 """
@@ -75,6 +75,7 @@ from river_analysis._stac_ingest import (
     compute_season_window,
     compute_water_mask_from_local_raster,
     normalize_raster_storage_mode,
+    resolve_tile_resolution_m,
     run_nogee_stac_tile,
     split_date_window_excluding_months,
 )
@@ -119,21 +120,40 @@ TF_3857_TO_4326 = pyproj.Transformer.from_crs("EPSG:3857", "EPSG:4326", always_x
 VALID_SOURCE_MODES = frozenset({"nogee_stac", "m2m_download", "local_tiles"})
 
 INTERMEDIATE_STEP_LAYERS: Tuple[str, ...] = (
-    "Step1_Raw_Water_Polygons",
-    "Step2_Reach_Span_Filtered",
-    "Step3_HoleFilled_Channel_Polygons",
-    "Step4_Unified_Corridor_Envelope",
-    "Step4b_Topographic_Barrier",
-    "Step5_Unpruned_Channel_Envelope",
-    "Step5_Pruned_Channel_Envelope",
-    "Step6_Raw_Left_Bank",
-    "Step6_Raw_Right_Bank",
-    "Step6_Raw_Centerline",
-    "Step7_Pruned_Left_Bank",
-    "Step7_Pruned_Right_Bank",
-    "Step8_Smoothed_Left_Bank",
-    "Step8_Smoothed_Right_Bank",
+    "step01_raw_water",
+    "step02_reach_filter",
+    "step03_island_filter",
+    "step04_terrain_barrier",
+    "step05_bridge_weld",
+    "step06_belt_closing",
+    "step07_voronoi_banks",
+    "step08_terminal_trim",
+    "step09_loop_pruning",
+    "step10_smooth_snap_clean",
 )
+
+LEGACY_INTERMEDIATE_LAYER_ALIASES: Dict[str, str] = {
+    "Step1_Raw_Water_Polygons": "step01_raw_water",
+    "Step2_Reach_Span_Filtered": "step02_reach_filter",
+    "Step3_HoleFilled_Channel_Polygons": "step03_island_filter",
+    "Step4b_Topographic_Barrier": "step04_terrain_barrier",
+    "Step4_Unified_Corridor_Envelope": "step05_bridge_weld",
+    "Step5_Unpruned_Channel_Envelope": "step06_belt_closing",
+    "Step5_Pruned_Channel_Envelope": "step06_belt_closing",
+    "Step6_Raw_Left_Bank": "step08_terminal_trim",
+    "Step6_Raw_Right_Bank": "step08_terminal_trim",
+    "Step6_Raw_Centerline": "step08_terminal_trim",
+    "Step7_Pruned_Left_Bank": "step09_loop_pruning",
+    "Step7_Pruned_Right_Bank": "step09_loop_pruning",
+    "Step8_Smoothed_Left_Bank": "step10_smooth_snap_clean",
+    "Step8_Smoothed_Right_Bank": "step10_smooth_snap_clean",
+}
+
+
+def resolve_intermediate_layer_name(layer_name: str) -> str:
+    """Resolve a legacy ``Step1_..Step8_`` layer name to its canonical ``step01_..step10_`` name."""
+    raw = str(layer_name or "").strip()
+    return LEGACY_INTERMEDIATE_LAYER_ALIASES.get(raw, raw)
 
 
 def _dedupe_chunk_polygons_by_seams(
@@ -901,7 +921,7 @@ def _compute_utm_qa(
             d = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
             if d > max_seg:
                 max_seg = d
-    tent_cnt, _ = pe.count_utm_tentacles(line_metric, guide_metric, src_crs=src_crs)
+    tent_cnt, _ = pe.count_branch_spurs(line_metric, guide_metric, src_crs=src_crs)
     return {
         "utm_len_km": round(cum / 1000.0, 2),
         "is_simple": bool(line_metric.is_simple),
@@ -1431,35 +1451,35 @@ def _run_9step_slice(
         lb_trim, guide_slice, opposite_bank=rb_trim, mountain_barrier=mountain_barrier,
         is_mountain_gorge=is_mountain_gorge, regime=regime_name,
         max_mouth_width_m=_local_mouth_cap_m, max_loop_length_m=180_000.0,
-        step1_water=s2_polys, config=cfg_slice, scale_ground=scale_ground,
+        active_water_polys=s2_polys, config=cfg_slice, scale_ground=scale_ground,
         local_gorge_fn=local_gorge_fn,
     )
     rb_stem, _ = pe.prune_dimensionless_confluence_loops(
         rb_trim, guide_slice, opposite_bank=lb_stem, mountain_barrier=mountain_barrier,
         is_mountain_gorge=is_mountain_gorge, regime=regime_name,
         max_mouth_width_m=_local_mouth_cap_m, max_loop_length_m=180_000.0,
-        step1_water=s2_polys, config=cfg_slice, scale_ground=scale_ground,
+        active_water_polys=s2_polys, config=cfg_slice, scale_ground=scale_ground,
         local_gorge_fn=local_gorge_fn,
     )
     logger.info("[9-Step %d] Step 7 prune_dimensionless (LB + RB) finished in %.1fs", year, time.perf_counter() - t_s7)
 
     water_rho = float(cfg_slice.spatial_filters.water_density_threshold)
     lb_macro, _ = pe.prune_macro_paleochannel_loops(
-        lb_stem, guide_slice, opposite_bank=rb_stem, step1_water=s2_polys,
+        lb_stem, guide_slice, opposite_bank=rb_stem, active_water_polys=s2_polys,
         max_departure_m="adaptive", min_water_density=water_rho, clearance_m=150.0, bank_side="left", config=cfg_slice,
     )
     rb_macro, _ = pe.prune_macro_paleochannel_loops(
-        rb_stem, guide_slice, opposite_bank=lb_macro, step1_water=s2_polys,
+        rb_stem, guide_slice, opposite_bank=lb_macro, active_water_polys=s2_polys,
         max_departure_m="adaptive", min_water_density=water_rho, clearance_m=150.0, bank_side="right", config=cfg_slice,
     )
 
     lb_pruned = pe.prune_hairpin_loops(lb_macro, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0, opposite_bank=rb_macro, guide_line=guide_slice)
     rb_pruned = pe.prune_hairpin_loops(rb_macro, max_neck_width=250.0, min_loop_length=400.0, max_loop_length=5000.0, opposite_bank=lb_pruned, guide_line=guide_slice)
     lb_pruned, _ = pe.enforce_streamline_momentum_bankline(
-        lb_pruned, guide_slice, opposite_bank=rb_pruned, max_throat_width_m=800.0, step1_water=s2_polys,
+        lb_pruned, guide_slice, opposite_bank=rb_pruned, max_throat_width_m=800.0, active_water_polys=s2_polys,
     )
     rb_pruned, _ = pe.enforce_streamline_momentum_bankline(
-        rb_pruned, guide_slice, opposite_bank=lb_pruned, max_throat_width_m=800.0, step1_water=s2_polys,
+        rb_pruned, guide_slice, opposite_bank=lb_pruned, max_throat_width_m=800.0, active_water_polys=s2_polys,
     )
     lb_pruned = pe.untangle_bankline_self_intersections(lb_pruned)
     rb_pruned = pe.untangle_bankline_self_intersections(rb_pruned)
@@ -1521,8 +1541,8 @@ def _run_9step_slice(
     lb_final, rb_final = pe.enforce_non_crossing_banks(lb_final, rb_final, lb_pruned, rb_pruned, guide_line=guide_slice, min_clearance_m=min_clr)
 
     if excise_tentacles:
-        lb_final, n_exc_l = pe.excise_utm_tentacles(lb_final, guide_slice, opposite_bank=rb_final, src_crs=work_crs)
-        rb_final, n_exc_r = pe.excise_utm_tentacles(rb_final, guide_slice, opposite_bank=lb_final, src_crs=work_crs)
+        lb_final, n_exc_l = pe.excise_branch_spurs(lb_final, guide_slice, opposite_bank=rb_final, src_crs=work_crs)
+        rb_final, n_exc_r = pe.excise_branch_spurs(rb_final, guide_slice, opposite_bank=lb_final, src_crs=work_crs)
         if (n_exc_l > 0 or n_exc_r > 0) and (lb_final.intersects(rb_final) or lb_final.distance(rb_final) < min_clr):
             lb_final, rb_final = pe.enforce_non_crossing_banks(lb_final, rb_final, lb_pruned, rb_pruned, guide_line=guide_slice, min_clearance_m=min_clr)
 
@@ -1555,13 +1575,17 @@ def _run_9step_slice(
         "step3_polys": clean_s3,
         "step4_poly": solid_main,
         "step4_barrier": mountain_barrier,
+        "step07_voronoi_left_bank": lb_raw,
+        "step07_voronoi_right_bank": rb_raw,
+        "step07_voronoi_centerline": c_raw,
         "step6_left_bank": lb_trim,
         "step6_right_bank": rb_trim,
         "step6_centerline": c_trim,
         "step7_left_bank": lb_pruned,
         "step7_right_bank": rb_pruned,
-        "step8_left_bank": lb_smooth,
-        "step8_right_bank": rb_smooth,
+        "step8_left_bank": lb_final,
+        "step8_right_bank": rb_final,
+        "step10_centerline": c_final,
     }
 
 
@@ -1603,6 +1627,21 @@ def _load_chunk_checkpoint(ckpt_path: str, expected_fp: Dict[str, Any]) -> Optio
                 else poly_geom
             ),
             "step4_barrier": barrier_geom,
+            "step07_voronoi_left_bank": (
+                shp_wkb.loads(bytes.fromhex(payload["step07_voronoi_left_bank_wkb"]))
+                if payload.get("step07_voronoi_left_bank_wkb")
+                else lb_geom
+            ),
+            "step07_voronoi_right_bank": (
+                shp_wkb.loads(bytes.fromhex(payload["step07_voronoi_right_bank_wkb"]))
+                if payload.get("step07_voronoi_right_bank_wkb")
+                else rb_geom
+            ),
+            "step07_voronoi_centerline": (
+                shp_wkb.loads(bytes.fromhex(payload["step07_voronoi_centerline_wkb"]))
+                if payload.get("step07_voronoi_centerline_wkb")
+                else cl_geom
+            ),
             "step6_left_bank": (
                 shp_wkb.loads(bytes.fromhex(payload["step6_left_bank_wkb"]))
                 if payload.get("step6_left_bank_wkb")
@@ -1658,6 +1697,9 @@ def _save_chunk_checkpoint(ckpt_path: str, fingerprint: Dict[str, Any], c_res: D
         "step3_wkb": [p.wkb_hex for p in c_res.get("step3_polys", ())],
         "step4_poly_wkb": (c_res.get("step4_poly") or c_res["polygon"]).wkb_hex,
         "step4_barrier_wkb": [p.wkb_hex for p in _iter_polygons(c_res.get("step4_barrier"))],
+        "step07_voronoi_left_bank_wkb": (c_res.get("step07_voronoi_left_bank") or c_res.get("step6_left_bank") or c_res["left_bank"]).wkb_hex,
+        "step07_voronoi_right_bank_wkb": (c_res.get("step07_voronoi_right_bank") or c_res.get("step6_right_bank") or c_res["right_bank"]).wkb_hex,
+        "step07_voronoi_centerline_wkb": (c_res.get("step07_voronoi_centerline") or c_res.get("step6_centerline") or c_res["centerline"]).wkb_hex,
         "step6_left_bank_wkb": (c_res.get("step6_left_bank") or c_res["left_bank"]).wkb_hex,
         "step6_right_bank_wkb": (c_res.get("step6_right_bank") or c_res["right_bank"]).wkb_hex,
         "step6_centerline_wkb": (c_res.get("step6_centerline") or c_res["centerline"]).wkb_hex,
@@ -1743,6 +1785,9 @@ def _run_9step_chunk_worker(payload: Dict[str, Any]) -> Dict[str, Any]:
         "step3_wkbs": [p.wkb for p in res_c.get("step3_polys", ())],
         "step4_poly_wkb": (res_c.get("step4_poly") or res_c["polygon"]).wkb,
         "step4_barrier_wkbs": [p.wkb for p in _iter_polygons(res_c.get("step4_barrier"))],
+        "step07_voronoi_left_bank_wkb": (res_c.get("step07_voronoi_left_bank") or res_c.get("step6_left_bank") or res_c["left_bank"]).wkb,
+        "step07_voronoi_right_bank_wkb": (res_c.get("step07_voronoi_right_bank") or res_c.get("step6_right_bank") or res_c["right_bank"]).wkb,
+        "step07_voronoi_centerline_wkb": (res_c.get("step07_voronoi_centerline") or res_c.get("step6_centerline") or res_c["centerline"]).wkb,
         "step6_left_bank_wkb": (res_c.get("step6_left_bank") or res_c["left_bank"]).wkb,
         "step6_right_bank_wkb": (res_c.get("step6_right_bank") or res_c["right_bank"]).wkb,
         "step6_centerline_wkb": (res_c.get("step6_centerline") or res_c["centerline"]).wkb,
@@ -2098,6 +2143,21 @@ def run_9step_corridor_pure_python(
                                 else poly_w
                             ),
                             "step4_barrier": bar_geom_w,
+                            "step07_voronoi_left_bank": (
+                                shp_wkb.loads(out_w["step07_voronoi_left_bank_wkb"])
+                                if out_w.get("step07_voronoi_left_bank_wkb")
+                                else lb_w
+                            ),
+                            "step07_voronoi_right_bank": (
+                                shp_wkb.loads(out_w["step07_voronoi_right_bank_wkb"])
+                                if out_w.get("step07_voronoi_right_bank_wkb")
+                                else rb_w
+                            ),
+                            "step07_voronoi_centerline": (
+                                shp_wkb.loads(out_w["step07_voronoi_centerline_wkb"])
+                                if out_w.get("step07_voronoi_centerline_wkb")
+                                else cl_w
+                            ),
                             "step6_left_bank": (
                                 shp_wkb.loads(out_w["step6_left_bank_wkb"])
                                 if out_w.get("step6_left_bank_wkb")
@@ -2203,6 +2263,15 @@ def run_9step_corridor_pure_python(
         step6_cl = pe._splice_chunk_linestrings(
             [c.get("step6_centerline") or c["centerline"] for c in resolved_chunks], guide_line=guide_work, seams=seams
         )
+        step07_vor_lb = pe._splice_chunk_linestrings(
+            [c.get("step07_voronoi_left_bank") or c.get("step6_left_bank") or c["left_bank"] for c in resolved_chunks], guide_line=guide_work, seams=seams
+        )
+        step07_vor_rb = pe._splice_chunk_linestrings(
+            [c.get("step07_voronoi_right_bank") or c.get("step6_right_bank") or c["right_bank"] for c in resolved_chunks], guide_line=guide_work, seams=seams
+        )
+        step07_vor_cl = pe._splice_chunk_linestrings(
+            [c.get("step07_voronoi_centerline") or c.get("step6_centerline") or c["centerline"] for c in resolved_chunks], guide_line=guide_work, seams=seams
+        )
         step7_lb = pe._splice_chunk_linestrings(
             [c.get("step7_left_bank") or c["left_bank"] for c in resolved_chunks], guide_line=guide_work, seams=seams
         )
@@ -2215,6 +2284,7 @@ def run_9step_corridor_pure_python(
         step8_rb = pe._splice_chunk_linestrings(
             [c.get("step8_right_bank") or c["right_bank"] for c in resolved_chunks], guide_line=guide_work, seams=seams
         )
+        step10_cl = c_final
         n_chunks = len(intervals)
     else:
         single = _run_9step_slice(
@@ -2254,6 +2324,9 @@ def run_9step_corridor_pure_python(
         step1_polys = single["step1_polys"]
         s2_polys = single["s2_polys"]
         step3_polys = single.get("step3_polys", ())
+        step07_vor_lb = single.get("step07_voronoi_left_bank") or single.get("step6_left_bank") or lb_final
+        step07_vor_rb = single.get("step07_voronoi_right_bank") or single.get("step6_right_bank") or rb_final
+        step07_vor_cl = single.get("step07_voronoi_centerline") or single.get("step6_centerline") or c_final
         step6_lb = single.get("step6_left_bank") or lb_final
         step6_rb = single.get("step6_right_bank") or rb_final
         step6_cl = single.get("step6_centerline") or c_final
@@ -2261,6 +2334,7 @@ def run_9step_corridor_pure_python(
         step7_rb = single.get("step7_right_bank") or rb_final
         step8_lb = single.get("step8_left_bank") or lb_final
         step8_rb = single.get("step8_right_bank") or rb_final
+        step10_cl = single.get("step10_centerline") or c_final
         n_chunks = 1
 
     intermediate_layers: Dict[str, Tuple[List[Any], List[Dict[str, Any]]]] = {}
@@ -2277,35 +2351,48 @@ def run_9step_corridor_pure_python(
             else (lambda ln: round(DynamicUTMTransformer(work_crs).compute_polyline_utm_length_m(list(ln.coords)) / 1000.0, 4))
         )
 
-        def _reg_poly_layer(lname: str, geoms: Sequence[Any]) -> None:
+        def _reg_poly_layer(lname: str, geoms: Sequence[Any], stage_tag: Optional[str] = None) -> None:
             valid = [p for p in geoms if p is not None and not p.is_empty]
             if valid:
-                intermediate_layers[lname] = (
-                    valid,
-                    [{"Source": source_tag, "Year": int(year), "Area_km2": _fast_area_km2(p)} for p in valid],
-                )
+                recs = []
+                for p in valid:
+                    r: Dict[str, Any] = {"Source": source_tag, "Year": int(year), "Area_km2": _fast_area_km2(p)}
+                    if stage_tag is not None:
+                        r["Stage"] = stage_tag
+                    recs.append(r)
+                intermediate_layers[lname] = (valid, recs)
 
-        def _reg_line_layer(lname: str, ln: Any, side: str) -> None:
-            if ln is not None and not ln.is_empty:
-                intermediate_layers[lname] = (
-                    [ln],
-                    [{"Source": source_tag, "Year": int(year), "Side": side, "Length_km": _fast_len_km(ln)}],
-                )
+        def _reg_multi_poly_layer(lname: str, parts: Sequence[Tuple[Sequence[Any], str]]) -> None:
+            g_all: List[Any] = []
+            r_all: List[Dict[str, Any]] = []
+            for geoms, stage_tag in parts:
+                for p in geoms:
+                    if p is not None and not p.is_empty:
+                        g_all.append(p)
+                        r_all.append({"Source": source_tag, "Year": int(year), "Stage": stage_tag, "Area_km2": _fast_area_km2(p)})
+            if g_all:
+                intermediate_layers[lname] = (g_all, r_all)
 
-        _reg_poly_layer("Step1_Raw_Water_Polygons", step1_polys)
-        _reg_poly_layer("Step2_Reach_Span_Filtered", s2_polys)
-        _reg_poly_layer("Step3_HoleFilled_Channel_Polygons", step3_polys)
-        _reg_poly_layer("Step4_Unified_Corridor_Envelope", [step4_poly])
-        _reg_poly_layer("Step4b_Topographic_Barrier", step4_barrier_parts)
-        _reg_poly_layer("Step5_Unpruned_Channel_Envelope", [step5_unpruned_poly])
-        _reg_poly_layer("Step5_Pruned_Channel_Envelope", [clean_poly])
-        _reg_line_layer("Step6_Raw_Left_Bank", step6_lb, "Left")
-        _reg_line_layer("Step6_Raw_Right_Bank", step6_rb, "Right")
-        _reg_line_layer("Step6_Raw_Centerline", step6_cl, "Centerline")
-        _reg_line_layer("Step7_Pruned_Left_Bank", step7_lb, "Left")
-        _reg_line_layer("Step7_Pruned_Right_Bank", step7_rb, "Right")
-        _reg_line_layer("Step8_Smoothed_Left_Bank", step8_lb, "Left")
-        _reg_line_layer("Step8_Smoothed_Right_Bank", step8_rb, "Right")
+        def _reg_multi_line_layer(lname: str, items: Sequence[Tuple[Any, str]]) -> None:
+            g_all: List[Any] = []
+            r_all: List[Dict[str, Any]] = []
+            for ln, side in items:
+                if ln is not None and not ln.is_empty:
+                    g_all.append(ln)
+                    r_all.append({"Source": source_tag, "Year": int(year), "Side": side, "Length_km": _fast_len_km(ln)})
+            if g_all:
+                intermediate_layers[lname] = (g_all, r_all)
+
+        _reg_poly_layer("step01_raw_water", step1_polys)
+        _reg_poly_layer("step02_reach_filter", s2_polys)
+        _reg_poly_layer("step03_island_filter", step3_polys)
+        _reg_poly_layer("step04_terrain_barrier", step4_barrier_parts)
+        _reg_poly_layer("step05_bridge_weld", [step4_poly])
+        _reg_multi_poly_layer("step06_belt_closing", [([step5_unpruned_poly], "unpruned"), ([clean_poly], "pruned")])
+        _reg_multi_line_layer("step07_voronoi_banks", [(step07_vor_lb, "Left"), (step07_vor_rb, "Right"), (step07_vor_cl, "Centerline")])
+        _reg_multi_line_layer("step08_terminal_trim", [(step6_lb, "Left"), (step6_rb, "Right"), (step6_cl, "Centerline")])
+        _reg_multi_line_layer("step09_loop_pruning", [(step7_lb, "Left"), (step7_rb, "Right")])
+        _reg_multi_line_layer("step10_smooth_snap_clean", [(step8_lb, "Left"), (step8_rb, "Right"), (step10_cl, "Centerline")])
 
         if not defer_intermediate_write:
             for lname in INTERMEDIATE_STEP_LAYERS:
@@ -2421,16 +2508,13 @@ def _estimate_bank_uncertainty_m(
     year: int,
     target_resolution_m: Union[float, str],
     sensor_type: str,
+    tile_half_width_m: Optional[float] = None,
 ) -> float:
     """Estimate sub-pixel bankline positional uncertainty (0.5 px floor) from epoch sensor/resolution."""
     st_low = str(sensor_type or "").strip().lower()
     if int(year) <= 2016 or ("landsat" in st_low and "sentinel" not in st_low and "auto" not in st_low):
         return 15.0
-    if isinstance(target_resolution_m, str):
-        token = target_resolution_m.strip().lower()
-        res_m = 20.0 if token == "adaptive" else float(token)
-    else:
-        res_m = float(target_resolution_m)
+    res_m = resolve_tile_resolution_m(target_resolution_m, tile_half_width_m=tile_half_width_m)
     return round(max(5.0, 0.5 * res_m), 1)
 
 
@@ -2512,6 +2596,7 @@ def _fetch_year_imagery_tiles(
     target_resolution_m: Union[float, str],
     river_config_provided: bool,
     telemetry_cb: Optional[Any] = None,
+    save_stage_rasters: bool = False,
 ) -> None:
     """Execute Stage 1 remote STAC or M2M/CDSE tile acquisition into ``yr_tiles_dir``."""
     os.makedirs(yr_tiles_dir, exist_ok=True)
@@ -2580,6 +2665,7 @@ def _fetch_year_imagery_tiles(
                 sensor_type=sensor_type,
                 telemetry_cb=telemetry_cb,
                 exclude_months=cfg.year_defaults.exclude_months,
+                save_stage_rasters=bool(save_stage_rasters),
             )
 
         if tile_workers == 1 or len(tiles) == 1:
@@ -2714,6 +2800,7 @@ def _stage1_fetch_year_subprocess(payload: Dict[str, Any]) -> Stage1Result:
             target_resolution_m=payload["target_resolution_m"],
             river_config_provided=bool(payload.get("river_config_provided", True)),
             telemetry_cb=_on_tile,
+            save_stage_rasters=bool(payload.get("save_stage_rasters", False)),
         )
         return Stage1Result(
             year=yr,
@@ -2800,6 +2887,7 @@ def _stage2_extract_year_subprocess(payload: Dict[str, Any]) -> Stage2Result:
             max_chunk_workers=payload["max_chunk_workers"],
             barrier_cache_dir=payload["barrier_cache_dir"],
             parallel_years=1,
+            save_stage_rasters=bool(payload.get("save_stage_rasters", False)),
             _warn_local_tiles_exclude_months=(str(payload.get("source_mode") or "local_tiles") == "local_tiles"),
         )
         qa_rep = dict(res.qa_reports[yr])
@@ -3104,6 +3192,7 @@ def extract_banklines(
     parallel_years: Optional[int] = None,
     download_semaphore: Optional[Any] = None,
     phase_tracker: Optional[Any] = None,
+    save_stage_rasters: bool = False,
     _warn_local_tiles_exclude_months: bool = True,
 ) -> ExtractionResult:
     """
@@ -3314,6 +3403,7 @@ def extract_banklines(
                     "min_scenes_early_stop": int(min_scenes_early_stop),
                     "auto_calibrate_regimes": auto_calibrate_regimes,
                     "barrier_cache_dir": barrier_cache_dir,
+                    "save_stage_rasters": bool(save_stage_rasters),
                 }
                 pipe_tasks.append(
                     PipelineTask(
@@ -3483,6 +3573,7 @@ def extract_banklines(
                     stream_min_area_m2=min_area_m2,
                     sensor_type=sensor_type,
                     exclude_months=cfg.year_defaults.exclude_months,
+                    save_stage_rasters=bool(save_stage_rasters),
                 )
 
             if phase_tracker is not None:
@@ -3682,7 +3773,15 @@ def extract_banklines(
             exclude_months=cfg.year_defaults.exclude_months,
             selected_dates=selected_dates,
         )
-        uncy_m = _estimate_bank_uncertainty_m(yr, target_resolution_m, sensor_type)
+        max_hw_uncy_m = max(
+            [float(r.corridor_half_width_m) for r in (cfg.geomorphic_regimes or ())] or [float(buffer_km) * 1000.0]
+        )
+        uncy_m = _estimate_bank_uncertainty_m(
+            yr,
+            target_resolution_m,
+            sensor_type,
+            tile_half_width_m=max_hw_uncy_m,
+        )
         poly_geom = rep["polygon"]
         poly_geoms.append(poly_geom)
         poly_recs.append({

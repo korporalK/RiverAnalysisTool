@@ -40,6 +40,7 @@ TOOL_DOC_SLUGS: Dict[str, str] = {
     "ChannelDynamicsCalculator": "2-4-channel-dynamics-calculator",
     "PlanformBudgetAnalyzer": "2-5-planform-budget-analyzer",
     "RiverMigrationForecaster": "3-1-river-migration-forecaster",
+    "AnomalyPOIDetector": "3-2-anomaly-poi-detector",
     "RiverSummaryStatistics": "3-2-river-summary-statistics",
 }
 
@@ -154,7 +155,7 @@ TOOL_SUMMARIES: Dict[str, str] = {
         "resolution (10 m / 30 m) are handled automatically.</p></div>"
     ),
     "RiverBankChangeAnalysis": (
-        "<div><p><b>2.1 River Bank Change Analysis</b> creates automatically sized, non-crossing transects "
+        "<div><p><b>2A.1 River Bank Change Analysis</b> creates automatically sized, non-crossing transects "
         "across multi-year Left and Right banklines and calculates Net Bankline Movement (NBM, m), "
         "End Point Rate (EPR, m/yr), Linear Regression Rate (LRR, m/yr &amp; R2), Weighted Linear "
         "Regression (WLR, m/yr, R2 &amp; SE), and epoch bank-to-bank wetted widths (not hydraulic bankfull width).</p>"
@@ -163,7 +164,7 @@ TOOL_SUMMARIES: Dict[str, str] = {
         "<code>mask</code>, and raster environments.</p></div>"
     ),
     "CustomPeriodChangeCalculator": (
-        "<div><p><b>2.2 Custom Period Change Calculator</b> computes Net Bankline Movement (NBM, m) and "
+        "<div><p><b>2A.2 Custom Period Change Calculator</b> computes Net Bankline Movement (NBM, m) and "
         "End Point Rate (EPR, m/yr) for preset or custom time intervals (such as before vs. after a dam "
         "or flood year) without rebuilding the baseline or transects.</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code> and <code>scratchGDB</code>. "
@@ -171,7 +172,7 @@ TOOL_SUMMARIES: Dict[str, str] = {
         "<code>mask</code>, and raster environments.</p></div>"
     ),
     "BanklineMorphometricsCalculator": (
-        "<div><p><b>2.3 Bankline Morphometrics &amp; Kinematics</b> computes channel shape and movement "
+        "<div><p><b>2A.3 Bankline Morphometrics &amp; Kinematics</b> computes channel shape and movement "
         "metrics on each transect, including orthogonal bank-to-bank wetted width "
         "(<code>Normal_Wetted_Width_m</code>, including enclosed islands/bars; not hydraulic bankfull width "
         "or island-excluded effective flow width), centerline curvature, bend tightness ratio (Rc/W), "
@@ -182,7 +183,7 @@ TOOL_SUMMARIES: Dict[str, str] = {
         "output layer). Ignores <code>extent</code>, <code>mask</code>, and raster environments.</p></div>"
     ),
     "ChannelDynamicsCalculator": (
-        "<div><p><b>2.4 Fluvial Regime &amp; Channel Dynamics</b> classifies each transect and time period "
+        "<div><p><b>2A.4 Fluvial Regime &amp; Channel Dynamics</b> classifies each transect and time period "
         "into fluvial process regimes and 5 bank stability hazard ratings using Physical LoD propagation "
         "and Reach_Planform_Hint gating, with honest labels (elevated cut-off potential, overbank "
         "channeling indicator, high-curvature active bend, and planform quasi-equilibrium). "
@@ -192,7 +193,7 @@ TOOL_SUMMARIES: Dict[str, str] = {
         "<code>mask</code>, and raster environments.</p></div>"
     ),
     "PlanformBudgetAnalyzer": (
-        "<div><p><b>2.5 Planform Budget &amp; Braiding Analyzer</b> computes polygon-first planform budgets "
+        "<div><p><b>2B.1 Planform Budget &amp; Braiding Analyzer</b> computes polygon-first planform budgets "
         "directly from multi-epoch wetted river channel polygons with true local areal and linear "
         "projection scale correction: envelope, wetted, and island areas, island-excluded effective width, "
         "braiding intensity, erosion/accretion/reworked area budgets, lateral mobility, turnover rate, "
@@ -210,8 +211,16 @@ TOOL_SUMMARIES: Dict[str, str] = {
         "<code>overwriteOutput</code>, and <code>outputCoordinateSystem</code>. Ignores <code>extent</code>, "
         "<code>mask</code>, and raster environments.</p></div>"
     ),
+    "AnomalyPOIDetector": (
+        "<div><p><b>3.2 Anomaly, Hotspot &amp; QA Screening</b> checks multi-epoch transects, intersection "
+        "points, planform budgets, and forecast diagnostics for QA flags, systemic interval shifts, "
+        "trend and spatial-cluster hotspots, abrupt single-interval jumps, reach-scale change points, "
+        "and prediction-interval exceedances.</p>"
+        "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code> and <code>overwriteOutput</code>. "
+        "Ignores <code>extent</code>, <code>mask</code>, and raster environments.</p></div>"
+    ),
     "RiverSummaryStatistics": (
-        "<div><p><b>3.2 Summary Statistics &amp; Visual Insights</b> compiles 5 reach-level summary tables "
+        "<div><p><b>3.3 Summary Statistics &amp; Visual Insights</b> compiles 5 reach-level summary tables "
         "(Historical Rates, Morphometrics, Channel Regimes, Forecasts, and Reach Overview) in a "
         "geodatabase or GeoPackage, with optional CSV exports and 8 diagnostic charts (300 DPI).</p>"
         "<p><b>ArcGIS Pro Environments:</b> Honors <code>workspace</code>, <code>scratchGDB</code>, and "
@@ -1390,6 +1399,85 @@ PARAM_DOCS: Dict[str, Dict[str, Dict[str, str]]] = {
             "use_log_width=True",
         ),
     },
+    "AnomalyPOIDetector": {
+        "in_transects": _make_doc(
+            "Enriched transects layer produced by Track 2A containing stationing, quality flags, and migration attributes.",
+            "Polyline feature layer in a projected metric coordinate system.",
+            "Required input",
+            "Provides transect geometry, reach identifiers, and QA flags screened across all detectors.",
+            "in_transects='outputs/river.gpkg/Transects'",
+        ),
+        "in_intersects": _make_doc(
+            "Optional multi-epoch bank-transect intersection points from Tool 2A.1 enabling trend tests, systemic-shift checks, and abrupt jump screening.",
+            "Point feature layer with date and uncertainty attributes.",
+            "None (optional)",
+            "When supplied, runs Mann-Kendall/Sen trend tests, systemic shift checks, and MAD jump screening.",
+            "in_intersects='outputs/river.gpkg/Intersects'",
+        ),
+        "in_planform_budget": _make_doc(
+            "Optional planform budget CSV exported by Tool 2B.1 enabling reach-scale Pettitt change-point tests.",
+            "Path to a CSV file containing epoch or period budget rows.",
+            "None (optional)",
+            "Adds reach-scale structural break detection for area, effective width, and braiding series.",
+            "in_planform_budget='outputs/planform_budget.csv'",
+        ),
+        "in_forecast_diagnostics": _make_doc(
+            "Optional forecast diagnostics JSON emitted by Tool 3.1 enabling prediction-interval exceedance checks.",
+            "Path to forecast_diagnostics.json.",
+            "None (optional)",
+            "Flags holdout or forecast intervals falling outside calibrated prediction intervals.",
+            "in_forecast_diagnostics='outputs/forecast_diagnostics.json'",
+        ),
+        "out_gpkg": _make_doc(
+            "Optional output GeoPackage receiving hotspot/anomaly point and segment layers and QA summary tables.",
+            "GeoPackage file path (.gpkg).",
+            "None (optional)",
+            "Writes map-ready anomaly layers for GIS review and visualization.",
+            "out_gpkg='outputs/hotspots_and_anomalies.gpkg'",
+        ),
+        "out_geojson": _make_doc(
+            "Optional EPSG:4326 GeoJSON output path for hotspot and anomaly points.",
+            "GeoJSON file path (.geojson).",
+            "None (optional)",
+            "Exports lightweight web-map-ready point features with QA and statistical attributes.",
+            "out_geojson='outputs/hotspots_and_anomalies.geojson'",
+        ),
+        "out_csv_dir": _make_doc(
+            "Optional output folder receiving Summary_Stats_POIs_And_Anomalies.csv and QA_Flag_Summary.csv.",
+            "Folder path (created automatically if missing).",
+            "None (optional)",
+            "Writes tabular summaries for spreadsheet review and automated QA reporting.",
+            "out_csv_dir='outputs/tables'",
+        ),
+        "lod_multiplier": _make_doc(
+            "Multiplier applied to combined pairwise positional uncertainty (sigma_pair = hypot(u1, u2)) to define Level of Detection (LoD) for systemic-shift, trend, and jump screening.",
+            "Positive number (> 0.0).",
+            "1.96",
+            "Setting 1.96 enforces LoD_95 = 1.96 * sigma_pair; larger values make screening more conservative.",
+            "lod_multiplier=1.96",
+        ),
+        "fdr_q": _make_doc(
+            "Target Benjamini-Hochberg false discovery rate (FDR) applied to control multiple testing across transects and reaches.",
+            "Number strictly between 0 and 1.",
+            "0.05",
+            "Lower values tighten statistical significance criteria for trend and cluster flags.",
+            "fdr_q=0.05",
+        ),
+        "n_permutations": _make_doc(
+            "Number of conditional permutations used to estimate empirical p-values for Getis-Ord Gi* spatial clustering.",
+            "Integer >= 19.",
+            "499",
+            "Higher permutation counts improve p-value resolution at modest extra runtime.",
+            "n_permutations=499",
+        ),
+        "seed": _make_doc(
+            "Random seed controlling permutation draws for reproducible spatial clustering results.",
+            "Integer.",
+            "42",
+            "Keep constant across runs to reproduce identical p-values.",
+            "seed=42",
+        ),
+    },
     "RiverSummaryStatistics": {
         "in_transects": _make_doc(
             "Enriched transects feature class containing historical bank-change rates (Tool 2.1/2.2), morphometrics (Tool 2.3), fluvial regimes (Tool 2.4), and/or forecast fields (Tool 3.1).",
@@ -1456,14 +1544,17 @@ def build_master_toolbox_xml(tool_count: int = 8) -> str:
         "Part 1 - River Bankline & Polygon Extraction:\n"
         "   - 1.1 Automated River Bankline, Polygon & Centerline Extractor (RiverBodyExtractor)\n"
         "Part 2 - Historical Change & Morphometric Analysis:\n"
-        "   - 2.1 River Bank Change Analysis (RiverBankChangeAnalysis)\n"
-        "   - 2.2 Custom Period Change Calculator (CustomPeriodChangeCalculator)\n"
-        "   - 2.3 Bankline Morphometrics & Kinematics (BanklineMorphometricsCalculator)\n"
-        "   - 2.4 Fluvial Regime & Channel Dynamics (ChannelDynamicsCalculator)\n"
-        "   - 2.5 Planform Budget & Braiding Analyzer (PlanformBudgetAnalyzer)\n"
-        "Part 3 - Channel Migration Forecasting & Reporting:\n"
+        "   Track 2A - Transects:\n"
+        "   - 2A.1 River Bank Change Analysis (RiverBankChangeAnalysis)\n"
+        "   - 2A.2 Custom Period Change Calculator (CustomPeriodChangeCalculator)\n"
+        "   - 2A.3 Bankline Morphometrics & Kinematics (BanklineMorphometricsCalculator)\n"
+        "   - 2A.4 Fluvial Regime & Channel Dynamics (ChannelDynamicsCalculator)\n"
+        "   Track 2B - Polygons:\n"
+        "   - 2B.1 Planform Budget & Braiding Analyzer (PlanformBudgetAnalyzer)\n"
+        "Part 3 - Channel Migration Forecasting, QA & Reporting:\n"
         "   - 3.1 River Channel Migration Forecaster (RiverMigrationForecaster)\n"
-        "   - 3.2 Summary Statistics & Visual Insights (RiverSummaryStatistics)\n\n"
+        "   - 3.2 Anomaly, Hotspot & QA Screening (AnomalyPOIDetector)\n"
+        "   - 3.3 Summary Statistics & Visual Insights (RiverSummaryStatistics)\n\n"
         f"Online Documentation: {DOCS_BASE_URL}/\n"
         f"Report an Issue / Feature Request: {GITHUB_ISSUES_BASE}/choose\n"
         f"Support & Proofs Guide: {SUPPORT_DOCS_URL}\n"
@@ -1590,7 +1681,7 @@ def build_tool_xml_from_instance(tool_cls: Any) -> str:
 def generate_all_metadata() -> List[str]:
     """Generates synchronized metadata XMLs for the master toolbox and all 7 tools."""
     print("=" * 75)
-    print("  UPDATING RIVER ANALYSIS TOOLS METADATA XML SPECIFICATIONS (8 TOOLS)")
+    print("  UPDATING RIVER ANALYSIS TOOLS METADATA XML SPECIFICATIONS (9 TOOLS)")
     print("=" * 75)
 
     pyt_mod = _load_pyt_module(PYT_PATH)
