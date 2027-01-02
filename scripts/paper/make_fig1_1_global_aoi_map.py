@@ -31,6 +31,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "paper"))
 import fig_style as fs  # noqa: E402
 
+MS = fs.MASTER_SYMBOLOGY
 FP = fs.FLOWCHART_PALETTE
 NE_50M_URL = (
     "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/"
@@ -117,9 +118,9 @@ def _add_metric_scalebar(ax, length_m: float, label: str, x_frac: float = 0.05, 
     half = length_m * 0.5
     bh = 0.022 * (y1 - y0)
     ax.add_patch(plt.Rectangle((sx - 0.015 * (x1 - x0), sy - 0.025 * (y1 - y0)), length_m + 0.030 * (x1 - x0), bh + 0.088 * (y1 - y0), facecolor="white", edgecolor="none", alpha=0.88, zorder=17))
-    ax.add_patch(plt.Rectangle((sx, sy), half, bh, facecolor="#111111", edgecolor="#111111", lw=0.5, zorder=18))
-    ax.add_patch(plt.Rectangle((sx + half, sy), half, bh, facecolor="white", edgecolor="#111111", lw=0.5, zorder=18))
-    ax.text(sx + half, sy + bh + 0.012 * (y1 - y0), label, ha="center", va="bottom", fontsize=6.0, fontweight="bold", color="#111111", zorder=19)
+    ax.add_patch(plt.Rectangle((sx, sy), half, bh, facecolor=MS["CENTERLINE"], edgecolor=MS["CENTERLINE"], lw=0.5, zorder=18))
+    ax.add_patch(plt.Rectangle((sx + half, sy), half, bh, facecolor="white", edgecolor=MS["CENTERLINE"], lw=0.5, zorder=18))
+    ax.text(sx + half, sy + bh + 0.012 * (y1 - y0), label, ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=MS["CENTERLINE"], zorder=19)
 
 
 def build_figure(global_dir: Path, br_summary_csv: Path, out_stem: Path) -> None:
@@ -210,7 +211,7 @@ def build_figure(global_dir: Path, br_summary_csv: Path, out_stem: Path) -> None
     # Mark the 4 zoom inset centers
     for _, z_lon, z_lat, _, _, _, _, _ in ZOOM_SPECS:
         zx, zy = tr_eq.transform(z_lon, z_lat)
-        ax_map.scatter([zx], [zy], s=42, marker="s", facecolors="none", edgecolors="#111111", linewidths=0.95, zorder=9)
+        ax_map.scatter([zx], [zy], s=42, marker="s", facecolors="none", edgecolors=MS["CENTERLINE"], linewidths=0.95, zorder=9)
 
     ax_map.set_xlim(xmin, xmax)
     ax_map.set_ylim(ymin, ymax)
@@ -268,11 +269,11 @@ def build_figure(global_dir: Path, br_summary_csv: Path, out_stem: Path) -> None
 
     # --- Panels (b)–(e): 4 real-data geomorphic archetype zoom windows ---
     zoom_legend_handles = [
-        fs.make_legend_handles([("Wetted channel", fs.COLORS["wetted_water"], fs.COLORS["wetted_water_deep"])])[0],
-        fs.make_legend_handles([("Preserved island", fs.COLORS["preserved_island"], "#997A2E")])[0],
-        Line2D([0], [0], color=fs.COLORS["left_bank"], lw=1.5, label="Left bank"),
-        Line2D([0], [0], color=fs.COLORS["right_bank"], lw=1.5, label="Right bank"),
-        Line2D([0], [0], color=fs.COLORS["centerline"], lw=0.95, ls="--", label="Centerline"),
+        fs.make_legend_handles([("Wetted channel", MS["WATER_ACTIVE"], MS["WATER_ACTIVE_EDGE"])])[0],
+        fs.make_legend_handles([("Preserved island", MS["ISLAND_CHAR"], MS["ISLAND_CHAR_EDGE"])])[0],
+        Line2D([0], [0], color=MS["LEFT_BANK"], lw=1.5, label="Left bank"),
+        Line2D([0], [0], color=MS["RIGHT_BANK"], lw=1.5, label="Right bank"),
+        Line2D([0], [0], color=MS["CENTERLINE"], lw=0.95, ls="--", label="Centerline"),
     ]
 
     for idx, (rid, lon_c, lat_c, half_km, subtitle, epsg_loc, f0, f1) in enumerate(ZOOM_SPECS):
@@ -290,8 +291,8 @@ def build_figure(global_dir: Path, br_summary_csv: Path, out_stem: Path) -> None
         poly_c = gpd.clip(poly, clip_poly)
         if not poly_c.empty:
             poly_c.plot(
-                ax=ax, facecolor=fs.COLORS["wetted_water"],
-                edgecolor=fs.COLORS["wetted_water_deep"], linewidth=0.35, alpha=0.88, zorder=2,
+                ax=ax, facecolor=MS["WATER_ACTIVE"],
+                edgecolor=MS["WATER_ACTIVE_EDGE"], linewidth=0.35, alpha=0.88, zorder=2,
             )
             islands = []
             for geom in poly_c.geometry:
@@ -301,7 +302,7 @@ def build_figure(global_dir: Path, br_summary_csv: Path, out_stem: Path) -> None
                             islands.append(ShpPoly(ring))
             if islands:
                 gpd.GeoSeries(islands, crs=f"EPSG:{epsg}").plot(
-                    ax=ax, facecolor=fs.COLORS["preserved_island"], edgecolor="#997A2E", linewidth=0.35, zorder=3,
+                    ax=ax, facecolor=MS["ISLAND_CHAR"], edgecolor=MS["ISLAND_CHAR_EDGE"], linewidth=0.35, zorder=3,
                 )
 
         lb = gpd.clip(gpd.read_file(gpkg, layer="Annual_Left_Banks").to_crs(f"EPSG:{epsg}"), clip_poly)
@@ -309,11 +310,11 @@ def build_figure(global_dir: Path, br_summary_csv: Path, out_stem: Path) -> None
         cl = gpd.clip(gpd.read_file(gpkg, layer="Annual_Centerlines").to_crs(f"EPSG:{epsg}"), clip_poly)
 
         if not lb.empty:
-            lb.plot(ax=ax, color=fs.COLORS["left_bank"], linewidth=1.35, zorder=5)
+            lb.plot(ax=ax, color=MS["LEFT_BANK"], linewidth=1.35, zorder=5)
         if not rb.empty:
-            rb.plot(ax=ax, color=fs.COLORS["right_bank"], linewidth=1.35, zorder=5)
+            rb.plot(ax=ax, color=MS["RIGHT_BANK"], linewidth=1.35, zorder=5)
         if not cl.empty:
-            cl.plot(ax=ax, color=fs.COLORS["centerline"], linewidth=0.85, linestyle="--", zorder=6)
+            cl.plot(ax=ax, color=MS["CENTERLINE"], linewidth=0.85, linestyle="--", zorder=6)
 
         ax.set_xlim(cx - half_m, cx + half_m)
         ax.set_ylim(cy - half_m, cy + half_m)

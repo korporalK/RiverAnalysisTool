@@ -7,7 +7,7 @@ Stage B P0 upgrade (#38):
   fallback reaches (R2, R4), and ensures strong text contrast on -1.38.
 - Panel (b): Clean BROKEN x-axis ([-4.10, -0.55] // [-0.38, +0.42]) so R4 ST-Block CV
   (-1.31, bar to -3.90) never crushes the other 11 CV medians & IQRs!
-- Panel (c): NEW multi-horizon 1 / 5 / 10 yr skill swings (SI Table S3: Ridge & HistGBR)
+- Panel (c): NEW multi-horizon 1 / 5 / 10 yr skill swings (SI Table S7: Ridge & HistGBR)
   showing origin-year stage sensitivity on R4 (+0.60 at 5 yr vs -3.20 at 10 yr).
 - Supports live --v3-dir when available, defaulting cleanly to verified main.tex Table 3,
   archived analysis_v3 PDF CV IQRs, and SI Table S3 (never stale analysis_v1 numbers!).
@@ -29,6 +29,9 @@ import pandas as pd
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "paper"))
 import fig_style as fs  # noqa: E402
+
+MS = fs.MASTER_SYMBOLOGY
+MST = fs.MASTER_STYLES
 
 DEFAULT_V3 = REPO_ROOT / "outputs" / "brahmaputra_1996_2025_analysis_v3"
 
@@ -95,7 +98,7 @@ V3_CV_STATS = [
     ("R4_Bangladesh_Jamuna",   "SpatioTemporal_Block_CV", -1.3114, -3.9000, -0.7335),
 ]
 
-# Verified SI Table S3 (Multi-horizon Ridge & HistGBR SS_zero; locked blueprint numbering)
+# Verified SI Table S7 (Multi-horizon Ridge & HistGBR SS_zero; reordered S1-S8)
 TABLE_S3_MULTI_HORIZON = [
     ("R1", 1,  +0.149, +0.121), ("R1", 5,  +0.009, -0.054), ("R1", 10, +0.107, +0.073),
     ("R2", 1,  +0.555, +0.586), ("R2", 5,  -0.306, -0.513), ("R2", 10, +0.353, +0.057),
@@ -157,7 +160,7 @@ def build_figure(v3_dir: Optional[Path], out_stem: Path) -> None:
             txt = f"{v:+.2f}" if abs(v) < 10 else f"{v:+.1f}"
             is_best = (i == best_row_per_col[j])
             # Stronger contrast rule: white only on very dark cells
-            tcol = "white" if (v <= -1.55 or v >= 0.62) else "#111111"
+            tcol = "white" if (v <= -1.55 or v >= 0.62) else MS["CENTERLINE"]
             ax_a.text(j, i, txt, ha="center", va="center", fontsize=6.0,
                       color=tcol, fontweight="bold" if is_best else "normal")
 
@@ -165,7 +168,7 @@ def build_figure(v3_dir: Optional[Path], out_stem: Path) -> None:
     for col_idx in (1, 3):
         ax_a.add_patch(Rectangle(
             (col_idx - 0.48, -0.48), 0.96, len(MODEL_ORDER) - 0.04,
-            fill=False, edgecolor="#111111", lw=1.05, ls="--", zorder=8,
+            fill=False, edgecolor=MS["CENTERLINE"], lw=1.05, ls="--", zorder=8,
         ))
 
     ax_a.set_xticks(np.arange(len(ORDER)))
@@ -181,14 +184,14 @@ def build_figure(v3_dir: Optional[Path], out_stem: Path) -> None:
     # --- Panel (b): Clean BROKEN X-AXIS CQR Generalization ---
 
     axes_order = [
-        ("Spatial_Block_CV", "Spatial Block", "s", fs.COLORS["forecast_linear"]),
-        ("Rolling_Temporal_CV", "Rolling Temporal", "o", fs.COLORS["forecast_kf"]),
-        ("SpatioTemporal_Block_CV", "ST-Block (strict)", "^", fs.COLORS["defect_flag"]),
+        ("Spatial_Block_CV", "Spatial Block", "s", MS["CONFIG_BR"]),
+        ("Rolling_Temporal_CV", "Rolling Temporal", "o", MS["SWORD"]),
+        ("SpatioTemporal_Block_CV", "ST-Block (strict)", "^", MS["DEFECT_CHORD"]),
     ]
     offsets = [-0.23, 0.0, 0.23]
-    ax_bl.axvspan(-4.2, -0.5, color=fs.COLORS["erosion"], alpha=0.06, zorder=0)
-    ax_br.axvspan(-0.42, 0.0, color=fs.COLORS["erosion"], alpha=0.06, zorder=0)
-    ax_br.axvline(0.0, color="#222222", lw=0.95, ls="--", zorder=1)
+    ax_bl.axvspan(-4.2, -0.5, color=MS["EROSION"], alpha=0.06, zorder=0)
+    ax_br.axvspan(-0.42, 0.0, color=MS["EROSION"], alpha=0.06, zorder=0)
+    ax_br.axvline(0.0, color=fs.COLORS["text"], lw=0.95, ls="--", zorder=1)
 
     for (ax_key, ax_lbl, mk, col), dy in zip(axes_order, offsets):
         for yi, (rid, _) in enumerate(ORDER):
@@ -228,10 +231,10 @@ def build_figure(v3_dir: Optional[Path], out_stem: Path) -> None:
 
     # Diagonal break slashes '//'
     d = 0.025
-    kw_bl = dict(transform=ax_bl.transAxes, color="#222222", clip_on=False, lw=0.9)
+    kw_bl = dict(transform=ax_bl.transAxes, color=fs.COLORS["text"], clip_on=False, lw=0.9)
     ax_bl.plot((1 - d * 1.4, 1 + d * 1.4), (-d, +d), **kw_bl)
     ax_bl.plot((1 - d * 1.4, 1 + d * 1.4), (1 - d, 1 + d), **kw_bl)
-    kw_br = dict(transform=ax_br.transAxes, color="#222222", clip_on=False, lw=0.9)
+    kw_br = dict(transform=ax_br.transAxes, color=fs.COLORS["text"], clip_on=False, lw=0.9)
     ax_br.plot((-d * 0.6, +d * 0.6), (-d, +d), **kw_br)
     ax_br.plot((-d * 0.6, +d * 0.6), (1 - d, 1 + d), **kw_br)
 
@@ -241,16 +244,16 @@ def build_figure(v3_dir: Optional[Path], out_stem: Path) -> None:
     ax_bl.set_xlabel(r"$SS_{\mathrm{zero}}$", fontsize=6.3)
     ax_br.set_xlabel("Median Skill Score vs. Zero-Change (IQR)", fontsize=6.3, x=0.40)
 
-    # --- Panel (c): Multi-Horizon 1 / 5 / 10 yr Skill Swings (SI Table S3) ---
+    # --- Panel (c): Multi-Horizon 1 / 5 / 10 yr Skill Swings (SI Table S7) ---
     mh = pd.DataFrame(TABLE_S3_MULTI_HORIZON, columns=["reach", "dt", "ridge", "hgbr"])
     reaches = ["R1", "R2", "R3", "R4"]
     r_names = ["R1: Yarlung", "R2: Gorge*", "R3: Assam", "R4: Jamuna"]
     dt_vals = [1, 5, 10]
     w = 0.24
     x_base = np.arange(len(reaches))
-    col_dt = {1: "#66CCEE", 5: "#0072B2", 10: "#AA3377"}
+    col_dt = {1: MS["WATER_PERSISTENT"], 5: MS["CONFIG_BR"], 10: MS["CQR_CORRIDOR"]}
 
-    ax_c.axhline(0.0, color="#222222", lw=0.9, ls="--", zorder=1)
+    ax_c.axhline(0.0, color=fs.COLORS["text"], lw=0.9, ls="--", zorder=1)
     for k, dt_yr in enumerate(dt_vals):
         sub = mh[mh["dt"] == dt_yr].set_index("reach").loc[reaches]
         xpos = x_base + (k - 1) * (w + 0.03)
@@ -259,9 +262,9 @@ def build_figure(v3_dir: Optional[Path], out_stem: Path) -> None:
         # Clip extreme R4 10-yr Ridge (-3.198) cleanly at -1.0 with numeric label
         r_disp = np.clip(r_vals, -1.05, 0.85)
         h_disp = np.clip(h_vals, -1.05, 0.85)
-        ax_c.bar(xpos - w / 4, r_disp, width=w / 2, color=col_dt[dt_yr], edgecolor="#222222", lw=0.4,
+        ax_c.bar(xpos - w / 4, r_disp, width=w / 2, color=col_dt[dt_yr], edgecolor=fs.COLORS["text"], lw=0.4,
                  label=f"{dt_yr} yr — Ridge", zorder=3)
-        ax_c.bar(xpos + w / 4, h_disp, width=w / 2, color=col_dt[dt_yr], edgecolor="#222222", lw=0.4,
+        ax_c.bar(xpos + w / 4, h_disp, width=w / 2, color=col_dt[dt_yr], edgecolor=fs.COLORS["text"], lw=0.4,
                  hatch="///", alpha=0.80, label=f"{dt_yr} yr — HistGBR", zorder=3)
         # Annotate clipped outlier & notable swing on R4
         for idx, (rv, hv) in enumerate(zip(r_vals, h_vals)):
@@ -281,7 +284,7 @@ def build_figure(v3_dir: Optional[Path], out_stem: Path) -> None:
     ax_c.tick_params(axis="y", labelsize=6.0)
     ax_c.legend(loc="lower left", ncol=3, fontsize=6.0, frameon=True, borderpad=0.18,
                 columnspacing=0.9, handlelength=1.4)
-    ax_c.set_title("(c) Multi-Horizon Skill Swings (SI Table S3: 1, 5 & 10 yr; origin-year stage sensitivity on R4)",
+    ax_c.set_title("(c) Multi-Horizon Skill Swings (SI Table S7: 1, 5 & 10 yr; origin-year stage sensitivity on R4)",
                    fontsize=7.3, pad=4)
 
     fig.suptitle(

@@ -30,6 +30,15 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "paper"))
 import fig_style as fs  # noqa: E402
 
+MS = fs.MASTER_SYMBOLOGY
+MST = fs.MASTER_STYLES
+REACH_MS = {
+    "R1_Yarlung_Plateau":     MS["REACH_R1"],
+    "R2_Tsangpo_Siang_Gorge": MS["REACH_R2"],
+    "R3_Assam_Valley":        MS["REACH_R3"],
+    "R4_Bangladesh_Jamuna":   MS["REACH_R4"],
+}
+
 DEFAULT_V3 = REPO_ROOT / "outputs" / "brahmaputra_1996_2025_analysis_v3"
 DEFAULT_V1 = REPO_ROOT / "outputs" / "brahmaputra_1996_2025_analysis_v1"
 
@@ -132,14 +141,14 @@ def build_figure(
     _mark_events(ax_a)
     for rid in order:
         sub = epochs[epochs["Parent_Reach_ID"] == rid].sort_values("Epoch")
-        ax_a.plot(sub["Epoch"], sub["Wetted_Water_Area_km2"], color=fs.REACH_COLORS[rid], lw=1.45, label=short[rid], zorder=3)
+        ax_a.plot(sub["Epoch"], sub["Wetted_Water_Area_km2"], color=REACH_MS[rid], lw=1.45, label=short[rid], zorder=3)
 
     pct_bbox = dict(boxstyle="round,pad=0.10", facecolor="white", edgecolor="none", alpha=0.90)
     ax_a.text(2010.0, 4680, "54.8%\nrev.", ha="center", va="top", fontsize=6.0, color=fs.COLORS["text_muted"], bbox=pct_bbox, zorder=7)
     ax_a.text(2016.8, 4680, "38.9%", ha="center", va="top", fontsize=6.0, color=fs.COLORS["text_muted"], bbox=pct_bbox, zorder=7)
     ax_a.text(2021.3, 4680, "46.4%", ha="center", va="top", fontsize=6.0, color=fs.COLORS["text_muted"], bbox=pct_bbox, zorder=7)
-    ax_a.text(2001.5, 3850, "Landsat 30 m", ha="center", fontsize=6.0, color=fs.COLORS["sensor_landsat"], fontweight="bold")
-    ax_a.text(2022.4, 240, "S2 20 m", ha="center", fontsize=6.0, color=fs.COLORS["sensor_s2"], fontweight="bold",
+    ax_a.text(2001.5, 3850, "Landsat 30 m", ha="center", fontsize=6.0, color=MS["LANDSAT"], fontweight="bold")
+    ax_a.text(2022.4, 240, "S2 20 m", ha="center", fontsize=6.0, color=MS["SENTINEL2"], fontweight="bold",
               bbox=dict(boxstyle="round,pad=0.06", facecolor="white", edgecolor="none", alpha=0.8))
 
     # Label R1 2018 wetted spike (~887 km^2)
@@ -149,9 +158,9 @@ def build_figure(
         ax_a.annotate(
             f"R1 2018\n({r1_val:.0f} km²)",
             xy=(2018, r1_val), xytext=(2021.8, 1210),
-            ha="center", va="bottom", fontsize=6.0, color=fs.REACH_COLORS["R1_Yarlung_Plateau"],
+            ha="center", va="bottom", fontsize=6.0, color=REACH_MS["R1_Yarlung_Plateau"],
             bbox=dict(boxstyle="round,pad=0.08", facecolor="white", edgecolor="none", alpha=0.88),
-            arrowprops=dict(arrowstyle="->", color=fs.REACH_COLORS["R1_Yarlung_Plateau"], lw=0.65),
+            arrowprops=dict(arrowstyle="->", color=REACH_MS["R1_Yarlung_Plateau"], lw=0.65),
             zorder=8,
         )
 
@@ -171,7 +180,7 @@ def build_figure(
     _mark_events(ax_b)
     for rid in ["R4_Bangladesh_Jamuna", "R3_Assam_Valley"]:
         sub = epochs[epochs["Parent_Reach_ID"] == rid].sort_values("Epoch")
-        col = fs.REACH_COLORS[rid]
+        col = REACH_MS[rid]
         ax_b.plot(sub["Epoch"], sub["Mean_Bank_to_Bank_Width_m"], color=col, lw=1.35, ls="-", label=f"{short[rid]} (outer)", zorder=3)
         ax_b.plot(sub["Epoch"], sub["Mean_Effective_Width_m"], color=col, lw=1.2, ls="--", alpha=0.88, label=f"{short[rid]} (effective)", zorder=3)
         ax_b.fill_between(sub["Epoch"], sub["Mean_Effective_Width_m"], sub["Mean_Bank_to_Bank_Width_m"], color=col, alpha=0.11, zorder=2)
@@ -199,31 +208,48 @@ def build_figure(
     ero_r = b30["ero_raw"].to_numpy(float)
     acc_r = b30["acc_raw"].to_numpy(float)
 
-    ax_c.barh(y, -ero, height=0.56, color=fs.COLORS["erosion"], edgecolor="#222222", lw=0.45,
+    ax_c.barh(y, -ero, height=0.56, color=MS["EROSION"], edgecolor=MST["EROSION"]["edgecolor"], lw=0.5,
               label="Erosion (LoD-filtered)", zorder=3)
-    ax_c.barh(y, acc, height=0.56, color=fs.COLORS["accretion"], edgecolor="#222222", lw=0.45,
+    ax_c.barh(y, acc, height=0.56, color=MS["ACCRETION"], edgecolor=MST["ACCRETION"]["edgecolor"], lw=0.5,
               label="Accretion (LoD-filtered)", zorder=3)
-    # Show raw unfiltered ticks so reader sees exactly what LoD trimmed
-    ax_c.scatter(-ero_r, y, marker="|", s=110, color="#111111", lw=1.1, zorder=5, label="Raw unfiltered*")
-    ax_c.scatter(acc_r, y, marker="|", s=110, color="#111111", lw=1.1, zorder=5)
+    # Crisp white-filled diamond + tall tick markers so raw unfiltered values clearly stand out!
+    ax_c.scatter(-ero_r, y, marker="|", s=195, color=MS["CENTERLINE"], lw=1.45, zorder=5)
+    ax_c.scatter(acc_r, y, marker="|", s=195, color=MS["CENTERLINE"], lw=1.45, zorder=5)
+    ax_c.scatter(-ero_r, y, marker="D", s=24, facecolor="white", edgecolor=MS["CENTERLINE"], lw=1.05, zorder=6,
+                 label="Raw unfiltered* (◇ / |)")
+    ax_c.scatter(acc_r, y, marker="D", s=24, facecolor="white", edgecolor=MS["CENTERLINE"], lw=1.05, zorder=6)
 
-    ax_c.axvline(0, color="#222222", lw=0.85, zorder=4)
+    ax_c.axvline(0, color=fs.COLORS["text"], lw=0.85, zorder=4)
     for i, (e, a) in enumerate(zip(ero, acc)):
-        ax_c.text(-max(e, ero_r[i]) - 45, i, f"{e:,.1f}" if e < 100 else f"{e:,.0f}",
-                  ha="right", va="center", fontsize=6.0, color=fs.COLORS["erosion"], fontweight="bold")
-        ax_c.text(max(a, acc_r[i]) + 45, i, f"{a:,.1f}" if a < 100 else f"{a:,.0f}",
-                  ha="left", va="center", fontsize=6.0, color=fs.COLORS["accretion"], fontweight="bold")
+        de = ero_r[i] - e
+        da = acc_r[i] - a
+        e_txt = f"{e:,.1f}" if e < 100 else f"{e:,.0f}"
+        a_txt = f"{a:,.1f}" if a < 100 else f"{a:,.0f}"
+        if de >= 0.05:
+            e_lbl = f"{e_txt}\n(−{de:.1f})"
+        else:
+            e_lbl = e_txt
+        if da >= 0.05:
+            a_lbl = f"{a_txt}\n(−{da:.1f})"
+        else:
+            a_lbl = a_txt
+        e_pad = 165 if e < 100 else 115
+        a_pad = 165 if a < 100 else 115
+        ax_c.text(-max(e, ero_r[i]) - e_pad, i, e_lbl,
+                  ha="right", va="center", fontsize=6.0, color=MS["EROSION"], fontweight="bold", linespacing=0.95)
+        ax_c.text(max(a, acc_r[i]) + a_pad, i, a_lbl,
+                  ha="left", va="center", fontsize=6.0, color=MS["ACCRETION"], fontweight="bold", linespacing=0.95)
 
     ax_c.set_yticks(y)
     ax_c.set_yticklabels([short[r] for r in order], fontsize=6.5)
-    ax_c.set_xlim(-2200, 1850)
+    ax_c.set_xlim(-2520, 2150)
     ax_c.set_xlabel("1996–2025 area change (km²; LoD = 35.3 m)*", fontsize=6.9)
     ax_c.grid(axis="x", linestyle=":", alpha=0.5)
     ax_c.set_axisbelow(True)
     ax_c.tick_params(axis="x", labelsize=6.3)
     ax_c.legend(
         loc="upper center", bbox_to_anchor=(0.48, -0.22),
-        ncol=2, fontsize=6.0, frameon=True, borderpad=0.22, handlelength=1.1, columnspacing=0.9,
+        ncol=2, fontsize=6.0, frameon=True, borderpad=0.22, handlelength=1.2, columnspacing=0.9,
     )
     ax_c.set_title("(c) LoD-Filtered 30-Year Budget*", fontsize=7.8, pad=5)
 
@@ -238,12 +264,12 @@ def build_figure(
     }
     lm_s = lm.sort_values("Width_30yr_Median_m", ascending=True).reset_index(drop=True)
     yd = np.arange(len(lm_s))
-    rcols = [fs.REACH_COLORS[r] for r in lm_s["Reach_ID"]]
-    ax_d.barh(yd, lm_s["Width_30yr_Median_m"], color=rcols, alpha=0.82, edgecolor="#222222", lw=0.45, height=0.58)
+    rcols = [REACH_MS[r] for r in lm_s["Reach_ID"]]
+    ax_d.barh(yd, lm_s["Width_30yr_Median_m"], color=rcols, alpha=0.82, edgecolor=fs.COLORS["text"], lw=0.45, height=0.58)
     ax_d.errorbar(
         lm_s["Width_30yr_Median_m"], yd,
         xerr=lm_s["Width_30yr_Std_m"],
-        fmt="none", ecolor="#222222", elinewidth=1.0, capsize=2.8, zorder=5,
+        fmt="none", ecolor=fs.COLORS["text"], elinewidth=1.0, capsize=2.8, zorder=5,
     )
     for i, row in lm_s.iterrows():
         x_txt = row["Width_30yr_Median_m"] + row["Width_30yr_Std_m"] + 190
@@ -257,8 +283,8 @@ def build_figure(
     ax_d.set_axisbelow(True)
     ax_d.tick_params(axis="x", labelsize=6.3)
     reach_leg = [
-        Patch(facecolor=fs.REACH_COLORS["R3_Assam_Valley"], edgecolor="#222222", lw=0.4, label="R3: Assam"),
-        Patch(facecolor=fs.REACH_COLORS["R4_Bangladesh_Jamuna"], edgecolor="#222222", lw=0.4, label="R4: Jamuna"),
+        Patch(facecolor=REACH_MS["R3_Assam_Valley"], edgecolor=fs.COLORS["text"], lw=0.4, label="R3: Assam"),
+        Patch(facecolor=REACH_MS["R4_Bangladesh_Jamuna"], edgecolor=fs.COLORS["text"], lw=0.4, label="R4: Jamuna"),
     ]
     ax_d.legend(handles=reach_leg, loc="lower right", fontsize=6.0, frameon=True, borderpad=0.20, handlelength=1.1)
     ax_d.set_title("(d) Landmarks (3.4–8.9 km Offset Windows)*", fontsize=7.6, pad=5)
@@ -269,7 +295,7 @@ def build_figure(
     )
     fig.text(
         0.5, -0.055,
-        "*Panel (c): circular-disk LoD = 35.33 m bars (Table 2); vertical ticks show raw unfiltered budgets (R1 212/235, R2 44/48, R3 1,535/1,183, R4 770/464 km²).\n"
+        "*Panel (c): circular-disk LoD = 35.33 m bars (Table 2); (◇ / |) mark raw unfiltered budgets, with (−Δ) = area trimmed by LoD opening.\n"
         "Panel (d): u/s = upstream, adj. = adjacent, d/s = downstream of named structure; σ = 30-yr centerline SD. Shaded bands in (a,b) = reversal triplets.",
         ha="center", va="top", fontsize=6.0, color=fs.COLORS["text_muted"],
     )

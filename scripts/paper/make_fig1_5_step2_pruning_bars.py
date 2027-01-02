@@ -21,6 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "paper"))
 import fig_style as fs  # noqa: E402
 
+MS = fs.MASTER_SYMBOLOGY
 FP = fs.FLOWCHART_PALETTE
 
 
@@ -58,26 +59,29 @@ def build_figure(global_dir: Path, out_stem: Path, focal_river: str = "brahmaput
     fig, ax = plt.subplots(figsize=(fs.EMS_1_5_COL_IN, 3.65))
     y = np.arange(len(df))
     colors = [
-        FP["river_teal"] if rid == focal_river.lower() else "#7FA6BF"
+        MS["CONFIG_BR"] if rid == focal_river.lower() else MS["DELTA_KEPT"]
         for rid in df["river_id"]
     ]
     edge_cols = [
-        FP["deep_channel"] if rid == focal_river.lower() else "#3B5568"
+        MS["CENTERLINE"] if rid == focal_river.lower() else MS["CONFIG_BW"]
         for rid in df["river_id"]
     ]
     bars = ax.barh(y, df["pct_removed"], color=colors, edgecolor=edge_cols, lw=0.65, height=0.66, zorder=3)
+    for bar, rid in zip(bars, df["river_id"]):
+        if rid == focal_river.lower():
+            bar.set_hatch("/")
 
     # Highlight focal river label slightly
     ax.set_yticks(y)
     ytick_labels = [
-        f"{r} (Fig. 3)" if rid == focal_river.lower() else r
+        f"{r} (focal)" if rid == focal_river.lower() else r
         for r, rid in zip(df["river"], df["river_id"])
     ]
     ax.set_yticklabels(ytick_labels, fontsize=7.0)
     for lbl, rid in zip(ax.get_yticklabels(), df["river_id"]):
         if rid == focal_river.lower():
             lbl.set_fontweight("bold")
-            lbl.set_color(FP["deep_channel"])
+            lbl.set_color(MS["CONFIG_BR"])
 
     # Exact percentage + removed/total count annotations
     for bar, (_, row) in zip(bars, df.iterrows()):
@@ -97,12 +101,12 @@ def build_figure(global_dir: Path, out_stem: Path, focal_river: str = "brahmaput
         )
 
     med_pct = float(df["pct_removed"].median())
-    ax.axvline(med_pct, color=FP["sandbar_amber"], ls="--", lw=1.0, zorder=2)
+    ax.axvline(med_pct, color=MS["DELTA_REMOVED"], ls="--", lw=1.0, zorder=2)
     ax.text(
         med_pct, len(df) - 0.35, f"Median: {med_pct:.1f}%",
         ha="center", va="bottom", fontsize=6.1, fontweight="bold",
-        color="#8F5E0A",
-        bbox=dict(boxstyle="round,pad=0.14", facecolor="#FFFBF2", edgecolor=FP["sandbar_amber"], lw=0.55),
+        color=MS["DELTA_REMOVED_EDGE"],
+        bbox=dict(boxstyle="round,pad=0.14", facecolor="white", edgecolor=MS["DELTA_REMOVED"], lw=0.55),
     )
 
     ax.set_xlim(0, 130)
@@ -121,7 +125,7 @@ def build_figure(global_dir: Path, out_stem: Path, focal_river: str = "brahmaput
     ax.text(
         0.5, 1.045,
         "Labels show % removed  (polygons dropped / Step 1 raw water count)  ·  "
-        "Focal river from Fig. 3 highlighted in teal",
+        "Focal river highlighted (petrol teal hatch)",
         transform=ax.transAxes,
         ha="center", va="bottom", fontsize=6.0, color=FP["valley_slate"],
     )

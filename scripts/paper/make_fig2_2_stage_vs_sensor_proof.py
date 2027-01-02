@@ -27,7 +27,7 @@ from typing import Optional
 import geopandas as gpd
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
-from matplotlib.patches import Patch, Rectangle
+from matplotlib.patches import FancyArrowPatch, Patch, Rectangle
 import numpy as np
 import pyproj
 from shapely.geometry import Polygon as ShpPoly, box
@@ -35,6 +35,9 @@ from shapely.geometry import Polygon as ShpPoly, box
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "paper"))
 import fig_style as fs  # noqa: E402
+
+MS = fs.MASTER_SYMBOLOGY
+MST = fs.MASTER_STYLES
 
 DEFAULT_V3_DIR = REPO_ROOT / "outputs" / "brahmaputra_1996_2026_v3"
 
@@ -59,6 +62,10 @@ VERIFIED_TILE_DATES = [
 ]
 
 
+def _union_all(gs: gpd.GeoSeries):
+    return gs.union_all() if hasattr(gs, "union_all") else gs.unary_union
+
+
 def _extract_islands(gdf: gpd.GeoDataFrame) -> gpd.GeoSeries:
     isl = []
     for geom in gdf.geometry:
@@ -81,9 +88,9 @@ def _add_scalebar(ax: plt.Axes, length_km: float = 5.0) -> None:
         bar_m + 0.05 * (xmax - xmin), 0.08 * (ymax - ymin),
         facecolor="white", edgecolor="none", alpha=0.84, zorder=19,
     ))
-    ax.plot([x0, x0 + bar_m], [y0, y0], color="#111111", lw=1.9, solid_capstyle="butt", zorder=20)
+    ax.plot([x0, x0 + bar_m], [y0, y0], color=MS["CENTERLINE"], lw=1.9, solid_capstyle="butt", zorder=20)
     ax.text(x0 + 0.5 * bar_m, y0 + 0.015 * (ymax - ymin), f"{length_km:.0f} km",
-            ha="center", va="bottom", fontsize=6.0, fontweight="bold", color="#111111", zorder=21)
+            ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=MS["CENTERLINE"], zorder=21)
 
 
 def _read_v3_subreach(v3_dir: Path, year: int, epsg: int, bounds_4326: tuple) -> gpd.GeoDataFrame:
@@ -133,8 +140,8 @@ def build_figure(n2_dir: Optional[Path], v3_dir: Path, out_stem: Path) -> None:
         p23_s2 = n2_dir / "jamuna_n2_2023_S2_winter.gpkg"
         g23_delta = None
         if p23_l8.exists() and p23_s2.exists():
-            gl8w = gpd.read_file(p23_l8, layer="Annual_River_Polygons").to_crs(f"EPSG:{epsg}").geometry.union_all().buffer(0)
-            gs2w = gpd.read_file(p23_s2, layer="Annual_River_Polygons").to_crs(f"EPSG:{epsg}").geometry.union_all().buffer(0)
+            gl8w = _union_all(gpd.read_file(p23_l8, layer="Annual_River_Polygons").to_crs(f"EPSG:{epsg}").geometry).buffer(0)
+            gs2w = _union_all(gpd.read_file(p23_s2, layer="Annual_River_Polygons").to_crs(f"EPSG:{epsg}").geometry).buffer(0)
             g23_delta = (gl8w, gs2w)
     else:
         g16 = _read_v3_subreach(v3_dir, 2016, epsg, b4)
@@ -146,54 +153,64 @@ def build_figure(n2_dir: Optional[Path], v3_dir: Path, out_stem: Path) -> None:
         tile_dates = VERIFIED_TILE_DATES
         g23_delta = None
 
-    fig = plt.figure(figsize=(fs.AGU_FULL_WIDTH_IN, 6.75))
-    gs = gridspec.GridSpec(2, 5, height_ratios=[1.28, 1.02], hspace=0.52, wspace=0.14,
+    fig = plt.figure(figsize=(fs.AGU_FULL_WIDTH_IN, 6.80))
+    gs = gridspec.GridSpec(2, 5, height_ratios=[1.28, 1.02], hspace=0.52, wspace=0.17,
                            left=0.06, right=0.98, top=0.875, bottom=0.115, figure=fig)
 
-    # --- Top Row (a)-(e): Maps + Explicit Δ1 Stage Map! ---
-    u16 = g16.geometry.union_all().buffer(0)
-    u17 = g17.geometry.union_all().buffer(0)
+    # --- Top Row (a)-(e): Delta-in-Between Layout [2016 L8] -> [Δ1] -> [2017 L8] -> [2022 S2] -> [Winter 2023 Δ2] ---
+    u16 = _union_all(g16.geometry).buffer(0)
+    u17 = _union_all(g17.geometry).buffer(0)
     panels = [
-        ("a", "2016\nJan–Feb '17 (L8)",   g16,  f"{areas['2016_L8']:.1f} km²", fs.COLORS["sensor_landsat"], "poly"),
-        ("b", "2017\nNov '17* (L8/S2)",   g17,  f"{areas['2017_L8']:.1f} / {areas['2017_S2']:.1f}", fs.COLORS["sensor_landsat"], "poly"),
-        ("c", "Δ1: 2017 − 2016\nStage jump (+57.1%)", None, "+185.0 km²", fs.COLORS["erosion"], "delta1"),
-        ("d", "2022\nS2 baseline",        g22s, f"{areas['2022_S2']:.1f} km²", fs.COLORS["sensor_s2"], "poly"),
-        ("e", "2023 Winter\nJan–Feb '23†", g23 if not has_n2 else g22, f"+4.95% (IoU 0.90)", fs.COLORS["sensor_s2"], "delta2"),
+        ("a", "2016\nJan–Feb '17 (L8)",      g16,  f"{areas['2016_L8']:.1f} km²",        MS["LANDSAT"],   "poly"),
+        ("b", "Δ1: 2017 − 2016\nStage flood (+57.1%)", None, "+185.0 km²",                MS["EROSION"],   "delta1"),
+        ("c", "2017\nNov '17* (L8/S2)",      g17,  f"{areas['2017_L8']:.1f} / {areas['2017_S2']:.1f}", MS["LANDSAT"], "poly"),
+        ("d", "2022\nS2 baseline",           g22s, f"{areas['2022_S2']:.1f} km²",        MS["SENTINEL2"], "poly"),
+        ("e", "2023 Winter Δ2†\n25 Jan vs. 5 Feb", g23 if not has_n2 else g22, "+4.95% · 11 d", MS["SENTINEL2"], "delta2"),
     ]
+    top_axes = []
     for i, (tag, title, gdf, pill, scol, mode) in enumerate(panels):
         ax = fig.add_subplot(gs[0, i])
+        top_axes.append(ax)
         fs.style_map_axes(ax, border_color=scol, lw=0.95)
         ax.set_facecolor(fs.COLORS["land_bg"])
         if mode == "poly":
-            gdf.plot(ax=ax, facecolor=fs.COLORS["wetted_water"], edgecolor=fs.COLORS["wetted_water_deep"], lw=0.28, alpha=0.90, zorder=2)
+            gdf.plot(ax=ax, facecolor=MS["WATER_ACTIVE"], edgecolor=MS["WATER_ACTIVE_EDGE"], lw=0.28, alpha=0.90, zorder=2)
             isl = _extract_islands(gdf)
             if len(isl):
-                isl.plot(ax=ax, facecolor=fs.COLORS["preserved_island"], edgecolor="#997A2E", lw=0.22, zorder=3)
+                isl.plot(ax=ax, facecolor=MS["ISLAND_CHAR"], edgecolor=MS["ISLAND_CHAR_EDGE"], lw=0.24, zorder=3)
         elif mode == "delta1":
             per = u16.intersection(u17)
             gained = u17.difference(u16)
             lost = u16.difference(u17)
             if not per.is_empty:
-                gpd.GeoSeries([per], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=fs.COLORS["persistent_water"], edgecolor="none", zorder=2)
+                gpd.GeoSeries([per], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=MS["WATER_PERSISTENT"], edgecolor="none", zorder=2)
             if not gained.is_empty:
-                gpd.GeoSeries([gained], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=fs.COLORS["erosion"], edgecolor="none", zorder=3)
+                gpd.GeoSeries([gained], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=MS["EROSION"], edgecolor="none", zorder=3)
             if not lost.is_empty:
-                gpd.GeoSeries([lost], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=fs.COLORS["accretion"], edgecolor="none", zorder=3)
+                gpd.GeoSeries([lost], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=MS["ACCRETION"], edgecolor="none", zorder=3)
         elif mode == "delta2":
             if g23_delta is not None:
                 gl8w, gs2w = g23_delta
                 per = gl8w.intersection(gs2w)
-                diff = gs2w.difference(gl8w)
-                gpd.GeoSeries([per], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=fs.COLORS["persistent_water"], edgecolor="none", zorder=2)
-                gpd.GeoSeries([diff], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor="#762A83", edgecolor="none", zorder=3)
+                gained = gs2w.difference(gl8w)
+                lost = gl8w.difference(gs2w)
+                if not per.is_empty:
+                    gpd.GeoSeries([per], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=MS["WATER_PERSISTENT"], edgecolor="none", zorder=2)
+                if not gained.is_empty:
+                    gpd.GeoSeries([gained], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=MS["EROSION"], edgecolor="none", zorder=3)
+                if not lost.is_empty:
+                    gpd.GeoSeries([lost], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=MS["ACCRETION"], edgecolor="none", zorder=3)
             else:
-                # Honest archival 2023 S2 context + Δ2 callout cleanly in open RIGHT floodplain margin!
-                gdf.plot(ax=ax, facecolor=fs.COLORS["wetted_water"], edgecolor=fs.COLORS["sensor_s2"], lw=0.35, alpha=0.88, zorder=2)
-                ax.text(0.96, 0.50, "Δ2: S2−L8\n(11 d)\n+15.3 km²\n(+4.95%)\nIoU 0.901\nDice 0.948",
-                        transform=ax.transAxes, ha="right", va="center", fontsize=6.0, fontweight="bold",
-                        color="#111111",
-                        bbox=dict(boxstyle="round,pad=0.18", facecolor="white", edgecolor=fs.COLORS["sensor_s2"], lw=0.85, alpha=0.95),
-                        zorder=12)
+                # Archival 2023 S2 context + Δ2 callout cleanly in open RIGHT floodplain margin
+                gdf.plot(ax=ax, facecolor=MS["WATER_ACTIVE"], edgecolor=MS["SENTINEL2"], lw=0.35, alpha=0.88, zorder=2)
+                isl = _extract_islands(gdf)
+                if len(isl):
+                    isl.plot(ax=ax, facecolor=MS["ISLAND_CHAR"], edgecolor=MS["ISLAND_CHAR_EDGE"], lw=0.22, zorder=3)
+                ax.text(0.50, -0.04, "Δ2: S2−L8 (25 Jan vs. 5 Feb)\n+15.3 km² (+4.95%) · 11 d\nIoU 0.901 · Dice 0.948",
+                        transform=ax.transAxes, ha="center", va="top", fontsize=6.0, fontweight="bold",
+                        color=MS["CENTERLINE"], linespacing=1.12,
+                        bbox=dict(boxstyle="round,pad=0.14", facecolor="white", edgecolor=MS["SENTINEL2"], lw=0.80, alpha=0.96),
+                        clip_on=False, zorder=12)
 
         ax.set_xlim(xmin, xmax)
         ax.set_ylim(ymin, ymax)
@@ -203,20 +220,33 @@ def build_figure(n2_dir: Optional[Path], v3_dir: Path, out_stem: Path) -> None:
         ax.set_title(f"({tag}) {title}", fontsize=6.2, pad=18, color=fs.COLORS["text"])
         if i == 0:
             _add_scalebar(ax, length_km=5.0)
-            fs.add_north_arrow(ax, xy=(0.82, 0.89), length=0.10, fontsize=6.0)
-            fs.add_flow_arrow(ax, (0.82, 0.69), (0.82, 0.49), label="Flow", fontsize=6.0)
+            fs.add_north_arrow(ax, xy=(0.82, 0.89), length=0.10, fontsize=6.0, color=MS["CENTERLINE"])
+            fs.add_flow_arrow(ax, (0.82, 0.69), (0.82, 0.49), label="Flow", fontsize=6.0, color=MS["CENTERLINE"])
         elif i == 4:
             fs.add_crs_note(ax, f"EPSG:{epsg}", xy=(0.95, 0.04))
 
+    # Draw subtle Delta-in-Between directional arrows between (a)->(b)->(c)
+    fig.canvas.draw()
+    for left_idx, right_idx, acol in [(0, 1, MS["EROSION"]), (1, 2, MS["EROSION"]), (2, 3, MS["FORECAST_NULL"]), (3, 4, MS["SENTINEL2"])]:
+        p0 = top_axes[left_idx].get_position()
+        p1 = top_axes[right_idx].get_position()
+        ymid = 0.5 * (p0.y0 + p0.y1)
+        fig.add_artist(FancyArrowPatch(
+            (p0.x1 + 0.002, ymid), (p1.x0 - 0.002, ymid),
+            transform=fig.transFigure, arrowstyle="-|>,head_length=3.5,head_width=2.3",
+            lw=1.1, color=acol, zorder=30,
+        ))
+
     # Compact swatch legend strip cleanly below panels (a)-(e)
     map_leg = [
-        Patch(facecolor=fs.COLORS["wetted_water"], edgecolor=fs.COLORS["wetted_water_deep"], lw=0.4, label="Wetted water / persistent"),
-        Patch(facecolor=fs.COLORS["preserved_island"], edgecolor="#997A2E", lw=0.4, label="Preserved island"),
-        Patch(facecolor=fs.COLORS["erosion"], edgecolor="none", label="Δ1 newly wetted (+stage)"),
-        Patch(facecolor=fs.COLORS["accretion"], edgecolor="none", label="Δ1 newly dry"),
+        Patch(facecolor=MS["WATER_ACTIVE"], edgecolor=MS["WATER_ACTIVE_EDGE"], lw=0.4, label="Wetted channel (active)"),
+        Patch(facecolor=MS["WATER_PERSISTENT"], edgecolor="none", label="Persistent water"),
+        Patch(facecolor=MS["ISLAND_CHAR"], edgecolor=MS["ISLAND_CHAR_EDGE"], lw=0.4, label="Preserved island / char"),
+        Patch(facecolor=MS["EROSION"], edgecolor=MST["EROSION"]["edgecolor"], lw=0.35, label="Δ1 newly wet (+stage)"),
+        Patch(facecolor=MS["ACCRETION"], edgecolor=MST["ACCRETION"]["edgecolor"], lw=0.35, label="Δ1 newly dry (−stage)"),
     ]
     fig.legend(handles=map_leg, loc="center", bbox_to_anchor=(0.52, 0.445),
-               ncol=4, fontsize=6.0, frameon=True, columnspacing=1.0, borderpad=0.22)
+               ncol=5, fontsize=6.0, frameon=True, columnspacing=0.8, handletextpad=0.4, borderpad=0.22)
 
     # --- Bottom-left (f): Paired Wetted Area Bars INCL. Winter 2023 + Grayscale Hatching! ---
     ax_bar = fig.add_subplot(gs[1, :3])
@@ -231,22 +261,22 @@ def build_figure(n2_dir: Optional[Path], v3_dir: Path, out_stem: Path) -> None:
         areas["2023_L8"], areas["2023_S2"],
     ]
     is_s2 = [False, False, True, False, True, False, True]
-    cols = [fs.COLORS["sensor_s2"] if s else fs.COLORS["sensor_landsat"] for s in is_s2]
     x = np.arange(len(labels_x))
-    for xi, v, c, s2 in zip(x, vals, cols, is_s2):
-        ax_bar.bar(xi, v, width=0.62, color=c, edgecolor="#222222", lw=0.5,
-                   hatch=("///" if s2 else ""), alpha=0.88, zorder=3)
+    for xi, v, s2 in zip(x, vals, is_s2):
+        st_key = "SENTINEL2" if s2 else "LANDSAT"
+        ax_bar.bar(xi, v, width=0.62, color=MS[st_key], edgecolor=MST[st_key]["edgecolor"], lw=0.55,
+                   hatch=(MST[st_key]["hatch"] or ""), alpha=0.90, zorder=3)
         ax_bar.text(xi, v + 10, f"{v:.0f}", ha="center", va="bottom", fontsize=6.0, fontweight="bold")
 
     # Crisp brackets comparing Δ1 (+57.1% stage) vs Δ2 (+4.95% sensor = 11.5x smaller!)
-    ax_bar.plot([0, 0, 1, 1], [610, 635, 635, 610], color=fs.COLORS["defect_flag"], lw=1.0)
-    ax_bar.text(0.5, 642, "Δ1 Stage: +57.1%", ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=fs.COLORS["defect_flag"])
+    ax_bar.plot([0, 0, 1, 1], [610, 635, 635, 610], color=MS["EROSION"], lw=1.0)
+    ax_bar.text(0.5, 642, "Δ1 Stage: +57.1%", ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=MS["EROSION"])
     ax_bar.plot([1, 1, 2, 2], [550, 570, 570, 550], color=fs.COLORS["text_muted"], lw=0.8)
     ax_bar.text(1.5, 576, "−5.1%", ha="center", va="bottom", fontsize=6.0, color=fs.COLORS["text"])
     ax_bar.plot([3, 3, 4, 4], [462, 482, 482, 462], color=fs.COLORS["text_muted"], lw=0.8)
     ax_bar.text(3.5, 488, "+29.9%", ha="center", va="bottom", fontsize=6.0, color=fs.COLORS["text"])
-    ax_bar.plot([5, 5, 6, 6], [392, 412, 412, 392], color=fs.COLORS["sensor_s2"], lw=1.0)
-    ax_bar.text(5.5, 418, "Δ2: +4.95%\n(IoU 0.90)", ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=fs.COLORS["sensor_s2"])
+    ax_bar.plot([5, 5, 6, 6], [392, 412, 412, 392], color=MS["SENTINEL2"], lw=1.0)
+    ax_bar.text(5.5, 418, "Δ2: +4.95%\n(11 d, IoU 0.90)", ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=MS["SENTINEL2"])
 
     ax_bar.set_xticks(x)
     ax_bar.set_xticklabels(labels_x, fontsize=6.2)
@@ -256,8 +286,8 @@ def build_figure(n2_dir: Optional[Path], v3_dir: Path, out_stem: Path) -> None:
     ax_bar.grid(axis="y", linestyle=":", alpha=0.55)
     ax_bar.set_axisbelow(True)
     bar_leg = [
-        Patch(facecolor=fs.COLORS["sensor_landsat"], edgecolor="#222222", lw=0.5, label="Landsat-8 (30 m, solid)"),
-        Patch(facecolor=fs.COLORS["sensor_s2"], edgecolor="#222222", lw=0.5, hatch="///", label="Sentinel-2 (20 m, hatched)"),
+        Patch(facecolor=MS["LANDSAT"], edgecolor=MST["LANDSAT"]["edgecolor"], lw=0.5, label="Landsat-8 (30 m, solid)"),
+        Patch(facecolor=MS["SENTINEL2"], edgecolor=MST["SENTINEL2"]["edgecolor"], lw=0.5, hatch=MST["SENTINEL2"]["hatch"], label="Sentinel-2 (20 m, hatched)"),
     ]
     ax_bar.legend(handles=bar_leg, loc="upper right", fontsize=6.0, frameon=True, borderpad=0.22)
     ax_bar.set_title("(f) Stage vs. Sensor Comparison (11.5× ratio)", fontsize=7.4, pad=5)
@@ -271,15 +301,15 @@ def build_figure(n2_dir: Optional[Path], v3_dir: Path, out_stem: Path) -> None:
         ref = dt.date(d.year if d.month >= 11 else d.year - 1, 11, 1)
         return (d - ref).days
 
-    ax_tl.axvspan(0, 30, color=fs.COLORS["defect_flag"], alpha=0.12, label="Nov flood")
-    ax_tl.axvspan(61, 120, color=fs.COLORS["wetted_water"], alpha=0.18, label="Jan–Feb")
+    ax_tl.axvspan(0, 30, color=MS["EROSION"], alpha=0.12, label="Nov flood")
+    ax_tl.axvspan(61, 120, color=MS["WATER_ACTIVE"], alpha=0.18, label="Jan–Feb")
 
     y_map = {2016: 0, 2017: 1, 2022: 2}
     for yr, tile_lbl, sel in tile_dates:
         is_n = ("N" in tile_lbl)
         yval = y_map[yr] + (0.20 if is_n else -0.20)
         sdays = [_sday(d) for d in sel]
-        ax_tl.plot(sdays, [yval] * len(sdays), "-o", color=fs.COLORS["sensor_landsat"], ms=4.2, lw=1.2, zorder=5)
+        ax_tl.plot(sdays, [yval] * len(sdays), "-o", color=MS["LANDSAT"], ms=4.2, lw=1.2, zorder=5)
         ax_tl.text(-4, yval, tile_lbl, ha="right", va="center", fontsize=6.0, color=fs.COLORS["text_muted"])
         # Clean en-dash date range centered above/below each segment (zero touching labels!)
         d0, d1 = sel[0], sel[-1]
@@ -288,8 +318,12 @@ def build_figure(n2_dir: Optional[Path], v3_dir: Path, out_stem: Path) -> None:
         else:
             rng_lbl = f"{d0.strftime('%b %d')}–{d1.strftime('%b %d')}"
         mid_x = 0.5 * (sdays[0] + sdays[-1])
-        dy = 0.14 if is_n else -0.15
-        va = "bottom" if is_n else "top"
+        if is_n and yr == 2017:
+            mid_x += 6.0
+            dy, va = -0.12, "top"
+        else:
+            dy = 0.14 if is_n else -0.15
+            va = "bottom" if is_n else "top"
         ax_tl.text(mid_x, yval + dy, rng_lbl, ha="center", va=va, fontsize=6.0, color=fs.COLORS["text"],
                    bbox=dict(boxstyle="square,pad=0.04", facecolor="white", edgecolor="none", alpha=0.78))
 
@@ -312,16 +346,16 @@ def build_figure(n2_dir: Optional[Path], v3_dir: Path, out_stem: Path) -> None:
         fontsize=8.8, fontweight="bold", y=0.968,
     )
     poly_note = (
-        "Δ1 (c): newly wetted = red, persistent = light blue, newly dry = blue; "
-        "Δ2 (e): paired winter 2023 Sentinel-2 minus Landsat-8 difference."
+        "Δ1 (b): newly wet = crimson, persistent = soft sky blue, newly dry = blue; "
+        "Δ2 (e): paired winter 2023 Sentinel-2 minus Landsat-8 difference (25 Jan vs. 5 Feb 2023)."
         if (has_n2 and g23_delta is not None)
-        else "Δ1 (c): newly wetted = red, persistent = light blue, newly dry = blue; "
-             "archival dry-season polygon shown in (e) with Δ2 summary."
+        else "Δ1 (b): newly wet = crimson, persistent = soft sky blue, newly dry = blue; "
+             "archival dry-season polygon shown in (e) with Δ2 11-day check summary."
     )
     fig.text(
         0.5, 0.015,
         "*2017 L8 samples Nov 2017 post-flood recession (Tile N blended with Feb 21, 2018 pass).   "
-        "†Winter check (15 Jan–15 Feb 2023): L8 Jan 25 vs. S2 Feb 05 (+4.95%, IoU 0.901, Dice 0.948).\n"
+        "†Winter check (11-day offset): L8 25 Jan 2023 vs. S2 5 Feb 2023 (+4.95%, IoU 0.901, Dice 0.948).\n"
         f"{poly_note}",
         ha="center", va="bottom", fontsize=6.0, color=fs.COLORS["text_muted"],
     )

@@ -35,9 +35,22 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "paper"))
 import fig_style as fs  # noqa: E402
 
+MS = fs.MASTER_SYMBOLOGY
+MST = fs.MASTER_STYLES
+REACH_MS = {
+    "R1_Yarlung_Plateau":     MS["REACH_R1"],
+    "R2_Tsangpo_Siang_Gorge": MS["REACH_R2"],
+    "R3_Assam_Valley":        MS["REACH_R3"],
+    "R4_Bangladesh_Jamuna":   MS["REACH_R4"],
+}
+
 DEFAULT_V3_ANALYSIS = REPO_ROOT / "outputs" / "brahmaputra_1996_2025_analysis_v3"
 DEFAULT_V1_ANALYSIS = REPO_ROOT / "outputs" / "brahmaputra_1996_2025_analysis_v1"
 DEFAULT_MERGED_GPKG = REPO_ROOT / "outputs" / "brahmaputra_1996_2026_v3" / "brahmaputra_1996_2025_merged.gpkg"
+
+
+def _union_all(gs: gpd.GeoSeries):
+    return gs.union_all() if hasattr(gs, "union_all") else gs.unary_union
 
 
 def _utm_epsg(lon: float, lat: float) -> int:
@@ -59,11 +72,11 @@ def _add_metric_scalebar(ax: plt.Axes, length_km: float = 5.0, loc_xy: tuple[flo
         (x0 - pad * 0.4, y0 - pad * 0.45), bar_m + pad * 0.8, (ymax - ymin) * 0.11,
         facecolor="white", edgecolor="none", alpha=0.84, zorder=19,
     ))
-    ax.plot([x0, x0 + bar_m], [y0, y0], color="#111111", lw=2.0, solid_capstyle="butt", zorder=20)
-    ax.plot([x0, x0], [y0 - (ymax - ymin) * 0.012, y0 + (ymax - ymin) * 0.012], color="#111111", lw=1.0, zorder=20)
-    ax.plot([x0 + bar_m, x0 + bar_m], [y0 - (ymax - ymin) * 0.012, y0 + (ymax - ymin) * 0.012], color="#111111", lw=1.0, zorder=20)
+    ax.plot([x0, x0 + bar_m], [y0, y0], color=MS["CENTERLINE"], lw=2.0, solid_capstyle="butt", zorder=20)
+    ax.plot([x0, x0], [y0 - (ymax - ymin) * 0.012, y0 + (ymax - ymin) * 0.012], color=MS["CENTERLINE"], lw=1.0, zorder=20)
+    ax.plot([x0 + bar_m, x0 + bar_m], [y0 - (ymax - ymin) * 0.012, y0 + (ymax - ymin) * 0.012], color=MS["CENTERLINE"], lw=1.0, zorder=20)
     ax.text(x0 + 0.5 * bar_m, y0 + (ymax - ymin) * 0.022, f"{length_km:.0f} km",
-            ha="center", va="bottom", fontsize=6.0, fontweight="bold", color="#111111", zorder=21)
+            ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=MS["CENTERLINE"], zorder=21)
 
 
 def _plot_change_window(
@@ -94,25 +107,25 @@ def _plot_change_window(
     ax.set_facecolor(fs.COLORS["land_bg"])
 
     if not p96.empty and not p25.empty:
-        g96 = p96.geometry.union_all().buffer(0)
-        g25 = p25.geometry.union_all().buffer(0)
+        g96 = _union_all(p96.geometry).buffer(0)
+        g25 = _union_all(p25.geometry).buffer(0)
         ero = g25.difference(g96)
         acc = g96.difference(g25)
         per = g96.intersection(g25)
         if not per.is_empty:
-            gpd.GeoSeries([per], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=fs.COLORS["persistent_water"], edgecolor="none", alpha=0.84, zorder=2)
+            gpd.GeoSeries([per], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=MS["WATER_PERSISTENT"], edgecolor="none", alpha=0.84, zorder=2)
         if not acc.is_empty:
-            gpd.GeoSeries([acc], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=fs.COLORS["accretion"], edgecolor="none", alpha=0.84, zorder=3)
+            gpd.GeoSeries([acc], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=MS["ACCRETION"], edgecolor="none", alpha=0.86, zorder=3)
         if not ero.is_empty:
-            gpd.GeoSeries([ero], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=fs.COLORS["erosion"], edgecolor="none", alpha=0.84, zorder=3)
+            gpd.GeoSeries([ero], crs=f"EPSG:{epsg}").plot(ax=ax, facecolor=MS["EROSION"], edgecolor="none", alpha=0.86, zorder=3)
 
     if not cl96.empty:
-        cl96.plot(ax=ax, color="#440154", lw=1.0, ls=":", zorder=5)
+        cl96.plot(ax=ax, color=MS["CQR_CORRIDOR"], lw=1.05, ls=":", zorder=5)
     if not cl10.empty:
-        cl10.plot(ax=ax, color="#1B9E77", lw=1.0, ls="--", zorder=5,
+        cl10.plot(ax=ax, color=MS["CONFIG_BR"], lw=1.05, ls="--", zorder=5,
                   path_effects=[pe.Stroke(linewidth=1.9, foreground="white", alpha=0.8), pe.Normal()])
     if not cl25.empty:
-        cl25.plot(ax=ax, color="#111111", lw=1.25, ls="-", zorder=6,
+        cl25.plot(ax=ax, color=MS["CENTERLINE"], lw=1.25, ls="-", zorder=6,
                   path_effects=[pe.Stroke(linewidth=2.6, foreground="white", alpha=0.92), pe.Normal()])
 
     ax.set_xlim(cx - hm, cx + hm)
@@ -200,7 +213,7 @@ def build_figure(analysis_dir: Path, merged_gpkg: Path, out_stem: Path) -> None:
         lon_c=91.67, lat_c=26.18, half_km=10.0,
         title="(a) R3: Guwahati Narrows",
         stat_strip="CL SD = 26.7 m (pinned)",
-        accent=fs.REACH_COLORS["R3_Assam_Valley"],
+        accent=REACH_MS["R3_Assam_Valley"],
         flow_xy=((0.42, 0.72), (0.20, 0.72)),
         show_north=True,
     )
@@ -210,7 +223,7 @@ def build_figure(analysis_dir: Path, merged_gpkg: Path, out_stem: Path) -> None:
         lon_c=94.18, lat_c=26.95, half_km=15.0,
         title="(b) R3: Majuli Island Reach",
         stat_strip="W SD 2,421 m · CL SD 1,210 m",
-        accent=fs.REACH_COLORS["R3_Assam_Valley"],
+        accent=REACH_MS["R3_Assam_Valley"],
         flow_xy=((0.55, 0.78), (0.33, 0.78)),
         show_north=True,
     )
@@ -220,7 +233,7 @@ def build_figure(analysis_dir: Path, merged_gpkg: Path, out_stem: Path) -> None:
         lon_c=89.70, lat_c=25.05, half_km=15.0,
         title="(c) R4: Bangladesh Jamuna",
         stat_strip="Net +305.5 km²* (1996→2025)",
-        accent=fs.REACH_COLORS["R4_Bangladesh_Jamuna"],
+        accent=REACH_MS["R4_Bangladesh_Jamuna"],
         flow_xy=((0.84, 0.70), (0.84, 0.48)),
         show_north=True,
     )
@@ -241,18 +254,18 @@ def build_figure(analysis_dir: Path, merged_gpkg: Path, out_stem: Path) -> None:
         bins = np.linspace(0, local_max, max(8, int(round(local_max / 30.0))))
         hist, edges = np.histogram(vals, bins=bins)
         centers = s0 + 0.5 * (edges[:-1] + edges[1:])
-        ax_d.fill_between(centers, 0, hist, color=fs.REACH_COLORS[rid], alpha=0.55, zorder=3)
-        ax_d.plot(centers, hist, color=fs.REACH_COLORS[rid], lw=1.1, label=f"{lbl} (n={len(sub):,})", zorder=4)
+        ax_d.fill_between(centers, 0, hist, color=REACH_MS[rid], alpha=0.55, zorder=3)
+        ax_d.plot(centers, hist, color=REACH_MS[rid], lw=1.1, label=f"{lbl} (n={len(sub):,})", zorder=4)
 
     # Shade & label the 3 reach-gap axis offsets so they never look like missing data!
     for idx in range(len(reach_spans) - 1):
         g0 = reach_spans[idx][1]
         g1 = reach_spans[idx + 1][0]
         if g1 > g0 + 5:
-            ax_d.axvspan(g0, g1, facecolor="#ECEFF1", edgecolor="#94A3B8", hatch="///", lw=0.4, alpha=0.85, zorder=1)
+            ax_d.axvspan(g0, g1, facecolor=MS["DELTA_KEPT"], edgecolor=MS["FORECAST_NULL"], hatch="///", lw=0.4, alpha=0.65, zorder=1)
             ax_d.text(0.5 * (g0 + g1), 195, "gap", ha="center", va="center", rotation=90,
-                      fontsize=6.0, color="#475569", fontweight="bold",
-                      bbox=dict(boxstyle="square,pad=0.06", facecolor="white", edgecolor="none", alpha=0.85), zorder=6)
+                      fontsize=6.0, color=fs.COLORS["text_muted"], fontweight="bold",
+                      bbox=dict(boxstyle="square,pad=0.06", facecolor="white", edgecolor="none", alpha=0.88), zorder=6)
 
     # Well-separated landmark annotations (zero crowding on Dibrugarh / Bogibeel / Guwahati!)
     lm_ticks = [
@@ -262,18 +275,18 @@ def build_figure(analysis_dir: Path, merged_gpkg: Path, out_stem: Path) -> None:
         (2970 + 230.4, "Jamuna Br.", 320, "center",   0, 346),
     ]
     for km_pos, lm_lbl, y_arrow, ha, dx, y_txt in lm_ticks:
-        ax_d.axvline(km_pos, color="#222222", ls="-.", lw=0.6, alpha=0.60, zorder=2)
+        ax_d.axvline(km_pos, color=fs.COLORS["text"], ls="-.", lw=0.6, alpha=0.60, zorder=2)
         if dx != 0:
             ax_d.annotate(
                 lm_lbl, xy=(km_pos, y_arrow), xytext=(km_pos + dx, y_txt),
-                ha=ha, va="bottom", fontsize=6.0, fontweight="bold", color="#222222",
+                ha=ha, va="bottom", fontsize=6.0, fontweight="bold", color=fs.COLORS["text"],
                 bbox=dict(boxstyle="round,pad=0.07", facecolor="white", edgecolor="none", alpha=0.88),
-                arrowprops=dict(arrowstyle="-", color="#444444", lw=0.55),
+                arrowprops=dict(arrowstyle="-", color=fs.COLORS["text_muted"], lw=0.55),
                 zorder=7,
             )
         else:
             ax_d.text(
-                km_pos, y_txt, lm_lbl, ha=ha, va="bottom", fontsize=6.0, fontweight="bold", color="#222222",
+                km_pos, y_txt, lm_lbl, ha=ha, va="bottom", fontsize=6.0, fontweight="bold", color=fs.COLORS["text"],
                 bbox=dict(boxstyle="round,pad=0.07", facecolor="white", edgecolor="none", alpha=0.88),
                 zorder=7,
             )
@@ -292,12 +305,12 @@ def build_figure(analysis_dir: Path, merged_gpkg: Path, out_stem: Path) -> None:
     )
 
     handles = [
-        Patch(facecolor=fs.COLORS["erosion"], alpha=0.84, label="1996→2025 newly wetted (erosion/stage)"),
-        Patch(facecolor=fs.COLORS["accretion"], alpha=0.84, label="1996→2025 newly dry (accretion/bar)"),
-        Patch(facecolor=fs.COLORS["persistent_water"], alpha=0.84, label="Persistent wetted channel"),
-        Line2D([0], [0], color="#440154", lw=1.1, ls=":", label="1996 CL"),
-        Line2D([0], [0], color="#1B9E77", lw=1.1, ls="--", label="2010 CL"),
-        Line2D([0], [0], color="#111111", lw=1.3, ls="-", label="2025 CL (white halo)"),
+        Patch(facecolor=MS["EROSION"], alpha=0.86, label="1996→2025 newly wetted (erosion/stage)"),
+        Patch(facecolor=MS["ACCRETION"], alpha=0.86, label="1996→2025 newly dry (accretion/bar)"),
+        Patch(facecolor=MS["WATER_PERSISTENT"], alpha=0.84, label="Persistent wetted channel"),
+        Line2D([0], [0], color=MS["CQR_CORRIDOR"], lw=1.15, ls=":", label="1996 CL"),
+        Line2D([0], [0], color=MS["CONFIG_BR"], lw=1.15, ls="--", label="2010 CL"),
+        Line2D([0], [0], color=MS["CENTERLINE"], lw=1.3, ls="-", label="2025 CL (white halo)"),
     ]
     fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.045), ncol=3, fontsize=6.0, frameon=True)
     fig.text(
